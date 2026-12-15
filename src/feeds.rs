@@ -174,7 +174,11 @@ pub fn parse(xml: &str) -> Feed {
 /// The feed address a web page advertises, made absolute against the page.
 pub fn discover(html: &str, base: &str) -> Option<String> {
     let base = reqwest::Url::parse(base).ok()?;
-    let head = &html[..html.len().min(200_000)];
+    let mut cut = html.len().min(200_000);
+    while !html.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    let head = &html[..cut];
     let mut at = 0;
     while let Some((i, end, _)) = open_at(head, "link", at) {
         at = end;
@@ -262,6 +266,19 @@ pub async fn mark(app: &App, feed: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn discover_long_multibyte_page() {
+        // A page over 200 KB whose cut falls inside a character must not panic.
+        let page = |pad: &str| {
+            format!(
+                "<html><head><link rel=\"alternate\" type=\"application/rss+xml\" href=\"/feed\"></head><body>{pad}{}</body>",
+                "é".repeat(120_000)
+            )
+        };
+        let html = [page("a"), page("ab")].into_iter().find(|h| !h.is_char_boundary(200_000)).unwrap();
+        assert_eq!(discover(&html, "https://example.com/").as_deref(), Some("https://example.com/feed"));
+    }
 
     const RSS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel>
