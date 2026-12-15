@@ -180,6 +180,23 @@ impl Search {
     }
 
     async fn gdelt(&self, q: &Query, n: usize) -> Result<Vec<Hit>, String> {
+        // A query that starts with '(' is already in GDELT syntax (an OR group).
+        let raw = q.q.trim_start().starts_with('(');
+        let terms = if raw { q.q.trim().to_string() } else { gdelt_terms(&q.q) };
+        if terms.is_empty() {
+            return Ok(vec![]);
+        }
+        let hits = self.gdelt_once(&terms, q, n).await?;
+        // GDELT ANDs every word: a long keyword list can match nothing. Try again
+        // with the first two words, which the planner puts first as the strongest.
+        let words: Vec<&str> = terms.split_whitespace().collect();
+        if hits.is_empty() && !raw && words.len() > 2 {
+            return self.gdelt_once(&words[..2].join(" "), q, n).await;
+        }
+        Ok(hits)
+    }
+
+    async fn gdelt_once(&self, terms: &str, q: &Query, n: usize) -> Result<Vec<Hit>, String> {
         {
             let mut next = self.gdelt_next.lock().await;
             let now = Instant::now();
@@ -188,10 +205,7 @@ impl Search {
             }
             *next = Instant::now() + Duration::from_millis(5_500);
         }
-        let mut query = gdelt_terms(&q.q);
-        if query.is_empty() {
-            return Ok(vec![]);
-        }
+        let mut query = terms.to_string();
         if let Some(c) = &q.country {
             let c = gdelt_country(c);
             if !c.is_empty() {
@@ -213,26 +227,9 @@ impl Search {
             .send()
             .await
             .map_err(|e| e.to_string())?;
+        let status = r.status();
         let text = r.text().await.map_err(|e| e.to_string())?;
-        // GDELT answers query problems in plain text, not JSON.
-        let v: Value = serde_json::from_str(&text)
-            .map_err(|_| text.chars().take(160).collect::<String>())?;
-        Ok(v["articles"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|a| Hit {
-                title: clip(a["title"].as_str().unwrap_or(""), 220),
-                url: a["url"].as_str().unwrap_or("").to_string(),
-                snippet: String::new(),
-                backend: "gdelt".into(),
-                country: a["sourcecountry"].as_str().unwrap_or("").to_string(),
-                lang: a["language"].as_str().unwrap_or("").to_string(),
-                seen: a["seendate"].as_str().unwrap_or("").to_string(),
-            })
-            .filter(|h| h.url.starts_with("http"))
-            .take(n)
-            .collect())
+        parse_gdelt(&text, n).map_err(|e| format!("HTTP {}: {e}", status.as_u16()))
     }
 
     async fn searxng(&self, q: &str, n: usize, category: &str) -> Result<Vec<Hit>, String> {
@@ -415,6 +412,34 @@ pub fn public_url(url: &str) -> Result<reqwest::Url, String> {
         return Err("private address".into());
     }
     Ok(u)
+}
+
+/// GDELT's JSON article list. It answers query problems in plain text, and an
+/// empty result can be `{}`; raw control characters in titles are dropped first,
+/// since they make the JSON invalid.
+pub fn parse_gdelt(text: &str, n: usize) -> Result<Vec<Hit>, String> {
+    let t = text.trim();
+    if t.is_empty() || t == "{}" {
+        return Ok(vec![]);
+    }
+    let clean: String = t.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\r' | '\t')).collect();
+    let v: Value = serde_json::from_str(&clean).map_err(|_| t.chars().take(160).collect::<String>())?;
+    Ok(v["articles"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|a| Hit {
+            title: clip(a["title"].as_str().unwrap_or(""), 220),
+            url: a["url"].as_str().unwrap_or("").to_string(),
+            snippet: String::new(),
+            backend: "gdelt".into(),
+            country: a["sourcecountry"].as_str().unwrap_or("").to_string(),
+            lang: a["language"].as_str().unwrap_or("").to_string(),
+            seen: a["seendate"].as_str().unwrap_or("").to_string(),
+        })
+        .filter(|h| h.url.starts_with("http"))
+        .take(n)
+        .collect())
 }
 
 /// GDELT wants plain keywords: drop punctuation it rejects, quote nothing, keep
@@ -667,6 +692,18 @@ pub fn html_to_text(html: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gdelt_json() {
+        let j = "{\"articles\": [ { \"url\": \"https://a.example/x\", \"title\": \"Bank\u{1}rates\", \"seendate\": \"20261215T043000Z\", \"domain\": \"a.example\", \"language\": \"Chinese\", \"sourcecountry\": \"China\" }] }";
+        let h = parse_gdelt(j, 5).unwrap();
+        assert_eq!(h.len(), 1);
+        assert_eq!(h[0].country, "China");
+        assert_eq!(h[0].title, "Bankrates");
+        assert!(parse_gdelt("{}", 5).unwrap().is_empty());
+        assert!(parse_gdelt("", 5).unwrap().is_empty());
+        assert!(parse_gdelt("Please limit requests to one every 5 seconds", 5).unwrap_err().starts_with("Please limit"));
+    }
 
     #[test]
     fn entities_near_multibyte_text() {
