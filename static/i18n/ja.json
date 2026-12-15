@@ -387,5 +387,9 @@
 "ed.off": "自動作成はオフです。",
 "ed.lastDone": "前回の作成：{n}件、{when}。",
 "ed.problems": "前回の作成で{n}件の問題",
-"ed.cmd": "今すぐ始めるには："
+"ed.cmd": "今すぐ始めるには：",
+"foot.version": "Altera News {v}",
+"ver.new": "Altera News の新しいバージョンがあります。",
+"ver.reload": "再読み込み",
+"adm.running": "このサーバーで稼働中："
 }

@@ -17,7 +17,28 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The commit this binary is built from: `ALTERA_COMMIT` (the container build
+/// passes it, since its context has no .git), else `git rev-parse HEAD`, else "dev".
+fn commit() -> String {
+    println!("cargo:rerun-if-env-changed=ALTERA_COMMIT");
+    if let Ok(c) = std::env::var("ALTERA_COMMIT") {
+        let c = c.trim().to_lowercase();
+        if !c.is_empty() && c.len() <= 40 && c.chars().all(|ch| ch.is_ascii_hexdigit()) {
+            return c;
+        }
+    }
+    let git = std::process::Command::new("git").args(["rev-parse", "HEAD"]).output();
+    if let Ok(o) = git
+        && o.status.success()
+    {
+        println!("cargo:rerun-if-changed=.git/HEAD");
+        return String::from_utf8_lossy(&o.stdout).trim().to_string();
+    }
+    "dev".into()
+}
+
 fn main() {
+    println!("cargo:rustc-env=ALTERA_COMMIT={}", commit());
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("static/agent");
     println!("cargo:rerun-if-changed=static/agent");
     let mut files = vec![];

@@ -53,7 +53,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 #[derive(Clone)]
 pub struct App {
@@ -303,14 +303,50 @@ fn asset(ct: &'static str, body: &'static str, cache: &'static str) -> Response 
     ([(header::CONTENT_TYPE, ct), (header::CACHE_CONTROL, cache)], body).into_response()
 }
 
+/// A tag that changes whenever the page's code, style or texts change (and with
+/// each commit), so a new deploy always gets new addresses for them.
+static BUILD: LazyLock<String> = LazyLock::new(|| {
+    let mut all = format!("{}\n{APP_JS}\n{STYLE}", util::COMMIT);
+    for (_, body) in I18N {
+        all.push_str(body);
+    }
+    util::hash(&all)[..12].to_string()
+});
+
+/// index.html with versioned asset addresses and the version on <html>.
+static PAGE: LazyLock<String> = LazyLock::new(|| {
+    let b = BUILD.as_str();
+    INDEX
+        .replacen("<html lang=\"en\">", &format!("<html lang=\"en\" data-build=\"{b}\" data-version=\"{}\" data-commit=\"{}\">", util::VERSION, util::COMMIT), 1)
+        .replace("href=\"/style.css\"", &format!("href=\"/style.css?v={b}\""))
+        .replace("src=\"/app.js\"", &format!("src=\"/app.js?v={b}\""))
+});
+
+#[derive(Deserialize)]
+struct V {
+    v: Option<String>,
+}
+
+/// Versioned addresses never change content, so browsers may keep them; any
+/// other request (an old or missing tag) is never cached.
+fn versioned(v: &V) -> &'static str {
+    if v.v.as_deref() == Some(BUILD.as_str()) { "public, max-age=31536000, immutable" } else { "no-store" }
+}
+
 async fn index() -> Response {
-    asset("text/html; charset=utf-8", INDEX, "no-cache")
+    ([(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], PAGE.as_str())
+        .into_response()
 }
-async fn app_js() -> Response {
-    asset("text/javascript; charset=utf-8", APP_JS, "no-cache")
+async fn app_js(Query(v): Query<V>) -> Response {
+    asset("text/javascript; charset=utf-8", APP_JS, versioned(&v))
 }
-async fn style() -> Response {
-    asset("text/css; charset=utf-8", STYLE, "no-cache")
+async fn style(Query(v): Query<V>) -> Response {
+    asset("text/css; charset=utf-8", STYLE, versioned(&v))
+}
+
+/// GET /api/version: what is running, so an open page can tell a new deploy.
+async fn version() -> Json<Value> {
+    Json(json!({"version": util::VERSION, "commit": util::COMMIT, "build": BUILD.as_str()}))
 }
 async fn brand(Path(file): Path<String>) -> Response {
     match BRAND.iter().find(|(f, _, _)| *f == file) {
@@ -324,10 +360,10 @@ async fn brand(Path(file): Path<String>) -> Response {
 async fn favicon() -> Response {
     brand(Path("apple-touch-icon.png".into())).await
 }
-async fn i18n(Path(file): Path<String>) -> Response {
+async fn i18n(Path(file): Path<String>, Query(v): Query<V>) -> Response {
     let lang = file.trim_end_matches(".json");
     match I18N.iter().find(|(l, _)| *l == lang) {
-        Some((_, body)) => asset("application/json; charset=utf-8", body, "public, max-age=3600"),
+        Some((_, body)) => asset("application/json; charset=utf-8", body, versioned(&v)),
         None => StatusCode::NOT_FOUND.into_response(),
     }
 }
@@ -369,6 +405,7 @@ pub fn router(app: App) -> Router {
         .route("/brand/{file}", get(brand))
         .route("/favicon.ico", get(favicon))
         .route("/healthz", get(|| async { "ok" }))
+        .route("/api/version", get(version))
         .route("/readyz", get(readyz))
         .route("/api/config", get(config))
         .route("/api/edition", get(edition))
@@ -430,6 +467,9 @@ async fn config(State(app): St) -> Json<Value> {
     let c = &app.cfg;
     let edition = app.db.kv_get("edition_status").await.ok().flatten().map(|(v, _)| v);
     Json(json!({
+        "version": util::VERSION,
+        "commit": util::COMMIT,
+        "build": BUILD.as_str(),
         "languages": LANGS.iter().map(|(c, n)| json!({"code": c, "name": n})).collect::<Vec<_>>(),
         "topics": TOPICS,
         "plans": {
@@ -1239,6 +1279,17 @@ async fn admin_remove(State(app): St, h: HeaderMap, Path(handle): Path<String>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn versioned_page() {
+        let b = BUILD.as_str();
+        assert!(PAGE.contains(&format!("src=\"/app.js?v={b}\"")));
+        assert!(PAGE.contains(&format!("href=\"/style.css?v={b}\"")));
+        assert!(PAGE.contains(&format!("data-build=\"{b}\"")));
+        assert_eq!(versioned(&V { v: Some(b.to_string()) }), "public, max-age=31536000, immutable");
+        assert_eq!(versioned(&V { v: Some("old".into()) }), "no-store");
+        assert_eq!(versioned(&V { v: None }), "no-store");
+    }
 
     #[test]
     fn cookies() {

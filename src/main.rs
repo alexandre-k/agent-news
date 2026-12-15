@@ -54,8 +54,8 @@ fn main() {
 
 async fn run(args: Vec<String>) -> Result<(), String> {
     let cmd = args.first().map(String::as_str).unwrap_or("serve");
-    if cmd == "version" {
-        println!("altera-news {}", env!("CARGO_PKG_VERSION"));
+    if matches!(cmd, "version" | "--version" | "-V") {
+        println!("altera-news {}", util::version());
         return Ok(());
     }
     let cfg = config::Config::from_env()?;
@@ -116,7 +116,7 @@ async fn serve(app: app::App) -> Result<(), String> {
     let listener = tokio::net::TcpListener::bind(&app.cfg.listen)
         .await
         .map_err(|e| format!("{}: {e}", app.cfg.listen))?;
-    eprintln!("altera-news listening on {}", app.cfg.listen);
+    eprintln!("altera-news {} listening on {}", util::version(), app.cfg.listen);
     axum::serve(listener, app::router(app))
         .with_graceful_shutdown(async {
             let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM handler");

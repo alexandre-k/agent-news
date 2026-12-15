@@ -387,5 +387,9 @@
 "ed.off": "Las preparaciones automáticas están desactivadas.",
 "ed.lastDone": "Última preparación: {n} noticias, {when}.",
 "ed.problems": "{n} problemas en la última preparación",
-"ed.cmd": "Para empezar una ahora:"
+"ed.cmd": "Para empezar una ahora:",
+"foot.version": "Altera News {v}",
+"ver.new": "Hay una nueva versión de Altera News.",
+"ver.reload": "Recargar",
+"adm.running": "En este servidor:"
 }

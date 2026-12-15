@@ -387,5 +387,9 @@
 "ed.off": "As montagens automáticas estão desligadas.",
 "ed.lastDone": "Última montagem: {n} notícias, {when}.",
 "ed.problems": "{n} problemas na última montagem",
-"ed.cmd": "Para começar uma agora:"
+"ed.cmd": "Para começar uma agora:",
+"foot.version": "Altera News {v}",
+"ver.new": "Há uma nova versão do Altera News.",
+"ver.reload": "Recarregar",
+"adm.running": "Neste servidor:"
 }

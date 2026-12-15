@@ -387,5 +387,9 @@
 "ed.off": "自动生成已关闭。",
 "ed.lastDone": "上一次生成：{n} 篇，{when}。",
 "ed.problems": "上一次生成有 {n} 个问题",
-"ed.cmd": "立即开始一次："
+"ed.cmd": "立即开始一次：",
+"foot.version": "Altera News {v}",
+"ver.new": "Altera News 有新版本。",
+"ver.reload": "重新加载",
+"adm.running": "此服务器运行的版本："
 }

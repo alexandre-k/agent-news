@@ -11,6 +11,10 @@ const S = {
   me: { signedIn: false },
   trends: [],
   timers: new Set(),
+  // Set by the server on <html>: the build tag, release and commit of this page.
+  build: document.documentElement.dataset.build || "",
+  version: document.documentElement.dataset.version || "",
+  commit: document.documentElement.dataset.commit || "",
 };
 
 // ── helpers ────────────────────────────────────────────────────────────────────
@@ -102,7 +106,7 @@ function stopTimers() { for (const id of S.timers) clearInterval(id); S.timers.c
 // ── language ───────────────────────────────────────────────────────────────────
 
 async function loadDict(lang) {
-  try { const r = await fetch("/i18n/" + lang + ".json"); return r.ok ? r.json() : {}; }
+  try { const r = await fetch("/i18n/" + lang + ".json?v=" + S.build); return r.ok ? r.json() : {}; }
   catch (_) { return {}; }
 }
 
@@ -142,6 +146,28 @@ function staticText() {
   for (const n of document.querySelectorAll("[data-ta]")) n.setAttribute("aria-label", t(n.dataset.ta));
   for (const n of document.querySelectorAll("select.lang")) n.setAttribute("aria-label", t("lang.pick"));
   document.title = t("site.title");
+}
+
+// ── version ───────────────────────────────────────────────────────────────────
+
+// "0.1.0 (5aed4c0)", the commit linking to its source.
+function versionLine() {
+  const short = S.commit.slice(0, 7);
+  const link = /^[0-9a-f]{40}$/.test(S.commit)
+    ? el("a", { href: "https://github.com/alexandre-k/altera-news/commit/" + S.commit, rel: "noopener", text: short })
+    : short;
+  return [t("foot.version", { v: S.version }), " (", link, ")"];
+}
+
+// A page left open across a deploy offers a reload instead of running old code.
+async function checkVersion() {
+  if (!S.build || $("newVer")) return;
+  let v;
+  try { v = await api("GET", "/api/version"); } catch (_) { return; }
+  if (!v.build || v.build === S.build) return;
+  document.body.prepend(el("div", { id: "newVer", class: "newver", role: "status" },
+    el("span", { text: t("ver.new") }), " ",
+    el("button", { type: "button", onclick: () => location.reload(), text: t("ver.reload") })));
 }
 
 // ── top of the page ────────────────────────────────────────────────────────────
@@ -1273,7 +1299,9 @@ async function adminPage() {
 
   const edition = section(t("ed.title"), editionProgress(true, null),
     el("p", { class: "note" }, t("ed.cmd"), " ", el("code", { text: "kubectl exec -n news deploy/news -- /usr/local/bin/altera-news edition" })));
-  setMain(el("div", { class: "secthd" }, el("h2", { text: t("adm.title") })), edition, sources, compareBox(), adminsBox(d));
+  setMain(el("div", { class: "secthd" }, el("h2", { text: t("adm.title") })),
+    el("p", { class: "note" }, t("adm.running"), " ", ...versionLine()),
+    edition, sources, compareBox(), adminsBox(d));
 }
 
 function compareBox() {
@@ -1504,8 +1532,11 @@ async function boot() {
     if (ev.key === "Escape" && !$("assistant").hidden && !document.querySelector("dialog[open]") && !document.querySelector(".lk-pop")) setAssistant(false);
   });
   await Promise.all([loadTrends(), loadMe()]);
+  $("ver").replaceChildren(...versionLine());
   route();
   playLogo();
+  setInterval(checkVersion, 5 * 60 * 1000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) checkVersion(); });
   // Follow each new edition and trend refresh without a reload.
   setInterval(async () => {
     await loadTrends();

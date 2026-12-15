@@ -387,5 +387,9 @@
 "ed.off": "Automatische Läufe sind aus.",
 "ed.lastDone": "Letzter Lauf: {n} Meldungen, {when}.",
 "ed.problems": "{n} Probleme im letzten Lauf",
-"ed.cmd": "Jetzt einen starten:"
+"ed.cmd": "Jetzt einen starten:",
+"foot.version": "Altera News {v}",
+"ver.new": "Eine neue Version von Altera News ist bereit.",
+"ver.reload": "Neu laden",
+"adm.running": "Auf diesem Server läuft:"
 }
