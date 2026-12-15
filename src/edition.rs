@@ -101,7 +101,7 @@ async fn run_locked(app: &App) -> Result<Value, String> {
         // What the press in each search language leads with today, and the events
         // the most outlets cover: so the front page is not only English news.
         status(app, "languages", json!({})).await;
-        let langs: Vec<String> = app.cfg.search_langs.clone();
+        let langs: Vec<String> = app.search.langs();
         let tops = langs.iter().map(|l| async move {
             let ed = crate::index::edition_for_lang(l).unwrap_or_else(|| "US:en".into());
             (l, app.search.googlenews_top(&ed, 4).await)

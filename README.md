@@ -75,7 +75,7 @@ Settings come from the environment. The main ones:
 | `ALLOWANCE_DISCUSS`, `ALLOWANCE_ASK`, `ALLOWANCE_AGENT` | House-paid uses per member per month, then their own credit. |
 | `AGENT_FREE_CALLS` | Assistant calls a day per visitor without an account, on the house key. `0` (the default) turns this off. |
 | `FEEDS`, `FEED_MODE` | Feeds the front page starts from, and whether to mix in trends and topics. |
-| `SEARCH_BACKENDS`, `SEARCH_MODE` | Where coverage is searched, in order (see below). `first` (the default) stops at the first option that finds something; `merge` asks them all and mixes the results. |
+| `SEARCH_BACKENDS`, `SEARCH_MODE` | Where coverage is searched, in order (see below). `first` (the default) stops at the first option that finds something; `merge` asks them all and mixes the results; `agree` asks them all and puts first the stories several options found. These are the starting values: an administrator can change them on the site (see *Administrators*). |
 | `SEARCH_LANGS` | Languages every story is also searched in, with the keywords written as that press would write them. Default `en,fr,ja,zh,pt,ar,hi,es`. |
 | `EVENTREGISTRY_API_KEY`, `NEWSCATCHER_API_KEY`, `PERIGON_API_KEY`, `SEARXNG_URL`, `BRAVE_API_KEY` | Keys and addresses for the options that need them. An option without its key is skipped. |
 | `INDEX_ENABLED`, `INDEX_INTERVAL_MIN`, `INDEX_KEEP_DAYS` | The local index of outlets' feeds: on, read every 30 minutes, items kept 7 days. |
@@ -110,6 +110,20 @@ It prints the hits per language, how many outlets they came from, the time taken
 ## Country rivalries
 
 `data/relations.tsv` scores each pair of countries from 0 to 3 for geopolitics, economy, society and culture, with the date it was last reviewed and why. The story's topic decides which dimension counts most, so a French politics story is checked against Russian media and a Chinese economy story against American media. Relations change, so edit the file (or the copy in `RELATIONS_FILE`) and update the date; a running server picks it up within a minute. `altera-news relations` lists pairs not reviewed for a year.
+
+## Administrators
+
+An administrator chooses, for every reader, which news sources are asked, in which order, how their results combine, and the search languages. Changes are saved in the database and every server follows them within a minute, with no redeploy. The page is at `/admin`.
+
+To become the first administrator, sign in on the site, then on the server run:
+
+```sh
+altera-news admin code      # prints a one-time code, valid 30 minutes
+```
+
+Enter the code under *Administrator* in Settings. Administrators can then make invite codes for others on the admin page. `altera-news admin list` and `altera-news admin remove HANDLE` manage the list from the server; the last administrator can't be removed.
+
+The admin page also runs a comparison: one search through every source and language, with hits, outlets, speed and errors, the same as `altera-news compare`. Sources that are switched off are compared too, so you can see whether one has recovered. *Back to the server's settings* returns to `SEARCH_BACKENDS`, `SEARCH_MODE` and `SEARCH_LANGS`.
 
 ## Deployment
 

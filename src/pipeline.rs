@@ -274,7 +274,8 @@ async fn gather(app: &App, plan: &Value, seed: &Seed, rivals: &[String], progres
     }
     // Every search language that no rival country already brought: one or two
     // sources each, so a story is read in more than English.
-    let langs: Vec<&String> = app.cfg.search_langs.iter().filter(|l| l.as_str() != "en" && !covered.contains(*l)).collect();
+    let all_langs = app.search.langs();
+    let langs: Vec<&String> = all_langs.iter().filter(|l| l.as_str() != "en" && !covered.contains(*l)).collect();
     let mut lang_buckets = vec![];
     if !langs.is_empty() {
         progress("languages");
@@ -518,7 +519,7 @@ pub async fn build(app: &App, seed: &Seed, payer: &Payer, progress: Progress<'_>
         seed.url.as_deref().unwrap_or("none"),
         util::clip(&seed.context, 1_500)
     );
-    let plan = app.llm.json(payer, &cfg.model_fast, &plan_sys(&cfg.search_langs), &lead, 1_000).await?;
+    let plan = app.llm.json(payer, &cfg.model_fast, &plan_sys(&app.search.langs()), &lead, 1_000).await?;
     let topic = s(&plan["topic"]).to_lowercase();
     let topic = if TOPICS.contains(&topic.as_str()) {
         topic

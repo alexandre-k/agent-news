@@ -148,6 +148,19 @@ CREATE INDEX news_items_tsv ON news_items USING GIN (tsv);
 CREATE INDEX news_items_published ON news_items (published DESC);
 CREATE INDEX news_items_country ON news_items (country, published DESC);
 CREATE INDEX news_items_lang ON news_items (lang, published DESC);
+"#, r#"
+CREATE TABLE admins (
+    subject   TEXT PRIMARY KEY,
+    added     BIGINT NOT NULL,
+    added_by  TEXT NOT NULL DEFAULT ''
+);
+-- One-time codes that make the signed-in member who enters them an admin.
+-- Only a hash is stored.
+CREATE TABLE admin_codes (
+    hash     TEXT PRIMARY KEY,
+    expires  BIGINT NOT NULL,
+    made_by  TEXT NOT NULL DEFAULT ''
+);
 "#];
 
 #[derive(Clone)]
@@ -434,6 +447,59 @@ impl Db {
                     .collect(),
             )
         }))
+    }
+
+    // ── admins ─────────────────────────────────────────────────────────────────
+
+    pub async fn is_admin(&self, subject: &str) -> Result<bool> {
+        let c = self.pool.get().await.map_err(e)?;
+        Ok(c.query_opt("SELECT 1 FROM admins WHERE subject = $1", &[&subject]).await.map_err(e)?.is_some())
+    }
+
+    /// (subject, added, added_by), oldest first.
+    pub async fn admins(&self) -> Result<Vec<(String, i64, String)>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let rows = c.query("SELECT subject, added, added_by FROM admins ORDER BY added, subject", &[]).await.map_err(e)?;
+        Ok(rows.iter().map(|r| (r.get(0), r.get(1), r.get(2))).collect())
+    }
+
+    pub async fn add_admin(&self, subject: &str, by: &str, now: i64) -> Result<bool> {
+        let c = self.pool.get().await.map_err(e)?;
+        let n = c
+            .execute("INSERT INTO admins (subject, added, added_by) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING", &[&subject, &now, &by])
+            .await
+            .map_err(e)?;
+        Ok(n == 1)
+    }
+
+    /// Remove an admin, never the last one, so the site always keeps one.
+    pub async fn remove_admin(&self, subject: &str) -> Result<bool> {
+        let c = self.pool.get().await.map_err(e)?;
+        let n = c
+            .execute("DELETE FROM admins WHERE subject = $1 AND (SELECT COUNT(*) FROM admins) > 1", &[&subject])
+            .await
+            .map_err(e)?;
+        Ok(n == 1)
+    }
+
+    pub async fn add_admin_code(&self, hash: &str, expires: i64, by: &str, now: i64) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute("DELETE FROM admin_codes WHERE expires <= $1", &[&now]).await.map_err(e)?;
+        c.execute("INSERT INTO admin_codes (hash, expires, made_by) VALUES ($1, $2, $3)", &[&hash, &expires, &by])
+            .await
+            .map_err(e)?;
+        Ok(())
+    }
+
+    /// Use up a code: true once, for a code that exists and has not expired.
+    /// Returns who made it.
+    pub async fn claim_admin_code(&self, hash: &str, now: i64) -> Result<Option<String>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_opt("DELETE FROM admin_codes WHERE hash = $1 AND expires > $2 RETURNING made_by", &[&hash, &now])
+            .await
+            .map_err(e)?;
+        Ok(r.map(|r| r.get(0)))
     }
 
     pub async fn kv_get(&self, k: &str) -> Result<Option<(Value, i64)>> {
@@ -1038,7 +1104,7 @@ mod pg_tests {
         let db = Db::connect(&url, 4).await.expect("connect");
         let c = db.pool.get().await.unwrap();
         c.batch_execute(
-            "DROP TABLE IF EXISTS news_items, outlet_feeds, claim_votes, votes, comments, usage, members, kv, translations, editions, jobs, stories, schema_version CASCADE",
+            "DROP TABLE IF EXISTS admin_codes, admins, news_items, outlet_feeds, claim_votes, votes, comments, usage, members, kv, translations, editions, jobs, stories, schema_version CASCADE",
         )
         .await
         .unwrap();
@@ -1128,6 +1194,25 @@ mod pg_tests {
         db.set_auto_renew("s", true).await.unwrap();
         let r = db.renew_if_due("s", 1_300, |_| (5, 100), |_| async { true }).await.unwrap();
         assert_eq!(r, Some(1_400));
+    }
+
+    #[tokio::test]
+    async fn admins_and_codes() {
+        let _serial = SERIAL.lock().await;
+        let Some(db) = db().await else { return };
+        assert!(!db.is_admin("a").await.unwrap());
+        db.add_admin_code("h1", 100, "cli", 10).await.unwrap();
+        assert_eq!(db.claim_admin_code("h1", 101).await.unwrap(), None, "expired");
+        db.add_admin_code("h2", 100, "cli", 10).await.unwrap();
+        assert_eq!(db.claim_admin_code("h2", 50).await.unwrap().as_deref(), Some("cli"));
+        assert_eq!(db.claim_admin_code("h2", 51).await.unwrap(), None, "used once");
+        assert!(db.add_admin("a", "cli", 50).await.unwrap());
+        assert!(!db.add_admin("a", "cli", 51).await.unwrap(), "already");
+        assert!(db.is_admin("a").await.unwrap());
+        assert!(!db.remove_admin("a").await.unwrap(), "never the last admin");
+        db.add_admin("b", "a", 60).await.unwrap();
+        assert!(db.remove_admin("a").await.unwrap());
+        assert_eq!(db.admins().await.unwrap().iter().map(|a| a.0.clone()).collect::<Vec<_>>(), vec!["b"]);
     }
 
     #[tokio::test]

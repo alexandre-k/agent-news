@@ -117,6 +117,21 @@ pub fn clip(s: &str, n: usize) -> String {
     out
 }
 
+/// A code for a person to type: 12 letters and digits without look-alikes,
+/// shown in groups of four (ABCD-EFGH-JKMN). Compare with `code_norm`.
+pub fn new_code() -> String {
+    const SET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+    let mut b = [0u8; 12];
+    getrandom::getrandom(&mut b).expect("random");
+    let c: String = b.iter().map(|x| SET[(*x as usize) % SET.len()] as char).collect();
+    format!("{}-{}-{}", &c[0..4], &c[4..8], &c[8..12])
+}
+
+/// A typed code as stored: capitals, without spaces or dashes.
+pub fn code_norm(s: &str) -> String {
+    s.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_uppercase()).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
