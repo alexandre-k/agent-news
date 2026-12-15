@@ -15,18 +15,20 @@ use std::time::Duration;
 
 const LOCK: i64 = 724_118_102;
 
+/// One OR group per topic: any of the words, within the last day. A plain AND of
+/// four or five words over one day often matches nothing in GDELT.
 fn topic_query(t: &str) -> &'static str {
     match t {
-        "world" => "summit talks ceasefire minister",
-        "politics" => "election parliament government vote",
-        "economy" => "inflation central bank tariffs economy",
-        "security" => "military defense attack sanctions",
-        "tech" => "technology AI chips software",
-        "science" => "scientists study research discovery",
-        "climate" => "climate emissions heatwave energy",
-        "health" => "health outbreak vaccine hospital",
-        "society" => "protest court rights migration",
-        "crypto" => "bitcoin crypto exchange stablecoin",
+        "world" => "(summit OR ceasefire OR diplomacy OR minister)",
+        "politics" => "(election OR parliament OR government OR president)",
+        "economy" => "(inflation OR tariffs OR economy OR \"central bank\")",
+        "security" => "(military OR defense OR attack OR sanctions)",
+        "tech" => "(technology OR semiconductor OR software OR \"artificial intelligence\")",
+        "science" => "(scientists OR study OR research OR discovery)",
+        "climate" => "(climate OR emissions OR heatwave OR wildfire)",
+        "health" => "(health OR outbreak OR vaccine OR hospital)",
+        "society" => "(protest OR court OR rights OR migration)",
+        "crypto" => "(bitcoin OR crypto OR stablecoin OR blockchain)",
         _ => "news",
     }
 }
@@ -85,10 +87,13 @@ async fn run_locked(app: &App) -> Result<Value, String> {
                               "url": t["signals"][0]["url"]}));
         }
         for topic in TOPICS {
-            let (hits, _) = app
+            let (hits, errors) = app
                 .search
                 .news(&Query { q: topic_query(topic).into(), country: None, span: "1d".into() }, 6)
                 .await;
+            if hits.is_empty() {
+                eprintln!("edition: no coverage for {topic}: {}", errors.join("; "));
+            }
             for h in hits {
                 cands.push(json!({"title": h.title, "about": format!("{} ({})", h.domain(), h.country), "query": "", "topic": topic, "trend": "", "url": h.url}));
             }
