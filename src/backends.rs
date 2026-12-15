@@ -201,56 +201,13 @@ impl Search {
         self.rss(url.as_str()).await.map(|b| parse_googlenews(&b, &index::edition_lang(edition), None, n))
     }
 
-    /// Google News RSS. It answers 429 to a burst from one address, so requests
-    /// go one at a time, 2 seconds apart, and each answer is kept 10 minutes (an
-    /// edition asks the same edition's top stories for several topics).
+    /// Google News RSS, through the polite layer: one request at a time with a
+    /// random pause, answers kept, "changed since?" asked, Retry-After and
+    /// growing pauses after a 429 (settings on the admin page, lane google-news).
     async fn rss(&self, url: &str) -> Result<String, String> {
-        const KEEP: Duration = Duration::from_secs(600);
-        const GAP: Duration = Duration::from_secs(2);
-        if let Ok(m) = self.rss_cache.lock()
-            && let Some((at, body)) = m.get(url)
-            && at.elapsed() < KEEP
-        {
-            return Ok(body.clone());
-        }
-        let mut last = String::new();
-        for attempt in 0..2 {
-            {
-                let mut next = self.gnews_next.lock().await;
-                let now = Instant::now();
-                if *next > now {
-                    tokio::time::sleep(*next - now).await;
-                }
-                *next = Instant::now() + GAP;
-            }
-            let r = self.http.get(url).send().await.map_err(|e| crate::search::error_chain(&e))?;
-            let st = r.status();
-            if st == reqwest::StatusCode::TOO_MANY_REQUESTS {
-                // One more try when Google says how long to wait and it is short.
-                let wait = r.headers().get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
-                last = match wait {
-                    Some(s) => format!("HTTP 429: Google News asks to wait {s} s"),
-                    None => "HTTP 429: Google News is limiting this address".into(),
-                };
-                match wait {
-                    Some(s) if attempt == 0 && s <= 20 => {
-                        tokio::time::sleep(Duration::from_secs(s.max(2))).await;
-                        continue;
-                    }
-                    _ => return Err(last),
-                }
-            }
-            if !st.is_success() {
-                return Err(format!("HTTP {}", st.as_u16()));
-            }
-            let body = r.text().await.map_err(|e| e.to_string())?;
-            if let Ok(mut m) = self.rss_cache.lock() {
-                m.retain(|_, (at, _)| at.elapsed() < KEEP);
-                m.insert(url.to_string(), (Instant::now(), body.clone()));
-            }
-            return Ok(body);
-        }
-        Err(last)
+        let u = reqwest::Url::parse(url).map_err(|e| e.to_string())?;
+        let f = self.polite.get(&self.http, u, 3_000_000, crate::polite::ACCEPT_RSS, crate::polite::Kind::Feed).await?;
+        Ok((*f.body).clone())
     }
 
     /// NewsMCP: events of the last hours (by region when a country is asked for),

@@ -89,11 +89,11 @@ pub async fn signals(app: &App) -> Vec<Signal> {
     let mut out: Vec<Signal> = vec![];
     for geo in &app.cfg.trends_geos {
         let url = format!("https://trends.google.com/trending/rss?geo={geo}");
-        if let Ok((_, xml)) = app.search.get_capped(&url, 1_000_000).await {
+        if let Ok((_, xml)) = crate::polite::why(format!("Google Trends {geo}"), app.search.get_capped(&url, 1_000_000)).await {
             out.extend(parse_google_rss(&xml, geo).into_iter().take(10));
         }
     }
-    if let Some(v) = get_json(app, "https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=30").await {
+    if let Some(v) = crate::polite::why("Hacker News front page", get_json(app, "https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=30")).await {
         for h in v["hits"].as_array().into_iter().flatten() {
             let id = h["objectID"].as_str().unwrap_or("");
             let url = h["url"].as_str().filter(|u| u.starts_with("http")).map(String::from)
@@ -108,7 +108,7 @@ pub async fn signals(app: &App) -> Vec<Signal> {
     }
     for sub in ["worldnews", "technology", "CryptoCurrency", "Economics"] {
         let url = format!("https://www.reddit.com/r/{sub}/top.json?t=day&limit=12&raw_json=1");
-        if let Some(v) = get_json(app, &url).await {
+        if let Some(v) = crate::polite::why(format!("Reddit r/{sub}"), get_json(app, &url)).await {
             for c in v["data"]["children"].as_array().into_iter().flatten() {
                 let d = &c["data"];
                 if d["stickied"].as_bool() == Some(true) {
@@ -126,7 +126,7 @@ pub async fn signals(app: &App) -> Vec<Signal> {
     }
     let (y, m, d) = util::ymd(crate::now() - 86_400);
     let url = format!("https://api.wikimedia.org/feed/v1/wikipedia/en/featured/{y:04}/{m:02}/{d:02}");
-    if let Some(v) = get_json(app, &url).await {
+    if let Some(v) = crate::polite::why("Wikipedia most read", get_json(app, &url)).await {
         for a in v["mostread"]["articles"].as_array().into_iter().flatten().take(25) {
             let t = a["titles"]["normalized"].as_str().unwrap_or("");
             if t.is_empty() || t.contains(':') {
@@ -140,7 +140,7 @@ pub async fn signals(app: &App) -> Vec<Signal> {
             });
         }
     }
-    if let Some(v) = get_json(app, "https://mastodon.social/api/v1/trends/links?limit=20").await {
+    if let Some(v) = crate::polite::why("Mastodon trending links", get_json(app, "https://mastodon.social/api/v1/trends/links?limit=20")).await {
         for l in v.as_array().into_iter().flatten() {
             let uses: i64 = l["history"]
                 .as_array()
@@ -157,7 +157,7 @@ pub async fn signals(app: &App) -> Vec<Signal> {
             });
         }
     }
-    if let Some(v) = get_json(app, "https://public.api.bsky.app/xrpc/app.bsky.unspecced.getTrendingTopics?limit=15").await {
+    if let Some(v) = crate::polite::why("Bluesky trending topics", get_json(app, "https://public.api.bsky.app/xrpc/app.bsky.unspecced.getTrendingTopics?limit=15")).await {
         for t in v["topics"].as_array().into_iter().flatten() {
             let link = t["link"].as_str().unwrap_or("");
             out.push(Signal {
@@ -179,7 +179,7 @@ Return JSON only: {\"trends\": [{\"name\": \"2 to 5 word English name\", \"topic
 Give 8 to 12 trends, most discussed first.";
 
 pub async fn refresh(app: &App) -> Result<Value, String> {
-    let mut sig = signals(app).await;
+    let mut sig = crate::polite::why("trends", signals(app)).await;
     if sig.is_empty() {
         return Err("no trend source answered".into());
     }

@@ -571,7 +571,8 @@ async fn run_pass_locked(app: &App) -> Result<Value, String> {
     let results = futures_util::stream::iter(due.into_iter().map(|o| {
         let cached = state.get(&o.home).filter(|s| s.2 < 2).and_then(|s| s.0.clone());
         async move {
-            let r = tokio::time::timeout(Duration::from_secs(90), read_outlet(app, &o, cached.as_deref())).await;
+            let label = format!("index: {} ({})", o.name, o.country);
+            let r = tokio::time::timeout(Duration::from_secs(90), crate::polite::why(label, read_outlet(app, &o, cached.as_deref()))).await;
             (o, r.unwrap_or_else(|_| Err("timed out".into())))
         }
     }))

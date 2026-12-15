@@ -161,7 +161,33 @@ CREATE TABLE admin_codes (
     expires  BIGINT NOT NULL,
     made_by  TEXT NOT NULL DEFAULT ''
 );
+"#, r#"
+-- Everything read from news sites, Google News, Google Trends and the trend
+-- sources, kept so it is read from here instead of fetched again, and deleted
+-- after the admin page's number of days (30 by default). Bodies are gzipped.
+CREATE TABLE fetch_cache (
+    url           TEXT PRIMARY KEY,
+    final_url     TEXT NOT NULL,
+    content_type  TEXT NOT NULL DEFAULT '',
+    etag          TEXT,
+    modified      TEXT,
+    body          BYTEA NOT NULL,
+    size          INT NOT NULL,
+    fetched       BIGINT NOT NULL
+);
+CREATE INDEX fetch_cache_fetched ON fetch_cache (fetched);
 "#];
+
+/// One kept answer in fetch_cache; `body` is gzipped.
+#[derive(Debug, Clone)]
+pub struct CachedFetch {
+    pub final_url: String,
+    pub content_type: String,
+    pub etag: Option<String>,
+    pub modified: Option<String>,
+    pub body: Vec<u8>,
+    pub fetched: i64,
+}
 
 #[derive(Clone)]
 pub struct Db {
@@ -529,6 +555,48 @@ impl Db {
         .await
         .map_err(e)?;
         Ok(())
+    }
+
+    // ── fetch cache ──────────────────────────────────────────────────────────────
+
+    pub async fn fetch_cache_get(&self, url: &str) -> Result<Option<CachedFetch>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_opt("SELECT final_url, content_type, etag, modified, body, fetched FROM fetch_cache WHERE url = $1", &[&url])
+            .await
+            .map_err(e)?;
+        Ok(r.map(|r| CachedFetch { final_url: r.get(0), content_type: r.get(1), etag: r.get(2), modified: r.get(3), body: r.get(4), fetched: r.get(5) }))
+    }
+
+    /// `size` is the unzipped size, for the admin page.
+    pub async fn fetch_cache_put(&self, url: &str, f: &CachedFetch, size: i32) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute(
+            "INSERT INTO fetch_cache (url, final_url, content_type, etag, modified, body, size, fetched)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             ON CONFLICT (url) DO UPDATE SET final_url = EXCLUDED.final_url, content_type = EXCLUDED.content_type,
+               etag = EXCLUDED.etag, modified = EXCLUDED.modified, body = EXCLUDED.body, size = EXCLUDED.size, fetched = EXCLUDED.fetched",
+            &[&url, &f.final_url, &f.content_type, &f.etag, &f.modified, &f.body, &size, &f.fetched],
+        )
+        .await
+        .map_err(e)?;
+        Ok(())
+    }
+
+    /// Delete what was fetched before `before`; returns how many.
+    pub async fn fetch_cache_prune(&self, before: i64) -> Result<u64> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute("DELETE FROM fetch_cache WHERE fetched < $1", &[&before]).await.map_err(e)
+    }
+
+    /// (answers kept, their size unzipped, their size stored, oldest fetch).
+    pub async fn fetch_cache_stats(&self) -> Result<(i64, i64, i64, Option<i64>)> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_one("SELECT COUNT(*), COALESCE(SUM(size), 0)::BIGINT, COALESCE(SUM(octet_length(body)), 0)::BIGINT, MIN(fetched) FROM fetch_cache", &[])
+            .await
+            .map_err(e)?;
+        Ok((r.get(0), r.get(1), r.get(2), r.get(3)))
     }
 
     // ── translations ───────────────────────────────────────────────────────────
@@ -1100,19 +1168,19 @@ impl Db {
 }
 
 #[cfg(test)]
-mod pg_tests {
+pub(crate) mod pg_tests {
     //! Run against a throwaway database: NEWS_TEST_DATABASE_URL=postgres://… cargo test
     use super::*;
 
     // The tests share one database: run them one at a time.
-    static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    pub(crate) static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-    async fn db() -> Option<Db> {
+    pub(crate) async fn db() -> Option<Db> {
         let url = std::env::var("NEWS_TEST_DATABASE_URL").ok()?;
         let db = Db::connect(&url, 4).await.expect("connect");
         let c = db.pool.get().await.unwrap();
         c.batch_execute(
-            "DROP TABLE IF EXISTS admin_codes, admins, news_items, outlet_feeds, claim_votes, votes, comments, usage, members, kv, translations, editions, jobs, stories, schema_version CASCADE",
+            "DROP TABLE IF EXISTS fetch_cache, admin_codes, admins, news_items, outlet_feeds, claim_votes, votes, comments, usage, members, kv, translations, editions, jobs, stories, schema_version CASCADE",
         )
         .await
         .unwrap();
@@ -1260,6 +1328,23 @@ mod pg_tests {
         assert_eq!(db.prune_items(now - 7 * 86_400).await.unwrap(), 1);
         let st = db.index_stats(now).await.unwrap();
         assert_eq!(st["items"], 4);
+    }
+
+    #[tokio::test]
+    async fn fetch_cache_keeps_and_prunes() {
+        let _serial = SERIAL.lock().await;
+        let Some(db) = db().await else { return };
+        let row = |at: i64| CachedFetch { final_url: "https://a.example/f".into(), content_type: "application/rss+xml".into(), etag: Some("\"x\"".into()), modified: None, body: vec![1, 2, 3], fetched: at };
+        db.fetch_cache_put("https://a.example/f", &row(100), 3).await.unwrap();
+        db.fetch_cache_put("https://b.example/g", &row(5_000), 3).await.unwrap();
+        let got = db.fetch_cache_get("https://a.example/f").await.unwrap().unwrap();
+        assert_eq!((got.fetched, got.etag.as_deref(), got.body), (100, Some("\"x\""), vec![1, 2, 3]));
+        db.fetch_cache_put("https://a.example/f", &row(200), 3).await.unwrap();
+        assert_eq!(db.fetch_cache_get("https://a.example/f").await.unwrap().unwrap().fetched, 200);
+        assert_eq!(db.fetch_cache_stats().await.unwrap().0, 2);
+        assert_eq!(db.fetch_cache_prune(1_000).await.unwrap(), 1);
+        assert!(db.fetch_cache_get("https://a.example/f").await.unwrap().is_none());
+        assert_eq!(db.fetch_cache_stats().await.unwrap(), (1, 3, 3, Some(5_000)));
     }
 
     #[tokio::test]

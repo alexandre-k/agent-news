@@ -33,6 +33,38 @@ fn topic_query(t: &str) -> &'static str {
     }
 }
 
+/// The words of a topic's OR group: `"central bank"` stays one phrase.
+fn topic_terms(t: &str) -> Vec<&'static str> {
+    topic_query(t).trim_matches(|c| c == '(' || c == ')').split(" OR ").map(str::trim).filter(|w| !w.is_empty()).collect()
+}
+
+/// One OR group with the words of several topics.
+fn combined_query(topics: &[&str]) -> String {
+    if topics.len() == 1 {
+        return topic_query(topics[0]).to_string();
+    }
+    let words: Vec<&str> = topics.iter().flat_map(|t| topic_terms(t)).collect();
+    format!("({})", words.join(" OR "))
+}
+
+/// The first topic of `group` whose words the title holds, else none.
+fn topic_of(title: &str, group: &[&str]) -> &'static str {
+    let t = title.to_lowercase();
+    for topic in group {
+        for w in topic_terms(topic) {
+            let w = w.trim_matches('"').to_lowercase();
+            if t.split(|c: char| !c.is_alphanumeric()).any(|x| x == w) || (w.contains(' ') && t.contains(&w)) {
+                return topic_query_name(topic);
+            }
+        }
+    }
+    if group.len() == 1 { topic_query_name(group[0]) } else { "" }
+}
+
+fn topic_query_name(t: &str) -> &'static str {
+    TOPICS.iter().find(|x| **x == t).copied().unwrap_or("")
+}
+
 const EDITOR_SYS: &str = "You are the editor of a balanced international front page. From the candidate items, pick the most \
 newsworthy distinct stories of the day: spread across topics and world regions, no duplicates, no gossip, sport results or adverts, \
 favouring stories where countries or camps disagree. Return JSON only: {\"picks\": [{\"title\": \"neutral English headline\", \
@@ -121,7 +153,7 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
     let only = app.cfg.feed_mode == "only" && !app.cfg.feeds.is_empty();
     run.set(app, "trends", json!({})).await;
     let trends = if app.cfg.trends_enabled {
-        match crate::trends::refresh(app).await {
+        match crate::polite::why("edition", crate::trends::refresh(app)).await {
             Ok(v) => v,
             Err(e) => {
                 run.problem(format!("trends: {e}"));
@@ -138,15 +170,20 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
             cands.push(json!({"title": t["name"], "about": t["summary"], "query": t["query"], "topic": t["topic"], "trend": t["slug"],
                               "url": t["signals"][0]["url"]}));
         }
-        for topic in TOPICS {
-            let (hits, errors) = app
-                .search
-                .news(&Query { q: topic_query(topic).into(), country: None, span: "1d".into(), ..Default::default() }, 6)
-                .await;
+        // Topics are searched a few at a time (the admin page's "topics per
+        // search"), their words joined with OR, so Google News is asked twice
+        // instead of ten times. Each result goes to the topic whose words its
+        // title holds.
+        let per = app.search.polite.settings().topics_per_search.max(1) as usize;
+        for group in TOPICS.chunks(per) {
+            let q = combined_query(group);
+            let label = format!("edition: topics {}", group.join(", "));
+            let (hits, errors) = crate::polite::why(label, app.search.news(&Query { q, country: None, span: "1d".into(), ..Default::default() }, 6 * group.len())).await;
             if hits.is_empty() {
-                run.problem(format!("no coverage for {topic}: {}", if errors.is_empty() { "nothing found".into() } else { errors.join("; ") }));
+                run.problem(format!("no coverage for {}: {}", group.join(", "), if errors.is_empty() { "nothing found".into() } else { errors.join("; ") }));
             }
             for h in hits {
+                let topic = topic_of(&h.title, group);
                 cands.push(json!({"title": h.title, "about": format!("{} ({})", h.domain(), h.country), "query": "", "topic": topic, "trend": "", "url": h.url}));
             }
         }
@@ -156,7 +193,7 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
         let langs: Vec<String> = app.search.langs();
         let tops = langs.iter().map(|l| async move {
             let ed = crate::index::edition_for_lang(l).unwrap_or_else(|| "US:en".into());
-            (l, app.search.googlenews_top(&ed, 4).await)
+            (l, crate::polite::why(format!("edition: top stories in {l}"), app.search.googlenews_top(&ed, 4)).await)
         });
         for (l, r) in futures_util::future::join_all(tops).await {
             match r {
@@ -168,7 +205,7 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
                 Err(e) => run.problem(format!("Google News {l}: {e}")),
             }
         }
-        match app.search.newsmcp_top(10).await {
+        match crate::polite::why("edition: widely covered events", app.search.newsmcp_top(10)).await {
             Ok(hits) => {
                 for h in hits {
                     cands.push(json!({"title": h.title, "about": format!("{} ({}), widely covered: {}", h.domain(), h.country, crate::util::clip(&h.snippet, 160)), "query": "", "topic": "", "trend": "", "url": h.url}));
@@ -285,7 +322,7 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
             let app = app.clone();
             tokio::spawn(async move { Run::save(&app, &v).await });
         };
-        match pipeline::build(app, &seed, &Payer::House, &progress).await {
+        match crate::polite::why(format!("edition: story {} of {} \"{}\"", i + 1, picks.len(), util::clip(&title, 60)), pipeline::build(app, &seed, &Payer::House, &progress)).await {
             Ok(story) => {
                 let id = format!("{}-{}", util::day(now), util::slug(story["title"].as_str().unwrap_or(&title)));
                 let topic = story["topic"].as_str().unwrap_or("world").to_string();
@@ -378,7 +415,7 @@ async fn feed_candidates(app: &App) -> Vec<Value> {
     let since = crate::now() - 30 * 86_400;
     let mut out = vec![];
     for f in app.cfg.feeds.iter().take(12) {
-        let v = match crate::feeds::fetch(app, f).await {
+        let v = match crate::polite::why(format!("edition: feed {f}"), crate::feeds::fetch(app, f)).await {
             Ok(v) => v,
             Err(e) => {
                 eprintln!("feed {f}: {e}");
@@ -486,6 +523,7 @@ pub async fn retention_loop(app: App) {
             Ok(_) => {}
             Err(e) => eprintln!("retention: {e}"),
         }
+        app.search.polite.prune().await;
         tokio::time::sleep(Duration::from_secs(3_600)).await;
     }
 }
@@ -494,6 +532,18 @@ pub async fn retention_loop(app: App) {
 mod tests {
     use super::{describe, fallback_picks};
     use serde_json::json;
+
+    #[test]
+    fn topics_combined_with_or() {
+        use super::{combined_query, topic_of};
+        assert_eq!(combined_query(&["economy"]), "(inflation OR tariffs OR economy OR \"central bank\")");
+        let q = combined_query(&["world", "economy"]);
+        assert!(q.starts_with("(summit OR ceasefire") && q.contains("OR \"central bank\")"));
+        assert_eq!(topic_of("The Central Bank holds rates", &["world", "economy"]), "economy");
+        assert_eq!(topic_of("Ceasefire talks resume", &["world", "economy"]), "world");
+        assert_eq!(topic_of("Something else", &["world", "economy"]), "");
+        assert_eq!(topic_of("Something else", &["crypto"]), "crypto");
+    }
 
     #[test]
     fn picks_without_the_editor() {

@@ -379,7 +379,7 @@ async fn fetch_all(search: &search::Search, jobs: Vec<(usize, String, bool)>, ch
                 if skip {
                     return (i, None);
                 }
-                (i, search.page(&url, chars).await.ok())
+                (i, crate::polite::why("read a source", search.page(&url, chars)).await.ok())
             }
         })
         .buffer_unordered(4)

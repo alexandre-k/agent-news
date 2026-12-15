@@ -125,9 +125,29 @@ If the editor model's answer can't be read, the stories are picked from the feed
 
 The footer and `/admin` show the release and the commit the server was built from (`altera-news --version` prints the same, and `/api/version` returns it). The page's script, style and texts are loaded from addresses that change with every build, so a browser never runs an older version after a deploy; a page left open across a deploy offers a reload.
 
-## Google News and free models
+## Polite reading and the fetch cache
 
-Google News answers 429 to a burst of requests from one address, so its requests go one at a time, 2 seconds apart, and each answer is kept 10 minutes. After a 429 it rests 2 minutes, then 4, 8 and 16, up to 30, and is used again as soon as it answers. Keeping the `local` source on beside it means a pause still leaves coverage.
+Every request to Google News, Google Trends, a newspaper or a trend source (Hacker News, Reddit, Wikipedia, Mastodon, Bluesky) goes through one layer, `src/polite.rs`, with settings per lane on `/admin`:
+
+- **Pace:** a random pause between two requests to the same site (Google's lanes: 3 to 8 seconds, one at a time; newspapers: 2 to 5 seconds per site, 8 sites at once).
+- **Too many requests:** a 429 or 503 pauses that site for as long as its `Retry-After` asks, or else 30 seconds, then 60, 120 and so on with jitter, up to 10 minutes. When a stored copy exists it answers instead of waiting.
+- **Changed since?** Feeds are asked with `If-None-Match` and `If-Modified-Since`, so an unchanged feed costs a short 304.
+- **robots.txt:** followed for newspapers and trend sources, including `Crawl-delay`. It is off by default for Google News and Google Trends, whose RSS feeds are published for readers; an admin can switch it on.
+- **Honest name:** requests say `AlteraNews/<version>` with a link to this repository. Nothing poses as a browser to get past a site's limits.
+- **The edition's topics** are searched five at a time, their words joined with OR, so Google News is asked twice instead of ten times.
+
+Everything read is kept in Postgres (`fetch_cache`, gzipped) and read from there instead of being fetched again: an article page for 30 days, a feed until its lane's "reuse for" time passes (then a 304 usually confirms it). Copies older than 30 days are deleted every hour. Both numbers are on `/admin`.
+
+Each request logs one line saying what it is for and how often that lane is being asked:
+
+```
+fetch google-news: GET news.google.com/rss/search?q=… for edition: topics world, politics, economy, security, tech → 200, 34 KB (0.8 s; next request to news.google.com in 5.3 s; 3 in the last 10 min)
+fetch sites: read the copy fetched 2 h ago for edition: story 3 of 8 "Central bank holds rates" · read a source: www.lemonde.fr/…
+```
+
+The admin page can switch this to a summary every 10 minutes, or to failures only.
+
+## Free models
 
 Free reasoning models sometimes think aloud in their answer and run out of room before the JSON. Requests ask for the JSON alone, and after such a cut they say so and allow much more room. A model that answers without reasoning in `MODEL_FAST` avoids the wait.
 
