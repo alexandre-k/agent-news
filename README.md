@@ -111,6 +111,16 @@ It prints the hits per language, how many outlets they came from, the time taken
 
 `data/relations.tsv` scores each pair of countries from 0 to 3 for geopolitics, economy, society and culture, with the date it was last reviewed and why. The story's topic decides which dimension counts most, so a French politics story is checked against Russian media and a Chinese economy story against American media. Relations change, so edit the file (or the copy in `RELATIONS_FILE`) and update the date; a running server picks it up within a minute. `altera-news relations` lists pairs not reviewed for a year.
 
+## The front page
+
+Every `EDITION_INTERVAL_MIN` minutes the server builds a front page of `EDITION_SIZE` stories. Each story is published the moment it's built, so readers see the page fill in one story at a time, and the front page and the admin page show which story is being built and how far it got (`/api/edition/status`). To build one now:
+
+```sh
+altera-news edition         # prints each step; if a build is already running, follows it
+```
+
+If the editor model's answer can't be read, the stories are picked from the feeds and the candidates' topics instead, and the problem is listed on the admin page. A source that keeps failing there (for example `NewsMCP: HTTP 410`) can be switched off for everyone on `/admin`.
+
 ## Administrators
 
 An administrator chooses, for every reader, which news sources are asked, in which order, how their results combine, and the search languages. Changes are saved in the database and every server follows them within a minute, with no redeploy. The page is at `/admin`.

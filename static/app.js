@@ -336,23 +336,84 @@ async function front() {
   let ed;
   try { ed = await api("GET", "/api/edition?lang=" + S.lang); }
   catch (e) { return setMain(el("p", { class: "empty", text: why(e) })); }
+  // While a front page is being built, each story appears as soon as it is ready.
+  const content = el("div");
+  const box = editionProgress(false, async () => {
+    try { await frontStories(content, await api("GET", "/api/edition?lang=" + S.lang)); } catch (_) {}
+  });
+  setMain(box, content);
+  await frontStories(content, ed);
+}
+
+async function frontStories(content, ed) {
   const list = ed.stories || [];
   $("ed").textContent = ed.created ? t("edition.of", { when: date(ed.created, true) }) : t("edition.none");
-  if (!list.length) return setMain(el("p", { class: "empty", text: t("edition.empty") }), await discussedBlock());
+  if (!list.length) return content.replaceChildren(el("p", { class: "empty", text: t("edition.empty") }), await discussedBlock() || "");
   const lead = list[0];
   const leadBox = el("section", { class: "lead" }, kicker(lead),
     el("h2", {}, nav("/story/" + encodeURIComponent(lead.id), lead.title)),
     lead.dek ? el("p", { class: "dek", text: lead.dek }) : null);
-  setMain(leadBox,
+  const disc = await discussedBlock();
+  content.replaceChildren(...[leadBox,
     list.length > 1 ? el("div", { class: "secthd" }, el("h2", { text: t("edition.more") })) : null,
     list.length > 1 ? grid(list.slice(1)) : null,
-    await discussedBlock());
+    disc].filter(Boolean));
   // The lead story shows its debate on the front page.
   try {
     const full = await api("GET", "/api/stories/" + encodeURIComponent(lead.id) + "?lang=" + S.lang);
     if (full.story.question) leadBox.append(scale(full.story, 2));
     leadBox.append(el("p", {}, nav("/story/" + encodeURIComponent(lead.id), t("story.read"))));
   } catch (_) {}
+}
+
+// The front page's build: which step, which story, how many are ready. Polls
+// while a build runs and calls onReady when another story is ready or it ends.
+// `always` (the admin page) also shows it when nothing is running.
+function editionProgress(always, onReady) {
+  const box = el("div", { class: "edprog", "aria-live": "polite" });
+  let seen = null;
+  let running = false;
+  const draw = (st) => {
+    const ready = (st.built || 0) + (st.reused || 0);
+    const d = st.detail || {};
+    const kids = [];
+    if (st.running) {
+      kids.push(el("p", { class: "edhd" }, el("strong", { text: t("ed.building") }), " · ",
+        st.step === "building" ? t("ed.story", { n: d.n, of: d.of, title: d.title || "" }) : t("ed.step." + st.step)));
+      if (st.step === "building") {
+        kids.push(el("progress", { max: String(d.of || 1), value: String(Math.max(0, (d.n || 1) - 1)) }));
+        kids.push(el("p", { class: "note" }, st.phase ? t("step." + st.phase) : t("step.start"), " · ",
+          t("ed.ready", { n: ready }), " · ", t("ed.updated", { when: date(st.at, true) })));
+      } else {
+        kids.push(el("p", { class: "note", text: t("ed.updated", { when: date(st.at, true) }) }));
+      }
+    } else if (st.stalled) {
+      kids.push(el("p", { class: "note", text: t("ed.stalled", { when: date(st.next || st.at, true) }) }));
+    } else if (st.step === "failed") {
+      kids.push(el("p", { class: "warn", text: t("ed.failed", { when: date(st.next, true) }) }));
+      if (st.detail && st.detail.error) kids.push(el("p", { class: "note", text: st.detail.error }));
+    } else if (always) {
+      kids.push(el("p", { class: "note", text: st.enabled ? (st.next ? t("ed.next", { when: date(st.next, true) }) : "") : t("ed.off") }));
+      if (st.step === "done" && d.stories) kids.push(el("p", { class: "note", text: t("ed.lastDone", { n: d.stories, when: date(st.at, true) }) }));
+    }
+    if (always && (st.failedCount || (st.problems || []).length)) {
+      const items = (st.failed || []).map((f) => el("li", {}, el("strong", { text: f.title }), ": ", f.error))
+        .concat((st.problems || []).map((p) => el("li", { text: p })));
+      kids.push(el("details", {}, el("summary", { text: t("ed.problems", { n: items.length }) }), el("ul", { class: "points small" }, items)));
+    }
+    box.replaceChildren(...kids);
+    box.hidden = !kids.length;
+    if (seen !== null && (ready !== seen.ready || (seen.running && !st.running))) onReady && onReady();
+    seen = { ready, running: st.running };
+    running = st.running;
+  };
+  const poll = async () => { try { draw(await api("GET", "/api/edition/status")); } catch (_) {} };
+  box.hidden = true;
+  poll();
+  // Every 6 seconds while a build runs; a minute otherwise, to notice one start.
+  let n = 0;
+  every(6000, () => { n += 1; if (running || n % 10 === 0) poll(); });
+  return box;
 }
 
 async function discussedBlock() {
@@ -1210,7 +1271,9 @@ async function adminPage() {
     el("h3", { class: "sub", text: t("adm.langs") }), el("p", { class: "note", text: t("adm.langsIntro") }), langs,
     el("div", { class: "row" }, save, reset), saved, status);
 
-  setMain(el("div", { class: "secthd" }, el("h2", { text: t("adm.title") })), sources, compareBox(), adminsBox(d));
+  const edition = section(t("ed.title"), editionProgress(true, null),
+    el("p", { class: "note" }, t("ed.cmd"), " ", el("code", { text: "kubectl exec -n news deploy/news -- /usr/local/bin/altera-news edition" })));
+  setMain(el("div", { class: "secthd" }, el("h2", { text: t("adm.title") })), edition, sources, compareBox(), adminsBox(d));
 }
 
 function compareBox() {

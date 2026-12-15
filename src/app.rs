@@ -372,6 +372,7 @@ pub fn router(app: App) -> Router {
         .route("/readyz", get(readyz))
         .route("/api/config", get(config))
         .route("/api/edition", get(edition))
+        .route("/api/edition/status", get(edition_status))
         .route("/api/stories", get(stories))
         .route("/api/stories/{id}", get(story))
         .route("/api/stories/{id}/translate", post(translate_story))
@@ -471,6 +472,46 @@ pub(crate) async fn edition(State(app): St, Query(q): Query<LangQ>) -> R<Json<Va
     };
     let rows = app.db.stories_by_ids(&ids).await.map_err(dbe)?;
     Ok(Json(json!({"label": label, "created": created, "stories": summaries(&app, &rows, &lang).await?})))
+}
+
+/// How the front page's build is going, for the site to show while it runs.
+/// Admins also see which sources failed and which stories couldn't be built.
+async fn edition_status(State(app): St, h: HeaderMap) -> R<Json<Value>> {
+    let now = crate::now();
+    let v = app.db.kv_get("edition_status").await.map_err(dbe)?.map(|(v, _)| v).unwrap_or(json!({}));
+    let step = v["step"].as_str().unwrap_or("");
+    let at = v["at"].as_i64().unwrap_or(0);
+    // A build updates its status at least every few minutes; one that stopped
+    // without saying so (the pod restarted) reads as stopped.
+    let running = !step.is_empty() && step != "done" && step != "failed";
+    let stalled = running && now - at > 20 * 60;
+    let last = app.db.latest_edition().await.map_err(dbe)?.map(|(t, _, _)| t);
+    let every = app.cfg.edition_interval_min.max(30) as i64 * 60;
+    let next = if !app.cfg.edition_enabled || (running && !stalled) {
+        None
+    } else if step == "failed" {
+        v["retry"].as_i64().or(Some(at + 1_800))
+    } else {
+        Some(last.map(|t| t + every).unwrap_or(now).max(now))
+    };
+    let admin = match session_of(&app, &h).await {
+        Some(s) => app.db.is_admin(&s.sub).await.unwrap_or(false),
+        None => false,
+    };
+    let mut out = json!({
+        "step": step, "phase": v["phase"], "detail": v["detail"], "started": v["started"], "at": at,
+        "running": running && !stalled, "stalled": stalled,
+        "built": v["built"], "reused": v["reused"], "failedCount": v["failed"].as_array().map(Vec::len).unwrap_or(0),
+        "last": last, "next": next, "enabled": app.cfg.edition_enabled,
+    });
+    if !admin && step == "failed" {
+        out["detail"] = json!({});
+    }
+    if admin {
+        out["failed"] = v["failed"].clone();
+        out["problems"] = v["problems"].clone();
+    }
+    Ok(Json(out))
 }
 
 #[derive(Deserialize)]

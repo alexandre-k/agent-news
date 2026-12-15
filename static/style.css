@@ -270,3 +270,6 @@ mark{background:light-dark(#fff1a8,#5a4b00);color:inherit;border-radius:2px}
 .tbl button { padding: .1rem .45rem; }
 .opts { display: grid; gap: .4rem; margin: .3rem 0 .8rem; }
 .points.small { font-size: .85rem; margin: .2rem 0 0; }
+.edprog { border: 1px solid var(--line); border-radius: 12px; padding: .7rem 1rem; margin: .8rem 0; background: var(--panel); }
+.edprog p { margin: .2rem 0; }
+.edprog progress { width: 100%; height: .5rem; }

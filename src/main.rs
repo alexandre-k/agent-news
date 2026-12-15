@@ -66,7 +66,10 @@ async fn run(args: Vec<String>) -> Result<(), String> {
     match cmd {
         "migrate" => Ok(()),
         "edition" => {
-            let v = edition::run_once(&app).await?;
+            let v = match edition::run_once(&app).await {
+                Err(e) if e == "another edition is running" => edition::follow(&app).await?,
+                r => r?,
+            };
             println!("{v}");
             Ok(())
         }

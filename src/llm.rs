@@ -82,12 +82,27 @@ impl Llm {
         };
         let _permit = self.gate.acquire().await.map_err(|e| LlmErr::Failed(e.to_string()))?;
         let mut json_mode = self.json_mode;
+        let mut max_tokens = max_tokens;
         let mut last = String::new();
         for _ in 0..3 {
             match self.chat(&key, model, system, user, max_tokens, json_mode).await {
-                Ok(text) => match extract_json(&text) {
+                Ok((text, finish)) => match extract_json(&text).or_else(|| repair_json(&text)) {
                     Some(v) => return Ok(v),
-                    None => last = "model returned no JSON".into(),
+                    None => {
+                        // Say what came back, so the log shows why: an empty answer
+                        // (often a busy free model), or one cut off at the limit.
+                        let shown: String = text.trim().chars().take(160).collect();
+                        last = format!(
+                            "model returned no JSON ({} characters, finish {}{})",
+                            text.trim().chars().count(),
+                            if finish.is_empty() { "unknown" } else { &finish },
+                            if shown.is_empty() { String::new() } else { format!(": {shown}") }
+                        );
+                        eprintln!("llm {model}: {last}");
+                        if finish == "length" {
+                            max_tokens = (max_tokens * 2).min(8_000);
+                        }
+                    }
                 },
                 Err(LlmErr::Failed(e)) if json_mode && e.contains("400") => {
                     json_mode = false;
@@ -131,7 +146,7 @@ impl Llm {
         user: &str,
         max_tokens: u32,
         json_mode: bool,
-    ) -> Result<String, LlmErr> {
+    ) -> Result<(String, String), LlmErr> {
         let mut body = json!({
             "model": model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
@@ -164,12 +179,15 @@ impl Llm {
             }
         }
         let msg = &v["choices"][0]["message"];
-        Ok(msg["content"]
+        let finish = v["choices"][0]["finish_reason"].as_str().unwrap_or("").to_string();
+        let text = msg["content"]
             .as_str()
             .filter(|s| !s.trim().is_empty())
-            .or(msg["reasoning_content"].as_str())
+            .or(msg["reasoning_content"].as_str().filter(|s| !s.trim().is_empty()))
+            .or(msg["reasoning"].as_str())
             .unwrap_or("")
-            .to_string())
+            .to_string();
+        Ok((text, finish))
     }
 }
 
@@ -193,9 +211,68 @@ pub fn extract_json(text: &str) -> Option<Value> {
     None
 }
 
+/// A JSON object cut off by the token limit: drop the unfinished last part and
+/// close what is open, so the complete items before it are kept.
+pub fn repair_json(text: &str) -> Option<Value> {
+    let t = match text.rfind("</think>") {
+        Some(i) => &text[i + 8..],
+        None => text,
+    };
+    let start = t.find('{')?;
+    let t = &t[start..];
+    // Positions after each complete value inside a container (after a , or a
+    // closing bracket), with the stack of open brackets at that point.
+    let mut stack: Vec<char> = vec![];
+    let mut cuts: Vec<(usize, Vec<char>)> = vec![];
+    let (mut in_str, mut esc) = (false, false);
+    for (i, c) in t.char_indices() {
+        if in_str {
+            match (esc, c) {
+                (true, _) => esc = false,
+                (false, '\\') => esc = true,
+                (false, '"') => in_str = false,
+                _ => {}
+            }
+            continue;
+        }
+        match c {
+            '"' => in_str = true,
+            '{' | '[' => stack.push(c),
+            '}' | ']' => {
+                stack.pop();
+                if stack.is_empty() {
+                    return serde_json::from_str(&t[..=i]).ok();
+                }
+                cuts.push((i + 1, stack.clone()));
+            }
+            ',' => cuts.push((i, stack.clone())),
+            _ => {}
+        }
+    }
+    for (at, open) in cuts.into_iter().rev() {
+        let mut s = t[..at].trim_end().trim_end_matches(',').to_string();
+        for o in open.iter().rev() {
+            s.push(if *o == '{' { '}' } else { ']' });
+        }
+        if let Ok(v) = serde_json::from_str::<Value>(&s) {
+            return Some(v);
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
-    use super::extract_json;
+    use super::{extract_json, repair_json};
+
+    #[test]
+    fn json_repair() {
+        let cut = "```json\n{\"picks\": [{\"title\": \"A\", \"item\": 1}, {\"title\": \"B\", \"item\": 2}, {\"title\": \"C is cut";
+        let v = repair_json(cut).unwrap();
+        assert_eq!(v["picks"].as_array().unwrap().len(), 2);
+        assert_eq!(v["picks"][1]["title"], "B");
+        assert!(repair_json("nothing").is_none());
+    }
 
     #[test]
     fn json_extraction() {
