@@ -213,23 +213,45 @@ impl Search {
             }
         }
         let span = if q.span.is_empty() { "1w" } else { q.span.as_str() };
-        let r = self
-            .http
-            .get("https://api.gdeltproject.org/api/v2/doc/doc")
-            .query(&[
-                ("query", query.as_str()),
-                ("mode", "artlist"),
-                ("format", "json"),
-                ("sort", "hybridrel"),
-                ("maxrecords", &n.clamp(1, 75).to_string()),
-                ("timespan", span),
-            ])
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-        let status = r.status();
-        let text = r.text().await.map_err(|e| e.to_string())?;
-        parse_gdelt(&text, n).map_err(|e| format!("HTTP {}: {e}", status.as_u16()))
+        let max = n.clamp(1, 75).to_string();
+        let params = [
+            ("query", query.as_str()),
+            ("mode", "artlist"),
+            ("format", "json"),
+            ("sort", "hybridrel"),
+            ("maxrecords", max.as_str()),
+            ("timespan", span),
+        ];
+        // GDELT closes idle connections and answers 429 when the address it sees
+        // (shared by the whole homelab) asked within the last 5 seconds. Both are
+        // worth one more try after a pause; anything else is reported as is.
+        let mut last = String::new();
+        for attempt in 0..2 {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                let mut next = self.gdelt_next.lock().await;
+                let now = Instant::now();
+                if *next > now {
+                    tokio::time::sleep(*next - now).await;
+                }
+                *next = Instant::now() + Duration::from_millis(5_500);
+            }
+            let r = match self.http.get("https://api.gdeltproject.org/api/v2/doc/doc").query(&params).send().await {
+                Ok(r) => r,
+                Err(e) => {
+                    last = error_chain(&e);
+                    continue;
+                }
+            };
+            let status = r.status();
+            if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+                last = "HTTP 429: GDELT asks for one request every 5 seconds".into();
+                continue;
+            }
+            let text = r.text().await.map_err(|e| error_chain(&e))?;
+            return parse_gdelt(&text, n).map_err(|e| format!("HTTP {}: {e}", status.as_u16()));
+        }
+        Err(last)
     }
 
     async fn searxng(&self, q: &str, n: usize, category: &str) -> Result<Vec<Hit>, String> {
@@ -295,7 +317,7 @@ impl Search {
     /// GET a public URL with a size cap; returns (final URL, body).
     pub async fn get_capped(&self, url: &str, cap: usize) -> Result<(String, String), String> {
         let u = public_url(url)?;
-        let r = self.http.get(u).send().await.map_err(|e| e.to_string())?;
+        let r = self.http.get(u).send().await.map_err(|e| error_chain(&e))?;
         if !r.status().is_success() {
             return Err(r.status().to_string());
         }
@@ -314,7 +336,7 @@ impl Search {
     /// Fetch raw bytes (an image), with its content type; refuses anything larger than `cap`.
     pub async fn get_bytes(&self, url: &str, cap: usize) -> Result<(String, Vec<u8>), String> {
         let u = public_url(url)?;
-        let r = self.http.get(u).send().await.map_err(|e| e.to_string())?;
+        let r = self.http.get(u).send().await.map_err(|e| error_chain(&e))?;
         if !r.status().is_success() {
             return Err(r.status().to_string());
         }
@@ -333,7 +355,7 @@ impl Search {
     /// Fetch an article page: metadata and the first `max_chars` of its text.
     pub async fn page(&self, url: &str, max_chars: usize) -> Result<Page, String> {
         let u = public_url(url)?;
-        let r = self.http.get(u).send().await.map_err(|e| e.to_string())?;
+        let r = self.http.get(u).send().await.map_err(|e| error_chain(&e))?;
         if !r.status().is_success() {
             return Err(r.status().to_string());
         }
@@ -493,6 +515,22 @@ pub fn gdelt_country(c: &str) -> String {
         other => other,
     };
     mapped.chars().filter(|c| c.is_ascii_alphabetic()).collect()
+}
+
+/// An error with its causes: reqwest's own text ("error sending request for url")
+/// hides whether the connection timed out, was refused or was reset.
+pub fn error_chain(e: &dyn std::error::Error) -> String {
+    let mut out = e.to_string();
+    let mut src = e.source();
+    while let Some(c) = src {
+        let t = c.to_string();
+        if !out.contains(&t) {
+            out.push_str(": ");
+            out.push_str(&t);
+        }
+        src = c.source();
+    }
+    out
 }
 
 fn clip(s: &str, n: usize) -> String {
@@ -691,6 +729,24 @@ pub fn html_to_text(html: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn error_chain_names_the_cause() {
+        let inner = std::io::Error::new(std::io::ErrorKind::ConnectionReset, "connection reset by peer");
+        #[derive(Debug)]
+        struct Outer(std::io::Error);
+        impl std::fmt::Display for Outer {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("error sending request")
+            }
+        }
+        impl std::error::Error for Outer {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                Some(&self.0)
+            }
+        }
+        assert_eq!(error_chain(&Outer(inner)), "error sending request: connection reset by peer");
+    }
     use super::*;
 
     #[test]
