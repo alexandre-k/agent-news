@@ -1353,7 +1353,7 @@ async function adminPage() {
     el("p", { class: "note" }, t("ed.cmd"), " ", el("code", { text: "kubectl exec -n news deploy/news -- /usr/local/bin/altera-news edition" })));
   setMain(el("div", { class: "secthd" }, el("h2", { text: t("adm.title") })),
     el("p", { class: "note" }, t("adm.running"), " ", ...versionLine()),
-    edition, sources, d.newsdata ? newsdataBox(d.newsdata) : null, d.fetch ? fetchBox(d.fetch) : null, compareBox(), adminsBox(d));
+    edition, sources, d.newsdata && d.newsdata.settings ? newsdataBox(d.newsdata) : null, d.fetch ? fetchBox(d.fetch) : null, compareBox(), adminsBox(d));
 }
 
 // newsdata.io: which articles to read into the site's index. It reads once for
@@ -1366,7 +1366,7 @@ function newsdataBox(n) {
   const countries = text(cur.countries.join(", "), t("nd.countries"), "cn, ru, ir, us, cl");
   const languages = text(cur.languages.join(", "), t("nd.languages"), "zh, es, ru, en, ar");
   const cats = new Set(cur.categories);
-  const catBoxes = el("div", { class: "opts" }, n.categories.map((c) => el("label", { class: "opt" },
+  const catBoxes = el("div", { class: "opts wrap-opts" }, n.categories.map((c) => el("label", { class: "opt" },
     el("input", { type: "checkbox", checked: cats.has(c) ? true : null,
       onchange: (ev) => { if (ev.target.checked) cats.add(c); else cats.delete(c); } }), " ", c)));
   const words = text(cur.titleWords, t("nd.words"), t("nd.wordsEg"), 512);

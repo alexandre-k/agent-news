@@ -401,6 +401,7 @@ mark{background:light-dark(#fff1a8,#5a4b00);color:inherit;border-radius:2px}
 .tbl .bad{color:var(--bad)}
 .tbl button{padding:.1rem .6rem;min-height:30px}
 .opts{display:grid;gap:.4rem;margin:.3rem 0 .8rem}
+.opts.wrap-opts{display:flex;flex-wrap:wrap;gap:.4rem 1.2rem}
 .points.small{font-size:.85rem;margin:.2rem 0 0}
 .edprog{border:1px solid var(--line);border-radius:12px;padding:.8rem 1rem;margin:0 0 24px;background:var(--s1)}
 .edprog p{margin:.2rem 0}

@@ -1211,7 +1211,7 @@ async fn admin_get(State(app): St, h: HeaderMap) -> R<Json<Value>> {
         "relations": crate::rivals::summary(),
         "languages": LANGS.iter().map(|(c, n)| json!({"code": c, "name": n})).collect::<Vec<_>>(),
         "admins": admins,
-        "newsdata": newsdata_state(&app).await,
+        "newsdata": newsdata_state(&app).await.ok(),
         "fetch": {
             "settings": app.search.polite.settings(),
             "defaults": crate::polite::FetchSettings::default(),
