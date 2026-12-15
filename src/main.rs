@@ -9,8 +9,12 @@
 //!   altera-news relations  where the country rivalries come from, pairs to review
 //!   altera-news compare "keywords" [--country NAME]
 //!                          one query in every language through every search option
+//!   altera-news admin code | list | remove HANDLE
+//!   altera-news pass new DAYS [LABEL] | list | revoke LABEL_OR_HANDLE
+//!                          guest passes: sign-ins without a billing account
 //!   altera-news version
 
+mod access;
 mod agent;
 mod app;
 mod backends;
@@ -84,6 +88,7 @@ async fn run(args: Vec<String>) -> Result<(), String> {
         "relations" => tools::relations(),
         "compare" => tools::compare(&app, &args[1..]).await,
         "admin" => tools::admin(&app, &args[1..]).await,
+        "pass" => access::cli(&app, &args[1..]).await,
         "serve" => serve(app).await,
         other => Err(format!("unknown command {other}")),
     }
@@ -112,8 +117,12 @@ async fn serve(app: app::App) -> Result<(), String> {
     if !app.llm.house_configured() {
         eprintln!("warning: NEWS_HOUSE_KEY is not set: no automatic edition, no translations, members pay all inference from their own credit");
     }
+    access::ensure_owner(&app).await?;
+    if app.cfg.owner_key.is_some() {
+        eprintln!("OWNER_KEY is set: paste it under Settings to sign in as the site's owner and admin");
+    }
     if app.billing.is_none() {
-        eprintln!("warning: BILLING_URL is not set: reading only, no memberships");
+        eprintln!("warning: BILLING_URL is not set: no paid memberships; only the owner key and guest passes sign in");
     }
     let listener = tokio::net::TcpListener::bind(&app.cfg.listen)
         .await

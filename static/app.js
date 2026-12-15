@@ -106,7 +106,7 @@ async function api(method, path, body) {
 
 // Turn an API error into a sentence in the reader's language.
 const ERRS = ["signin", "subscribe", "funds", "house", "scope", "busy", "nosources", "failed", "billing",
-  "unauthorized", "nohouse", "archived", "own", "fetch", "feed", "feedurl"];
+  "unauthorized", "nohouse", "archived", "own", "fetch", "feed", "feedurl", "allowance", "local"];
 function why(e) {
   return ERRS.includes(e.code) ? t("err." + e.code) : (e.message || t("err.generic"));
 }
@@ -1195,9 +1195,9 @@ async function settingsPage() {
       el("li", { text: t("set.inc.ask", { n: c.allowance.ask }) }),
       el("li", { text: t("set.inc.keep") }),
       el("li", { text: t("set.inc.credit") })));
-  if (!c.billing.enabled) acct.append(el("p", { class: "warn", text: t("set.billingOff") }));
-  else if (!S.me.signedIn) acct.append(signIn(status));
-  else acct.append(memberPanel(status));
+  if (S.me.signedIn) acct.append(memberPanel(status));
+  else if (c.billing.enabled || c.signIn) acct.append(signIn(status));
+  else acct.append(el("p", { class: "warn", text: t("set.billingOff") }));
   acct.append(status);
 
   const row = (k, v) => [el("dt", { text: t(k) }), el("dd", { text: v })];
@@ -1459,16 +1459,19 @@ function adminsBox(d) {
 function signIn(status) {
   const input = el("input", { type: "password", autocomplete: "off", maxlength: "200",
     placeholder: t("set.keyPlaceholder"), "aria-label": t("set.keyPlaceholder") });
+  const form = el("form", { class: "row", onsubmit: async (ev) => {
+    ev.preventDefault();
+    const v = input.value.trim();
+    input.value = "";
+    await login(v, status);
+  } }, input, el("button", { text: t("set.signinGo") }));
+  // Without billing, only the owner key or a guest pass signs in, so the
+  // field is shown open and the connect button is left out.
+  if (!S.cfg.billing.enabled) return el("div", {}, el("p", { text: t("set.signinLocal") }), form);
   return el("div", {},
     el("p", { text: t("set.signinIntro") }),
     el("button", { class: "go", text: t("set.connect"), onclick: () => connect(status) }),
-    el("details", {}, el("summary", { text: t("set.paste") }),
-      el("form", { class: "row", onsubmit: async (ev) => {
-        ev.preventDefault();
-        const v = input.value.trim();
-        input.value = "";
-        await login(v, status);
-      } }, input, el("button", { text: t("set.signinGo") }))));
+    el("details", {}, el("summary", { text: t("set.paste") }), form));
 }
 
 // The billing site opens in a popup, makes a key for news and llm, and hands
@@ -1498,13 +1501,17 @@ async function login(cred, status) {
 function memberPanel(status) {
   const me = S.me;
   const m = me.member;
+  // The owner and guest passes are paid by the house: no balance, plans or renewal.
+  const local = me.kind === "owner" || me.kind === "pass";
   const dl = el("dl", { class: "kv" },
     el("dt", { text: t("set.handle") }), el("dd", {}, memberPic(me.handle, 40), " ", me.handle),
-    el("dt", { text: t("set.balance") }), el("dd", {}, money(me.balanceMicros), " · ", ext(me.topup, t("acct.topup"))),
+    local ? null : [el("dt", { text: t("set.balance") }), el("dd", {}, money(me.balanceMicros), " · ", ext(me.topup, t("acct.topup")))],
     el("dt", { text: t("set.status") }), el("dd", { text: !m ? t("set.notMember")
       : m.active ? t("set.activeUntil", { when: date(m.paidUntil), plan: t("set.plan." + m.plan) }) : t("set.ended", { when: date(m.paidUntil) }) }),
     m && m.active ? [el("dt", { text: t("set.used") }), el("dd", { text: t("set.usage", {
       d: me.usage.discuss, dn: me.allowance.discuss, a: me.usage.ask, an: me.allowance.ask, when: date(me.usage.resets) }) })] : null);
+  const out = el("button", { class: "ghost", text: t("set.signout"), onclick: async () => { await api("POST", "/api/logout"); await settingsPage(); } });
+  if (local) return el("div", {}, dl, el("p", { class: "note", text: t("set.local." + me.kind) }), out);
   const plans = el("div", { class: "row" });
   for (const plan of ["month", "year"]) {
     const price = money(S.cfg.plans[plan].micros);
@@ -1528,8 +1535,7 @@ function memberPanel(status) {
     } });
     box.append(el("p", {}, el("label", { for: "auto" }, cb, " ", t("set.auto"))));
   }
-  box.append(el("p", { class: "note", text: t("set.creditHow") }),
-    el("button", { class: "ghost", text: t("set.signout"), onclick: async () => { await api("POST", "/api/logout"); await settingsPage(); } }));
+  box.append(el("p", { class: "note", text: t("set.creditHow") }), out);
   return box;
 }
 

@@ -175,7 +175,12 @@ pub(crate) fn client_ip(app: &App, h: &HeaderMap) -> String {
 pub(crate) async fn session_of(app: &App, h: &HeaderMap) -> Option<Session> {
     let now = crate::now();
     if let Some(s) = cookie(h, session::COOKIE).and_then(|c| session::open(&app.cfg.session_key, c, now)) {
-        return Some(s);
+        // A revoked pass, or an owner sign-in after OWNER_KEY was removed, ends here.
+        return match crate::access::local(&s) {
+            Some(crate::access::Local::Owner) if app.cfg.owner_key.is_none() => None,
+            Some(crate::access::Local::Pass) if !app.db.pass_live(&s.sub, now).await.unwrap_or(false) => None,
+            _ => Some(s),
+        };
     }
     let cred = h
         .get(header::AUTHORIZATION)
@@ -183,6 +188,10 @@ pub(crate) async fn session_of(app: &App, h: &HeaderMap) -> Option<Session> {
         .and_then(|v| v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("bearer ")))
         .map(|v| v.trim().to_string())
         .filter(|v| v.len() >= 8 && v.len() <= 200)?;
+    // The owner key and guest passes never go to billing (src/access.rs).
+    if let Ok(Some(s)) = crate::access::sign_in(app, &cred, 60).await {
+        return Some(s);
+    }
     let key = util::hash(&cred);
     if let Some((sub, until)) = app.keys.lock().unwrap().get(&key).cloned()
         && until > now
@@ -245,6 +254,22 @@ async fn member(app: &App, h: &HeaderMap) -> R<(Session, Member)> {
 /// House-paid while the monthly allowance lasts, then the member's own credit.
 async fn payer(app: &App, s: &Session, kind: &str, limit: i32) -> R<(Payer, bool)> {
     let period = util::period(crate::now());
+    // The owner and guest passes have no wallet: the house pays, the owner always,
+    // a pass within the members' allowance.
+    match crate::access::local(s) {
+        Some(_) if !app.llm.house_configured() => {
+            return Err(err(StatusCode::SERVICE_UNAVAILABLE, "nohouse", "the site's model key (NEWS_HOUSE_KEY) is not set"));
+        }
+        Some(crate::access::Local::Owner) => return Ok((Payer::House, false)),
+        Some(crate::access::Local::Pass) => {
+            return if app.db.use_allowance(&s.sub, &period, kind, limit).await.map_err(dbe)? {
+                Ok((Payer::House, true))
+            } else {
+                Err(err(StatusCode::PAYMENT_REQUIRED, "allowance", "this guest pass has used this month's allowance"))
+            };
+        }
+        None => {}
+    }
     if app.llm.house_configured() && app.db.use_allowance(&s.sub, &period, kind, limit).await.map_err(dbe)? {
         return Ok((Payer::House, true));
     }
@@ -493,6 +518,11 @@ async fn config(State(app): St) -> Json<Value> {
             "origin": c.billing_public_url,
         },
         "house": app.llm.house_configured(),
+        // Sign-in works without billing when the owner key is set or a guest pass is live.
+        "signIn": app.billing.is_some()
+            || c.owner_key.is_some()
+            || app.db.active_passes(crate::now()).await.unwrap_or(0) > 0,
+        "freeAssistant": c.agent_free_calls > 0 && app.llm.house_configured(),
         "feeds": {"default": c.feeds, "mode": c.feed_mode},
         "mcp": format!("{}/mcp", c.public_url.trim_end_matches('/')),
         "edition": {"enabled": c.edition_enabled, "everyMinutes": c.edition_interval_min, "status": edition},
@@ -924,7 +954,6 @@ struct LoginB {
 }
 
 async fn login(State(app): St, h: HeaderMap, Json(b): Json<LoginB>) -> R<Response> {
-    let billing = app.billing.clone().ok_or(err(StatusCode::SERVICE_UNAVAILABLE, "billing", "memberships are not switched on"))?;
     if !app.allow(&format!("login:{}", client_ip(&app, &h)), 10, 600) {
         return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "too many attempts, try again in a few minutes"));
     }
@@ -932,11 +961,19 @@ async fn login(State(app): St, h: HeaderMap, Json(b): Json<LoginB>) -> R<Respons
     if cred.len() < 8 || cred.len() > 200 {
         return Err(err(StatusCode::UNAUTHORIZED, "unauthorized", "unknown account number or key"));
     }
-    let v = billing.verify(&cred).await.map_err(|e| bill_err(&app, e))?;
-    let exp = crate::now() + app.cfg.session_ttl_secs;
-    let tok = session::seal(&app.cfg.session_key, &Session { cred, sub: v.subject.clone(), exp });
-    let mut r = Json(json!({"ok": true, "handle": util::handle(&v.subject)})).into_response();
-    r.headers_mut().insert(header::SET_COOKIE, set_cookie(&app, &tok, app.cfg.session_ttl_secs));
+    let ttl = app.cfg.session_ttl_secs;
+    let s = match crate::access::sign_in(&app, &cred, ttl).await.map_err(dbe)? {
+        Some(s) => s,
+        None => {
+            let billing = app.billing.clone().ok_or(err(StatusCode::UNAUTHORIZED, "unauthorized", "unknown owner key or guest pass"))?;
+            let v = billing.verify(&cred).await.map_err(|e| bill_err(&app, e))?;
+            Session { cred, sub: v.subject, exp: crate::now() + ttl }
+        }
+    };
+    let max_age = (s.exp - crate::now()).max(0);
+    let tok = session::seal(&app.cfg.session_key, &s);
+    let mut r = Json(json!({"ok": true, "handle": util::handle(&s.sub)})).into_response();
+    r.headers_mut().insert(header::SET_COOKIE, set_cookie(&app, &tok, max_age));
     Ok(r)
 }
 
@@ -950,9 +987,14 @@ pub(crate) async fn me(State(app): St, h: HeaderMap) -> R<Json<Value>> {
     let Some(s) = session_of(&app, &h).await else {
         return Ok(Json(json!({"signedIn": false})));
     };
+    let kind = match crate::access::local(&s) {
+        Some(crate::access::Local::Owner) => "owner",
+        Some(crate::access::Local::Pass) => "pass",
+        None => "member",
+    };
     let balance = match &app.billing {
-        Some(b) => b.verify(&s.cred).await.ok().map(|v| v.balance_micros),
-        None => None,
+        Some(b) if kind == "member" => b.verify(&s.cred).await.ok().map(|v| v.balance_micros),
+        _ => None,
     };
     let m = app.db.member(&s.sub).await.map_err(dbe)?;
     let now = crate::now();
@@ -960,6 +1002,7 @@ pub(crate) async fn me(State(app): St, h: HeaderMap) -> R<Json<Value>> {
     let used = app.db.usage(&s.sub, &period).await.map_err(dbe)?;
     Ok(Json(json!({
         "signedIn": true,
+        "kind": kind,
         "handle": util::handle(&s.sub),
         "balanceMicros": balance,
         "member": m.as_ref().map(|m| json!({"plan": m.plan, "paidUntil": m.paid_until, "autoRenew": m.auto_renew, "active": m.paid_until > now})),
@@ -978,6 +1021,9 @@ struct PlanB {
 
 async fn subscribe(State(app): St, h: HeaderMap, Json(b): Json<PlanB>) -> R<Json<Value>> {
     let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
+    if crate::access::local(&s).is_some() {
+        return Err(err(StatusCode::BAD_REQUEST, "local", "the owner and guest passes are members already"));
+    }
     let billing = app.billing.clone().ok_or(err(StatusCode::SERVICE_UNAVAILABLE, "billing", "memberships are not switched on"))?;
     if b.plan != "month" && b.plan != "year" {
         return Err(err(StatusCode::BAD_REQUEST, "plan", "plan is month or year"));
@@ -998,6 +1044,9 @@ struct AutoB {
 
 async fn auto_renew(State(app): St, h: HeaderMap, Json(b): Json<AutoB>) -> R<Json<Value>> {
     let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
+    if crate::access::local(&s).is_some() {
+        return Err(err(StatusCode::BAD_REQUEST, "local", "the owner and guest passes are members already"));
+    }
     if !app.db.set_auto_renew(&s.sub, b.on).await.map_err(dbe)? {
         return Err(err(StatusCode::NOT_FOUND, "notfound", "no membership"));
     }

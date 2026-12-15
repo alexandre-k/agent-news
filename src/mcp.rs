@@ -31,7 +31,7 @@ across rival blocs as the strongest evidence, plus members' agreement with each 
 numbered sources in `refs`; `refs` at the top level of a story maps each number to an outlet, country and \
 link. Quote the outlet and give the link when you rely on a point. Summaries are written by a language model, \
 so check the linked reporting before treating a point as fact. Reading is free; find_story, discuss_story, \
-ask_story, post_comment and vote_claim need a member's billing key as a bearer token.";
+ask_story, post_comment and vote_claim need a member's billing key (or a guest pass code) as a bearer token.";
 
 fn tools() -> Value {
     let lang = json!({"type": "string", "enum": ["en", "ja", "fr", "es", "pt", "de", "ru", "zh"],

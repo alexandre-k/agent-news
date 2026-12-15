@@ -1,0 +1,34 @@
+# Altera News on your own computer: PostgreSQL in a container, and the app either
+# from cargo (./run.sh) or as a container (./run.sh docker). The app uses the
+# host's network so that *.home.arpa names resolve as they do on your LAN.
+name: altera-news-local
+
+services:
+  db:
+    image: docker.io/library/postgres:16-alpine
+    environment:
+      POSTGRES_USER: news
+      POSTGRES_PASSWORD: news
+      POSTGRES_DB: news
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U news -d news"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  app:
+    profiles: ["docker"]
+    build:
+      context: ../..
+    env_file: .env
+    network_mode: host
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db:
