@@ -361,6 +361,7 @@ pub fn router(app: App) -> Router {
         .route("/discussed", get(index))
         .route("/archive", get(index))
         .route("/settings", get(index))
+        .route("/admin", get(index))
         .route("/feed", get(index))
         .route("/app.js", get(app_js))
         .route("/style.css", get(style))
@@ -395,6 +396,12 @@ pub fn router(app: App) -> Router {
         .route("/api/subscribe/auto", post(auto_renew))
         .route("/api/discuss/find", post(discuss_find))
         .route("/api/discuss", post(discuss))
+        .route("/api/admin", get(admin_get))
+        .route("/api/admin/search", axum::routing::put(admin_search).delete(admin_search_reset))
+        .route("/api/admin/compare", post(admin_compare))
+        .route("/api/admin/codes", post(admin_code))
+        .route("/api/admin/claim", post(admin_claim))
+        .route("/api/admin/admins/{handle}", delete(admin_remove))
         .route("/agent/llm/v1/chat/completions", post(crate::agent::chat).layer(axum::extract::DefaultBodyLimit::max(512 * 1024)))
         .route("/agent/llm/v1/models", get(crate::agent::models))
         .route("/agent/{*path}", get(crate::agent::file))
@@ -431,8 +438,8 @@ async fn config(State(app): St) -> Json<Value> {
         "allowance": {"discuss": c.allowance_discuss, "ask": c.allowance_ask},
         "models": {"analysis": c.model_analysis, "plan": c.model_fast, "translate": c.model_translate},
         "search": app.search.configured(),
-        "searchMode": c.search_mode,
-        "searchLanguages": c.search_langs,
+        "searchMode": app.search.settings().mode,
+        "searchLanguages": app.search.langs(),
         "searchStats": app.search.stats(),
         "index": app.db.index_stats(crate::now()).await.ok(),
         "relations": crate::rivals::summary(),
@@ -878,6 +885,7 @@ pub(crate) async fn me(State(app): St, h: HeaderMap) -> R<Json<Value>> {
                   "resets": util::next_month(now)},
         "allowance": {"discuss": app.cfg.allowance_discuss, "ask": app.cfg.allowance_ask},
         "topup": app.cfg.billing_public_url,
+        "admin": app.db.is_admin(&s.sub).await.unwrap_or(false),
     })))
 }
 
@@ -1053,6 +1061,138 @@ pub(crate) async fn discuss(State(app): St, h: HeaderMap, Json(b): Json<DiscussB
         }
     });
     Ok(Json(json!({"job": job, "paidBy": if counted { "allowance" } else { "credit" }})))
+}
+
+// ── administrators ─────────────────────────────────────────────────────────────
+//
+// An admin changes what applies to everyone: which news sources are asked, in
+// which order, how their results combine, and the search languages. The first
+// admin claims a code made with `altera-news admin code` on the server; admins
+// then make codes for others. Settings live in kv "search_settings" and every
+// pod reloads them each minute.
+
+async fn admin_of(app: &App, h: &HeaderMap) -> R<Session> {
+    let s = session_of(app, h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
+    if app.db.is_admin(&s.sub).await.map_err(dbe)? {
+        Ok(s)
+    } else {
+        Err(err(StatusCode::FORBIDDEN, "admin", "for administrators only"))
+    }
+}
+
+async fn admin_get(State(app): St, h: HeaderMap) -> R<Json<Value>> {
+    let Some(s) = session_of(&app, &h).await else {
+        return Ok(Json(json!({"admin": false, "signedIn": false})));
+    };
+    if !app.db.is_admin(&s.sub).await.map_err(dbe)? {
+        return Ok(Json(json!({"admin": false, "signedIn": true})));
+    }
+    let saved = app.db.kv_get("search_settings").await.map_err(dbe)?;
+    let admins: Vec<Value> = app
+        .db
+        .admins()
+        .await
+        .map_err(dbe)?
+        .into_iter()
+        .map(|(sub, added, by)| json!({"handle": util::handle(&sub), "added": added, "by": if by == "cli" { "command".to_string() } else { util::handle(&by) }, "you": sub == s.sub}))
+        .collect();
+    Ok(Json(json!({
+        "admin": true,
+        "settings": app.search.settings(),
+        "defaults": app.search.defaults(),
+        "saved": saved.map(|(v, at)| json!({"by": v["by"], "at": at})),
+        "known": crate::search::KNOWN,
+        "stats": app.search.stats(),
+        "index": app.db.index_stats(crate::now()).await.ok(),
+        "relations": crate::rivals::summary(),
+        "languages": LANGS.iter().map(|(c, n)| json!({"code": c, "name": n})).collect::<Vec<_>>(),
+        "admins": admins,
+    })))
+}
+
+async fn admin_search(State(app): St, h: HeaderMap, Json(b): Json<crate::search::Settings>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    let clean = b.clean().map_err(|e| err(StatusCode::BAD_REQUEST, "settings", &e))?;
+    let now = crate::now();
+    app.db
+        .kv_set("search_settings", &json!({"settings": clean, "by": util::handle(&s.sub)}), now)
+        .await
+        .map_err(dbe)?;
+    eprintln!("admin {}: search {} ({}), languages {}", util::handle(&s.sub), clean.backends.join(","), clean.mode, clean.langs.join(","));
+    app.search.set_settings(clean.clone());
+    Ok(Json(json!({"settings": clean})))
+}
+
+/// Back to the server's own settings (the configmap).
+async fn admin_search_reset(State(app): St, h: HeaderMap) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    app.db.kv_set("search_settings", &json!({"settings": null, "by": util::handle(&s.sub)}), crate::now()).await.map_err(dbe)?;
+    app.search.set_settings(app.search.defaults());
+    Ok(Json(json!({"settings": app.search.defaults()})))
+}
+
+#[derive(Deserialize)]
+struct CompareB {
+    q: String,
+    #[serde(default)]
+    country: Option<String>,
+}
+
+async fn admin_compare(State(app): St, h: HeaderMap, Json(b): Json<CompareB>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    if b.q.trim().chars().count() < 3 || b.q.chars().count() > 200 {
+        return Err(err(StatusCode::BAD_REQUEST, "query", "type 3 to 200 characters"));
+    }
+    if !app.allow(&format!("admincmp:{}", s.sub), 6, 600) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "slow", "six comparisons per ten minutes; wait a little"));
+    }
+    let v = crate::tools::compare_run(&app, &b.q, b.country.as_deref()).await.map_err(|e| err(StatusCode::BAD_REQUEST, "compare", &e))?;
+    Ok(Json(v))
+}
+
+/// An admin makes a one-time code that turns whoever enters it into an admin.
+async fn admin_code(State(app): St, h: HeaderMap) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    let now = crate::now();
+    let code = util::new_code();
+    app.db.add_admin_code(&util::hash(&util::code_norm(&code)), now + 86_400, &s.sub, now).await.map_err(dbe)?;
+    Ok(Json(json!({"code": code, "expires": now + 86_400})))
+}
+
+#[derive(Deserialize)]
+struct ClaimB {
+    code: String,
+}
+
+async fn admin_claim(State(app): St, h: HeaderMap, Json(b): Json<ClaimB>) -> R<Json<Value>> {
+    let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
+    if !app.allow(&format!("adminclaim:{}", client_ip(&app, &h)), 10, 3_600) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "slow", "too many tries; wait an hour"));
+    }
+    let code = util::code_norm(&b.code);
+    if code.len() != 12 {
+        return Err(err(StatusCode::BAD_REQUEST, "code", "that code isn't valid or has expired"));
+    }
+    let now = crate::now();
+    let Some(by) = app.db.claim_admin_code(&util::hash(&code), now).await.map_err(dbe)? else {
+        return Err(err(StatusCode::BAD_REQUEST, "code", "that code isn't valid or has expired"));
+    };
+    app.db.add_admin(&s.sub, &by, now).await.map_err(dbe)?;
+    eprintln!("admin: {} is now an administrator", util::handle(&s.sub));
+    Ok(Json(json!({"admin": true, "handle": util::handle(&s.sub)})))
+}
+
+async fn admin_remove(State(app): St, h: HeaderMap, Path(handle): Path<String>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    let list = app.db.admins().await.map_err(dbe)?;
+    let Some((sub, _, _)) = list.iter().find(|(x, _, _)| util::handle(x).eq_ignore_ascii_case(handle.trim())) else {
+        return Err(err(StatusCode::NOT_FOUND, "admin", "no such administrator"));
+    };
+    if !app.db.remove_admin(sub).await.map_err(dbe)? {
+        return Err(err(StatusCode::CONFLICT, "last", "the last administrator can't be removed"));
+    }
+    eprintln!("admin {}: removed {}", util::handle(&s.sub), util::handle(sub));
+    Ok(Json(json!({"removed": util::handle(sub)})))
 }
 
 #[cfg(test)]

@@ -1119,7 +1119,154 @@ async function settingsPage() {
     el("dl", { class: "kv" }, row("set.mcpUrl", c.mcp || location.origin + "/mcp")),
     el("p", { class: "note", text: t("set.mcpAuth") }));
 
-  setMain(el("div", { class: "secthd" }, el("h2", { text: t("set.title") })), langBox, acct, models, mcp);
+  setMain(el("div", { class: "secthd" }, el("h2", { text: t("set.title") })), langBox, acct, models, mcp,
+    S.me.signedIn ? adminBox() : null);
+}
+
+// Settings: a link to the admin page, or the box to enter an admin code.
+function adminBox() {
+  if (S.me.admin) return section(t("adm.title"), el("p", {}, nav("/admin", t("adm.open"))));
+  const status = el("p", { class: "note", "aria-live": "polite" });
+  const input = el("input", { type: "text", autocomplete: "off", maxlength: "20", placeholder: "ABCD-EFGH-JKMN", "aria-label": t("adm.code") });
+  return section(t("adm.title"),
+    el("p", { class: "note", text: t("adm.claimIntro") }),
+    el("form", { class: "row", onsubmit: async (ev) => {
+      ev.preventDefault();
+      try {
+        await api("POST", "/api/admin/claim", { code: input.value });
+        input.value = "";
+        go("/admin");
+      } catch (e) { status.textContent = why(e); }
+    } }, input, el("button", { text: t("adm.claim") })), status);
+}
+
+// ── administration: news sources for everyone ─────────────────────────────────
+
+async function adminPage() {
+  renderTopics("");
+  setMain(el("p", { class: "empty", text: t("loading") }));
+  let d;
+  try { d = await api("GET", "/api/admin"); }
+  catch (e) { return setMain(el("p", { class: "warn", text: why(e) })); }
+  if (!d.admin) {
+    return setMain(el("div", { class: "secthd" }, el("h2", { text: t("adm.title") })),
+      el("p", { class: "note" }, t(d.signedIn ? "adm.notAdmin" : "member.signin"), " ", nav("/settings", t("adm.toSettings"))));
+  }
+  const status = el("p", { class: "note", "aria-live": "polite" });
+  const cur = d.settings;
+  // Chosen sources first, in their order, then the others.
+  let order = cur.backends.concat(d.known.filter((b) => !cur.backends.includes(b)));
+  const on = new Set(cur.backends);
+  const tbody = el("tbody");
+  const drawRows = () => {
+    clear(tbody);
+    order.forEach((b, i) => {
+      const st = d.stats[b] || {};
+      const cb = el("input", { type: "checkbox", "aria-label": b, checked: on.has(b) ? true : null,
+        onchange: (ev) => { if (ev.target.checked) on.add(b); else on.delete(b); } });
+      const move = (k) => () => { const j = i + k; if (j < 0 || j >= order.length) return; [order[i], order[j]] = [order[j], order[i]]; drawRows(); };
+      const state = !st.configured ? t("adm.noKey")
+        : st.restingSecs ? t("adm.resting", { n: Math.ceil(st.restingSecs / 60) }) : t("adm.ready");
+      tbody.append(el("tr", { class: st.configured ? null : "dim" },
+        el("td", {}, cb),
+        el("td", {}, el("strong", { text: b }), el("div", { class: "note", text: t("adm.b." + b) })),
+        el("td", { text: state, title: st.restingAfter || st.lastError || null }),
+        el("td", { class: "num", text: String(st.calls || 0) }),
+        el("td", { class: "num", text: String(st.found || 0) }),
+        el("td", { class: "num", text: String(st.errors || 0), title: st.lastError || null }),
+        el("td", { class: "num", text: st.calls ? String(st.avgMs) : "—" }),
+        el("td", { class: "nowrap" },
+          el("button", { class: "ghost", "aria-label": t("adm.up"), text: "↑", disabled: i === 0 ? true : null, onclick: move(-1) }),
+          el("button", { class: "ghost", "aria-label": t("adm.down"), text: "↓", disabled: i === order.length - 1 ? true : null, onclick: move(1) }))));
+    });
+  };
+  drawRows();
+  const th = (k) => el("th", { text: t(k) });
+  const table = el("div", { class: "scroll" }, el("table", { class: "tbl" },
+    el("thead", {}, el("tr", {}, th("adm.on"), th("adm.source"), th("adm.state"), th("adm.calls"), th("adm.found"), th("adm.errors"), th("adm.ms"), th("adm.order"))), tbody));
+
+  const modes = ["first", "merge", "agree"].map((m) => el("label", { class: "opt" },
+    el("input", { type: "radio", name: "mode", value: m, checked: cur.mode === m ? true : null }), " ",
+    el("strong", { text: t("adm.mode." + m) }), el("span", { class: "note", text: " " + t("adm.modeHow." + m) })));
+  const langs = el("input", { type: "text", value: cur.langs.join(", "), "aria-label": t("adm.langs"), maxlength: "60" });
+  const saved = d.saved && d.saved.by ? el("p", { class: "note", text: t("adm.saved", { who: d.saved.by, when: date(d.saved.at, true) }) })
+    : el("p", { class: "note", text: t("adm.fromServer") });
+
+  const save = el("button", { class: "go", text: t("adm.save"), onclick: async () => {
+    const mode = (modes.map((l) => l.querySelector("input")).find((x) => x.checked) || {}).value || "first";
+    const body = { backends: order.filter((b) => on.has(b)), mode, langs: langs.value.split(/[\s,]+/).filter(Boolean) };
+    save.disabled = true;
+    try { await api("PUT", "/api/admin/search", body); status.textContent = t("adm.done"); await adminPage(); }
+    catch (e) { status.textContent = why(e); save.disabled = false; }
+  } });
+  const reset = el("button", { class: "ghost", text: t("adm.reset"), onclick: async () => {
+    if (!confirm(t("adm.resetConfirm", { list: d.defaults.backends.join(", ") }))) return;
+    try { await api("DELETE", "/api/admin/search"); await adminPage(); } catch (e) { status.textContent = why(e); }
+  } });
+
+  const sources = section(t("adm.sources"),
+    el("p", { class: "note", text: t("adm.sourcesIntro") }), table,
+    el("h3", { class: "sub", text: t("adm.combine") }), el("div", { class: "opts" }, modes),
+    el("h3", { class: "sub", text: t("adm.langs") }), el("p", { class: "note", text: t("adm.langsIntro") }), langs,
+    el("div", { class: "row" }, save, reset), saved, status);
+
+  setMain(el("div", { class: "secthd" }, el("h2", { text: t("adm.title") })), sources, compareBox(), adminsBox(d));
+}
+
+function compareBox() {
+  const q = el("input", { type: "text", maxlength: "200", placeholder: t("adm.cmpPlaceholder"), "aria-label": t("adm.cmpPlaceholder") });
+  const ctry = el("input", { type: "text", maxlength: "40", placeholder: t("adm.cmpCountry"), "aria-label": t("adm.cmpCountry") });
+  const out = el("div", { "aria-live": "polite" });
+  const btn = el("button", { text: t("adm.cmpGo") });
+  const form = el("form", { class: "row", onsubmit: async (ev) => {
+    ev.preventDefault();
+    btn.disabled = true;
+    out.replaceChildren(el("p", { class: "note", text: t("adm.cmpWait") }));
+    try {
+      const r = await api("POST", "/api/admin/compare", { q: q.value, country: ctry.value || null });
+      const head = el("tr", {}, el("th", { text: t("adm.source") }), r.columns.map((c) => el("th", { class: "num", text: c })),
+        el("th", { class: "num", text: t("adm.outlets") }), el("th", { class: "num", text: t("adm.ms") }));
+      const errs = [];
+      const rows = r.rows.map((row) => el("tr", {},
+        el("td", {}, el("strong", { text: row.backend }),
+          row.sample.length ? el("ul", { class: "points small" }, row.sample.map((x) => el("li", {}, ext(x.url, x.title)))) : null),
+        row.cells.map((c, i) => {
+          if (c.notConfigured) return el("td", { class: "num dim", text: "–" });
+          if (c.error) { errs.push(row.backend + " " + r.columns[i] + ": " + c.error); return el("td", { class: "num bad", text: "err", title: c.error }); }
+          return el("td", { class: "num", text: String(c.hits) });
+        }),
+        el("td", { class: "num", text: String(row.outlets) }), el("td", { class: "num", text: String(row.avgMs) })));
+      const tr = Object.entries(r.translations || {}).map(([l, w]) => l + ": " + w).join(" · ");
+      out.replaceChildren(
+        tr ? el("p", { class: "note", text: tr }) : null,
+        r.translationError ? el("p", { class: "warn", text: t("adm.cmpNoTr") }) : null,
+        el("p", { class: "note", text: t("adm.cmpHow") }),
+        el("div", { class: "scroll" }, el("table", { class: "tbl" }, el("thead", {}, head), el("tbody", {}, rows))),
+        errs.length ? el("details", {}, el("summary", { text: t("adm.cmpErrors", { n: errs.length }) }), el("ul", { class: "points small" }, errs.map((e) => el("li", { text: e })))) : null);
+    } catch (e) { out.replaceChildren(el("p", { class: "warn", text: why(e) })); }
+    btn.disabled = false;
+  } }, q, ctry, btn);
+  return section(t("adm.cmp"), el("p", { class: "note", text: t("adm.cmpIntro") }), form, out);
+}
+
+function adminsBox(d) {
+  const status = el("p", { class: "note", "aria-live": "polite" });
+  const list = el("ul", { class: "points" }, d.admins.map((a) => el("li", {},
+    memberPic(a.handle, 24), " ", a.handle, a.you ? " (" + t("adm.you") + ")" : "", " · ",
+    el("span", { class: "note", text: t("adm.since", { when: date(a.added), by: a.by }) }), " ",
+    d.admins.length > 1 ? el("button", { class: "ghost", text: t("adm.remove"), onclick: async () => {
+      if (!confirm(t("adm.removeConfirm", { handle: a.handle }))) return;
+      try { await api("DELETE", "/api/admin/admins/" + encodeURIComponent(a.handle)); await adminPage(); }
+      catch (e) { status.textContent = why(e); }
+    } }) : null)));
+  const code = el("p", { "aria-live": "polite" });
+  const invite = el("button", { text: t("adm.invite"), onclick: async () => {
+    try {
+      const r = await api("POST", "/api/admin/codes");
+      code.replaceChildren(t("adm.inviteCode"), " ", el("code", { text: r.code }), " ", el("span", { class: "note", text: t("adm.inviteUntil", { when: date(r.expires, true) }) }));
+    } catch (e) { status.textContent = why(e); }
+  } });
+  return section(t("adm.admins"), el("p", { class: "note", text: t("adm.adminsIntro") }), list, invite, code, status);
 }
 
 function signIn(status) {
@@ -1215,6 +1362,7 @@ function route() {
   if (p === "/discussed") return listPage("discussed", t("nav.discussed"), el("p", { class: "note", text: t("discussed.intro") }), "kind=discussed");
   if (p === "/archive") return archivePage();
   if (p === "/settings") return settingsPage();
+  if (p === "/admin") return adminPage();
   if (p === "/feed") return feedPage();
   return front();
 }

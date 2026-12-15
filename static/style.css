@@ -258,3 +258,15 @@ mark{background:light-dark(#fff1a8,#5a4b00);color:inherit;border-radius:2px}
 #assistant #agent-app.ns-composed-app [data-ns-slot="chat"]{height:min(64vh,640px)}
 @media(max-width:720px){.drawer-panel{width:100vw;border-left:0}.lk-pop{right:8px;left:8px;bottom:8px;width:auto}}
 @media(prefers-reduced-motion:reduce){.flash{animation:none}}
+
+/* admin */
+.scroll { overflow-x: auto; }
+.tbl { border-collapse: collapse; width: 100%; font-size: .92rem; }
+.tbl th, .tbl td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid var(--line, #3334); vertical-align: top; }
+.tbl .num { text-align: right; font-variant-numeric: tabular-nums; }
+.tbl .nowrap { white-space: nowrap; }
+.tbl tr.dim, .tbl .dim { opacity: .55; }
+.tbl .bad { color: #d33; }
+.tbl button { padding: .1rem .45rem; }
+.opts { display: grid; gap: .4rem; margin: .3rem 0 .8rem; }
+.points.small { font-size: .85rem; margin: .2rem 0 0; }

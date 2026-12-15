@@ -115,10 +115,54 @@ pub struct Stat {
     pub last_error: String,
 }
 
+/// Every search option this build knows.
+pub const KNOWN: &[&str] = &["gdelt", "local", "googlenews", "newsmcp", "eventregistry", "newscatcher", "perigon", "searxng", "brave"];
+
+/// What an admin can change while the site runs: which options, in which
+/// order, how they combine, and the languages every story is searched in.
+///
+/// Modes: `first` tries the options in order and keeps the first that finds
+/// something (fallbacks); `merge` asks them all and takes their results in turns
+/// (an OR); `agree` asks them all and puts first the stories that several
+/// options found, then the rest in turns.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Settings {
+    pub backends: Vec<String>,
+    pub mode: String,
+    pub langs: Vec<String>,
+}
+
+impl Settings {
+    /// Known options once each, a known mode, language codes only.
+    pub fn clean(mut self) -> Result<Settings, String> {
+        let mut seen = std::collections::HashSet::new();
+        self.backends = self.backends.iter().map(|b| b.trim().to_ascii_lowercase()).filter(|b| KNOWN.contains(&b.as_str()) && seen.insert(b.clone())).collect();
+        if self.backends.is_empty() {
+            return Err("choose at least one search option".into());
+        }
+        self.mode = match self.mode.trim().to_ascii_lowercase().as_str() {
+            m @ ("merge" | "agree") => m.to_string(),
+            _ => "first".into(),
+        };
+        let mut seen = std::collections::HashSet::new();
+        self.langs = self
+            .langs
+            .iter()
+            .map(|l| l.trim().to_ascii_lowercase())
+            .filter(|l| (2..=3).contains(&l.len()) && l.bytes().all(|c| c.is_ascii_lowercase()) && seen.insert(l.clone()))
+            .take(12)
+            .collect();
+        if self.langs.is_empty() {
+            self.langs = vec!["en".into()];
+        }
+        Ok(self)
+    }
+}
+
 #[derive(Clone)]
 pub struct Search {
-    pub(crate) order: Vec<String>,
-    pub(crate) mode: String,
+    settings: Arc<std::sync::RwLock<Settings>>,
+    defaults: Arc<Settings>,
     pub(crate) searxng: Option<String>,
     pub(crate) brave_key: Option<String>,
     pub(crate) er_key: Option<String>,
@@ -135,9 +179,11 @@ pub struct Search {
 
 impl Search {
     pub fn new(cfg: &Config) -> Self {
+        let defaults = Settings { backends: cfg.search_backends.clone(), mode: cfg.search_mode.clone(), langs: cfg.search_langs.clone() };
+        let defaults = defaults.clone().clean().unwrap_or(Settings { backends: vec!["gdelt".into()], ..defaults });
         Search {
-            order: cfg.search_backends.clone(),
-            mode: cfg.search_mode.clone(),
+            settings: Arc::new(std::sync::RwLock::new(defaults.clone())),
+            defaults: Arc::new(defaults),
             searxng: cfg.searxng_url.clone(),
             brave_key: cfg.brave_api_key.clone(),
             er_key: cfg.eventregistry_key.clone(),
@@ -170,12 +216,38 @@ impl Search {
         self
     }
 
-    pub fn configured(&self) -> Vec<&str> {
-        self.order
-            .iter()
-            .filter(|b| self.available(b))
-            .map(String::as_str)
-            .collect()
+    /// The settings in force now.
+    pub fn settings(&self) -> Settings {
+        self.settings.read().map(|s| s.clone()).unwrap_or_else(|e| e.into_inner().clone())
+    }
+
+    /// The settings from the environment (configmap), before any admin change.
+    pub fn defaults(&self) -> Settings {
+        (*self.defaults).clone()
+    }
+
+    pub fn set_settings(&self, s: Settings) {
+        *self.settings.write().unwrap_or_else(|e| e.into_inner()) = s;
+    }
+
+    /// Apply what an admin saved (kv "search_settings"), or the environment's
+    /// settings when nothing is saved. Run at start and every minute, so every
+    /// pod follows a change.
+    pub async fn load_settings(&self, db: &crate::db::Db) {
+        let saved = db.kv_get("search_settings").await.ok().flatten().and_then(|(v, _)| serde_json::from_value::<Settings>(v["settings"].clone()).ok());
+        let s = saved.and_then(|s| s.clean().ok()).unwrap_or_else(|| self.defaults());
+        if s != self.settings() {
+            eprintln!("search: {} ({}), languages {}", s.backends.join(","), s.mode, s.langs.join(","));
+            self.set_settings(s);
+        }
+    }
+
+    pub fn langs(&self) -> Vec<String> {
+        self.settings().langs
+    }
+
+    pub fn configured(&self) -> Vec<String> {
+        self.settings().backends.into_iter().filter(|b| self.available(b)).collect()
     }
 
     pub fn available(&self, b: &str) -> bool {
@@ -197,16 +269,18 @@ impl Search {
         let rest = self.rest.lock().map(|m| m.clone()).unwrap_or_default();
         let now = Instant::now();
         let mut out = serde_json::Map::new();
-        for b in &self.order {
-            let st = stats.get(b).cloned().unwrap_or_default();
+        let chosen = self.settings().backends;
+        for b in KNOWN {
+            let st = stats.get(*b).cloned().unwrap_or_default();
             let mut v = serde_json::to_value(&st).unwrap_or_default();
             v["configured"] = Value::Bool(self.available(b));
+            v["chosen"] = Value::Bool(chosen.iter().any(|c| c == b));
             v["avgMs"] = serde_json::json!(st.ms.checked_div(st.calls).unwrap_or(0));
-            if let Some((until, why)) = rest.get(b).filter(|(u, _)| *u > now) {
+            if let Some((until, why)) = rest.get(*b).filter(|(u, _)| *u > now) {
                 v["restingSecs"] = serde_json::json!(until.duration_since(now).as_secs());
                 v["restingAfter"] = Value::String(why.clone());
             }
-            out.insert(b.clone(), v);
+            out.insert(b.to_string(), v);
         }
         Value::Object(out)
     }
@@ -305,8 +379,9 @@ impl Search {
     pub async fn news(&self, q: &Query, n: usize) -> (Vec<Hit>, Vec<String>) {
         let mut errors = vec![];
         let backends = self.configured();
-        if self.mode == "merge" {
-            let runs = backends.iter().map(|b| async move { (*b, self.one(b, q, n).await) });
+        let mode = self.settings().mode;
+        if mode == "merge" || mode == "agree" {
+            let runs = backends.iter().map(|b| async move { (b.as_str(), self.one(b, q, n).await) });
             let results = futures_util::future::join_all(runs).await;
             let mut lists = vec![];
             for (b, r) in results {
@@ -316,10 +391,10 @@ impl Search {
                     Err(e) => errors.push(format!("{b}: {e}")),
                 }
             }
-            return (interleave(lists, n), errors);
+            return (if mode == "agree" { agree(lists, n) } else { interleave(lists, n) }, errors);
         }
         for b in backends {
-            match self.one(b, q, n).await {
+            match self.one(&b, q, n).await {
                 Ok(h) if !h.is_empty() => return (h, errors),
                 Ok(_) => errors.push(format!("{b}: no results")),
                 Err(e) => errors.push(format!("{b}: {e}")),
@@ -332,7 +407,7 @@ impl Search {
     pub async fn web(&self, q: &str, n: usize) -> (Vec<Hit>, Vec<String>) {
         let mut errors = vec![];
         for b in self.configured() {
-            let r = match b {
+            let r = match b.as_str() {
                 "searxng" => self.searxng(q, n, "general").await,
                 "brave" => self.brave(q, n).await,
                 _ => continue,
@@ -748,6 +823,54 @@ pub fn interleave(lists: Vec<Vec<Hit>>, n: usize) -> Vec<Hit> {
     out
 }
 
+/// The same story as two options report it: its link, or else the first words
+/// of its headline (Google News links go through news.google.com).
+fn story_keys(h: &Hit) -> [String; 2] {
+    let url = h.url.split(['?', '#']).next().unwrap_or("").trim_end_matches('/').to_ascii_lowercase();
+    let words: Vec<String> = h
+        .title
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .take(8)
+        .map(str::to_string)
+        .collect();
+    // Headlines in scripts without spaces are compared by their first characters.
+    let title = if words.len() <= 2 { h.title.chars().filter(|c| c.is_alphanumeric()).take(16).collect() } else { words.join(" ") };
+    [url, title]
+}
+
+/// Results that several options found come first (most options first), then
+/// the rest in turns. Each story is kept once, as the first option gave it.
+pub fn agree(lists: Vec<Vec<Hit>>, n: usize) -> Vec<Hit> {
+    // story key → (first hit, set of lists that found it, first position in turns)
+    let mut groups: Vec<(Hit, std::collections::HashSet<usize>, usize)> = vec![];
+    let mut key_to: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let longest = lists.iter().map(Vec::len).max().unwrap_or(0);
+    let mut pos = 0;
+    for i in 0..longest {
+        for (li, l) in lists.iter().enumerate() {
+            let Some(h) = l.get(i) else { continue };
+            let keys = story_keys(h);
+            let found = keys.iter().filter(|k| k.len() >= 8).find_map(|k| key_to.get(k).copied());
+            let g = match found {
+                Some(g) => g,
+                None => {
+                    groups.push((h.clone(), Default::default(), pos));
+                    pos += 1;
+                    groups.len() - 1
+                }
+            };
+            groups[g].1.insert(li);
+            for k in keys.into_iter().filter(|k| k.len() >= 8) {
+                key_to.entry(k).or_insert(g);
+            }
+        }
+    }
+    groups.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(a.2.cmp(&b.2)));
+    groups.into_iter().take(n).map(|g| g.0).collect()
+}
+
 /// An error with its causes: reqwest's own text ("error sending request for url")
 /// hides whether the connection timed out, was refused or was reset.
 pub fn error_chain(e: &dyn std::error::Error) -> String {
@@ -960,6 +1083,22 @@ pub fn html_to_text(html: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn agreement_first() {
+        use super::{Hit, agree, interleave};
+        let h = |title: &str, url: &str, b: &str| Hit { title: title.into(), url: url.into(), backend: b.into(), ..Default::default() };
+        let a = vec![h("Ledger patches a wallet flaw found by researchers", "https://x.example/a", "gdelt"), h("Unrelated story about trade talks", "https://y.example/b", "gdelt")];
+        let b = vec![
+            h("Rain in Tokyo again for the fifth day", "https://z.example/c", "googlenews"),
+            h("Ledger patches a wallet flaw found by researchers - Example", "https://news.google.com/rss/articles/1", "googlenews"),
+        ];
+        let c = vec![h("Something else entirely happening today", "https://x.example/a/", "local")];
+        let out = agree(vec![a.clone(), b.clone(), c.clone()], 10);
+        assert_eq!(out[0].url, "https://x.example/a", "found by three options, by link and by headline");
+        assert_eq!(out.len(), 3);
+        assert_eq!(interleave(vec![a, b, c], 10).len(), 5);
+    }
+
 
     #[test]
     fn error_chain_names_the_cause() {

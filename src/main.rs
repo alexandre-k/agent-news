@@ -62,6 +62,7 @@ async fn run(args: Vec<String>) -> Result<(), String> {
     let db = db::Db::connect(&cfg.database_url, cfg.db_pool_size).await?;
     db.migrate().await?;
     let app = app::App::new(cfg, db)?;
+    app.search.load_settings(&app.db).await;
     match cmd {
         "migrate" => Ok(()),
         "edition" => {
@@ -78,6 +79,7 @@ async fn run(args: Vec<String>) -> Result<(), String> {
         "ccnews" => tools::ccnews(&app, args.get(1).and_then(|n| n.parse().ok()).unwrap_or(1)).await,
         "relations" => tools::relations(),
         "compare" => tools::compare(&app, &args[1..]).await,
+        "admin" => tools::admin(&app, &args[1..]).await,
         "serve" => serve(app).await,
         other => Err(format!("unknown command {other}")),
     }
@@ -94,6 +96,14 @@ async fn serve(app: app::App) -> Result<(), String> {
     if app.cfg.ccnews_files > 0 {
         tokio::spawn(index::ccnews_loop(app.clone()));
     }
+    // Follow what an admin saves, on every pod, within a minute.
+    let watch = app.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            watch.search.load_settings(&watch.db).await;
+        }
+    });
     if !app.llm.house_configured() {
         eprintln!("warning: NEWS_HOUSE_KEY is not set: no automatic edition, no translations, members pay all inference from their own credit");
     }
