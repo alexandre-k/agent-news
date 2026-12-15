@@ -10,6 +10,11 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Semaphore;
 
+/// Added to the instructions of every request that wants JSON back.
+const JSON_ONLY: &str = "Reply with the JSON object only: no thinking aloud, no explanation, no Markdown.";
+/// Added to the request after an answer ran out of room before its JSON.
+const CUT_OFF: &str = "Your previous answer ran out of room before the JSON. Skip any reasoning and reply with the JSON object only.";
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum LlmErr {
     /// The paying wallet is empty: {topup}.
@@ -84,8 +89,14 @@ impl Llm {
         let mut json_mode = self.json_mode;
         let mut max_tokens = max_tokens;
         let mut last = String::new();
+        // Free reasoning models often think aloud in the answer itself and run out
+        // of room before the JSON: ask for the JSON alone, and after such a cut,
+        // say so and allow much more room.
+        let system = format!("{system}\n\n{JSON_ONLY}");
+        let mut user = user.to_string();
+        let mut nudged = false;
         for _ in 0..3 {
-            match self.chat(&key, model, system, user, max_tokens, json_mode).await {
+            match self.chat(&key, model, &system, &user, max_tokens, json_mode).await {
                 Ok((text, finish)) => match extract_json(&text).or_else(|| repair_json(&text)) {
                     Some(v) => return Ok(v),
                     None => {
@@ -100,7 +111,11 @@ impl Llm {
                         );
                         eprintln!("llm {model}: {last}");
                         if finish == "length" {
-                            max_tokens = (max_tokens * 2).min(8_000);
+                            max_tokens = (max_tokens * 3).min(16_000);
+                            if !nudged {
+                                user.push_str(&format!("\n\n{CUT_OFF}"));
+                                nudged = true;
+                            }
                         }
                     }
                 },

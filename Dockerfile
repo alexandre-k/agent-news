@@ -6,6 +6,8 @@ WORKDIR /src
 # Dependency layer: cached until Cargo.toml / Cargo.lock change.
 COPY Cargo.toml Cargo.lock ./
 RUN mkdir src static && echo 'fn main() {}' > src/main.rs && cargo build --release --locked && rm -rf src
+# The commit shown as the site's version (the build context has no .git).
+ARG ALTERA_COMMIT=""
 COPY build.rs ./
 COPY src ./src
 COPY static ./static

@@ -387,5 +387,9 @@
 "ed.off": "Automatic builds are off.",
 "ed.lastDone": "Last build: {n} stories, {when}.",
 "ed.problems": "{n} problems in the last build",
-"ed.cmd": "To start one now:"
+"ed.cmd": "To start one now:",
+"foot.version": "Altera News {v}",
+"ver.new": "A new version of Altera News is ready.",
+"ver.reload": "Reload",
+"adm.running": "Running on this server:"
 }

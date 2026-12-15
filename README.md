@@ -121,6 +121,16 @@ altera-news edition         # prints each step; if a build is already running, f
 
 If the editor model's answer can't be read, the stories are picked from the feeds and the candidates' topics instead, and the problem is listed on the admin page. A source that keeps failing there (for example `NewsMCP: HTTP 410`) can be switched off for everyone on `/admin`.
 
+## Version and caching
+
+The footer and `/admin` show the release and the commit the server was built from (`altera-news --version` prints the same, and `/api/version` returns it). The page's script, style and texts are loaded from addresses that change with every build, so a browser never runs an older version after a deploy; a page left open across a deploy offers a reload.
+
+## Google News and free models
+
+Google News answers 429 to a burst of requests from one address, so its requests go one at a time, 2 seconds apart, and each answer is kept 10 minutes. After a 429 it rests 2 minutes, then 4, 8 and 16, up to 30, and is used again as soon as it answers. Keeping the `local` source on beside it means a pause still leaves coverage.
+
+Free reasoning models sometimes think aloud in their answer and run out of room before the JSON. Requests ask for the JSON alone, and after such a cut they say so and allow much more room. A model that answers without reasoning in `MODEL_FAST` avoids the wait.
+
 ## Administrators
 
 An administrator chooses, for every reader, which news sources are asked, in which order, how their results combine, and the search languages. Changes are saved in the database and every server follows them within a minute, with no redeploy. The page is at `/admin`.

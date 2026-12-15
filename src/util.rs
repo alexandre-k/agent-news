@@ -62,6 +62,20 @@ pub fn slug(s: &str) -> String {
     if out.len() < 4 { hash(s)[..10].to_string() } else { out }
 }
 
+/// The release in Cargo.toml.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The commit this binary was built from, or "dev".
+pub const COMMIT: &str = env!("ALTERA_COMMIT");
+
+/// "0.1.0 (5aed4c0)": what the site, the CLI and the logs show.
+pub fn version() -> String {
+    format!("{VERSION} ({})", short_commit())
+}
+
+pub fn short_commit() -> &'static str {
+    if COMMIT.len() > 7 { &COMMIT[..7] } else { COMMIT }
+}
+
 pub fn hash(s: &str) -> String {
     hex::encode(Sha256::digest(s.as_bytes()))
 }

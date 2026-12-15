@@ -171,10 +171,20 @@ pub struct Search {
     pub(crate) db: Option<crate::db::Db>,
     pub(crate) http: reqwest::Client,
     gdelt_next: Arc<Mutex<Instant>>,
+    /// Google News: when the next request may go, and answers kept 10 minutes.
+    pub(crate) gnews_next: Arc<Mutex<Instant>>,
+    pub(crate) rss_cache: Arc<std::sync::Mutex<std::collections::HashMap<String, (Instant, String)>>>,
+    /// Backend → how many times in a row it said "too many requests".
+    strikes: Arc<std::sync::Mutex<std::collections::HashMap<String, u32>>>,
     /// Backend → (resting until, why).
     rest: Arc<std::sync::Mutex<std::collections::HashMap<String, (Instant, String)>>>,
     stats: Arc<std::sync::Mutex<std::collections::HashMap<String, Stat>>>,
     pub(crate) mcp_cache: Arc<Mutex<std::collections::HashMap<String, (Instant, Value)>>>,
+}
+
+/// Minutes a backend rests after its nth "too many requests" in a row.
+pub(crate) fn rest_mins(n: u32) -> u64 {
+    (1u64 << n.clamp(1, 5)).min(30)
 }
 
 impl Search {
@@ -204,6 +214,9 @@ impl Search {
                 .build()
                 .expect("http client"),
             gdelt_next: Arc::new(Mutex::new(Instant::now())),
+            gnews_next: Arc::new(Mutex::new(Instant::now())),
+            rss_cache: Arc::default(),
+            strikes: Arc::default(),
             rest: Default::default(),
             stats: Default::default(),
             mcp_cache: Default::default(),
@@ -308,11 +321,23 @@ impl Search {
                 }
             }
         }
+        let limited = matches!(r, Err(e) if e.contains("429"));
+        let strikes = match self.strikes.lock() {
+            Ok(mut m) => {
+                let n = m.entry(b.to_string()).or_default();
+                *n = if limited { *n + 1 } else if r.is_ok() { 0 } else { *n };
+                *n
+            }
+            Err(_) => 1,
+        };
         if let Err(e) = r {
             let l = e.to_ascii_lowercase();
             let mins = if l.contains("401") || l.contains("403") || l.contains("unauthorized") || l.contains("invalid api key") {
                 60
-            } else if l.contains("timed out") || l.contains("connect") || l.contains("429") || l.contains("dns") || l.contains("reset") {
+            } else if limited {
+                // Too many requests: 2 minutes, then 4, 8, 16, up to 30.
+                rest_mins(strikes)
+            } else if l.contains("timed out") || l.contains("connect") || l.contains("dns") || l.contains("reset") {
                 10
             } else {
                 0
@@ -1083,6 +1108,11 @@ pub fn html_to_text(html: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn too_many_requests_backs_off() {
+        assert_eq!([1, 2, 3, 4, 5, 9].map(super::rest_mins), [2, 4, 8, 16, 30, 30]);
+    }
+
     #[test]
     fn agreement_first() {
         use super::{Hit, agree, interleave};
