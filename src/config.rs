@@ -71,6 +71,10 @@ pub struct Config {
     pub eventregistry_key: Option<String>,
     pub newscatcher_key: Option<String>,
     pub perigon_key: Option<String>,
+    /// gdeltcloud.com, a keyed GDELT with coded events and their articles.
+    pub gdeltcloud_key: Option<String>,
+    /// newsdata.io, read into the index on admin settings (newsdata.rs).
+    pub newsdata_key: Option<String>,
     /// first: the first backend with results answers; merge: every backend is
     /// asked at once and the results interleaved.
     pub search_mode: String,
@@ -156,12 +160,14 @@ impl Config {
             llm_json_mode: b("LLM_JSON_MODE", true),
             llm_concurrency: n("LLM_CONCURRENCY", 3),
             llm_timeout_secs: n("LLM_TIMEOUT_SECS", 300),
-            search_backends: list("SEARCH_BACKENDS", "gdelt,local,googlenews,newsmcp,eventregistry,newscatcher,perigon,searxng,brave"),
+            search_backends: list("SEARCH_BACKENDS", "gdeltcloud,local,googlenews,newsmcp,eventregistry,newscatcher,perigon,searxng,brave"),
             searxng_url: opt("SEARXNG_URL").map(|u| u.trim_end_matches('/').to_string()),
             brave_api_key: opt("BRAVE_API_KEY"),
             eventregistry_key: opt("EVENTREGISTRY_API_KEY"),
             newscatcher_key: opt("NEWSCATCHER_API_KEY"),
             perigon_key: opt("PERIGON_API_KEY"),
+            gdeltcloud_key: opt("GDELTCLOUD_API_KEY"),
+            newsdata_key: opt("NEWSDATA_API_KEY"),
             search_mode: if s("SEARCH_MODE", "first").eq_ignore_ascii_case("merge") { "merge".into() } else { "first".into() },
             search_langs: list("SEARCH_LANGS", "en,fr,ja,zh,pt,ar,hi,es"),
             index_enabled: b("INDEX_ENABLED", true),

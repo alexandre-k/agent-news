@@ -1,5 +1,8 @@
 //! Finding coverage. Backends, tried in SEARCH_BACKENDS order and merged:
 //!
+//! * gdeltcloud: gdeltcloud.com (GDELTCLOUD_API_KEY), the default in GDELT's
+//!   place: coded events matched by keyword, each with its top articles; see
+//!   backends.rs.
 //! * gdelt: the GDELT DOC 2.0 API. Free, no key, worldwide news in 65 languages,
 //!   searchable in English and filterable by the outlet's country, which is what
 //!   the rival-country cross-check needs (`sourcecountry:iran`). Asks for at most
@@ -141,7 +144,7 @@ pub struct Stat {
 }
 
 /// Every search option this build knows.
-pub const KNOWN: &[&str] = &["gdelt", "local", "googlenews", "newsmcp", "eventregistry", "newscatcher", "perigon", "searxng", "brave"];
+pub const KNOWN: &[&str] = &["gdeltcloud", "gdelt", "local", "googlenews", "newsmcp", "eventregistry", "newscatcher", "perigon", "searxng", "brave"];
 
 /// What an admin can change while the site runs: which options, in which
 /// order, how they combine, and the languages every story is searched in.
@@ -193,6 +196,7 @@ pub struct Search {
     pub(crate) er_key: Option<String>,
     pub(crate) nc_key: Option<String>,
     pub(crate) pg_key: Option<String>,
+    pub(crate) gc_key: Option<String>,
     pub(crate) db: Option<crate::db::Db>,
     pub(crate) http: reqwest::Client,
     gdelt_next: Arc<Mutex<Instant>>,
@@ -224,6 +228,7 @@ impl Search {
             er_key: cfg.eventregistry_key.clone(),
             nc_key: cfg.newscatcher_key.clone(),
             pg_key: cfg.perigon_key.clone(),
+            gc_key: cfg.gdeltcloud_key.clone(),
             db: None,
             http: reqwest::Client::builder()
                 .timeout(Duration::from_secs(20))
@@ -298,6 +303,7 @@ impl Search {
             "eventregistry" => self.er_key.is_some(),
             "newscatcher" => self.nc_key.is_some(),
             "perigon" => self.pg_key.is_some(),
+            "gdeltcloud" => self.gc_key.is_some(),
             _ => false,
         }
     }
@@ -384,7 +390,7 @@ impl Search {
         }
         let started = Instant::now();
         let mut r = self.dispatch(b, q, n).await;
-        if matches!(&r, Ok(h) if h.is_empty()) && matches!(b, "local" | "googlenews" | "eventregistry" | "newscatcher" | "perigon") {
+        if matches!(&r, Ok(h) if h.is_empty()) && matches!(b, "local" | "googlenews" | "gdeltcloud" | "eventregistry" | "newscatcher" | "perigon") {
             let text = q.native.clone().unwrap_or_else(|| q.q.clone());
             let groups = crate::index::parse_query(&text);
             if groups.len() > 2 {
@@ -407,6 +413,7 @@ impl Search {
     async fn dispatch(&self, b: &str, q: &Query, n: usize) -> Result<Vec<Hit>, String> {
         match b {
             "gdelt" => self.gdelt(q, n).await,
+            "gdeltcloud" => self.gdeltcloud(q, n).await,
             "local" => self.local(q, n).await,
             "googlenews" => self.googlenews(q, n).await,
             "newsmcp" => self.newsmcp(q, n).await,

@@ -140,17 +140,25 @@ pub async fn well_known_agent(State(app): St) -> Response {
     json_doc(&nsdeploy_agent(&app), "no-cache", true)
 }
 
-/// The policy each path needs: the page runs the assistant (it may call a key
-/// owner's chosen model provider, and frame partner bridges); the coded-tool
-/// worker gets nothing but blob scripts; the bridge must be frameable by callers.
+/// The policy each path needs: the page runs the assistant (it may call whatever
+/// model provider the visitor chooses, including their own over plain http on
+/// localhost or their network, as nsdeploy's runtime allows, and frame partner
+/// bridges); the coded-tool worker gets nothing but blob scripts; the bridge must
+/// be frameable by callers.
+///
+/// PRODUCTION: `http:` in the page's connect-src is for development, so a local
+/// gateway such as http://localhost:14000/v1 can be reached. In production, drop
+/// `http:` and allow only `'self' https:`: an HTTPS page should not call
+/// plain-http providers.
 pub fn csp_for(path: &str) -> &'static str {
     if path == "/agent/runtime/sandbox-worker.js" {
         "default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'"
     } else if path.starts_with("/agent/bridge/") {
         "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'"
     } else {
-        "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; \
-         connect-src 'self' https:; frame-src 'self' https:; worker-src 'self'; base-uri 'none'; form-action 'self'; \
+        // PRODUCTION: allow only https here (`connect-src 'self' https:`); see above.
+        "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; \
+         connect-src 'self' https: http:; frame-src 'self' https:; worker-src 'self'; base-uri 'none'; form-action 'self'; \
          frame-ancestors 'none'"
     }
 }
@@ -520,6 +528,8 @@ mod tests {
         assert!(csp_for("/agent/runtime/sandbox-worker.js").contains("script-src blob:"));
         assert!(!csp_for("/agent/bridge/action-bridge.html").contains("frame-ancestors"));
         assert!(csp_for("/").contains("frame-ancestors 'none'"));
+        // A visitor's own gateway, such as http://localhost:14000/v1, must be reachable.
+        assert!(csp_for("/").contains("connect-src 'self' https: http:;"));
     }
 
     #[test]

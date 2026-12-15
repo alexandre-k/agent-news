@@ -23,6 +23,7 @@ mod index;
 mod llm;
 mod lookup;
 mod mcp;
+mod newsdata;
 mod pipeline;
 mod polite;
 mod rivals;
@@ -99,6 +100,9 @@ async fn serve(app: app::App) -> Result<(), String> {
     }
     if app.cfg.ccnews_files > 0 {
         tokio::spawn(index::ccnews_loop(app.clone()));
+    }
+    if app.cfg.newsdata_key.is_some() {
+        tokio::spawn(newsdata::run_loop(app.clone()));
     }
     // Follow what an admin saves, on every pod, within a minute.
     let watch = app.clone();

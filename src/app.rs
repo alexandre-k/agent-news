@@ -288,6 +288,14 @@ const BRAND: &[(&str, &str, &[u8])] = &[
     ("apple-touch-icon.png", "image/png", include_bytes!("../static/brand/apple-touch-icon.png")),
     ("mark-512.png", "image/png", include_bytes!("../static/brand/mark-512.png")),
 ];
+/// The page's typefaces (latin subsets, SIL Open Font License, see static/fonts/OFL.txt).
+const FONTS: &[(&str, &[u8])] = &[
+    ("crimson-pro.woff2", include_bytes!("../static/fonts/crimson-pro.woff2")),
+    ("crimson-pro-italic.woff2", include_bytes!("../static/fonts/crimson-pro-italic.woff2")),
+    ("lato-400.woff2", include_bytes!("../static/fonts/lato-400.woff2")),
+    ("lato-700.woff2", include_bytes!("../static/fonts/lato-700.woff2")),
+    ("spline-sans-mono.woff2", include_bytes!("../static/fonts/spline-sans-mono.woff2")),
+];
 const I18N: &[(&str, &str)] = &[
     ("en", include_str!("../static/i18n/en.json")),
     ("ja", include_str!("../static/i18n/ja.json")),
@@ -356,6 +364,16 @@ async fn brand(Path(file): Path<String>) -> Response {
         None => StatusCode::NOT_FOUND.into_response(),
     }
 }
+/// Font files never change under a name: a new font gets a new name.
+async fn font(Path(file): Path<String>) -> Response {
+    match FONTS.iter().find(|(f, _)| *f == file) {
+        Some((_, body)) => {
+            ([(header::CONTENT_TYPE, "font/woff2"), (header::CACHE_CONTROL, "public, max-age=31536000, immutable")], *body)
+                .into_response()
+        }
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
 /// Old browsers and crawlers ask for /favicon.ico; a PNG served there works.
 async fn favicon() -> Response {
     brand(Path("apple-touch-icon.png".into())).await
@@ -403,6 +421,7 @@ pub fn router(app: App) -> Router {
         .route("/style.css", get(style))
         .route("/i18n/{file}", get(i18n))
         .route("/brand/{file}", get(brand))
+        .route("/fonts/{file}", get(font))
         .route("/favicon.ico", get(favicon))
         .route("/healthz", get(|| async { "ok" }))
         .route("/api/version", get(version))
@@ -437,6 +456,8 @@ pub fn router(app: App) -> Router {
         .route("/api/admin", get(admin_get))
         .route("/api/admin/search", axum::routing::put(admin_search).delete(admin_search_reset))
         .route("/api/admin/fetch", axum::routing::put(admin_fetch).delete(admin_fetch_reset))
+        .route("/api/admin/newsdata", axum::routing::put(admin_newsdata).delete(admin_newsdata_reset))
+        .route("/api/admin/newsdata/run", post(admin_newsdata_run))
         .route("/api/admin/compare", post(admin_compare))
         .route("/api/admin/codes", post(admin_code))
         .route("/api/admin/claim", post(admin_claim))
@@ -1190,6 +1211,7 @@ async fn admin_get(State(app): St, h: HeaderMap) -> R<Json<Value>> {
         "relations": crate::rivals::summary(),
         "languages": LANGS.iter().map(|(c, n)| json!({"code": c, "name": n})).collect::<Vec<_>>(),
         "admins": admins,
+        "newsdata": newsdata_state(&app).await,
         "fetch": {
             "settings": app.search.polite.settings(),
             "defaults": crate::polite::FetchSettings::default(),
@@ -1244,6 +1266,58 @@ async fn admin_search_reset(State(app): St, h: HeaderMap) -> R<Json<Value>> {
     app.db.kv_set("search_settings", &json!({"settings": null, "by": util::handle(&s.sub)}), crate::now()).await.map_err(dbe)?;
     app.search.set_settings(app.search.defaults());
     Ok(Json(json!({"settings": app.search.defaults()})))
+}
+
+// newsdata.io: what to read into the index, and when (newsdata.rs). Saving new
+// settings reads them once; "Fetch now" reads again.
+
+async fn newsdata_state(app: &App) -> Result<Value, String> {
+    let saved = app.db.kv_get("newsdata_settings").await?.filter(|(v, _)| !v["settings"].is_null());
+    let asked = app.db.kv_get("newsdata_now").await?.and_then(|(v, _)| v["at"].as_i64()).unwrap_or(0);
+    let s = crate::newsdata::settings(app).await;
+    let last = crate::newsdata::last_run(app).await;
+    let pending = app.cfg.newsdata_key.is_some() && crate::newsdata::due(&s, last.as_ref(), asked, crate::now());
+    Ok(json!({
+        "configured": app.cfg.newsdata_key.is_some(),
+        "settings": s,
+        "defaults": crate::newsdata::Settings::default(),
+        "categories": crate::newsdata::CATEGORIES,
+        "saved": saved.map(|(v, at)| json!({"by": v["by"], "at": at})),
+        "last": last,
+        "pending": pending,
+    }))
+}
+
+async fn admin_newsdata(State(app): St, h: HeaderMap, Json(b): Json<crate::newsdata::Settings>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    let clean = b.clean().map_err(|e| err(StatusCode::BAD_REQUEST, "settings", &e))?;
+    app.db
+        .kv_set("newsdata_settings", &json!({"settings": clean, "by": util::handle(&s.sub)}), crate::now())
+        .await
+        .map_err(dbe)?;
+    eprintln!("admin {}: newsdata {}", util::handle(&s.sub), json!(clean));
+    Ok(Json(newsdata_state(&app).await.map_err(dbe)?))
+}
+
+async fn admin_newsdata_reset(State(app): St, h: HeaderMap) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    app.db.kv_set("newsdata_settings", &json!({"settings": null, "by": util::handle(&s.sub)}), crate::now()).await.map_err(dbe)?;
+    eprintln!("admin {}: newsdata back to defaults", util::handle(&s.sub));
+    Ok(Json(newsdata_state(&app).await.map_err(dbe)?))
+}
+
+/// Read once more with the current settings, within a minute.
+async fn admin_newsdata_run(State(app): St, h: HeaderMap) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    if app.cfg.newsdata_key.is_none() {
+        return Err(err(StatusCode::BAD_REQUEST, "newsdata", "NEWSDATA_API_KEY is not set on the server"));
+    }
+    if !app.allow(&format!("newsdata:{}", s.sub), 6, 3600) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "slow", "six fetches an hour; wait a little"));
+    }
+    app.db.kv_set("newsdata_now", &json!({"at": crate::now(), "by": util::handle(&s.sub)}), crate::now()).await.map_err(dbe)?;
+    eprintln!("admin {}: newsdata fetch now", util::handle(&s.sub));
+    Ok(Json(newsdata_state(&app).await.map_err(dbe)?))
 }
 
 #[derive(Deserialize)]

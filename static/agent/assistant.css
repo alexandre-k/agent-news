@@ -7,16 +7,19 @@
    (Send while a turn is steered), so give both at least 4.5:1 contrast with white.
    --ns-accent also underlines the chat header. */
 #agent-app {
-  /* Altera News: the site's own variables, which follow light and dark mode. */
+  /* Altera News: the site's own tokens (style.css), which follow light and dark mode. */
   --ns-font: var(--sans);
-  --ns-bg: light-dark(#ffffff, #111214);
+  --ns-bg: var(--s2);
   --ns-fg: var(--ink);
-  --ns-primary: #0b6e78;
-  --ns-accent: #0a2036;
+  --ns-primary: light-dark(#0b6577, #1e6f7a);
+  --ns-accent: #0f292d;
   --ns-border: var(--line);
-  --ns-panelbg: var(--bg);
-  --ns-msgbg: var(--panel);
+  --ns-panelbg: var(--s1);
+  --ns-msgbg: var(--s1);
   --ns-muted: var(--mute);
+  --ns-user-bg: var(--s3);
+  --ns-user-fg: var(--ink);
+  --ns-radius: 12px;
 }
 
 .assistant-panels {
@@ -76,11 +79,11 @@
 /* site.js and the runtime add their confirmation dialogs to <body>, outside #agent-app.
    Site h2 rules reach the heading, and the two buttons touch. A right margin keeps
    wrapped buttons lined up on the left. */
-body > dialog h2 { margin: 0 0 12px; font: 700 1.25em system-ui, sans-serif; }
+body > dialog h2 { margin: 0 0 12px; font: 600 1.5em var(--serif, Georgia, serif); }
 body > dialog button { margin-right: 8px; }
 /* site.js's dialog: the details in two columns, and a plain decline button, so the two
    choices do not look the same. */
-.assistant-review { max-width: 640px; width: 85%; max-height: 85vh; overflow: auto; border: 1px solid #888; border-radius: 12px; padding: 24px; font: 16px system-ui, sans-serif; }
+.assistant-review { max-width: 640px; width: 85%; max-height: 85vh; overflow: auto; border: 1px solid #888; border-radius: 12px; padding: 24px; font: 16px var(--sans, system-ui, sans-serif); background: var(--s2, #fff); color: var(--ink, #111); }
 .assistant-review dl { display: grid; grid-template-columns: fit-content(40%) 1fr; gap: 4px 16px; margin: 12px 0; }
 .assistant-review dt { font-weight: 600; }
 .assistant-review dd { margin: 0; overflow-wrap: anywhere; }

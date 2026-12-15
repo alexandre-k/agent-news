@@ -9,6 +9,11 @@
 //! * eventregistry: Event Registry / NewsAPI.ai (EVENTREGISTRY_API_KEY).
 //! * newscatcher: NewsCatcher v3 (NEWSCATCHER_API_KEY).
 //! * perigon: Perigon (PERIGON_API_KEY).
+//! * gdeltcloud: gdeltcloud.com events (GDELTCLOUD_API_KEY). It finds events,
+//!   not articles: each hit is one of an event's top articles, with the event's
+//!   summary. Its country filter is where an event happened, not the outlet's
+//!   country, so a country query asks in that country's language and keeps the
+//!   articles whose site is not plainly from elsewhere.
 
 use crate::index;
 use crate::search::{Hit, Query, Search, clip, domain};
@@ -426,6 +431,38 @@ impl Search {
             .collect())
     }
 
+    pub(crate) async fn gdeltcloud(&self, q: &Query, n: usize) -> Result<Vec<Hit>, String> {
+        let words: Vec<String> = index::parse_query(&Self::words(q)).into_iter().filter_map(|g| g.into_iter().next()).collect();
+        if words.is_empty() {
+            return Ok(vec![]);
+        }
+        let days = (index::span_secs(if q.span.is_empty() { "1w" } else { &q.span }) / 86_400).clamp(1, 30).to_string();
+        let limit = n.clamp(1, 50).to_string();
+        let country = q.country.as_deref().and_then(index::country);
+        let lang = q.lang.clone().or_else(|| country.and_then(|c| c.langs.first().cloned())).unwrap_or_default();
+        let search = words.join(" ");
+        let mut params = vec![("search", search.as_str()), ("days", days.as_str()), ("limit", limit.as_str())];
+        if !lang.is_empty() {
+            params.push(("languages", lang.as_str()));
+        }
+        let r = self
+            .http
+            .get("https://gdeltcloud.com/api/v2/events")
+            .query(&params)
+            .bearer_auth(self.gc_key.as_deref().unwrap_or_default())
+            .send()
+            .await
+            .map_err(|e| crate::search::error_chain(&e))?;
+        let st = r.status();
+        if !st.is_success() {
+            let t = r.text().await.unwrap_or_default();
+            return Err(format!("HTTP {}: {}", st.as_u16(), clip(&t, 160)));
+        }
+        let v: Value = r.json().await.map_err(|e| e.to_string())?;
+        let want = country.map(|c| c.name.clone());
+        Ok(parse_gdeltcloud(&v, want.as_deref(), &lang, n))
+    }
+
     pub(crate) async fn perigon(&self, q: &Query, n: usize) -> Result<Vec<Hit>, String> {
         let groups = index::parse_query(&Self::words(q));
         if groups.is_empty() {
@@ -487,6 +524,47 @@ impl Search {
 
 /// Google News items: " - Outlet" taken off the title, the outlet's site from
 /// `<source url>`, its country from the asked country or the site's domain.
+/// Each event's top articles as hits, best events first, one link once. With
+/// `country`, articles whose site is plainly from another country are left out.
+pub fn parse_gdeltcloud(v: &Value, country: Option<&str>, lang: &str, n: usize) -> Vec<Hit> {
+    let mut out: Vec<Hit> = vec![];
+    for e in v["data"].as_array().into_iter().flatten() {
+        let seen = index::parse_date(&s(&e["observed_at"])).or_else(|| index::parse_date(&s(&e["event_date"]))).map(gdelt_time).unwrap_or_default();
+        let elang = if lang.is_empty() { s(&e["top_language"]) } else { lang.to_string() };
+        for a in e["top_articles"].as_array().into_iter().flatten() {
+            let url = s(&a["url"]);
+            if !url.starts_with("http") || out.iter().any(|h| h.url == url) {
+                continue;
+            }
+            let site = if s(&a["domain"]).is_empty() { domain(&url) } else { s(&a["domain"]) };
+            let host = index::country_of_host(&site);
+            if let Some(c) = country
+                && !host.is_empty()
+                && host != c
+            {
+                continue;
+            }
+            // Article titles come cut at 60 characters; the event's own title is whole.
+            let t = s(&a["title"]);
+            let title = if t.chars().count() >= 60 || t.is_empty() { s(&e["title"]) } else { t };
+            out.push(Hit {
+                title: clip(&title, 220),
+                url,
+                snippet: clip(&s(&e["summary"]), 400),
+                backend: "gdeltcloud".into(),
+                country: if host.is_empty() { String::new() } else { index::title_case(&host) },
+                lang: elang.clone(),
+                seen: seen.clone(),
+                site,
+            });
+            if out.len() >= n {
+                return out;
+            }
+        }
+    }
+    out
+}
+
 pub fn parse_googlenews(xml: &str, lang: &str, country: Option<&str>, n: usize) -> Vec<Hit> {
     crate::feeds::parse(xml)
         .items
@@ -526,6 +604,27 @@ mod tests {
         assert!(!matches_groups("Wallet sales rise", &index::parse_query("ledger wallet taproot")));
         assert_eq!(gdelt_time(1_797_321_717), "20261215T080157Z");
         assert_eq!(iso1("jpn"), "ja");
+    }
+
+    #[test]
+    fn gdeltcloud_events() {
+        let v = json!({"success": true, "data": [
+            {"title": "Nvidia suspends chip shipments to customers in China", "summary": "Nvidia said...", "observed_at": "2026-12-15T19:45:00.000Z",
+             "top_language": "en", "top_articles": [
+                {"url": "https://www.hindustantimes.com/a", "title": "Nvidia halts China chips", "domain": "hindustantimes.com"},
+                {"url": "https://www.tovima.gr/b", "title": "0123456789012345678901234567890123456789012345678901234567890", "domain": "tovima.gr"}]},
+            {"title": "Other", "summary": "", "event_date": "2026-12-14", "top_articles": [
+                {"url": "https://www.hindustantimes.com/a", "title": "dup", "domain": "hindustantimes.com"},
+                {"url": "ftp://x", "title": "bad"}]}]});
+        let h = parse_gdeltcloud(&v, None, "", 10);
+        assert_eq!(h.len(), 2);
+        assert_eq!((h[0].title.as_str(), h[0].lang.as_str(), h[0].backend.as_str()), ("Nvidia halts China chips", "en", "gdeltcloud"));
+        assert_eq!(h[0].seen, "20261215T194500Z");
+        assert_eq!(h[1].title, "Nvidia suspends chip shipments to customers in China", "a cut title gives way to the event's");
+        assert_eq!(h[1].country, "Greece");
+        let only = parse_gdeltcloud(&v, Some("india"), "en", 10);
+        assert_eq!(only.len(), 1, "the .gr site is plainly not Indian; .com is unknown and kept");
+        assert_eq!(parse_gdeltcloud(&v, None, "", 1).len(), 1);
     }
 
     #[test]
