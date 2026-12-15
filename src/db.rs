@@ -418,14 +418,22 @@ impl Db {
 
     // ── editions, trends, misc state ───────────────────────────────────────────
 
-    pub async fn add_edition(&self, label: &str, ids: &[String], now: i64) -> Result<()> {
+    pub async fn add_edition(&self, label: &str, ids: &[String], now: i64) -> Result<i64> {
         let c = self.pool.get().await.map_err(e)?;
-        c.execute(
-            "INSERT INTO editions (created, label, ids) VALUES ($1, $2, $3)",
-            &[&now, &label, &json!(ids)],
-        )
-        .await
-        .map_err(e)?;
+        let r = c
+            .query_one(
+                "INSERT INTO editions (created, label, ids) VALUES ($1, $2, $3) RETURNING id",
+                &[&now, &label, &json!(ids)],
+            )
+            .await
+            .map_err(e)?;
+        Ok(r.get(0))
+    }
+
+    /// The stories of an edition that is still being built.
+    pub async fn set_edition_ids(&self, id: i64, ids: &[String]) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute("UPDATE editions SET ids = $2 WHERE id = $1", &[&id, &json!(ids)]).await.map_err(e)?;
         Ok(())
     }
 

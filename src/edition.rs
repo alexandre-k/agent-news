@@ -43,19 +43,71 @@ pub async fn run_once(app: &App) -> Result<Value, String> {
     let Some(lock) = app.db.try_lock(LOCK).await? else {
         return Err("another edition is running".into());
     };
-    let r = run_locked(app).await;
+    let run = Run::new();
+    run.set(app, "start", json!({})).await;
+    let r = run_locked(app, &run).await;
+    if let Err(e) = &r {
+        run.set(app, "failed", json!({"error": util::clip(e, 300)})).await;
+    }
     crate::db::Db::unlock(lock, LOCK).await;
     r
 }
 
-async fn status(app: &App, step: &str, extra: Value) {
-    let _ = app
-        .db
-        .kv_set("edition_status", &json!({"step": step, "at": crate::now(), "detail": extra}), crate::now())
-        .await;
+/// The build's progress, kept in kv "edition_status" for the site and printed
+/// to the log (so `altera-news edition` and `kubectl logs` show each step).
+#[derive(Clone)]
+struct Run(std::sync::Arc<std::sync::Mutex<Value>>);
+
+impl Run {
+    fn new() -> Self {
+        let now = crate::now();
+        Run(std::sync::Arc::new(std::sync::Mutex::new(json!({
+            "step": "start", "started": now, "at": now, "detail": {}, "built": 0, "reused": 0, "failed": [], "problems": [],
+        }))))
+    }
+
+    fn update(&self, f: impl FnOnce(&mut Value)) -> Value {
+        let mut g = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        f(&mut g);
+        g["at"] = json!(crate::now());
+        g.clone()
+    }
+
+    async fn save(app: &App, v: &Value) {
+        let _ = app.db.kv_set("edition_status", v, crate::now()).await;
+    }
+
+    async fn set(&self, app: &App, step: &str, detail: Value) {
+        let v = self.update(|v| {
+            v["step"] = json!(step);
+            v["detail"] = detail.clone();
+            v["phase"] = Value::Null;
+        });
+        let d = match &detail {
+            Value::Object(m) if !m.is_empty() => format!(" {detail}"),
+            _ => String::new(),
+        };
+        eprintln!("edition: {step}{d}");
+        Self::save(app, &v).await;
+    }
+
+    /// Something that went wrong but didn't stop the build, such as a source
+    /// that failed. Kept to the last 12.
+    fn problem(&self, what: String) {
+        eprintln!("edition: {what}");
+        self.update(|v| {
+            if let Some(a) = v["problems"].as_array_mut() {
+                a.push(json!(util::clip(&what, 240)));
+                let n = a.len();
+                if n > 12 {
+                    a.drain(..n - 12);
+                }
+            }
+        });
+    }
 }
 
-async fn run_locked(app: &App) -> Result<Value, String> {
+async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
     if !app.llm.house_configured() {
         return Err("NEWS_HOUSE_KEY is not set: the automatic edition needs a funded house key".into());
     }
@@ -63,16 +115,16 @@ async fn run_locked(app: &App) -> Result<Value, String> {
     // and the day's coverage per built-in topic.
     let mut cands: Vec<Value> = vec![];
     if !app.cfg.feeds.is_empty() {
-        status(app, "feeds", json!({})).await;
+        run.set(app, "feeds", json!({"feeds": app.cfg.feeds.len()})).await;
         cands.extend(feed_candidates(app).await);
     }
     let only = app.cfg.feed_mode == "only" && !app.cfg.feeds.is_empty();
-    status(app, "trends", json!({})).await;
+    run.set(app, "trends", json!({})).await;
     let trends = if app.cfg.trends_enabled {
         match crate::trends::refresh(app).await {
             Ok(v) => v,
             Err(e) => {
-                eprintln!("trends: {e}");
+                run.problem(format!("trends: {e}"));
                 app.db.kv_get("trends").await?.map(|(v, _)| v).unwrap_or(json!({"trends": []}))
             }
         }
@@ -81,7 +133,7 @@ async fn run_locked(app: &App) -> Result<Value, String> {
     };
     let from_feeds = cands.len();
     if !only {
-        status(app, "candidates", json!({})).await;
+        run.set(app, "candidates", json!({})).await;
         for t in trends["trends"].as_array().into_iter().flatten() {
             cands.push(json!({"title": t["name"], "about": t["summary"], "query": t["query"], "topic": t["topic"], "trend": t["slug"],
                               "url": t["signals"][0]["url"]}));
@@ -92,7 +144,7 @@ async fn run_locked(app: &App) -> Result<Value, String> {
                 .news(&Query { q: topic_query(topic).into(), country: None, span: "1d".into(), ..Default::default() }, 6)
                 .await;
             if hits.is_empty() {
-                eprintln!("edition: no coverage for {topic}: {}", errors.join("; "));
+                run.problem(format!("no coverage for {topic}: {}", if errors.is_empty() { "nothing found".into() } else { errors.join("; ") }));
             }
             for h in hits {
                 cands.push(json!({"title": h.title, "about": format!("{} ({})", h.domain(), h.country), "query": "", "topic": topic, "trend": "", "url": h.url}));
@@ -100,7 +152,7 @@ async fn run_locked(app: &App) -> Result<Value, String> {
         }
         // What the press in each search language leads with today, and the events
         // the most outlets cover: so the front page is not only English news.
-        status(app, "languages", json!({})).await;
+        run.set(app, "languages", json!({"found": cands.len()})).await;
         let langs: Vec<String> = app.search.langs();
         let tops = langs.iter().map(|l| async move {
             let ed = crate::index::edition_for_lang(l).unwrap_or_else(|| "US:en".into());
@@ -113,7 +165,7 @@ async fn run_locked(app: &App) -> Result<Value, String> {
                         cands.push(json!({"title": h.title, "about": format!("{} ({}, top story in {l})", h.domain(), h.country), "query": "", "topic": "", "trend": "", "url": h.url}));
                     }
                 }
-                Err(e) => eprintln!("edition: Google News {l}: {e}"),
+                Err(e) => run.problem(format!("Google News {l}: {e}")),
             }
         }
         match app.search.newsmcp_top(10).await {
@@ -122,12 +174,13 @@ async fn run_locked(app: &App) -> Result<Value, String> {
                     cands.push(json!({"title": h.title, "about": format!("{} ({}), widely covered: {}", h.domain(), h.country, crate::util::clip(&h.snippet, 160)), "query": "", "topic": "", "trend": "", "url": h.url}));
                 }
             }
-            Err(e) => eprintln!("edition: NewsMCP: {e}"),
+            Err(e) => run.problem(format!("NewsMCP: {e}")),
         }
     }
     if cands.is_empty() {
         return Err("no candidates: search and trend sources all failed".into());
     }
+    run.set(app, "picking", json!({"candidates": cands.len()})).await;
     let listing: String = cands
         .iter()
         .enumerate()
@@ -135,7 +188,7 @@ async fn run_locked(app: &App) -> Result<Value, String> {
                               if c["feed"].is_string() { "[feed] " } else { "" }, c["title"].as_str().unwrap_or(""),
                               c["about"].as_str().unwrap_or(""), c["trend"].as_str().filter(|t| !t.is_empty()).map(|t| format!("[trend {t}]")).unwrap_or_default()))
         .collect();
-    let picks = app
+    let picked = app
         .llm
         .json(
             &Payer::House,
@@ -150,14 +203,51 @@ async fn run_locked(app: &App) -> Result<Value, String> {
                     format!(" Items marked [feed] come from the feeds this edition starts from: base about {} picks on them.", app.cfg.edition_size.div_ceil(2))
                 }
             ),
-            1_500,
+            2_500,
         )
-        .await
-        .map_err(|e| e.to_string())?;
+        .await;
+    // If the editor model fails, pick by hand: feed items first, then one
+    // candidate per topic in turns, so the front page still gets built.
+    let picks = match picked {
+        Ok(v) if v["picks"].as_array().is_some_and(|a| !a.is_empty()) => v,
+        other => {
+            let why = match other {
+                Ok(_) => "no picks".to_string(),
+                Err(e) => e.to_string(),
+            };
+            run.problem(format!("editor model failed ({why}); picking stories without it"));
+            json!({"picks": fallback_picks(&cands, app.cfg.edition_size)})
+        }
+    };
 
     let now = crate::now();
     let keep = app.cfg.retention_days * 86_400;
-    let mut ids = vec![];
+    let mut ids: Vec<String> = vec![];
+    // Each story goes on the front page as soon as it is ready, ahead of the
+    // previous edition's, which fill the rest until this build ends.
+    let label = util::day(now);
+    let previous: Vec<String> = app.db.latest_edition().await?.map(|(_, _, ids)| ids).unwrap_or_default();
+    let mut edition_id: Option<i64> = None;
+    let size = app.cfg.edition_size;
+    let publish = |ids: Vec<String>, edition_id: Option<i64>| {
+        let previous = &previous;
+        let label = &label;
+        async move {
+            let mut shown = ids.clone();
+            for p in previous {
+                if shown.len() >= size.max(ids.len()) {
+                    break;
+                }
+                if !shown.contains(p) {
+                    shown.push(p.clone());
+                }
+            }
+            match edition_id {
+                Some(id) => app.db.set_edition_ids(id, &shown).await.map(|_| id),
+                None => app.db.add_edition(label, &shown, crate::now()).await,
+            }
+        }
+    };
     let picks: Vec<Value> = picks["picks"].as_array().cloned().unwrap_or_default().into_iter().take(app.cfg.edition_size).collect();
     for (i, p) in picks.iter().enumerate() {
         let item = p["item"].as_u64().and_then(|n| cands.get((n as usize).checked_sub(1)?)).cloned().unwrap_or(Value::Null);
@@ -181,11 +271,20 @@ async fn run_locked(app: &App) -> Result<Value, String> {
         };
         // Same story built in the last 18 hours: reuse it rather than pay again.
         if let Some(old) = app.db.story_by_skey(&skey, now - 18 * 3_600).await? {
-            ids.push(old.id);
+            if !ids.contains(&old.id) {
+                ids.push(old.id);
+                edition_id = Some(publish(ids.clone(), edition_id).await?);
+            }
+            run.update(|v| v["reused"] = json!(v["reused"].as_u64().unwrap_or(0) + 1));
             continue;
         }
-        status(app, "building", json!({"n": i + 1, "of": picks.len(), "title": title})).await;
-        let progress = |_: &str| {};
+        run.set(app, "building", json!({"n": i + 1, "of": picks.len(), "title": title})).await;
+        let progress = |phase: &str| {
+            eprintln!("edition:   {phase}");
+            let v = run.update(|v| v["phase"] = json!(phase));
+            let app = app.clone();
+            tokio::spawn(async move { Run::save(&app, &v).await });
+        };
         match pipeline::build(app, &seed, &Payer::House, &progress).await {
             Ok(story) => {
                 let id = format!("{}-{}", util::day(now), util::slug(story["title"].as_str().unwrap_or(&title)));
@@ -202,18 +301,75 @@ async fn run_locked(app: &App) -> Result<Value, String> {
                     )
                     .await?;
                 ids.push(id);
+                edition_id = Some(publish(ids.clone(), edition_id).await?);
+                let v = run.update(|v| v["built"] = json!(v["built"].as_u64().unwrap_or(0) + 1));
+                Run::save(app, &v).await;
             }
-            Err(e) => eprintln!("edition: '{title}' failed: {e}"),
+            Err(e) => {
+                eprintln!("edition: '{title}' failed: {e}");
+                run.update(|v| {
+                    if let Some(a) = v["failed"].as_array_mut() {
+                        a.push(json!({"title": title, "error": util::clip(&e.to_string(), 240)}));
+                    }
+                });
+            }
         }
     }
     if ids.is_empty() {
-        status(app, "failed", json!({})).await;
         return Err("no story could be built".into());
     }
-    let label = util::day(now);
-    app.db.add_edition(&label, &ids, now).await?;
-    status(app, "done", json!({"stories": ids.len()})).await;
+    // Done: only this build's stories.
+    match edition_id {
+        Some(id) => app.db.set_edition_ids(id, &ids).await?,
+        None => {
+            app.db.add_edition(&label, &ids, now).await?;
+        }
+    }
+    run.set(app, "done", json!({"stories": ids.len()})).await;
     Ok(json!({"label": label, "stories": ids}))
+}
+
+/// Picks without the editor model: feed items first, then the candidates taken
+/// one topic at a time in turns, skipping repeated headlines.
+fn fallback_picks(cands: &[Value], n: usize) -> Vec<Value> {
+    let mut order: Vec<usize> = (0..cands.len()).filter(|i| cands[*i]["feed"].is_string()).collect();
+    let mut groups: Vec<(String, Vec<usize>)> = vec![];
+    for (i, c) in cands.iter().enumerate() {
+        if c["feed"].is_string() {
+            continue;
+        }
+        let topic = c["topic"].as_str().filter(|t| !t.is_empty()).unwrap_or("world").to_string();
+        match groups.iter_mut().find(|(t, _)| *t == topic) {
+            Some((_, g)) => g.push(i),
+            None => groups.push((topic, vec![i])),
+        }
+    }
+    let longest = groups.iter().map(|(_, g)| g.len()).max().unwrap_or(0);
+    for k in 0..longest {
+        for (_, g) in &groups {
+            if let Some(i) = g.get(k) {
+                order.push(*i);
+            }
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut out = vec![];
+    for i in order {
+        let c = &cands[i];
+        let title = c["title"].as_str().unwrap_or("").trim().to_string();
+        // Google News adds " - Outlet" to each headline.
+        let head = title.rsplit_once(" - ").map(|(h, _)| h).unwrap_or(&title);
+        let key: String = head.to_lowercase().split_whitespace().take(6).collect::<Vec<_>>().join(" ");
+        if title.is_empty() || !seen.insert(key) {
+            continue;
+        }
+        let topic = c["topic"].as_str().filter(|t| TOPICS.contains(t)).unwrap_or("world");
+        out.push(json!({"title": title, "query": c["query"], "topic": topic, "trend": c["trend"], "item": i + 1}));
+        if out.len() >= n {
+            break;
+        }
+    }
+    out
 }
 
 /// Newest items of every FEEDS entry not weighed in the last 30 days.
@@ -244,6 +400,52 @@ async fn feed_candidates(app: &App) -> Vec<Value> {
     out
 }
 
+/// One line for a person following the build: the step, the story and its phase.
+pub fn describe(v: &Value) -> String {
+    let d = &v["detail"];
+    let mut line = match v["step"].as_str().unwrap_or("") {
+        "start" => "starting".to_string(),
+        "feeds" => "reading the chosen feeds".into(),
+        "trends" => "refreshing the trends".into(),
+        "candidates" => "searching the day's coverage for each topic".into(),
+        "languages" => format!("collecting top stories in each language ({} candidates so far)", d["found"]),
+        "picking" => format!("the editor is picking stories from {} candidates", d["candidates"]),
+        "building" => format!("story {} of {}: {}", d["n"], d["of"], d["title"].as_str().unwrap_or("")),
+        "done" => format!("done: {} stories", d["stories"]),
+        "failed" => format!("failed: {}", d["error"].as_str().unwrap_or("")),
+        other => other.to_string(),
+    };
+    if let Some(p) = v["phase"].as_str() {
+        line.push_str(&format!(" ({p})"));
+    }
+    line
+}
+
+/// `altera-news edition` while another pod or the loop is building one:
+/// print its progress until it ends.
+pub async fn follow(app: &App) -> Result<Value, String> {
+    eprintln!("an edition is already being built; following it (Ctrl-C stops watching, not the build)");
+    let mut last = String::new();
+    let mut quiet = 0;
+    loop {
+        let v = app.db.kv_get("edition_status").await?.map(|(v, _)| v).unwrap_or(json!({}));
+        let line = describe(&v);
+        if line != last {
+            eprintln!("edition: {line}");
+            last = line;
+            quiet = 0;
+        } else {
+            quiet += 1;
+        }
+        match v["step"].as_str() {
+            Some("done") => return Ok(v),
+            Some("failed") => return Err(v["detail"]["error"].as_str().unwrap_or("failed").to_string()),
+            _ if quiet > 300 => return Err("no progress for 15 minutes".into()),
+            _ => tokio::time::sleep(Duration::from_secs(3)).await,
+        }
+    }
+}
+
 /// Background loop: wait until the last edition is EDITION_INTERVAL_MIN old.
 pub async fn run_loop(app: App) {
     let every = app.cfg.edition_interval_min.max(30) as i64 * 60;
@@ -259,6 +461,12 @@ pub async fn run_loop(app: App) {
             Ok(v) => eprintln!("edition: {v}"),
             Err(e) => {
                 eprintln!("edition: {e}");
+                if let Ok(Some((mut v, _))) = app.db.kv_get("edition_status").await
+                    && v["step"] == "failed"
+                {
+                    v["retry"] = json!(crate::now() + 1_800);
+                    let _ = app.db.kv_set("edition_status", &v, crate::now()).await;
+                }
                 tokio::time::sleep(Duration::from_secs(1_800)).await;
             }
         }
@@ -279,5 +487,35 @@ pub async fn retention_loop(app: App) {
             Err(e) => eprintln!("retention: {e}"),
         }
         tokio::time::sleep(Duration::from_secs(3_600)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{describe, fallback_picks};
+    use serde_json::json;
+
+    #[test]
+    fn picks_without_the_editor() {
+        let c = |t: &str, topic: &str| json!({"title": t, "topic": topic, "query": "", "trend": ""});
+        let cands = vec![
+            c("Election called in Spain", "politics"),
+            c("Election called in Spain - El País", "politics"),
+            c("Parliament votes on budget", "politics"),
+            c("Central bank holds rates", "economy"),
+            json!({"title": "From my feed", "topic": "", "feed": "Site", "query": "", "trend": ""}),
+        ];
+        let p = fallback_picks(&cands, 3);
+        let titles: Vec<&str> = p.iter().map(|x| x["title"].as_str().unwrap()).collect();
+        assert_eq!(titles, ["From my feed", "Election called in Spain", "Central bank holds rates"]);
+        assert_eq!(p[0]["topic"], "world");
+        assert_eq!(p[2]["item"], 4);
+        assert_eq!(fallback_picks(&cands, 9).len(), 4, "the same headline from another outlet is skipped");
+    }
+
+    #[test]
+    fn progress_line() {
+        let v = json!({"step": "building", "phase": "weigh", "detail": {"n": 2, "of": 8, "title": "Rates"}});
+        assert_eq!(describe(&v), "story 2 of 8: Rates (weigh)");
     }
 }
