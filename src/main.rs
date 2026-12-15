@@ -24,6 +24,7 @@ mod llm;
 mod lookup;
 mod mcp;
 mod pipeline;
+mod polite;
 mod rivals;
 mod search;
 mod session;
@@ -105,6 +106,7 @@ async fn serve(app: app::App) -> Result<(), String> {
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(60)).await;
             watch.search.load_settings(&watch.db).await;
+            watch.search.polite.summary_tick();
         }
     });
     if !app.llm.house_configured() {

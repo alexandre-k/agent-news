@@ -171,9 +171,9 @@ pub struct Search {
     pub(crate) db: Option<crate::db::Db>,
     pub(crate) http: reqwest::Client,
     gdelt_next: Arc<Mutex<Instant>>,
-    /// Google News: when the next request may go, and answers kept 10 minutes.
-    pub(crate) gnews_next: Arc<Mutex<Instant>>,
-    pub(crate) rss_cache: Arc<std::sync::Mutex<std::collections::HashMap<String, (Instant, String)>>>,
+    /// Every request to a news site, Google News, Google Trends or a trend
+    /// source: paced, cached and logged (see polite.rs).
+    pub polite: Arc<crate::polite::Polite>,
     /// Backend → how many times in a row it said "too many requests".
     strikes: Arc<std::sync::Mutex<std::collections::HashMap<String, u32>>>,
     /// Backend → (resting until, why).
@@ -214,8 +214,7 @@ impl Search {
                 .build()
                 .expect("http client"),
             gdelt_next: Arc::new(Mutex::new(Instant::now())),
-            gnews_next: Arc::new(Mutex::new(Instant::now())),
-            rss_cache: Arc::default(),
+            polite: Arc::new(crate::polite::Polite::new()),
             strikes: Arc::default(),
             rest: Default::default(),
             stats: Default::default(),
@@ -225,6 +224,7 @@ impl Search {
 
     /// Give the local index backend its database.
     pub fn with_db(mut self, db: crate::db::Db) -> Self {
+        self.polite.set_db(db.clone());
         self.db = Some(db);
         self
     }
@@ -253,6 +253,7 @@ impl Search {
             eprintln!("search: {} ({}), languages {}", s.backends.join(","), s.mode, s.langs.join(","));
             self.set_settings(s);
         }
+        self.polite.load(db).await;
     }
 
     pub fn langs(&self) -> Vec<String> {
@@ -583,23 +584,13 @@ impl Search {
             .collect())
     }
 
-    /// GET a public URL with a size cap; returns (final URL, body).
+    /// GET a public URL with a size cap, politely (paced per host, kept for a
+    /// while, robots.txt followed where the admin page says so); returns
+    /// (final URL, body).
     pub async fn get_capped(&self, url: &str, cap: usize) -> Result<(String, String), String> {
         let u = public_url(url)?;
-        let r = self.http.get(u).send().await.map_err(|e| error_chain(&e))?;
-        if !r.status().is_success() {
-            return Err(r.status().to_string());
-        }
-        let fin = r.url().to_string();
-        let mut body = Vec::with_capacity(64 * 1024);
-        let mut stream = r.bytes_stream();
-        while let Some(chunk) = stream.next().await {
-            body.extend_from_slice(&chunk.map_err(|e| e.to_string())?);
-            if body.len() > cap {
-                break;
-            }
-        }
-        Ok((fin, String::from_utf8_lossy(&body).into_owned()))
+        let f = self.polite.get(&self.http, u, cap, crate::polite::ACCEPT_ANY, crate::polite::Kind::Feed).await?;
+        Ok((f.url, (*f.body).clone()))
     }
 
     /// Start a long download (CC-NEWS files): a public URL, a long timeout.
@@ -631,33 +622,15 @@ impl Search {
         Ok((ct, body))
     }
 
-    /// Fetch an article page: metadata and the first `max_chars` of its text.
+    /// Fetch an article page, politely: metadata and the first `max_chars` of its text.
     pub async fn page(&self, url: &str, max_chars: usize) -> Result<Page, String> {
         let u = public_url(url)?;
-        let r = self.http.get(u).send().await.map_err(|e| error_chain(&e))?;
-        if !r.status().is_success() {
-            return Err(r.status().to_string());
-        }
-        let ct = r
-            .headers()
-            .get("content-type")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("")
-            .to_string();
+        let f = self.polite.get(&self.http, u, 600 * 1024, crate::polite::ACCEPT_HTML, crate::polite::Kind::Page).await?;
+        let ct = f.content_type;
         if !ct.is_empty() && !ct.contains("html") && !ct.contains("text") {
             return Err(format!("unsupported content-type {ct}"));
         }
-        let fin = r.url().to_string();
-        let mut body = Vec::with_capacity(64 * 1024);
-        let mut stream = r.bytes_stream();
-        while let Some(chunk) = stream.next().await {
-            body.extend_from_slice(&chunk.map_err(|e| e.to_string())?);
-            if body.len() > 600 * 1024 {
-                break;
-            }
-        }
-        let html = String::from_utf8_lossy(&body);
-        Ok(parse_page(&fin, &html, max_chars))
+        Ok(parse_page(&f.url, &f.body, max_chars))
     }
 }
 

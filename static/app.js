@@ -1301,7 +1301,89 @@ async function adminPage() {
     el("p", { class: "note" }, t("ed.cmd"), " ", el("code", { text: "kubectl exec -n news deploy/news -- /usr/local/bin/altera-news edition" })));
   setMain(el("div", { class: "secthd" }, el("h2", { text: t("adm.title") })),
     el("p", { class: "note" }, t("adm.running"), " ", ...versionLine()),
-    edition, sources, compareBox(), adminsBox(d));
+    edition, sources, d.fetch ? fetchBox(d.fetch) : null, compareBox(), adminsBox(d));
+}
+
+// How politely news is read: per lane (Google News, Google Trends, newspapers,
+// other trend sources) the pause between two requests to one site, how many
+// sites at once, how long answers are kept, "too many requests" and robots.txt.
+const FETCH_FIELDS = [
+  ["on", "bool"], ["minDelay", "num", 0, 600, 0.5], ["maxDelay", "num", 0, 600, 0.5], ["atOnce", "num", 1, 32, 1],
+  ["keepMin", "num", 0, 1440, 1], ["conditional", "bool"], ["retries", "num", 0, 5, 1], ["backoff", "num", 1, 3600, 1],
+  ["backoffMax", "num", 1, 86400, 1], ["waitMax", "num", 0, 3600, 1], ["robots", "bool"],
+];
+
+function fetchBox(f) {
+  const status = el("p", { class: "note", "aria-live": "polite" });
+  const cur = f.settings;
+  const inputs = {};
+  const head = el("tr", {}, el("th", { text: "" }), f.lanes.map((l) => el("th", { class: "num", title: t("fx.lane." + l), text: t("fx.laneName." + l) })));
+  const rows = FETCH_FIELDS.map(([k, kind, min, max, step]) => el("tr", {},
+    el("td", {}, el("strong", { text: t("fx.f." + k) }), el("div", { class: "note", text: t("fx.h." + k) })),
+    f.lanes.map((l) => {
+      const v = (cur.lanes[l] || {})[k];
+      const inp = kind === "bool"
+        ? el("input", { type: "checkbox", checked: v ? true : null, "aria-label": t("fx.f." + k) + " " + t("fx.laneName." + l) })
+        : el("input", { type: "number", min: String(min), max: String(max), step: String(step), value: String(v), style: "width:5.5em",
+            "aria-label": t("fx.f." + k) + " " + t("fx.laneName." + l) });
+      (inputs[l] ||= {})[k] = [inp, kind];
+      return el("td", { class: "num" }, inp);
+    })));
+  const table = el("div", { class: "scroll" }, el("table", { class: "tbl" }, el("thead", {}, head), el("tbody", {}, rows)));
+
+  const num = (v, min, max) => el("input", { type: "number", min: String(min), max: String(max), value: String(v), style: "width:6em" });
+  const log = el("select", { "aria-label": t("fx.log") }, ["each", "summary", "off"].map((m) =>
+    el("option", { value: m, selected: cur.log === m ? true : null, text: t("fx.log." + m) })));
+  const per = num(cur.topicsPerSearch, 1, 10), mem = num(cur.cacheMb, 0, 512), store = num(cur.storeDays, 0, 365), pages = num(cur.pageDays, 0, 365);
+  const line = (label, help, input) => el("label", { class: "opt" }, el("strong", { text: label }), " ", input, el("span", { class: "note", text: " " + help }));
+
+  const save = el("button", { class: "go", text: t("adm.save"), onclick: async () => {
+    const lanes = {};
+    for (const l of f.lanes) {
+      lanes[l] = {};
+      for (const [k, [inp, kind]] of Object.entries(inputs[l])) lanes[l][k] = kind === "bool" ? inp.checked : Number(inp.value);
+    }
+    const body = { lanes, log: log.value, topicsPerSearch: Number(per.value), cacheMb: Number(mem.value), storeDays: Number(store.value), pageDays: Number(pages.value) };
+    save.disabled = true;
+    try { await api("PUT", "/api/admin/fetch", body); status.textContent = t("adm.done"); await adminPage(); }
+    catch (e) { status.textContent = why(e); save.disabled = false; }
+  } });
+  const reset = el("button", { class: "ghost", text: t("adm.reset"), onclick: async () => {
+    if (!confirm(t("fx.resetConfirm"))) return;
+    try { await api("DELETE", "/api/admin/fetch"); await adminPage(); } catch (e) { status.textContent = why(e); }
+  } });
+  const saved = f.saved && f.saved.by ? el("p", { class: "note", text: t("adm.saved", { who: f.saved.by, when: date(f.saved.at, true) }) })
+    : el("p", { class: "note", text: t("fx.defaults") });
+
+  // What happened since this pod started.
+  const st = f.stats || {};
+  const cols = ["last10", "last60", "requests", "reused", "notModified", "stale", "limited", "errors", "robots"];
+  const statRows = f.lanes.map((l) => {
+    const x = (st.lanes || {})[l] || {};
+    return el("tr", {}, el("td", { text: t("fx.laneName." + l) }),
+      cols.map((c) => el("td", { class: "num", text: String(x[c] || 0), title: c === "errors" && x.lastError ? x.lastError.error : null })));
+  });
+  const stats = el("div", { class: "scroll" }, el("table", { class: "tbl" },
+    el("thead", {}, el("tr", {}, el("th", { text: "" }), cols.map((c) => el("th", { class: "num", text: t("fx.s." + c) })))),
+    el("tbody", {}, statRows)));
+  const paused = (st.paused || []).length
+    ? el("ul", { class: "points small" }, st.paused.map((p) => el("li", { text: t("fx.paused", { host: p.host, n: Math.ceil(p.secs / 60), k: p.strikes }) })))
+    : null;
+  const kept = f.stored ? el("p", { class: "note", text: t("fx.stored", { n: f.stored.answers, mb: (f.stored.kb / 1024).toFixed(1),
+    disk: (f.stored.storedKb / 1024).toFixed(1), since: f.stored.oldest ? date(f.stored.oldest, true) : "—" }) }) : null;
+
+  return section(t("fx.title"),
+    el("p", { class: "note", text: t("fx.intro") }),
+    el("p", { class: "note" }, t("fx.ua"), " ", el("code", { text: f.userAgent })),
+    table,
+    el("div", { class: "opts" },
+      line(t("fx.store"), t("fx.storeHow"), store),
+      line(t("fx.pages"), t("fx.pagesHow"), pages),
+      line(t("fx.per"), t("fx.perHow"), per),
+      line(t("fx.mem"), t("fx.memHow"), mem),
+      line(t("fx.log"), t("fx.logHow"), log)),
+    el("div", { class: "row" }, save, reset), saved, status,
+    el("h3", { class: "sub", text: t("fx.now") }), stats, paused, kept);
 }
 
 function compareBox() {

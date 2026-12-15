@@ -436,6 +436,7 @@ pub fn router(app: App) -> Router {
         .route("/api/discuss", post(discuss))
         .route("/api/admin", get(admin_get))
         .route("/api/admin/search", axum::routing::put(admin_search).delete(admin_search_reset))
+        .route("/api/admin/fetch", axum::routing::put(admin_fetch).delete(admin_fetch_reset))
         .route("/api/admin/compare", post(admin_compare))
         .route("/api/admin/codes", post(admin_code))
         .route("/api/admin/claim", post(admin_claim))
@@ -874,7 +875,7 @@ pub(crate) async fn lookup(State(app): St, h: HeaderMap, Query(q): Query<HashMap
     if !app.allow(&format!("lookup:{}", client_ip(&app, &h)), 40, 60) {
         return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "too many lookups, wait a minute"));
     }
-    let v = crate::lookup::lookup(&app, raw, &lang).await.unwrap_or(Value::Null);
+    let v = crate::polite::why(format!("dictionary: {}", util::clip(raw, 40)), crate::lookup::lookup(&app, raw, &lang)).await.unwrap_or(Value::Null);
     let cache = if crate::lookup::found(&v) { "public, max-age=86400" } else { "no-store" };
     let mut r = Json(v).into_response();
     r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
@@ -1025,10 +1026,10 @@ pub(crate) async fn discuss_find(State(app): St, h: HeaderMap, Json(b): Json<Fin
         if let Some(r) = app.db.story_by_skey(&skey, since).await.map_err(dbe)? {
             return Ok(Json(json!({"existing": summary(&r, None), "candidates": []})));
         }
-        let p = app.search.page(input, 600).await.map_err(|e| err(StatusCode::BAD_REQUEST, "fetch", &format!("could not open that link: {e}")))?;
+        let p = crate::polite::why("discuss: open the link given", app.search.page(input, 600)).await.map_err(|e| err(StatusCode::BAD_REQUEST, "fetch", &format!("could not open that link: {e}")))?;
         return Ok(Json(json!({"candidates": [{"title": p.title, "url": p.url, "site": p.site, "about": p.description}]})));
     }
-    let (mut hits, mut errors) = app.search.news(&crate::search::Query { q: input.into(), country: None, span: "2w".into(), ..Default::default() }, 8).await;
+    let (mut hits, mut errors) = crate::polite::why(format!("discuss: find \"{}\"", util::clip(input, 60)), app.search.news(&crate::search::Query { q: input.into(), country: None, span: "2w".into(), ..Default::default() }, 8)).await;
     let (web, web_errors) = app.search.web(input, 4).await;
     hits.extend(web);
     errors.extend(web_errors);
@@ -1090,7 +1091,7 @@ pub(crate) async fn discuss(State(app): St, h: HeaderMap, Json(b): Json<DiscussB
     let sub = s.sub.clone();
     tokio::spawn(async move {
         let context = match &url {
-            Some(u) => a.search.page(u, 2_500).await.map(|p| format!("{} {}", p.description, p.text)).unwrap_or_default(),
+            Some(u) => crate::polite::why("discuss: the link given", a.search.page(u, 2_500)).await.map(|p| format!("{} {}", p.description, p.text)).unwrap_or_default(),
             None => String::new(),
         };
         let seed = Seed { title: title.clone(), url: url.clone(), query: b.query, topic: String::new(), trend: b.trend, context };
@@ -1104,7 +1105,7 @@ pub(crate) async fn discuss(State(app): St, h: HeaderMap, Json(b): Json<DiscussB
                 let _ = db.job_step(&j, &step, crate::now()).await;
             });
         };
-        match pipeline::build(&a, &seed, &pay, &progress).await {
+        match crate::polite::why(format!("discuss: \"{}\"", util::clip(&title, 60)), pipeline::build(&a, &seed, &pay, &progress)).await {
             Ok(mut story) => {
                 let t = story["title"].as_str().unwrap_or(&title).to_string();
                 let id = format!("d-{}-{}", util::day(now), &util::hash(&skey)[..8]);
@@ -1169,6 +1170,7 @@ async fn admin_get(State(app): St, h: HeaderMap) -> R<Json<Value>> {
         return Ok(Json(json!({"admin": false, "signedIn": true})));
     }
     let saved = app.db.kv_get("search_settings").await.map_err(dbe)?;
+    let fetch_saved = app.db.kv_get("fetch_settings").await.map_err(dbe)?.filter(|(v, _)| !v["settings"].is_null());
     let admins: Vec<Value> = app
         .db
         .admins()
@@ -1188,7 +1190,39 @@ async fn admin_get(State(app): St, h: HeaderMap) -> R<Json<Value>> {
         "relations": crate::rivals::summary(),
         "languages": LANGS.iter().map(|(c, n)| json!({"code": c, "name": n})).collect::<Vec<_>>(),
         "admins": admins,
+        "fetch": {
+            "settings": app.search.polite.settings(),
+            "defaults": crate::polite::FetchSettings::default(),
+            "saved": fetch_saved.map(|(v, at)| json!({"by": v["by"], "at": at})),
+            "stats": app.search.polite.stats(),
+            "stored": app.db.fetch_cache_stats().await.ok().map(|(n, size, disk, oldest)| json!({"answers": n, "kb": size / 1024, "storedKb": disk / 1024, "oldest": oldest})),
+            "userAgent": app.search.polite.user_agent(),
+            "lanes": crate::polite::LANES,
+        },
     })))
+}
+
+/// How politely news is read: pace, jitter, how many at once, keeping answers,
+/// "too many requests" handling and robots.txt, per lane (kv "fetch_settings").
+async fn admin_fetch(State(app): St, h: HeaderMap, Json(b): Json<crate::polite::FetchSettings>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    let clean = b.clean();
+    app.db
+        .kv_set("fetch_settings", &json!({"settings": clean, "by": util::handle(&s.sub)}), crate::now())
+        .await
+        .map_err(dbe)?;
+    eprintln!("admin {}: fetch {}", util::handle(&s.sub), crate::polite::Polite::describe(&clean));
+    app.search.polite.set_settings(clean.clone());
+    Ok(Json(json!({"settings": clean})))
+}
+
+async fn admin_fetch_reset(State(app): St, h: HeaderMap) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    app.db.kv_set("fetch_settings", &json!({"settings": null, "by": util::handle(&s.sub)}), crate::now()).await.map_err(dbe)?;
+    let d = crate::polite::FetchSettings::default();
+    eprintln!("admin {}: fetch back to defaults: {}", util::handle(&s.sub), crate::polite::Polite::describe(&d));
+    app.search.polite.set_settings(d.clone());
+    Ok(Json(json!({"settings": d})))
 }
 
 async fn admin_search(State(app): St, h: HeaderMap, Json(b): Json<crate::search::Settings>) -> R<Json<Value>> {
