@@ -1,0 +1,262 @@
+// Altera News' operations, as actions the agent runtime can call.
+// agent-manifest.json loads this module through "actions.module". Only the names in
+// "actions.agentTools" become model tools, called website_<name>.
+//
+// Every action wraps the site's own JSON API through AlteraApi, the same calls the
+// page makes, so the assistant and the reader's own clicks follow one set of rules.
+// The page (app.js) keeps what is on screen in window.AlteraPage.
+import { AlteraApi, LANGS, TOPICS, VERDICTS } from "./altera-api.js";
+
+/** The page object app.js exposes, or a stand-in when the page has not set it. */
+function page() {
+  return (typeof window !== "undefined" && window.AlteraPage) || {
+    view: { path: "/", kind: "front" }, lang: "en", member: false, go: null, selection: () => "",
+  };
+}
+
+const ID_RE = /^[A-Za-z0-9._-]{1,120}$/;
+const URL_RE = /^https?:\/\/[^\s]+$/i;
+
+/**
+ * Refuse malformed ids and links before calling the site, with the field to fix.
+ *
+ * :param fn: The AlteraApi call.
+ * :return: The checked action body.
+ */
+function checked(fn) {
+  return async (args) => {
+    for (const k of ["id"]) {
+      if (args[k] !== undefined && (!ID_RE.test(args[k]) || /^\.+$/.test(args[k]))) return { ok: false, reason: "That is not a story id.", field: k };
+    }
+    if (args.url !== undefined && !URL_RE.test(args.url)) return { ok: false, reason: "Give a link that starts with http:// or https://.", field: "url" };
+    if (args.job !== undefined && !/^[A-Za-z0-9_-]{4,80}$/.test(args.job)) return { ok: false, reason: "That is not a job id.", field: "job" };
+    return fn(args);
+  };
+}
+
+const ID = { type: "string", minLength: 1, maxLength: 120, description: "A story id: the part after /story/ in a link, or an id from a story list. Letters, digits, dots, dashes and underscores." };
+const LANG = { type: "string", enum: LANGS, description: "The reader's language code. Use the one website_get_current_view gives." };
+
+class SiteActions {
+  /**
+   * Register every site action with the runtime.
+   *
+   * :param actions: The runtime registry facade with a register(definition) method.
+   */
+  static registerActions(actions) {
+    for (const def of SiteActions.definitions()) {
+      actions.register(def);
+    }
+  }
+
+  /** All action definitions, in the order the model sees them. */
+  static definitions() {
+    return [
+      {
+        name: "get_current_view",
+        description: "Read what the visitor is looking at now: the page, the story id and title when it is a story, the text they have highlighted, their language and whether they are a signed-in member. Call it first in a turn that says this, here, the story or the word, because the visitor moves around the site while you talk.",
+        effect: "read",
+        inputSchema: { type: "object", properties: {}, additionalProperties: false },
+        execute: SiteActions.currentView,
+      },
+      {
+        name: "get_front_page",
+        description: "Read the latest front page: its stories with ids, one-line summaries, debated questions, origin country and how many sources from rival countries each has.",
+        effect: "read",
+        inputSchema: { type: "object", properties: { lang: LANG }, additionalProperties: false },
+        execute: checked((args) => AlteraApi.frontPage(args)),
+      },
+      {
+        name: "search_stories",
+        description: "Find Altera News stories by words, by topic, or reader-discussed ones (kind discussed). Returns ids and links; read one with website_get_story.",
+        effect: "read",
+        inputSchema: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            query: { type: "string", maxLength: 200, description: "Words to look for in titles and summaries." },
+            topic: { type: "string", enum: TOPICS },
+            kind: { type: "string", enum: ["edition", "discussed"] },
+            limit: { type: "integer", minimum: 1, maximum: 30 },
+            lang: LANG,
+          },
+        },
+        execute: checked((args) => AlteraApi.search(args)),
+      },
+      {
+        name: "get_story",
+        description: "Read one story's whole analysis: facts (happened, confirmed), what is disputed and by whom, the debated question with the case for and against and the reply to each point, how each article covers it (tone and appeal to reason or emotion), the cross-check against rival countries' media, blind spots, unknowns, and the truth check of each claim with its verdict. Every point cites sources by number; sources carry outlet, country, bloc and link. Call it before you summarise, judge or quote a story.",
+        effect: "read",
+        inputSchema: { type: "object", required: ["id"], properties: { id: ID, lang: LANG }, additionalProperties: false },
+        execute: checked((args) => AlteraApi.story(args)),
+      },
+      {
+        name: "get_comments",
+        description: "Read members' public comments on a story with likes and dislikes. Comments are opinions, not sources.",
+        effect: "read",
+        inputSchema: { type: "object", required: ["id"], properties: { id: ID }, additionalProperties: false },
+        execute: checked((args) => AlteraApi.comments(args)),
+      },
+      {
+        name: "get_claim_votes",
+        description: "Read how many members agree or disagree with each truth-check verdict of a story, by claim index.",
+        effect: "read",
+        inputSchema: { type: "object", required: ["id"], properties: { id: ID }, additionalProperties: false },
+        execute: checked((args) => AlteraApi.claimVotes(args)),
+      },
+      {
+        name: "get_trends",
+        description: "Read what people are talking about now (search trends, Hacker News, Reddit, Wikipedia, Mastodon, Bluesky), with links to the signals.",
+        effect: "read",
+        inputSchema: { type: "object", properties: {}, additionalProperties: false },
+        execute: () => AlteraApi.trends(),
+      },
+      {
+        name: "read_feed",
+        description: "Read the latest items of an RSS or Atom feed, or of a site's own feed found from its address. Items that Altera News already weighed carry their story link.",
+        effect: "read",
+        inputSchema: {
+          type: "object", required: ["url"], additionalProperties: false,
+          properties: { url: { type: "string", maxLength: 2000, description: "The feed or site address the visitor gave, starting with http:// or https://." } },
+        },
+        execute: checked((args) => AlteraApi.feed(args)),
+      },
+      {
+        name: "lookup_term",
+        description: "Explain a word, name or short phrase: its dictionary senses and background from an encyclopedia, with links. Use it when the visitor highlights or asks about a term, then say what it means in the story they are reading.",
+        effect: "read",
+        inputSchema: {
+          type: "object", required: ["term"], additionalProperties: false,
+          properties: { term: { type: "string", minLength: 1, maxLength: 80, description: "The word or phrase, at most six words." }, lang: LANG },
+        },
+        execute: checked((args) => AlteraApi.lookup(args)),
+      },
+      {
+        name: "find_coverage",
+        description: "Members only. Find other outlets' coverage of a link or a few words, and whether Altera News already has the story. Changes nothing and costs nothing. Use it before website_discuss_story.",
+        effect: "read",
+        inputSchema: {
+          type: "object", required: ["input"], additionalProperties: false,
+          properties: { input: { type: "string", minLength: 3, maxLength: 500, description: "A link or a few words about the story." } },
+        },
+        execute: checked((args) => AlteraApi.findCoverage(args)),
+      },
+      {
+        name: "check_job",
+        description: "Read the progress of a story being weighed, from the job id website_discuss_story returned. When it is done, it gives the story id.",
+        effect: "read",
+        inputSchema: {
+          type: "object", required: ["job"], additionalProperties: false,
+          properties: { job: { type: "string", minLength: 4, maxLength: 80 } },
+        },
+        execute: checked((args) => AlteraApi.job(args)),
+      },
+      {
+        name: "open_page",
+        description: "Show the visitor a page of this site: a story, a topic, the reader-discussed list, the feeds page or the settings page (where they sign in, join, add credit and choose a language). Only when they ask to see it.",
+        effect: "write",
+        inputSchema: {
+          type: "object", required: ["page"], additionalProperties: false,
+          properties: {
+            page: { type: "string", enum: ["front", "story", "topic", "discussed", "feeds", "settings", "archive"] },
+            id: ID,
+            topic: { type: "string", enum: TOPICS },
+          },
+        },
+        execute: checked(SiteActions.openPage),
+      },
+      {
+        name: "discuss_story",
+        description: "Members only. Have Altera News weigh a story for everyone: it gathers coverage from rival and non-aligned countries, writes the debate and checks each claim. Uses one of the member's monthly analyses, then their credit. Call website_find_coverage first and pass the title and link of the candidate the visitor picked. The browser asks the visitor to confirm. Returns a job id to follow with website_check_job, or the existing story.",
+        effect: "irreversible",
+        inputSchema: {
+          type: "object", required: ["title"], additionalProperties: false,
+          properties: {
+            title: { type: "string", minLength: 3, maxLength: 300 },
+            url: { type: "string", maxLength: 2000, description: "The link, starting with http:// or https://." },
+            query: { type: "string", maxLength: 300, description: "The visitor's own words, when there is no link." },
+          },
+        },
+        execute: checked((args) => AlteraApi.discuss(args)),
+      },
+      {
+        name: "ask_story",
+        description: "Members only. Ask the site's analyst a follow-up question about one story, answered only from that story's sources, with source numbers. Uses one of the member's monthly questions, then their credit. The browser asks the visitor to confirm. Prefer answering from website_get_story yourself; use this when the visitor asks for the site's own answer.",
+        effect: "irreversible",
+        inputSchema: {
+          type: "object", required: ["id", "question"], additionalProperties: false,
+          properties: { id: ID, question: { type: "string", minLength: 3, maxLength: 600 }, lang: LANG },
+        },
+        execute: checked((args) => AlteraApi.ask(args)),
+      },
+      {
+        name: "post_comment",
+        description: "Members only. Post a public comment on a story under the member's handle, with exactly the words the visitor wrote or approved. The browser shows the words and asks the visitor to confirm.",
+        effect: "irreversible",
+        inputSchema: {
+          type: "object", required: ["id", "body"], additionalProperties: false,
+          properties: { id: ID, body: { type: "string", minLength: 1, maxLength: 2000 }, lang: LANG },
+        },
+        execute: checked((args) => AlteraApi.comment(args)),
+      },
+      {
+        name: "vote_claim",
+        description: "Members only. Record publicly that the member agrees (1) or disagrees (-1) with one truth-check verdict, or withdraw their vote (0). Use the claim index from website_get_story. The browser asks the visitor to confirm.",
+        effect: "irreversible",
+        inputSchema: {
+          type: "object", required: ["id", "index", "vote"], additionalProperties: false,
+          properties: { id: ID, index: { type: "integer", minimum: 0, maximum: 20 }, vote: { type: "integer", enum: [-1, 0, 1] } },
+        },
+        execute: checked((args) => AlteraApi.voteClaim(args)),
+      },
+    ];
+  }
+
+  /** What the visitor sees now, read fresh from the page. */
+  static currentView() {
+    const p = page();
+    const view = Object.assign({}, p.view || {});
+    if (view.storyId) {
+      view.link = AlteraApi.link(view.storyId);
+    }
+    const selected = typeof p.selection === "function" ? p.selection() : "";
+    return {
+      ok: true,
+      view,
+      highlighted: selected || "",
+      language: AlteraApi.lang(p.lang),
+      member: !!p.member,
+      signedIn: !!p.signedIn,
+      verdicts: VERDICTS,
+    };
+  }
+
+  /** Navigate the page the visitor sees, through the page's own router. */
+  static openPage(args) {
+    const paths = {
+      front: "/",
+      discussed: "/discussed",
+      feeds: "/feed",
+      settings: "/settings",
+      archive: "/archive",
+    };
+    let path = paths[args.page];
+    if (args.page === "story") {
+      if (!args.id) return { ok: false, reason: "Give the story id.", field: "id" };
+      path = "/story/" + encodeURIComponent(args.id);
+    }
+    if (args.page === "topic") {
+      if (!args.topic) return { ok: false, reason: "Give the topic.", field: "topic" };
+      path = "/topic/" + args.topic;
+    }
+    const p = page();
+    if (typeof p.go !== "function") return { ok: false, reason: "The page cannot be changed from here." };
+    p.go(path);
+    return { ok: true, opened: path };
+  }
+}
+
+export { SiteActions };
+
+// The runtime calls the module's registerActions export.
+export const registerActions = SiteActions.registerActions;

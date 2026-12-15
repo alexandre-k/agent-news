@@ -1,0 +1,1304 @@
+// Altera News: the reader's page. No framework, no third-party code (the CSP allows
+// only this file). Every element is built with el(), never from HTML strings,
+// so nothing a source or a commenter wrote can run as markup.
+"use strict";
+
+const S = {
+  cfg: null,
+  lang: "en",
+  dict: {},
+  en: {},
+  me: { signedIn: false },
+  trends: [],
+  timers: new Set(),
+};
+
+// ── helpers ────────────────────────────────────────────────────────────────────
+
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") n.className = v;
+    else if (k === "text") n.textContent = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat(Infinity)) {
+    if (k === null || k === undefined || k === false) continue;
+    n.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  }
+  return n;
+}
+const $ = (id) => document.getElementById(id);
+const clear = (n) => { while (n.firstChild) n.removeChild(n.firstChild); return n; };
+
+function t(key, vars) {
+  let s = S.dict[key] ?? S.en[key] ?? key;
+  for (const [k, v] of Object.entries(vars || {})) s = s.split("{" + k + "}").join(String(v));
+  return s;
+}
+
+function money(micros) {
+  if (micros === null || micros === undefined) return "—";
+  return new Intl.NumberFormat(S.lang, { style: "currency", currency: "USD" }).format(micros / 1e6);
+}
+function date(secs, withTime) {
+  if (!secs) return "";
+  const o = withTime ? { dateStyle: "medium", timeStyle: "short" } : { dateStyle: "medium" };
+  return new Intl.DateTimeFormat(S.lang, o).format(new Date(secs * 1000));
+}
+function country(code) {
+  if (!code) return "";
+  try { return new Intl.DisplayNames([S.lang], { type: "region" }).of(code.toUpperCase()) || code; }
+  catch (_) { return code; }
+}
+function safeUrl(u) {
+  try { const x = new URL(u); return x.protocol === "https:" || x.protocol === "http:" ? x.href : null; }
+  catch (_) { return null; }
+}
+function ext(url, ...kids) {
+  const href = safeUrl(url);
+  return href ? el("a", { href, target: "_blank", rel: "noopener noreferrer" }, ...kids) : el("span", {}, ...kids);
+}
+function nav(path, ...kids) {
+  return el("a", { href: path, "data-nav": "1" }, ...kids);
+}
+
+async function api(method, path, body) {
+  const o = { method, headers: { Accept: "application/json" }, credentials: "same-origin" };
+  if (method !== "GET") {
+    o.headers["X-News"] = "1";
+    o.headers["Content-Type"] = "application/json";
+    o.body = JSON.stringify(body || {});
+  }
+  const r = await fetch(path, o);
+  let j = {};
+  try { j = await r.json(); } catch (_) {}
+  if (!r.ok) {
+    const e = new Error(j.message || r.statusText);
+    e.code = j.error || String(r.status);
+    e.status = r.status;
+    e.data = j;
+    throw e;
+  }
+  return j;
+}
+
+// Turn an API error into a sentence in the reader's language.
+const ERRS = ["signin", "subscribe", "funds", "house", "scope", "busy", "nosources", "failed", "billing",
+  "unauthorized", "nohouse", "archived", "own", "fetch", "feed", "feedurl"];
+function why(e) {
+  return ERRS.includes(e.code) ? t("err." + e.code) : (e.message || t("err.generic"));
+}
+
+function every(ms, fn) {
+  const id = setInterval(fn, ms);
+  S.timers.add(id);
+  return () => { clearInterval(id); S.timers.delete(id); };
+}
+function stopTimers() { for (const id of S.timers) clearInterval(id); S.timers.clear(); }
+
+// ── language ───────────────────────────────────────────────────────────────────
+
+async function loadDict(lang) {
+  try { const r = await fetch("/i18n/" + lang + ".json"); return r.ok ? r.json() : {}; }
+  catch (_) { return {}; }
+}
+
+async function setLang(lang, rerender) {
+  const codes = (S.cfg?.languages || []).map((l) => l.code);
+  if (!codes.includes(lang)) lang = "en";
+  S.lang = lang;
+  try { localStorage.setItem("lang", lang); } catch (_) {}
+  S.dict = lang === "en" ? S.en : await loadDict(lang);
+  document.documentElement.lang = lang === "zh" ? "zh-Hans" : lang;
+  for (const s of document.querySelectorAll("select.lang")) s.value = lang;
+  staticText();
+  if (rerender) { await loadTrends(); renderAccount(); route(); }
+}
+
+function initialLang() {
+  try { const l = localStorage.getItem("lang"); if (l) return l; } catch (_) {}
+  return (navigator.language || "en").slice(0, 2).toLowerCase();
+}
+
+const NATIVE = { en: "English", ja: "日本語", fr: "Français", es: "Español", pt: "Português",
+  de: "Deutsch", ru: "Русский", zh: "中文" };
+function nativeName(code) { return NATIVE[code] || code; }
+
+function langSelect() {
+  const s = el("select", { class: "lang", "aria-label": t("lang.pick"),
+    onchange: (ev) => setLang(ev.target.value, true) });
+  for (const l of S.cfg.languages) s.append(el("option", { value: l.code, text: nativeName(l.code) }));
+  s.value = S.lang;
+  return s;
+}
+
+// Text that lives in index.html.
+function staticText() {
+  for (const n of document.querySelectorAll("[data-t]")) n.textContent = t(n.dataset.t);
+  for (const n of document.querySelectorAll("[data-tp]")) n.setAttribute("placeholder", t(n.dataset.tp));
+  for (const n of document.querySelectorAll("[data-ta]")) n.setAttribute("aria-label", t(n.dataset.ta));
+  for (const n of document.querySelectorAll("select.lang")) n.setAttribute("aria-label", t("lang.pick"));
+  document.title = t("site.title");
+}
+
+// ── top of the page ────────────────────────────────────────────────────────────
+
+function renderTopics(active) {
+  const box = clear($("topics"));
+  const chip = (path, label, on) => el("a", { href: path, "data-nav": "1", class: "chip-nav", "aria-current": on ? "page" : null }, label);
+  box.append(chip("/", t("nav.front"), active === "front"));
+  for (const tp of S.cfg.topics) box.append(chip("/topic/" + tp, t("topic." + tp), active === "topic:" + tp));
+  box.append(chip("/discussed", t("nav.discussed"), active === "discussed"));
+  box.append(chip("/feed", t("nav.feeds"), active === "feed"));
+  box.append(chip("/archive", t("nav.archive"), active === "archive"));
+
+  const tr = clear($("trends"));
+  $("trendBar").hidden = !S.trends.length;
+  if (!S.trends.length) return;
+  tr.append(el("span", { class: "trend-label", text: t("nav.trending") }));
+  for (const x of S.trends) {
+    tr.append(el("a", { href: "/trend/" + encodeURIComponent(x.slug), "data-nav": "1", class: "chip-trend",
+      title: x.summary || null, "aria-current": active === "trend:" + x.slug ? "page" : null }, x.name));
+  }
+}
+
+async function loadTrends() {
+  try { const r = await api("GET", "/api/trends?lang=" + S.lang); S.trends = r.trends || []; }
+  catch (_) { S.trends = []; }
+}
+
+async function loadMe() {
+  try { S.me = await api("GET", "/api/me"); } catch (_) { S.me = { signedIn: false }; }
+  renderAccount();
+}
+function isMember() { return !!(S.me.signedIn && S.me.member && S.me.member.active); }
+
+function renderAccount() {
+  const a = clear($("acct"));
+  a.append(nav("/settings", S.me.signedIn ? [memberPic(S.me.handle, 24), " ", t("acct.you", { handle: S.me.handle })] : t("acct.signin")));
+}
+
+// ── shared pieces ──────────────────────────────────────────────────────────────
+
+// Links for a list of source numbers: every point leads to the reporting it rests on.
+function refChips(story, nums) {
+  const refs = story.refs || [];
+  const list = (nums || []).map((n) => refs[n - 1]).filter(Boolean);
+  if (!list.length) return el("span", { class: "src gen", text: t("story.general") });
+  return el("span", { class: "refs" }, list.map((r) => {
+    const a = ext(r.url, r.outlet || r.site);
+    a.classList.add("ref");
+    if (r.rival) a.classList.add("rival");
+    a.title = refTitle(r);
+    return a;
+  }));
+}
+function refTitle(r) { return [r.outlet, country(r.country), shownTitle(r).main].filter(Boolean).join(" · "); }
+
+// A source title in the reader's language when it was published in it, else
+// the original with a translation under it.
+function shownTitle(r) {
+  if (r.lang && r.lang === S.lang) return { main: r.title, sub: "" };
+  const tr = S.lang === "en" ? (r.titleEn || "") : (r.titleTr || "");
+  return { main: r.title, sub: tr && tr !== r.title ? tr : "" };
+}
+
+// ── who is who: pictures for members, people and outlets ──────────────────────
+
+const SVGNS = "http://www.w3.org/2000/svg";
+function svg(tag, attrs, ...kids) {
+  const n = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v);
+  for (const k of kids) n.append(k);
+  return n;
+}
+function hash32(str) {
+  let h = 2166136261;
+  for (const ch of String(str || "")) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+function initials(name) {
+  const words = String(name || "?").replace(/[()"“”'.,]/g, " ").split(/\s+/).filter(Boolean);
+  const first = (w) => Array.from(w)[0] || "";
+  const two = words.length > 1 ? first(words[0]) + first(words[words.length - 1]) : Array.from(words[0] || "?").slice(0, 2).join("");
+  return two.toUpperCase();
+}
+// A member: a 5 by 5 symmetric pattern drawn from their handle, the same on every
+// page and device, with nothing uploaded.
+function memberPic(handle, size) {
+  const h = hash32("member:" + handle);
+  const hue = h % 360;
+  const box = svg("svg", { viewBox: "0 0 5 5", class: "pic member", width: size || 32, height: size || 32, role: "img", "aria-label": t("pic.member", { handle }) },
+    svg("rect", { width: 5, height: 5, fill: "hsl(" + hue + " 30% 92%)" }));
+  for (let y = 0; y < 5; y++) for (let x = 0; x < 3; x++) {
+    if (!((h >>> (y * 3 + x + 8)) & 1)) continue;
+    for (const xx of new Set([x, 4 - x])) box.append(svg("rect", { x: xx, y, width: 1, height: 1, fill: "hsl(" + hue + " 55% 38%)" }));
+  }
+  return box;
+}
+// A person, party or outlet named in a story: their initials on a disc whose
+// color comes from the name, so the same name looks the same everywhere.
+function namePic(name, kind, size) {
+  const hue = hash32(kind + ":" + String(name || "").toLowerCase()) % 360;
+  const sz = size || 26;
+  const shape = kind === "outlet"
+    ? svg("rect", { x: 1, y: 1, width: 38, height: 38, rx: 9, fill: "hsl(" + hue + " 28% 34%)" })
+    : svg("circle", { cx: 20, cy: 20, r: 19, fill: "hsl(" + hue + " 32% 40%)" });
+  const txt = svg("text", { x: 20, y: 21, "text-anchor": "middle", "dominant-baseline": "central", "font-size": 15, "font-weight": 600, fill: "#fff" });
+  txt.textContent = initials(name);
+  return svg("svg", { viewBox: "0 0 40 40", class: "pic " + kind, width: sz, height: sz, "aria-hidden": "true" }, shape, txt);
+}
+function who(name, kind) {
+  return name ? el("span", { class: "who" }, namePic(name, kind || "person"), el("b", { text: name })) : null;
+}
+
+// ── colors: facts, reasoned arguments, emotional appeals, and tone ─────────────
+
+const APPEALS = ["reason", "emotion", "both"];
+function apKind(x) { return x && APPEALS.includes(x.appeal) ? x.appeal : ""; }
+function apClass(x) { const k = apKind(x); return k ? "ap ap-" + k : ""; }
+function apTag(x) {
+  const k = apKind(x);
+  if (!k) return null;
+  let emo = "";
+  if (k !== "reason" && x.emotion) {
+    const named = t("emo." + x.emotion);
+    emo = " · " + (named === "emo." + x.emotion ? x.emotion : named);
+  }
+  return el("span", { class: "tag tag-" + k, text: t("ap." + k) + emo });
+}
+function factTag() { return el("span", { class: "tag tag-fact", text: t("ap.fact") }); }
+
+const TONES = [-2, -1, 0, 1, 2];
+function toneTag(v, toward) {
+  if (typeof v !== "number" || !TONES.includes(v)) return null;
+  const cells = el("span", { class: "tone-cells", "aria-hidden": "true" }, TONES.map((x) => el("i", { class: x === v ? "on t" + (x + 2) : "" })));
+  return el("span", { class: "tone t" + (v + 2), title: toward ? t("tone.toward", { who: toward }) : null },
+    cells, el("span", { text: t("tone." + (v + 2)) }));
+}
+
+function legend() {
+  const sw = (cls, key) => el("span", { class: "lg" }, el("i", { class: "sw " + cls }), t(key));
+  return el("div", { class: "legend", role: "note" },
+    el("span", { class: "lg-h", text: t("lg.title") }),
+    sw("sw-fact", "ap.fact"), sw("sw-reason", "ap.reason"), sw("sw-emotion", "ap.emotion"), sw("sw-both", "ap.both"),
+    el("span", { class: "lg" }, el("span", { class: "tone-cells", "aria-hidden": "true" }, TONES.map((x) => el("i", { class: "on t" + (x + 2) }))),
+      t("lg.tone")));
+}
+
+function kicker(s) {
+  const n = typeof s.refs === "number" ? s.refs : (s.refs || []).length;
+  const rivals = s.rivalRefs ?? (Array.isArray(s.refs) ? s.refs.filter((r) => r.rival).length : 0);
+  return el("div", { class: "kick" },
+    el("span", { text: t("topic." + (s.topic || "world")) }),
+    s.origin && s.origin.country ? el("span", { text: t("story.origin", { c: country(s.origin.country) }) }) : null,
+    n ? el("span", { text: t("story.sources", { n }) }) : null,
+    rivals ? el("span", { class: "rd", text: t("story.rivalSources", { n: rivals }) }) : null,
+    s.kind === "discussed" ? el("span", { text: t("story.discussed") }) : null,
+    s.built ? el("span", { text: date(s.built, true) }) : null);
+}
+
+function card(s) {
+  return el("article", { class: "card" },
+    kicker(s),
+    el("h3", {}, nav("/story/" + encodeURIComponent(s.id), s.title)),
+    s.dek ? el("p", { text: s.dek }) : null,
+    s.question ? el("p", { class: "q-small", text: s.question }) : null);
+}
+
+function grid(list) {
+  return list.length ? el("div", { class: "grid" }, list.map(card)) : el("p", { class: "empty", text: t("list.empty") });
+}
+
+function section(title, ...kids) {
+  return el("section", { class: "blk" }, el("h2", { text: title }), ...kids);
+}
+
+function pointList(items, render, cls) {
+  const xs = (items || []).filter(Boolean);
+  if (!xs.length) return null;
+  return el("ul", { class: "points" + (cls ? " " + cls : "") }, xs.map((x) => el("li", {}, render(x))));
+}
+
+function setMain(...kids) {
+  clear($("main")).append(...kids.filter(Boolean));
+  window.scrollTo(0, 0);
+}
+
+// ── front page ─────────────────────────────────────────────────────────────────
+
+async function front() {
+  renderTopics("front");
+  setMain(el("p", { class: "empty", text: t("loading") }));
+  let ed;
+  try { ed = await api("GET", "/api/edition?lang=" + S.lang); }
+  catch (e) { return setMain(el("p", { class: "empty", text: why(e) })); }
+  const list = ed.stories || [];
+  $("ed").textContent = ed.created ? t("edition.of", { when: date(ed.created, true) }) : t("edition.none");
+  if (!list.length) return setMain(el("p", { class: "empty", text: t("edition.empty") }), await discussedBlock());
+  const lead = list[0];
+  const leadBox = el("section", { class: "lead" }, kicker(lead),
+    el("h2", {}, nav("/story/" + encodeURIComponent(lead.id), lead.title)),
+    lead.dek ? el("p", { class: "dek", text: lead.dek }) : null);
+  setMain(leadBox,
+    list.length > 1 ? el("div", { class: "secthd" }, el("h2", { text: t("edition.more") })) : null,
+    list.length > 1 ? grid(list.slice(1)) : null,
+    await discussedBlock());
+  // The lead story shows its debate on the front page.
+  try {
+    const full = await api("GET", "/api/stories/" + encodeURIComponent(lead.id) + "?lang=" + S.lang);
+    if (full.story.question) leadBox.append(scale(full.story, 2));
+    leadBox.append(el("p", {}, nav("/story/" + encodeURIComponent(lead.id), t("story.read"))));
+  } catch (_) {}
+}
+
+async function discussedBlock() {
+  try {
+    const r = await api("GET", "/api/stories?kind=discussed&lang=" + S.lang);
+    const xs = (r.stories || []).slice(0, 6);
+    if (!xs.length) return null;
+    return el("div", {}, el("div", { class: "secthd" }, el("h2", { text: t("nav.discussed") }), nav("/discussed", t("list.all"))), grid(xs));
+  } catch (_) { return null; }
+}
+
+// The motion, the best case on each side, and the strongest reply to each point.
+function scale(st, max) {
+  const side = (cls, title, items) => el("div", { class: "side " + cls },
+    el("h3", { text: title }),
+    el("ul", {}, (items || []).slice(0, max || 99).map((a) => el("li", { class: apClass(a) || null },
+      el("p", { class: "arg" }, apTag(a), " ", a.text, " ", a.by ? el("span", { class: "by" }, namePic(a.by, "person", 18), a.by) : null, " ", refChips(st, a.refs)),
+      a.rebuttal && a.rebuttal.text ? el("p", { class: "reb " + apClass(a.rebuttal) },
+        el("b", { text: t("story.reply") + " " }), apTag(a.rebuttal), " ", a.rebuttal.text, " ",
+        a.rebuttal.by ? el("span", { class: "by" }, namePic(a.rebuttal.by, "person", 18), a.rebuttal.by) : null, " ", refChips(st, a.rebuttal.refs)) : null))));
+  return el("div", { class: "scale" },
+    el("div", { class: "q" }, st.question),
+    side("a", t("story.for"), st.caseFor),
+    side("b", t("story.against"), st.caseAgainst));
+}
+
+// ── lists ──────────────────────────────────────────────────────────────────────
+
+async function listPage(active, heading, intro, query) {
+  renderTopics(active);
+  const box = el("div", {});
+  const more = el("button", { class: "ghost", text: t("list.more"), hidden: true });
+  setMain(el("div", { class: "secthd" }, el("h2", { text: heading })), intro, box, more);
+  let before = null;
+  const load = async () => {
+    more.disabled = true;
+    try {
+      const r = await api("GET", "/api/stories?" + query + "&lang=" + S.lang + (before ? "&before=" + before : ""));
+      const xs = r.stories || [];
+      if (!before && !xs.length) box.append(el("p", { class: "empty", text: t("list.empty") }));
+      else if (xs.length) box.append(grid(xs));
+      before = xs.length ? xs[xs.length - 1].created : before;
+      more.hidden = xs.length < 30;
+    } catch (e) { box.append(el("p", { class: "note", text: why(e) })); }
+    more.disabled = false;
+  };
+  more.addEventListener("click", load);
+  await load();
+}
+
+async function trendPage(slug) {
+  const tr = S.trends.find((x) => x.slug === slug);
+  if (!tr) return listPage("trend:" + slug, slug, null, "trend=" + encodeURIComponent(slug));
+  const intro = el("div", { class: "trend-intro" },
+    el("p", { class: "kick" }, el("span", { text: t("nav.trending") }), el("span", { text: t("topic." + (tr.topic || "world")) })),
+    tr.summary ? el("p", { class: "dek", text: tr.summary }) : null,
+    el("p", { class: "note", text: t("trend.signals") }),
+    el("ul", { class: "signals" }, (tr.signals || []).map((s) => el("li", {},
+      el("span", { class: "chip", text: s.source }), " ", ext(s.url, s.title)))),
+    el("p", {}, el("button", { class: "go", text: t("trend.discuss"),
+      onclick: () => openDiscuss({ title: tr.name, query: tr.query, trend: tr.slug }) })),
+    el("h3", { class: "sub", text: t("trend.stories") }));
+  await listPage("trend:" + slug, tr.name, intro, "trend=" + encodeURIComponent(slug));
+}
+
+async function archivePage() {
+  renderTopics("archive");
+  const box = el("div", {});
+  setMain(el("div", { class: "secthd" }, el("h2", { text: t("nav.archive") })),
+    el("p", { class: "note", text: t("archive.intro", { days: S.cfg.retention.days, grace: S.cfg.retention.graceDays }) }), box);
+  try {
+    const r = await api("GET", "/api/archive?lang=" + S.lang);
+    const xs = r.stories || [];
+    if (!xs.length) return box.append(el("p", { class: "empty", text: t("archive.empty") }));
+    for (const s of xs) {
+      const status = el("span", { class: "note", "aria-live": "polite" });
+      box.append(el("div", { class: "arch" },
+        el("div", {}, el("b", {}, nav("/story/" + encodeURIComponent(s.id), s.title)),
+          el("div", { class: "note", text: t("archive.deletes", { when: date(s.deletesAt) }) })),
+        el("div", {}, recoverButton(s.id, status), " ", status)));
+    }
+  } catch (e) { box.append(el("p", { class: "note", text: why(e) })); }
+}
+
+function recoverButton(id, status) {
+  return el("button", { text: t("archive.recover"), onclick: async (ev) => {
+    if (!isMember()) { status.replaceChildren(memberPrompt()); return; }
+    ev.target.disabled = true;
+    try {
+      const r = await api("POST", "/api/stories/" + encodeURIComponent(id) + "/recover");
+      status.textContent = t("archive.kept", { when: date(r.keptUntil) });
+    } catch (e) { status.textContent = why(e); ev.target.disabled = false; }
+  } });
+}
+
+// ── a story ────────────────────────────────────────────────────────────────────
+
+async function storyPage(id) {
+  renderTopics("");
+  setMain(el("p", { class: "empty", text: t("loading") }));
+  let r;
+  try { r = await api("GET", "/api/stories/" + encodeURIComponent(id) + "?lang=" + S.lang); }
+  catch (e) { return setMain(el("p", { class: "empty", text: e.status === 404 ? t("story.missing") : why(e) })); }
+  renderStory(id, r);
+  if (r.translation === "missing" || r.translation === "pending") translateLoop(id, r.translation);
+}
+
+// Stories are written in English once; each other language is made on the
+// first visit and kept, so the reader may wait a minute the first time.
+function translateLoop(id, state) {
+  const show = (k) => { const b = $("trNote"); if (b) { b.hidden = false; b.textContent = t(k); } };
+  const lang = S.lang;
+  (async () => {
+    let st = "pending";
+    if (state === "missing") {
+      try { st = (await api("POST", "/api/stories/" + encodeURIComponent(id) + "/translate", { lang })).status; }
+      catch (e) { return show(e.code === "nohouse" ? "tr.off" : "tr.failed"); }
+    }
+    if (st === "done") return storyPage(id);
+    if (st === "failed") return show("tr.failed");
+    show("tr.pending");
+    let tries = 0;
+    const stop = every(4000, async () => {
+      tries++;
+      if (S.lang !== lang || !$("trNote")) return stop();
+      try {
+        const r = await api("GET", "/api/stories/" + encodeURIComponent(id) + "?lang=" + lang);
+        if (r.translation === "done") { stop(); renderStory(id, r); }
+        else if (r.translation === "failed" || tries > 60) { stop(); show("tr.failed"); }
+      } catch (_) {}
+    });
+  })();
+}
+
+function renderStory(id, r) {
+  const st = r.story;
+  S.current = { id, title: st.title || "", dek: st.dek || "" };
+  const archived = !!r.archived;
+  const recStatus = el("span", { class: "note", "aria-live": "polite" });
+  const happened = pointList(st.happened, (x) => [x.text, " ", refChips(st, x.refs)], "fact");
+  const confirmed = pointList(st.confirmed, (x) => [x.text, " ", refChips(st, x.refs)], "fact");
+  const scroll = window.scrollY;
+
+  const body = el("article", { id: "story" },
+    el("p", { class: "back" }, nav("/", "← " + t("nav.front"))),
+    kicker(Object.assign({}, st, { kind: r.kind })),
+    el("h1", { text: st.title }),
+    st.dek ? el("p", { class: "dek", text: st.dek }) : null,
+    el("p", { class: "note tr", id: "trNote", hidden: true }),
+    archived ? el("p", { class: "warn" }, t("story.archived"), " ", recoverButton(id, recStatus), " ", recStatus) : null,
+    st.notes && st.notes.thin ? el("p", { class: "warn", text: t("story.thin") }) : null,
+    agentBox(id, st),
+    truthBlock(id, st, archived),
+    legend(),
+    st.question ? scale(st) : null,
+    happened || confirmed ? el("div", { class: "two" },
+      happened ? el("div", { class: "box fact" }, el("h3", {}, factTag(), " ", t("story.happened")), happened) : null,
+      confirmed ? el("div", { class: "box fact" }, el("h3", {}, factTag(), " ", t("story.confirmed")), confirmed) : null) : null,
+    (st.disputed || []).length ? section(t("story.disputed"), st.disputed.map((d) =>
+      el("div", { class: "dispute" }, el("p", { class: "claim", text: d.text }),
+        el("ul", {}, (d.claims || []).map((c) => el("li", { class: apClass(c) || null }, who(c.by), " ", apTag(c), " ", c.says, " ", refChips(st, c.refs))))))) : null,
+    (st.perspectives || []).length ? section(t("story.perspectives"), el("div", { class: "persp" }, st.perspectives.map((p) =>
+      el("div", { class: apClass(p) || null }, who(p.who), el("span", {}, apTag(p), " ", p.view, " ", refChips(st, p.refs)))))) : null,
+    crossBlock(st),
+    (st.blindSpots || []).length ? section(t("story.blind"), pointList(st.blindSpots, (b) =>
+      [el("b", { text: b.side + ": " }), b.omits, " ", refChips(st, b.refs)])) : null,
+    coverageBlock(st),
+    (st.unknowns || []).length ? section(t("story.unknowns"), pointList(st.unknowns, (u) => [u.text, " ", refChips(st, u.refs)])) : null,
+    st.why && st.why.text ? section(t("story.why"), el("p", {}, st.why.text, " ", refChips(st, st.why.refs))) : null,
+    sourcesBlock(st),
+    askBlock(id, st),
+    commentsBlock(id, archived),
+    el("p", { class: "note" }, r.keptUntil ? t("story.kept", { when: date(r.keptUntil) }) : "", " ",
+      st.models ? t("story.models", { m: st.models.analysis }) : ""));
+  const same = $("story") && $("story").dataset.id === id;
+  body.dataset.id = id;
+  setMain(body);
+  if (same) window.scrollTo(0, scroll);
+}
+
+// ── truth check: each claim's verdict, and members' agreement with it ─────────
+
+const VERDICTS = ["supported", "mixed", "unsupported", "false", "unverifiable"];
+
+function truthBlock(id, st, archived) {
+  const claims = st.truthCheck || [];
+  if (!claims.length) return null;
+  const rel = st.reliability;
+  const reviewed = (st.refs || []).find((r) => r.reader);
+  const status = el("p", { class: "note", "aria-live": "polite" });
+  const rows = claims.map((c, i) => {
+    const v = VERDICTS.includes(c.verdict) ? c.verdict : "unverifiable";
+    const counts = el("span", { class: "note" });
+    const up = el("button", { class: "vote", text: t("truth.agree") });
+    const down = el("button", { class: "vote", text: t("truth.disagree") });
+    let mine = 0;
+    const paint = (r) => {
+      if (r) { mine = r.mine; counts.textContent = t("truth.members", { up: r.agree, down: r.disagree }); }
+      up.setAttribute("aria-pressed", mine === 1 ? "true" : "false");
+      down.setAttribute("aria-pressed", mine === -1 ? "true" : "false");
+    };
+    paint({ agree: 0, disagree: 0, mine: 0 });
+    const cast = async (want) => {
+      if (!isMember()) { status.replaceChildren(memberPrompt()); return; }
+      try { paint(await api("POST", "/api/stories/" + encodeURIComponent(id) + "/claims/" + i + "/vote", { v: mine === want ? 0 : want })); status.textContent = ""; }
+      catch (e) { status.textContent = why(e); }
+    };
+    up.addEventListener("click", () => cast(1));
+    down.addEventListener("click", () => cast(-1));
+    const row = el("div", { class: "claimrow" + (v === "supported" ? " fact" : "") },
+      el("span", { class: "verdict-badge v-" + v, text: t("verdict." + v) }),
+      el("div", {},
+        el("p", { class: "claimtxt" }, c.claim, " ", c.by ? el("span", { class: "by", text: "(" + c.by + ")" }) : null),
+        c.why ? el("p", { class: "why", text: c.why }) : null,
+        el("p", { class: "note" }, (c.refs || []).length ? [t("truth.backs"), " ", refChips(st, c.refs)] : null,
+          (c.against || []).length ? [" ", t("truth.against"), " ", refChips(st, c.against)] : null),
+        archived ? null : el("div", { class: "row" }, up, down, counts)));
+    row._paint = paint;
+    return row;
+  });
+  api("GET", "/api/stories/" + encodeURIComponent(id) + "/claims").then((r) => {
+    for (const x of r.votes || []) if (rows[x.idx]) rows[x.idx]._paint(x);
+  }).catch(() => {});
+  const score = rel && typeof rel.score === "number" ? Math.max(0, Math.min(100, rel.score)) : null;
+  const meter = score === null ? null : el("div", { class: "meter", role: "img", "aria-label": t("truth.score", { n: score }) }, el("i", {}));
+  if (meter) meter.firstChild.style.width = score + "%";
+  return section(t("truth.title"),
+    el("p", { class: "note", text: t("truth.frame") }),
+    reviewed ? el("p", { class: "note" }, t("truth.reviewed"), " ", ext(reviewed.url, reviewed.outlet || reviewed.site)) : null,
+    score === null ? null : el("div", { class: "rel" }, el("b", { text: t("truth.score", { n: score }) }), meter, rel.verdict ? el("p", { text: rel.verdict }) : null),
+    el("div", { class: "claims" }, rows),
+    status,
+    st.insight ? el("div", { class: "insight" }, el("h3", { text: t("truth.insight") }), el("p", { text: st.insight })) : null);
+}
+
+function crossBlock(st) {
+  const rivals = (st.rivals || []).map(country).join(", ");
+  const items = (st.crossCheck || []).map((c) => {
+    const r = (st.refs || [])[c.ref - 1];
+    if (!r) return null;
+    const stance = ["agrees", "differs", "contradicts"].includes(c.stance) ? c.stance : "differs";
+    return el("div", { class: "cross" },
+      el("span", { class: "stance " + stance, text: t("stance." + stance) }),
+      el("div", {}, namePic(r.outlet || r.site, "outlet", 22), " ", ext(r.url, el("b", { text: r.outlet || r.site })), " ",
+        el("span", { class: "note", text: [country(r.country), r.state ? t("src.state") : ""].filter(Boolean).join(" · ") }),
+        el("p", { text: c.says })));
+  }).filter(Boolean);
+  if (!items.length && !st.crossVerdict && !rivals) return null;
+  return section(t("story.cross"),
+    rivals ? el("p", { class: "note", text: t("story.crossWith", { origin: country(st.origin?.country) || t("story.unknownOrigin"), rivals }) }) : null,
+    st.notes && st.notes.noRivals ? el("p", { class: "warn", text: t("story.noRivals") }) : null,
+    el("div", { class: "cov" }, items),
+    st.crossVerdict ? el("p", { class: "verdict", text: st.crossVerdict }) : null);
+}
+
+// "How it's being covered": every article's angle, its tone, and whether it argues
+// from evidence or from feeling.
+function coverageBlock(st) {
+  const refs = st.refs || [];
+  const rows = (st.framing || []).map((f) => ({ f, r: refs[f.ref - 1] })).filter((x) => x.r);
+  if (!rows.length) return null;
+  const toned = rows.filter((x) => typeof x.f.tone === "number");
+  const counts = TONES.map((v) => toned.filter((x) => x.f.tone === v).length);
+  const bar = toned.length ? el("div", { class: "tonebar", role: "img",
+    "aria-label": TONES.map((v, i) => t("tone." + (v + 2)) + " " + counts[i]).join(", ") },
+    TONES.map((v, i) => counts[i] ? el("i", { class: "t" + (v + 2), "data-n": counts[i] }) : null)) : null;
+  if (bar) for (const i of bar.children) i.style.flexGrow = i.dataset.n;
+  const emo = rows.filter((x) => x.f.appeal === "emotion" || x.f.appeal === "both").length;
+  const appealed = rows.filter((x) => apKind(x.f)).length;
+  const list = el("ol", { class: "covlist" }, rows.map(({ f, r }) => el("li", { class: apClass(f) || null },
+    el("div", { class: "src-h" }, namePic(r.outlet || r.site, "outlet", 26),
+      ext(r.url, el("b", { text: r.outlet || r.site })), " ",
+      el("span", { class: "note", text: [country(r.country), r.state ? t("src.state") : "", r.rival ? t("src.rival") : ""].filter(Boolean).join(" · ") })),
+    el("div", { class: "row tight" }, toneTag(f.tone, f.toward), apTag(f), f.toward ? el("span", { class: "note", text: t("tone.toward", { who: f.toward }) }) : null),
+    el("p", { text: f.angle }))));
+  return section(t("story.framing"),
+    el("p", { class: "note", text: t("cov.intro") }),
+    bar ? el("div", { class: "tonesum" }, el("span", { class: "note", text: t("cov.tone") }), bar) : null,
+    appealed ? el("p", { class: "note", text: t("cov.emotion", { n: emo, of: appealed }) }) : null,
+    list);
+}
+
+function sourcesBlock(st) {
+  const refs = st.refs || [];
+  if (!refs.length) return null;
+  return section(t("story.sourcesTitle"), el("ol", { class: "srcs" }, refs.map((r) => {
+    const tt = shownTitle(r);
+    const tags = [country(r.country), t("type." + (r.type || "news")),
+      r.state ? t("src.state") : "", r.rival ? t("src.rival") : "", r.origin ? t("src.origin") : "",
+      r.reader ? t("src.reader") : "", r.lang ? nativeName(r.lang) : ""].filter(Boolean);
+    return el("li", {},
+      el("div", { class: "src-h" }, namePic(r.outlet || r.site, "outlet", 22), el("b", { text: r.outlet || r.site }), " ",
+        el("span", { class: "note", text: tags.join(" · ") }), " ", toneTag(r.tone)),
+      el("div", { lang: r.lang || null }, ext(r.url, tt.main)),
+      tt.sub ? el("div", { class: "note", text: tt.sub }) : null);
+  })));
+}
+
+function askBlock(id, st) {
+  const out = el("div", { class: "answer", "aria-live": "polite" });
+  const input = el("input", { maxlength: "600", autocomplete: "off", placeholder: t("ask.placeholder"), "aria-label": t("ask.title") });
+  const btn = el("button", { class: "go", text: t("ask.go") });
+  const form = el("form", { onsubmit: async (ev) => {
+    ev.preventDefault();
+    if (!isMember()) { clear(out).append(memberPrompt()); return; }
+    const q = input.value.trim();
+    if (q.length < 3) return;
+    btn.disabled = true;
+    clear(out).append(el("p", { class: "note", text: t("ask.thinking") }));
+    try {
+      const r = await api("POST", "/api/stories/" + encodeURIComponent(id) + "/ask", { question: q, lang: S.lang });
+      const a = r.answer || {};
+      clear(out).append(el("p", { class: "ans" }, a.answer, " ", refChips(st, a.refs)),
+        a.unsure ? el("p", { class: "warn", text: t("ask.unsure") }) : null,
+        el("p", { class: "note", text: r.paidBy === "allowance" ? t("ask.allowance") : t("ask.credit") }));
+      loadMe();
+    } catch (e) { clear(out).append(el("p", { class: "warn" }, why(e), " ", fundsLink(e))); }
+    btn.disabled = false;
+  } }, input, btn);
+  return el("section", { class: "ask blk" }, el("h2", { text: t("ask.title") }), el("p", { class: "note", text: t("ask.intro") }), form, out);
+}
+
+function fundsLink(e) {
+  if (e.code !== "funds") return null;
+  return ext(e.data?.topup_url || S.cfg.billing.topup, t("acct.topup"));
+}
+
+function memberPrompt() {
+  return el("span", { class: "note" }, S.me.signedIn ? t("member.need") : t("member.signin"), " ", nav("/settings", t("member.how")));
+}
+
+// ── use with your own agent ────────────────────────────────────────────────────
+
+function storyLink(id) { return location.origin + "/story/" + encodeURIComponent(id); }
+function plainLink(id) { return location.origin + "/md/" + encodeURIComponent(id) + (S.lang !== "en" ? "?lang=" + S.lang : ""); }
+function agentPrompt(id, st) {
+  return t("agent.prompt", { title: st.title, url: storyLink(id), text: plainLink(id) });
+}
+async function copy(text, status, done) {
+  try { await navigator.clipboard.writeText(text); status.textContent = done; }
+  catch (_) { status.textContent = t("agent.copyFailed"); }
+}
+
+// Every story can be taken to the reader's own assistant: the share sheet (Apple
+// Intelligence, Gemini, any app), a ready prompt, a plain-text version any tool
+// can read, the MCP address, or the site's own assistant.
+function agentBox(id, st) {
+  const status = el("span", { class: "note", "aria-live": "polite" });
+  const share = navigator.share
+    ? el("button", { text: t("agent.share"), onclick: async () => {
+        try { await navigator.share({ title: st.title, text: agentPrompt(id, st), url: storyLink(id) }); } catch (_) {}
+      } })
+    : null;
+  return el("details", { class: "agentbox" },
+    el("summary", { text: t("agent.title") }),
+    el("p", { class: "note", text: t("agent.intro") }),
+    el("div", { class: "row" },
+      share,
+      el("button", { text: t("agent.copyPrompt"), onclick: () => copy(agentPrompt(id, st), status, t("agent.copied")) }),
+      el("a", { class: "btnlink", href: plainLink(id), target: "_blank", rel: "noopener" }, t("agent.plain")),
+      el("button", { text: t("agent.copyMcp"), onclick: () => copy(S.cfg.mcp || location.origin + "/mcp", status, t("agent.mcpCopied")) }),
+      el("button", { class: "go", text: t("agent.ask"), onclick: () => openAssistant(t("agent.starter", { title: st.title })) }),
+      status),
+    el("p", { class: "note", text: t("agent.network", { url: location.origin + "/agent/altera_news" }) }));
+}
+
+// ── look up a highlighted word ─────────────────────────────────────────────────
+
+const LK = { btn: null, pop: null, term: "", timer: 0 };
+
+function selectedTerm() {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+  const range = sel.getRangeAt(0);
+  const host = range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
+  if (!host || !host.closest("#main") || host.closest("input, textarea, button, .lookup")) return null;
+  const text = sel.toString().replace(/\s+/g, " ").trim().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+  if (!text || text.length > 80 || text.split(" ").length > 6) return null;
+  return { text, rect: range.getBoundingClientRect() };
+}
+
+function hideLookupButton() { if (LK.btn) LK.btn.hidden = true; }
+
+function onSelect() {
+  clearTimeout(LK.timer);
+  LK.timer = setTimeout(() => {
+    const s = selectedTerm();
+    if (!s) return hideLookupButton();
+    if (!LK.btn) {
+      LK.btn = el("button", { class: "lookup lk-btn", type: "button", onmousedown: (ev) => ev.preventDefault(),
+        onclick: () => { hideLookupButton(); openLookup(LK.term); } });
+      document.body.append(LK.btn);
+    }
+    LK.term = s.text;
+    LK.btn.textContent = t("lk.button");
+    LK.btn.setAttribute("aria-label", t("lk.buttonFor", { term: s.text }));
+    LK.btn.hidden = false;
+    const top = window.scrollY + s.rect.bottom + 8;
+    const left = Math.max(8, Math.min(window.scrollX + s.rect.left, window.scrollX + document.documentElement.clientWidth - 160));
+    LK.btn.style.top = top + "px";
+    LK.btn.style.left = left + "px";
+  }, 120);
+}
+
+function closeLookup() {
+  if (LK.pop) { LK.pop.remove(); LK.pop = null; }
+}
+
+// Where the term appears on this page, so the reader sees it in context.
+function mentions(term) {
+  const root = $("story") || $("main");
+  const out = [];
+  const needle = term.toLocaleLowerCase(S.lang);
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n && out.length < 3; n = walker.nextNode()) {
+    const txt = n.nodeValue || "";
+    const i = txt.toLocaleLowerCase(S.lang).indexOf(needle);
+    if (i < 0 || n.parentElement.closest(".lookup")) continue;
+    const a = Math.max(0, i - 70), b = Math.min(txt.length, i + term.length + 70);
+    out.push({ node: n.parentElement, before: (a ? "…" : "") + txt.slice(a, i), hit: txt.slice(i, i + term.length), after: txt.slice(i + term.length, b) + (b < txt.length ? "…" : "") });
+  }
+  return out;
+}
+
+async function openLookup(term) {
+  closeLookup();
+  const body = el("div", { class: "lk-body", "aria-live": "polite" }, el("p", { class: "note", text: t("loading") }));
+  const close = el("button", { class: "ghost lk-x", text: t("lk.close"), onclick: closeLookup });
+  LK.pop = el("div", { class: "lookup lk-pop", role: "dialog", "aria-label": t("lk.title", { term }) },
+    el("div", { class: "lk-top" }, el("h3", { text: term }), close), body);
+  document.body.append(LK.pop);
+  close.focus();
+  const inStory = mentions(term);
+  const actions = el("div", { class: "row" },
+    $("story") ? el("button", { text: t("lk.askStory"), onclick: () => {
+      const input = document.querySelector(".ask input");
+      if (input) { input.value = t("lk.question", { term }); input.focus(); input.scrollIntoView({ block: "center" }); }
+      closeLookup();
+    } }) : null,
+    el("button", { class: "go", text: t("lk.askAssistant"), onclick: () => {
+      closeLookup();
+      openAssistant($("story") ? t("lk.question", { term }) : t("lk.questionGeneral", { term }));
+    } }));
+  let r = null;
+  try { r = await api("GET", "/api/lookup?q=" + encodeURIComponent(term) + "&lang=" + S.lang); }
+  catch (e) { body.replaceChildren(el("p", { class: "note", text: why(e) }), actions); return; }
+  if (!LK.pop) return;
+  const parts = [];
+  const bg = r && r.background;
+  if (bg) {
+    parts.push(el("div", { class: "lk-bg" },
+      bg.image ? el("img", { src: bg.image, alt: "", width: "72", height: "72", loading: "lazy" }) : null,
+      el("div", {},
+        el("b", { text: bg.title }), bg.description ? el("div", { class: "note", text: bg.description }) : null,
+        el("p", { lang: bg.lang, text: bg.extract }),
+        ext(bg.url, t("lk.more")))));
+  }
+  for (const d of (r && r.definitions) || []) {
+    parts.push(el("div", { class: "lk-def" },
+      el("span", { class: "note", text: [d.part, d.language].filter(Boolean).join(" · ") }),
+      el("ol", {}, d.senses.map((x) => el("li", { lang: "en", text: x })))));
+  }
+  if (r && r.dictionaryUrl) parts.push(el("p", { class: "note" }, ext(r.dictionaryUrl, t("lk.dictionary"))));
+  if (!parts.length) parts.push(el("p", { class: "note", text: t("lk.none") }));
+  if (inStory.length) {
+    parts.push(el("div", { class: "lk-in" }, el("b", { text: t("lk.inStory") }),
+      el("ul", {}, inStory.map((m) => el("li", {},
+        el("button", { class: "linkish", onclick: () => { closeLookup(); m.node.scrollIntoView({ block: "center" }); m.node.classList.add("flash"); setTimeout(() => m.node.classList.remove("flash"), 1600); } },
+          m.before, el("mark", { text: m.hit }), m.after))))));
+  }
+  parts.push(actions, el("p", { class: "note small", text: t("lk.credit") }));
+  body.replaceChildren(...parts);
+}
+
+document.addEventListener("mouseup", onSelect);
+document.addEventListener("keyup", (ev) => { if (ev.key === "Escape") { closeLookup(); hideLookupButton(); } else if (ev.shiftKey || ev.key === "Shift") onSelect(); });
+document.addEventListener("touchend", onSelect);
+document.addEventListener("selectionchange", () => { if (!window.getSelection()?.toString()) hideLookupButton(); });
+document.addEventListener("mousedown", (ev) => { if (LK.pop && !ev.target.closest(".lk-pop")) closeLookup(); });
+
+// ── comments ───────────────────────────────────────────────────────────────────
+
+function commentsBlock(id, archived) {
+  const box = el("div", { class: "comments" });
+  const sec = el("section", { class: "blk" }, el("h2", { text: t("cm.title") }), el("p", { class: "note", text: t("cm.intro") }), box);
+  const load = async () => {
+    let list = [];
+    let failed = null;
+    try { list = (await api("GET", "/api/stories/" + encodeURIComponent(id) + "/comments")).comments || []; }
+    catch (e) { failed = why(e); }
+    clear(box);
+    if (failed) box.append(el("p", { class: "note", text: failed }));
+    if (!archived) box.append(isMember() ? commentForm(id, load) : el("p", {}, memberPrompt()));
+    if (!list.length && !failed) box.append(el("p", { class: "note", text: t("cm.none") }));
+    for (const c of list) box.append(comment(c, load));
+  };
+  load();
+  return sec;
+}
+
+function commentForm(id, reload) {
+  const ta = el("textarea", { maxlength: "2000", rows: "3", placeholder: t("cm.placeholder"), "aria-label": t("cm.title") });
+  const status = el("span", { class: "note", "aria-live": "polite" });
+  const btn = el("button", { class: "go", text: t("cm.post") });
+  return el("form", { class: "cform", onsubmit: async (ev) => {
+    ev.preventDefault();
+    const body = ta.value.trim();
+    if (!body) return;
+    btn.disabled = true;
+    try { await api("POST", "/api/stories/" + encodeURIComponent(id) + "/comments", { body, lang: S.lang }); ta.value = ""; await reload(); }
+    catch (e) { status.textContent = why(e); btn.disabled = false; }
+  } }, ta, el("div", { class: "row" }, btn, status));
+}
+
+function comment(c, reload) {
+  const status = el("span", { class: "note", "aria-live": "polite" });
+  const head = el("div", { class: "cm-head" }, memberPic(c.author, 28), el("b", { text: t("cm.member", { handle: c.author }) }), " ",
+    el("span", { class: "note", text: date(c.created, true) + (c.lang && c.lang !== S.lang ? " · " + nativeName(c.lang) : "") }));
+  const body = el("p", { class: "cm-body", lang: c.lang || null, text: c.body });
+  if (c.yours) {
+    return el("div", { class: "cm" }, head, body, el("div", { class: "row" },
+      el("span", { class: "note", text: t("cm.score", { up: c.likes, down: c.dislikes }) }),
+      el("button", { class: "ghost", text: t("cm.delete"), onclick: async () => {
+        if (!confirm(t("cm.confirmDelete"))) return;
+        try { await api("DELETE", "/api/comments/" + c.id); await reload(); } catch (e) { status.textContent = why(e); }
+      } }), status));
+  }
+  let mine = c.vote;
+  const likes = el("span", { text: String(c.likes) });
+  const dislikes = el("span", { text: String(c.dislikes) });
+  const up = el("button", { class: "vote", "aria-label": t("cm.like") }, "▲ ", likes);
+  const down = el("button", { class: "vote", "aria-label": t("cm.dislike") }, "▼ ", dislikes);
+  const paint = () => {
+    up.setAttribute("aria-pressed", mine === 1 ? "true" : "false");
+    down.setAttribute("aria-pressed", mine === -1 ? "true" : "false");
+  };
+  paint();
+  const cast = async (v) => {
+    if (!isMember()) { status.replaceChildren(memberPrompt()); return; }
+    try {
+      const r = await api("POST", "/api/comments/" + c.id + "/vote", { v: mine === v ? 0 : v });
+      mine = r.vote; likes.textContent = r.likes; dislikes.textContent = r.dislikes;
+      paint();
+      status.textContent = "";
+    } catch (e) { status.textContent = why(e); }
+  };
+  up.addEventListener("click", () => cast(1));
+  down.addEventListener("click", () => cast(-1));
+  return el("div", { class: "cm" }, head, body, el("div", { class: "row" }, up, down, status));
+}
+
+// ── Discuss: a link or a few words, found, then weighed for everyone ───────────
+
+function openDiscuss(seed) {
+  $("discP").hidden = false;
+  clear($("discM"));
+  $("discS").textContent = "";
+  if (seed) {
+    $("discQ").value = seed.title;
+    if (!isMember()) return $("discS").replaceChildren(memberPrompt());
+    return startDiscuss({ title: seed.title, url: seed.url || null, query: seed.query || seed.title, trend: seed.trend || "" });
+  }
+  $("discQ").focus();
+  if (!isMember()) $("discS").replaceChildren(memberPrompt());
+}
+
+async function findDiscuss(ev) {
+  ev.preventDefault();
+  const input = $("discQ").value.trim();
+  const m = clear($("discM"));
+  if (input.length < 3) return;
+  if (!isMember()) return $("discS").replaceChildren(memberPrompt());
+  $("discS").textContent = t("disc.finding");
+  try {
+    const r = await api("POST", "/api/discuss/find", { input });
+    if (r.existing) {
+      $("discS").textContent = t("disc.exists");
+      m.append(el("div", { class: "match" }, el("b", {}, nav("/story/" + encodeURIComponent(r.existing.id), r.existing.title))));
+      return;
+    }
+    const cands = r.candidates || [];
+    $("discS").textContent = cands.length ? t("disc.pick") : t("disc.nothing");
+    for (const c of cands) {
+      m.append(el("div", { class: "match" },
+        el("div", {}, el("b", { text: c.title }),
+          el("div", { class: "note" }, [c.site, country(c.country), c.seen ? date(c.seen) : ""].filter(Boolean).join(" · "), " ", ext(c.url, t("disc.open"))),
+          c.about ? el("div", { class: "note", text: c.about }) : null),
+        el("button", { class: "go", text: t("disc.this"), onclick: () => startDiscuss({ title: c.title, url: c.url, query: input }) })));
+    }
+    if (!/^https?:\/\//i.test(input)) {
+      m.append(el("div", { class: "match" }, el("div", { class: "note", text: t("disc.ownWords") }),
+        el("button", { text: t("disc.useWords"), onclick: () => startDiscuss({ title: input, query: input }) })));
+    }
+  } catch (e) { $("discS").replaceChildren(why(e), " ", fundsLink(e) || ""); }
+}
+
+const STEPS = { start: 5, search: 12, rivals: 25, web: 35, read: 45, plan: 55, weigh: 68, debate: 80, truth: 92 };
+
+// The logo plays its light once on arrival, and loops while an analysis runs.
+let busyJobs = 0;
+function busy(on) { busyJobs = Math.max(0, busyJobs + (on ? 1 : -1)); document.body.classList.toggle("busy", busyJobs > 0); }
+function playLogo() {
+  const l = $("logo"); if (!l) return;
+  l.classList.add("play");
+  setTimeout(() => l.classList.remove("play"), 2600);
+}
+
+async function startDiscuss(seed) {
+  const m = clear($("discM"));
+  const bar = el("i", {});
+  const label = el("span", { text: t("step.start") });
+  m.append(el("div", { class: "prog" }, label, el("div", { class: "bar" }, bar)));
+  $("discS").textContent = "";
+  try {
+    const r = await api("POST", "/api/discuss", seed);
+    if (r.story) { $("discP").hidden = true; return go("/story/" + encodeURIComponent(r.story)); }
+    $("discS").textContent = r.paidBy === "credit" ? t("disc.credit") : t("disc.allowance");
+    // This poll survives page changes, so a reader can keep reading meanwhile.
+    busy(true);
+    const id = setInterval(async () => {
+      try {
+        const j = await api("GET", "/api/jobs/" + encodeURIComponent(r.job));
+        bar.style.width = (STEPS[j.step] || 8) + "%";
+        label.textContent = t("step." + (STEPS[j.step] ? j.step : "start"));
+        if (j.status === "done" && j.story) {
+          clearInterval(id); busy(false);
+          bar.style.width = "100%";
+          label.textContent = t("disc.ready");
+          $("discM").append(el("p", {}, nav("/story/" + encodeURIComponent(j.story), t("story.read"))));
+          loadMe();
+          if (!location.pathname.startsWith("/story/")) { $("discP").hidden = true; go("/story/" + encodeURIComponent(j.story)); }
+        } else if (j.status !== "running") {
+          clearInterval(id); busy(false);
+          label.textContent = why({ code: j.error || "failed" });
+        }
+      } catch (_) {}
+    }, 3000);
+  } catch (e) { clear(m); $("discS").replaceChildren(why(e), " ", fundsLink(e) || ""); }
+}
+
+// ── feeds: the ones the front page starts from, and the reader's own ─────────
+
+const FEEDS_KEY = "feeds";
+function myFeeds() {
+  try { const v = JSON.parse(localStorage.getItem(FEEDS_KEY) || "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string").slice(0, 20) : []; }
+  catch (_) { return []; }
+}
+function saveFeeds(list) { try { localStorage.setItem(FEEDS_KEY, JSON.stringify(list.slice(0, 20))); } catch (_) {} }
+
+function pubDate(s) {
+  const d = new Date(s);
+  return isNaN(d) ? "" : d.toLocaleString(S.lang, { dateStyle: "medium", timeStyle: "short" });
+}
+
+function feedItem(it) {
+  return el("li", { class: "feeditem" },
+    el("div", {}, ext(it.url, el("b", { text: it.title })), " ",
+      it.published ? el("span", { class: "note", text: pubDate(it.published) }) : null),
+    it.summary ? el("p", { class: "note", text: it.summary }) : null,
+    el("div", { class: "row" }, it.story
+      ? nav("/story/" + encodeURIComponent(it.story), t("feed.analysed"))
+      : el("button", { class: "go", text: t("feed.weigh"), onclick: () => openDiscuss({ title: it.title, url: it.url, query: "" }) })));
+}
+
+function feedBlock(f, onRemove) {
+  const items = f.items || [];
+  const shown = el("ul", { class: "points feed" }, items.slice(0, 12).map(feedItem));
+  const more = items.length > 12 ? el("button", { class: "ghost", text: t("list.more"), onclick: () => { shown.append(...items.slice(12).map(feedItem)); more.remove(); } }) : null;
+  return el("div", { class: "box feedbox" },
+    el("div", { class: "row" }, el("h3", { text: f.title || f.site || f.url }),
+      onRemove ? el("button", { class: "ghost", text: t("feed.remove"), onclick: onRemove }) : null),
+    el("p", { class: "note" }, ext(f.feed || f.url, f.feed || f.url)),
+    f.error || f.errorText ? el("p", { class: "warn", text: f.errorText || t("err.feed") + " " + f.error }) : shown, more);
+}
+
+async function feedPage() {
+  renderTopics("feed");
+  const mineBox = el("div", {});
+  const defBox = el("div", {}, el("p", { class: "empty", text: t("loading") }));
+  const input = el("input", { type: "text", inputmode: "url", maxlength: "2000", placeholder: t("feed.placeholder"), "aria-label": t("feed.add") });
+  const status = el("span", { class: "note", "aria-live": "polite" });
+  const renderMine = async () => {
+    const list = myFeeds();
+    clear(mineBox);
+    if (!list.length) return mineBox.append(el("p", { class: "note", text: t("feed.yoursNone") }));
+    for (const url of list) {
+      const slot = el("div", {}, el("p", { class: "note", text: t("loading") }));
+      mineBox.append(slot);
+      const remove = () => { saveFeeds(myFeeds().filter((x) => x !== url)); renderMine(); };
+      api("GET", "/api/feed?url=" + encodeURIComponent(url))
+        .then((f) => slot.replaceChildren(feedBlock(f, remove)))
+        .catch((e) => slot.replaceChildren(feedBlock({ url, errorText: why(e) }, remove)));
+    }
+  };
+  const form = el("form", { class: "cform", onsubmit: async (ev) => {
+    ev.preventDefault();
+    const url = input.value.trim();
+    if (!url) return;
+    status.textContent = t("loading");
+    try {
+      const f = await api("GET", "/api/feed?url=" + encodeURIComponent(url));
+      const list = myFeeds();
+      if (list.length >= 20) { status.textContent = t("feed.max"); return; }
+      if (!list.includes(f.url)) saveFeeds(list.concat([f.url]));
+      input.value = ""; status.textContent = "";
+      renderMine();
+    } catch (e) { status.textContent = why(e); }
+  } }, el("div", { class: "row" }, input, el("button", { class: "go", text: t("feed.add") }), status));
+  const fc = S.cfg.feeds || { default: [], mode: "mix" };
+  setMain(el("h1", { text: t("feed.title") }),
+    el("p", { class: "note", text: t("feed.intro") }),
+    section(t("feed.yours"), el("p", { class: "note", text: t("feed.yoursIntro") }), form, mineBox),
+    section(t("feed.default"), el("p", { class: "note", text: t(fc.mode === "only" ? "feed.modeOnly" : "feed.modeMix") }), defBox));
+  renderMine();
+  if (!(fc.default || []).length) return defBox.replaceChildren(el("p", { class: "note", text: t("feed.defaultNone") }));
+  try {
+    const r = await api("GET", "/api/feeds");
+    defBox.replaceChildren(...(r.feeds || []).map((f) => feedBlock(f, null)));
+  } catch (e) { defBox.replaceChildren(el("p", { class: "note", text: why(e) })); }
+}
+
+// ── settings: language, membership and credit, models and engines ─────────────
+
+async function settingsPage() {
+  renderTopics("");
+  await loadMe();
+  const c = S.cfg;
+  const status = el("p", { class: "note", "aria-live": "polite" });
+
+  const langBox = section(t("set.lang"), el("p", { class: "note", text: t("set.langIntro") }), langSelect());
+
+  const acct = section(t("set.member"),
+    el("p", { class: "price", text: t("set.price", { month: money(c.plans.month.micros), year: money(c.plans.year.micros) }) }),
+    el("ul", { class: "points" },
+      el("li", { text: t("set.inc.read") }),
+      el("li", { text: t("set.inc.comment") }),
+      el("li", { text: t("set.inc.discuss", { n: c.allowance.discuss }) }),
+      el("li", { text: t("set.inc.ask", { n: c.allowance.ask }) }),
+      el("li", { text: t("set.inc.keep") }),
+      el("li", { text: t("set.inc.credit") })));
+  if (!c.billing.enabled) acct.append(el("p", { class: "warn", text: t("set.billingOff") }));
+  else if (!S.me.signedIn) acct.append(signIn(status));
+  else acct.append(memberPanel(status));
+  acct.append(status);
+
+  const row = (k, v) => [el("dt", { text: t(k) }), el("dd", { text: v })];
+  const models = section(t("set.models"),
+    el("p", { class: "note", text: t("set.modelsIntro") }),
+    el("dl", { class: "kv" },
+      row("set.m.analysis", c.models.analysis),
+      row("set.m.plan", c.models.plan),
+      row("set.m.translate", c.models.translate),
+      row("set.m.house", c.house ? t("set.on") : t("set.off")),
+      row("set.m.search", (c.search || []).join(", ") || "—"),
+      row("set.m.trends", (c.trendSources || []).join(", ")),
+      row("set.m.edition", c.edition.enabled ? t("set.every", { n: Math.max(1, Math.round(c.edition.everyMinutes / 60)) }) : t("set.off")),
+      row("set.m.retention", t("set.keep", { days: c.retention.days, grace: c.retention.graceDays })),
+      c.stats ? row("set.m.stats", t("set.stats", { stories: c.stats.stories ?? 0, comments: c.stats.comments ?? 0, members: c.stats.members ?? 0 })) : null),
+    el("p", { class: "note", text: t("set.modelsHow") }));
+
+  const mcp = section(t("set.mcp"),
+    el("p", { class: "note", text: t("set.mcpIntro") }),
+    el("dl", { class: "kv" }, row("set.mcpUrl", c.mcp || location.origin + "/mcp")),
+    el("p", { class: "note", text: t("set.mcpAuth") }));
+
+  setMain(el("div", { class: "secthd" }, el("h2", { text: t("set.title") })), langBox, acct, models, mcp);
+}
+
+function signIn(status) {
+  const input = el("input", { type: "password", autocomplete: "off", maxlength: "200",
+    placeholder: t("set.keyPlaceholder"), "aria-label": t("set.keyPlaceholder") });
+  return el("div", {},
+    el("p", { text: t("set.signinIntro") }),
+    el("button", { class: "go", text: t("set.connect"), onclick: () => connect(status) }),
+    el("details", {}, el("summary", { text: t("set.paste") }),
+      el("form", { class: "row", onsubmit: async (ev) => {
+        ev.preventDefault();
+        const v = input.value.trim();
+        input.value = "";
+        await login(v, status);
+      } }, input, el("button", { text: t("set.signinGo") }))));
+}
+
+// The billing site opens in a popup, makes a key for news and llm, and hands
+// it back with postMessage; only a message from that exact origin is taken.
+function connect(status) {
+  const c = S.cfg.billing;
+  const w = window.open(c.connect, "billing", "popup,width=480,height=760");
+  if (!w) { status.textContent = t("set.popupBlocked"); return; }
+  const want = new URL(c.origin).origin;
+  const onMsg = async (ev) => {
+    if (ev.origin !== want) return;
+    const d = ev.data || {};
+    if (d.type !== "billing:connected" || d.app !== "news" || typeof d.api_key !== "string") return;
+    window.removeEventListener("message", onMsg);
+    await login(d.api_key, status);
+  };
+  window.addEventListener("message", onMsg);
+}
+
+async function login(cred, status) {
+  if (!cred) return;
+  status.textContent = t("set.checking");
+  try { await api("POST", "/api/login", { credential: cred }); await settingsPage(); }
+  catch (e) { status.textContent = why(e); }
+}
+
+function memberPanel(status) {
+  const me = S.me;
+  const m = me.member;
+  const dl = el("dl", { class: "kv" },
+    el("dt", { text: t("set.handle") }), el("dd", {}, memberPic(me.handle, 40), " ", me.handle),
+    el("dt", { text: t("set.balance") }), el("dd", {}, money(me.balanceMicros), " · ", ext(me.topup, t("acct.topup"))),
+    el("dt", { text: t("set.status") }), el("dd", { text: !m ? t("set.notMember")
+      : m.active ? t("set.activeUntil", { when: date(m.paidUntil), plan: t("set.plan." + m.plan) }) : t("set.ended", { when: date(m.paidUntil) }) }),
+    m && m.active ? [el("dt", { text: t("set.used") }), el("dd", { text: t("set.usage", {
+      d: me.usage.discuss, dn: me.allowance.discuss, a: me.usage.ask, an: me.allowance.ask, when: date(me.usage.resets) }) })] : null);
+  const plans = el("div", { class: "row" });
+  for (const plan of ["month", "year"]) {
+    const price = money(S.cfg.plans[plan].micros);
+    plans.append(el("button", { class: plan === "year" ? "go" : null, text: t("set.buy." + plan, { price }), onclick: async (ev) => {
+      if (!confirm(t("set.confirmBuy", { price, plan: t("set.plan." + plan) }))) return;
+      ev.target.disabled = true;
+      try {
+        const r = await api("POST", "/api/subscribe", { plan });
+        await settingsPage();
+        $("main").prepend(el("p", { class: "ok", text: t("set.bought", { when: date(r.paidUntil) }) }));
+      } catch (e) { status.replaceChildren(why(e), " ", fundsLink(e) || ""); ev.target.disabled = false; }
+    } }));
+  }
+  const box = el("div", {}, dl, el("h3", { class: "sub", text: m && m.active ? t("set.extend") : t("set.join") }), plans);
+  if (m) {
+    const cb = el("input", { type: "checkbox", id: "auto", checked: m.autoRenew ? true : null, onchange: async (ev) => {
+      try {
+        await api("POST", "/api/subscribe/auto", { on: ev.target.checked });
+        status.textContent = ev.target.checked ? t("set.autoOn") : t("set.autoOff");
+      } catch (e) { status.textContent = why(e); ev.target.checked = !ev.target.checked; }
+    } });
+    box.append(el("p", {}, el("label", { for: "auto" }, cb, " ", t("set.auto"))));
+  }
+  box.append(el("p", { class: "note", text: t("set.creditHow") }),
+    el("button", { class: "ghost", text: t("set.signout"), onclick: async () => { await api("POST", "/api/logout"); await settingsPage(); } }));
+  return box;
+}
+
+// ── router ─────────────────────────────────────────────────────────────────────
+
+function go(path) { history.pushState(null, "", path); route(); }
+
+function route() {
+  stopTimers();
+  S.current = null;
+  let p = location.pathname;
+  try { p = decodeURIComponent(p); } catch (_) {}
+  let m;
+  if ((m = p.match(/^\/story\/(.+)$/))) return storyPage(m[1]);
+  if ((m = p.match(/^\/topic\/([a-z]+)$/))) return listPage("topic:" + m[1], t("topic." + m[1]), null, "topic=" + m[1]);
+  if ((m = p.match(/^\/trend\/(.+)$/))) return trendPage(m[1]);
+  if (p === "/discussed") return listPage("discussed", t("nav.discussed"), el("p", { class: "note", text: t("discussed.intro") }), "kind=discussed");
+  if (p === "/archive") return archivePage();
+  if (p === "/settings") return settingsPage();
+  if (p === "/feed") return feedPage();
+  return front();
+}
+
+document.addEventListener("click", (ev) => {
+  const a = ev.target.closest && ev.target.closest("a[data-nav]");
+  if (!a || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+  ev.preventDefault();
+  go(a.getAttribute("href"));
+});
+window.addEventListener("popstate", route);
+
+// ── the assistant (the agent network, in a drawer) ──────────────────────────
+
+/** What the assistant's actions read about the page, kept live by getters. */
+function pageView() {
+  const path = location.pathname;
+  const kinds = [[/^\/story\//, "story"], [/^\/topic\//, "topic"], [/^\/trend\//, "trend"], [/^\/discussed$/, "discussed"],
+    [/^\/archive$/, "archive"], [/^\/settings$/, "settings"], [/^\/feed$/, "feeds"]];
+  const kind = (kinds.find(([re]) => re.test(path)) || [null, "front"])[1];
+  return { path, kind, storyId: S.current ? S.current.id : null, title: S.current ? S.current.title : document.title, url: location.href };
+}
+window.AlteraPage = {
+  get view() { return pageView(); },
+  go: (path) => go(path),
+  get lang() { return S.lang; },
+  get member() { return isMember(); },
+  get signedIn() { return !!S.me.signedIn; },
+  get handle() { return S.me.handle || ""; },
+  get story() { return S.current; },
+  selection: () => (typeof selectedTerm === "function" ? selectedTerm() || "" : ""),
+};
+
+let assistantCss = false;
+function setAssistant(open) {
+  const d = $("assistant"), b = $("askBtn");
+  d.hidden = !open;
+  b.setAttribute("aria-expanded", String(open));
+  document.body.classList.toggle("drawer", open);
+  if (!open) b.focus();
+}
+/** Open the drawer, load the runtime the first time, and put `prefill` in the chat box. */
+async function openAssistant(prefill) {
+  if (!assistantCss) {
+    assistantCss = true;
+    document.head.append(el("link", { rel: "stylesheet", href: "/agent/assistant.css" }));
+  }
+  setAssistant(true);
+  $("assistantX").focus();
+  const status = $("assistant-status");
+  if (!status.textContent) status.textContent = t("assist.connecting");
+  try {
+    const { AssistantMount } = await import("/agent/site.js");
+    const engine = await AssistantMount.start();
+    if (engine && prefill) AssistantMount.prefill(prefill);
+  } catch (e) {
+    $("assistant-status").textContent = t("assist.failed");
+    console.error(e);
+  }
+}
+
+async function boot() {
+  try { S.cfg = await api("GET", "/api/config"); }
+  catch (_) { $("main").textContent = "The news service is not reachable right now. Please try again in a minute."; return; }
+  S.en = await loadDict("en");
+  await setLang(initialLang(), false);
+  $("langTop").replaceChildren(langSelect());
+  $("disc").hidden = false;
+  $("disc").addEventListener("click", () => openDiscuss());
+  $("discX").addEventListener("click", () => { $("discP").hidden = true; });
+  $("discF").addEventListener("submit", findDiscuss);
+  $("askBtn").hidden = false;
+  $("askBtn").addEventListener("click", () => ($("assistant").hidden ? openAssistant("") : setAssistant(false)));
+  $("assistantX").addEventListener("click", () => setAssistant(false));
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && !$("assistant").hidden && !document.querySelector("dialog[open]") && !document.querySelector(".lk-pop")) setAssistant(false);
+  });
+  await Promise.all([loadTrends(), loadMe()]);
+  route();
+  playLogo();
+  // Follow each new edition and trend refresh without a reload.
+  setInterval(async () => {
+    await loadTrends();
+    if (location.pathname === "/") front(); else renderTopics("");
+  }, 15 * 60 * 1000);
+}
+
+boot();

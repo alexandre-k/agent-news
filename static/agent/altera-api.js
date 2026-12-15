@@ -1,0 +1,346 @@
+// Altera News' public reads and member writes, as plain functions over the site's own
+// JSON API. The page's actions (site-actions.js) and the bridge's shared reads
+// (bridge/bridge-actions.js) both use this module, so an agent on this site and an
+// agent on another agentic site get the same answer from the same code.
+//
+// Nothing here reads or changes the page. Every result is plain JSON, kept well under
+// the runtime's 64 KB limit, with a link for every story and every source.
+
+/**
+ * The site's origin: the page's own in a browser, or the bridge frame's (also this
+ * site's), never a caller's.
+ */
+const ORIGIN = typeof location !== "undefined" && location.origin && location.origin !== "null"
+  ? location.origin
+  : "http://localhost:8080";
+
+export const LANGS = ["en", "ja", "fr", "es", "pt", "de", "ru", "zh"];
+export const TOPICS = ["world", "politics", "economy", "security", "tech", "science", "climate", "health", "society", "crypto"];
+export const VERDICTS = ["supported", "mixed", "unsupported", "false", "unverifiable"];
+
+/** Longest result in characters, kept under the runtime's 64 KB. */
+const MAX_RESULT = 48000;
+
+export class AlteraApi {
+  /**
+   * Call the site's API.
+   *
+   * :param method: GET or POST.
+   * :param path: An /api/... path with its query.
+   * :param body: The JSON body of a POST.
+   * :return: {ok: true, data} or {ok: false, status, code, reason} for a refusal the
+   *   visitor can act on (signed out, not a member, no credit, busy, not found).
+   * :raises Error: When the site cannot be reached at all.
+   */
+  static async call(method, path, body) {
+    const init = { method, headers: { Accept: "application/json" }, credentials: "same-origin" };
+    if (method !== "GET") {
+      init.headers["Content-Type"] = "application/json";
+      // The site's CSRF check for writes.
+      init.headers["X-News"] = "1";
+      init.body = JSON.stringify(body || {});
+    }
+    const r = await fetch(new URL(path, ORIGIN), init);
+    let data = {};
+    try { data = await r.json(); } catch (_) { data = {}; }
+    if (!r.ok) {
+      return {
+        ok: false,
+        status: r.status,
+        code: data.error || String(r.status),
+        reason: AlteraApi.reason(data.error, data.message || r.statusText),
+      };
+    }
+    return { ok: true, data };
+  }
+
+  /** A refusal the visitor can act on, in plain words. */
+  static reason(code, message) {
+    const plain = {
+      signin: "The visitor is not signed in. Members sign in on the Settings page.",
+      subscribe: "This needs a membership. The visitor can join on the Settings page.",
+      funds: "The visitor's credit is used up. They can add credit from the Settings page.",
+      busy: "Too many requests just now. Wait a few minutes.",
+      notfound: "There is no such story.",
+      archived: "This story is in the archive.",
+    };
+    return plain[code] || message || "The site refused.";
+  }
+
+  /** A story's address on this site. */
+  static link(id) {
+    return `${ORIGIN}/story/${encodeURIComponent(id)}`;
+  }
+
+  static lang(value) {
+    return LANGS.includes(value) ? value : "en";
+  }
+
+  /** One line about a story, for lists. */
+  static summary(s) {
+    return {
+      id: s.id,
+      title: s.title,
+      dek: s.dek || "",
+      topic: s.topic || "",
+      question: s.question || "",
+      origin: s.origin || null,
+      sources: s.refs ?? null,
+      rivalSources: s.rivalRefs ?? null,
+      kind: s.kind || "",
+      archived: !!s.archived,
+      link: AlteraApi.link(s.id),
+    };
+  }
+
+  /** The latest front page. */
+  static async frontPage(args) {
+    const lang = AlteraApi.lang(args && args.lang);
+    const r = await AlteraApi.call("GET", `/api/edition?lang=${lang}`);
+    if (!r.ok) {
+      return r.status === 404 ? { ok: true, edition: null, stories: [], note: "No front page has been built yet." } : { ok: false, reason: r.reason };
+    }
+    const d = r.data;
+    return {
+      ok: true,
+      edition: { label: d.label || "", created: AlteraApi.when(d.created) },
+      stories: (d.stories || []).map(AlteraApi.summary),
+    };
+  }
+
+  /** Stories by words, topic or kind. */
+  static async search(args) {
+    const q = new URLSearchParams();
+    q.set("lang", AlteraApi.lang(args.lang));
+    if (args.query) q.set("q", args.query);
+    if (args.topic) q.set("topic", args.topic);
+    if (args.kind) q.set("kind", args.kind);
+    const r = await AlteraApi.call("GET", `/api/stories?${q}`);
+    if (!r.ok) return { ok: false, reason: r.reason };
+    const list = (r.data.stories || []).slice(0, args.limit || 12).map(AlteraApi.summary);
+    return { ok: true, count: list.length, stories: list };
+  }
+
+  /**
+   * One story's full analysis, with each source's link and bloc, in the reader's
+   * language when a translation exists.
+   */
+  static async story(args) {
+    const lang = AlteraApi.lang(args.lang);
+    const r = await AlteraApi.call("GET", `/api/stories/${encodeURIComponent(args.id)}?lang=${lang}`);
+    if (!r.ok) return { ok: false, reason: r.reason };
+    const s = r.data.story || {};
+    const sources = (s.refs || []).map((x) => ({
+      n: x.n,
+      outlet: x.outlet || x.site || "",
+      country: x.country || "",
+      bloc: x.bloc || "",
+      rival: !!x.rival,
+      stateMedia: !!x.state,
+      type: x.type || "",
+      sourceUnderReview: !!(x.origin || x.reader),
+      title: x.titleEn || x.title || "",
+      url: x.url,
+    }));
+    const out = {
+      ok: true,
+      id: s.id || args.id,
+      link: AlteraApi.link(s.id || args.id),
+      language: r.data.translation === "done" ? lang : "en",
+      title: s.title,
+      dek: s.dek || "",
+      topic: s.topic || "",
+      origin: s.origin || null,
+      rivalCountries: s.rivals || [],
+      question: s.question || "",
+      happened: s.happened || [],
+      confirmed: s.confirmed || [],
+      disputed: s.disputed || [],
+      perspectives: s.perspectives || [],
+      caseFor: s.caseFor || [],
+      caseAgainst: s.caseAgainst || [],
+      crossCheck: s.crossCheck || [],
+      crossVerdict: s.crossVerdict || "",
+      blindSpots: s.blindSpots || [],
+      framing: s.framing || [],
+      unknowns: s.unknowns || [],
+      why: s.why || null,
+      truthCheck: (s.truthCheck || []).map((c, i) => Object.assign({ index: i }, c)),
+      reliability: s.reliability || null,
+      insight: s.insight || "",
+      archived: !!r.data.archived,
+      refsNote: "Each refs, against or ref number is a source's n in sources.",
+      readingGuide: "happened and confirmed are facts. Each argument, rebuttal, claim and perspective has appeal (reason, emotion or both) and, when emotional, the emotion it plays on. framing has one entry per article: its angle, its tone toward the story's central actor from -2 hostile to 2 approving, and its appeal. Tone and appeal describe how something persuades, never whether it is true: use truthCheck for that.",
+      sources,
+    };
+    return AlteraApi.fit(out, ["framing", "perspectives", "happened"]);
+  }
+
+  /** Members' comments on a story. */
+  static async comments(args) {
+    const r = await AlteraApi.call("GET", `/api/stories/${encodeURIComponent(args.id)}/comments`);
+    if (!r.ok) return { ok: false, reason: r.reason };
+    const list = (r.data.comments || []).slice(0, 40).map((c) => ({
+      id: c.id,
+      by: c.author || "",
+      yours: !!c.yours,
+      body: String(c.body || "").slice(0, 1200),
+      lang: c.lang || "",
+      tone: typeof c.tone === "number" ? c.tone : null,
+      likes: c.likes ?? 0,
+      dislikes: c.dislikes ?? 0,
+      at: AlteraApi.when(c.created),
+    }));
+    return { ok: true, id: args.id, count: list.length, comments: list, note: "Comments are members' opinions, not sources." };
+  }
+
+  /** How members voted on each truth-check verdict. */
+  static async claimVotes(args) {
+    const r = await AlteraApi.call("GET", `/api/stories/${encodeURIComponent(args.id)}/claims`);
+    if (!r.ok) return { ok: false, reason: r.reason };
+    return {
+      ok: true,
+      id: args.id,
+      votes: (r.data.votes || []).map((v) => ({ index: v.idx, agree: v.agree, disagree: v.disagree, mine: v.mine })),
+    };
+  }
+
+  /** What people are talking about now. */
+  static async trends() {
+    const r = await AlteraApi.call("GET", "/api/trends");
+    if (!r.ok) return { ok: false, reason: r.reason };
+    return {
+      ok: true,
+      updated: AlteraApi.when(r.data.updated),
+      trends: (r.data.trends || []).slice(0, 25).map((x) => ({
+        name: x.name,
+        topic: x.topic || "",
+        summary: x.summary || "",
+        link: `${ORIGIN}/trend/${encodeURIComponent(x.slug)}`,
+        signals: (x.signals || []).slice(0, 3).map((g) => ({ source: g.source, title: g.title, url: g.url })),
+      })),
+    };
+  }
+
+  /** A feed's latest items, each marked with its Altera story when there is one. */
+  static async feed(args) {
+    const r = await AlteraApi.call("GET", `/api/feed?url=${encodeURIComponent(args.url)}`);
+    if (!r.ok) return { ok: false, reason: r.reason };
+    const d = r.data;
+    return AlteraApi.fit({
+      ok: true,
+      feed: d.title || d.site || d.url,
+      items: (d.items || []).slice(0, 20).map((it) => ({
+        title: it.title,
+        url: it.url,
+        published: it.published || "",
+        summary: String(it.summary || "").slice(0, 300),
+        story: it.story ? AlteraApi.link(it.story) : null,
+      })),
+    }, []);
+  }
+
+  /** Other outlets' coverage of a link or a few words (members). */
+  static async findCoverage(args) {
+    const r = await AlteraApi.call("POST", "/api/discuss/find", { input: args.input });
+    if (!r.ok) return { ok: false, reason: r.reason };
+    const d = r.data;
+    if (d.existing) {
+      return { ok: true, existing: AlteraApi.summary(d.existing), candidates: [] };
+    }
+    return {
+      ok: true,
+      existing: null,
+      candidates: (d.candidates || []).map((c) => ({
+        title: c.title, url: c.url, site: c.site || "", country: c.country || "", about: String(c.about || "").slice(0, 300),
+      })),
+    };
+  }
+
+  /** Start weighing a story (members; uses an allowance or credit). */
+  static async discuss(args) {
+    const r = await AlteraApi.call("POST", "/api/discuss", { title: args.title, url: args.url || null, query: args.query || "" });
+    if (!r.ok) return { ok: false, reason: r.reason };
+    if (r.data.story) {
+      return { ok: true, done: true, story: r.data.story, link: AlteraApi.link(r.data.story), note: "Altera News already has this story." };
+    }
+    return { ok: true, done: false, job: r.data.job, note: "Weighing takes a few minutes. Follow it with check_job." };
+  }
+
+  /** Where a weighing job is. */
+  static async job(args) {
+    const r = await AlteraApi.call("GET", `/api/jobs/${encodeURIComponent(args.job)}`);
+    if (!r.ok) return { ok: false, reason: r.reason };
+    const d = r.data;
+    return {
+      ok: true,
+      job: args.job,
+      status: d.status || "",
+      step: d.step || "",
+      story: d.story || null,
+      link: d.story ? AlteraApi.link(d.story) : null,
+      error: d.error || null,
+    };
+  }
+
+  /** A member's follow-up question on a story, answered from its sources. */
+  static async ask(args) {
+    const r = await AlteraApi.call("POST", `/api/stories/${encodeURIComponent(args.id)}/ask`, { question: args.question, lang: AlteraApi.lang(args.lang) });
+    if (!r.ok) return { ok: false, reason: r.reason };
+    const a = r.data.answer || {};
+    return { ok: true, id: args.id, answer: a.answer || "", refs: a.refs || [], unsure: !!a.unsure, paidBy: r.data.paidBy || "" };
+  }
+
+  /** A member's public comment. */
+  static async comment(args) {
+    const r = await AlteraApi.call("POST", `/api/stories/${encodeURIComponent(args.id)}/comments`, { body: args.body, lang: AlteraApi.lang(args.lang) });
+    if (!r.ok) return { ok: false, reason: r.reason };
+    return { ok: true, id: args.id, comment: r.data.id != null ? { id: r.data.id } : null, link: AlteraApi.link(args.id) };
+  }
+
+  /** A member's public agree (1), disagree (-1) or withdrawal (0) on one verdict. */
+  static async voteClaim(args) {
+    const r = await AlteraApi.call("POST", `/api/stories/${encodeURIComponent(args.id)}/claims/${args.index}/vote`, { v: args.vote });
+    if (!r.ok) return { ok: false, reason: r.reason };
+    return { ok: true, id: args.id, index: args.index, agree: r.data.agree, disagree: r.data.disagree, mine: r.data.mine };
+  }
+
+  /** A word or phrase: dictionary senses (Wiktionary) and background (Wikipedia). */
+  static async lookup(args) {
+    const r = await AlteraApi.call("GET", `/api/lookup?q=${encodeURIComponent(args.term)}&lang=${AlteraApi.lang(args.lang)}`);
+    if (!r.ok) return { ok: false, reason: r.reason };
+    const d = r.data || {};
+    const bg = d.background;
+    return {
+      ok: true,
+      term: d.term || args.term,
+      definitions: d.definitions || [],
+      dictionaryLink: d.dictionaryUrl || null,
+      background: bg ? { title: bg.title, description: bg.description, summary: bg.extract, link: bg.url, language: bg.lang } : null,
+      credit: d.credit || "Wiktionary and Wikipedia, CC BY-SA",
+      note: (d.definitions || []).length || bg ? "" : "Neither the dictionary nor the encyclopedia has an entry for this.",
+    };
+  }
+
+  /** Seconds since 1970 as an ISO date-time, or "". */
+  static when(secs) {
+    return secs ? new Date(secs * 1000).toISOString().replace(".000Z", "Z") : "";
+  }
+
+  /** Drop the longest lists, in order, until the result fits. */
+  static fit(out, droppable) {
+    for (const key of droppable) {
+      if (JSON.stringify(out).length <= MAX_RESULT) break;
+      out[key] = [];
+      out.trimmed = (out.trimmed || []).concat(key);
+    }
+    while (JSON.stringify(out).length > MAX_RESULT && Array.isArray(out.sources) && out.sources.length > 4) {
+      out.sources = out.sources.slice(0, Math.ceil(out.sources.length * 0.75));
+      out.trimmed = (out.trimmed || []).concat("sources");
+    }
+    while (JSON.stringify(out).length > MAX_RESULT && Array.isArray(out.items) && out.items.length > 3) {
+      out.items = out.items.slice(0, out.items.length - 3);
+    }
+    return out;
+  }
+}

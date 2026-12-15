@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Balanced news: what is confirmed, what is disputed, the strongest case on each side, and how rival countries report it, with a link on every point.">
+<title>Altera News</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="/brand/mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101010" media="(prefers-color-scheme: dark)">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main" data-t="nav.skip">Skip to the news</a>
+<header class="mast">
+ <div class="wrap">
+  <a class="logo" id="logo" href="/" data-nav="1" aria-label="Altera News"><svg viewBox="0 0 100 100" aria-hidden="true"><polygon class="ln" points="48.6,0.3 48.6,35.9 17.2,99.7 0,99.7"/><polygon class="lr" points="51.4,0.3 51.4,35.9 82.8,99.7 100,99.7"/><polygon class="lk" points="38.9,66.4 61.1,66.4 68.2,80.9 31.8,80.9"/></svg><span class="logo-word">Altera</span><span class="logo-sub">News</span></a>
+  <div class="ed" id="ed"></div>
+  <div id="langTop"></div>
+  <div id="acct" class="acct"></div>
+  <button id="askBtn" class="ghost askbtn" hidden aria-controls="assistant" aria-expanded="false" data-t="assist.open">Ask the assistant</button>
+  <button id="disc" class="hot" hidden data-t="disc.button">Discuss a story</button>
+ </div>
+</header>
+<section class="disc" id="discP" hidden aria-labelledby="discH"><div class="wrap">
+ <h2 id="discH" data-t="disc.title">Discuss a story</h2>
+ <p class="note" data-t="disc.intro"></p>
+ <form id="discF"><input id="discQ" maxlength="500" autocomplete="off" data-tp="disc.placeholder" data-ta="disc.title"><button class="go" data-t="disc.find">Find it</button><button type="button" id="discX" data-t="disc.close">Close</button></form>
+ <p class="note" id="discS" aria-live="polite"></p>
+ <div id="discM"></div>
+</div></section>
+<nav class="topics" data-ta="nav.topics"><div class="wrap scroll" id="topics"></div></nav>
+<nav class="trendbar" id="trendBar" hidden data-ta="nav.trending"><div class="wrap scroll" id="trends"></div></nav>
+<main class="wrap" id="main" tabindex="-1"></main>
+<aside id="assistant" class="drawer-panel" hidden aria-labelledby="assistant-heading">
+ <div class="drawer-head">
+  <h2 id="assistant-heading" data-t="assist.title">Ask Altera News</h2>
+  <button type="button" id="assistantX" class="ghost" data-t="assist.close">Close</button>
+ </div>
+ <p class="note" data-t="assist.intro">Ask about any story: what is fact, what appeals to emotion, how rival countries report it. You confirm anything it posts or spends before it happens.</p>
+ <p class="note" data-t="assist.privacy">Members use the site's model. You can also pick your own model and key in the assistant's settings below; your messages and this page's data then go to that provider.</p>
+ <p id="assistant-status" class="note" role="status"></p>
+ <div id="agent-app">
+  <div data-ns-slot="header"></div>
+  <div class="assistant-panels">
+   <div data-ns-slot="chat"></div>
+   <div data-ns-slot="agents"></div>
+  </div>
+  <div data-ns-slot="settings"></div>
+ </div>
+</aside>
+<footer><div class="wrap">
+ <p data-t="foot.what"></p>
+ <p data-t="foot.links"></p>
+ <p><a href="/settings" data-nav="1" data-t="foot.settings">Settings</a></p>
+</div></footer>
+</body>
+</html>

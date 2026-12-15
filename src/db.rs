@@ -1,0 +1,997 @@
+//! PostgreSQL storage (database `news`, role `news`, apps/postgresql).
+//!
+//! Times are unix seconds (BIGINT). Members are billing's per-service subjects:
+//! no account numbers, keys, names or e-mail addresses are stored here.
+//!
+//! Retention (retention job, hourly): a story lives `RETENTION_DAYS` (365), is then
+//! archived for `ARCHIVE_GRACE_DAYS` (30), during which any member can recover it
+//! for another year, and is then deleted with its comments and translations.
+
+use deadpool_postgres::{GenericClient, Manager, ManagerConfig, Pool, RecyclingMethod};
+use serde_json::{Value, json};
+use tokio_postgres::NoTls;
+use tokio_postgres::Row;
+
+pub type Result<T> = std::result::Result<T, String>;
+
+fn e<E: std::fmt::Display + std::fmt::Debug>(x: E) -> String {
+    // tokio-postgres' Display is just "db error"; Debug carries the server message.
+    let d = x.to_string();
+    if d == "db error" { format!("{x:?}") } else { d }
+}
+
+const MIGRATIONS: &[&str] = &[r#"
+CREATE TABLE stories (
+    id          TEXT PRIMARY KEY,
+    kind        TEXT NOT NULL CHECK (kind IN ('edition', 'discussed')),
+    topic       TEXT NOT NULL DEFAULT '',
+    trend       TEXT NOT NULL DEFAULT '',
+    skey        TEXT NOT NULL DEFAULT '',
+    title       TEXT NOT NULL,
+    data        JSONB NOT NULL,
+    sig         TEXT NOT NULL,
+    by_subject  TEXT,
+    created     BIGINT NOT NULL,
+    kept_until  BIGINT NOT NULL,
+    archived    BIGINT
+);
+CREATE INDEX stories_live ON stories (created DESC) WHERE archived IS NULL;
+CREATE INDEX stories_topic ON stories (topic, created DESC) WHERE archived IS NULL;
+CREATE INDEX stories_trend ON stories (trend, created DESC) WHERE archived IS NULL;
+CREATE INDEX stories_skey ON stories (skey, created DESC);
+CREATE INDEX stories_archived ON stories (archived) WHERE archived IS NOT NULL;
+
+CREATE TABLE editions (
+    id       BIGSERIAL PRIMARY KEY,
+    created  BIGINT NOT NULL,
+    label    TEXT NOT NULL,
+    ids      JSONB NOT NULL
+);
+
+CREATE TABLE translations (
+    story_id  TEXT NOT NULL REFERENCES stories (id) ON DELETE CASCADE,
+    lang      TEXT NOT NULL,
+    sig       TEXT NOT NULL,
+    status    TEXT NOT NULL CHECK (status IN ('pending', 'done', 'failed')),
+    data      JSONB,
+    updated   BIGINT NOT NULL,
+    PRIMARY KEY (story_id, lang)
+);
+
+CREATE TABLE kv (
+    k        TEXT PRIMARY KEY,
+    v        JSONB NOT NULL,
+    updated  BIGINT NOT NULL
+);
+
+CREATE TABLE members (
+    subject     TEXT PRIMARY KEY,
+    plan        TEXT NOT NULL CHECK (plan IN ('month', 'year')),
+    paid_until  BIGINT NOT NULL,
+    auto_renew  BOOLEAN NOT NULL DEFAULT TRUE,
+    created     BIGINT NOT NULL
+);
+
+CREATE TABLE usage (
+    subject  TEXT NOT NULL,
+    period   TEXT NOT NULL,
+    kind     TEXT NOT NULL,
+    n        INT NOT NULL CHECK (n >= 0),
+    PRIMARY KEY (subject, period, kind)
+);
+
+CREATE TABLE comments (
+    id        BIGSERIAL PRIMARY KEY,
+    story_id  TEXT NOT NULL REFERENCES stories (id) ON DELETE CASCADE,
+    subject   TEXT NOT NULL,
+    body      TEXT NOT NULL CHECK (char_length(body) BETWEEN 1 AND 2000),
+    lang      TEXT NOT NULL DEFAULT '',
+    created   BIGINT NOT NULL,
+    likes     INT NOT NULL DEFAULT 0,
+    dislikes  INT NOT NULL DEFAULT 0
+);
+CREATE INDEX comments_story ON comments (story_id, created);
+
+CREATE TABLE votes (
+    comment_id  BIGINT NOT NULL REFERENCES comments (id) ON DELETE CASCADE,
+    subject     TEXT NOT NULL,
+    v           SMALLINT NOT NULL CHECK (v IN (-1, 1)),
+    PRIMARY KEY (comment_id, subject)
+);
+
+CREATE TABLE jobs (
+    id        TEXT PRIMARY KEY,
+    kind      TEXT NOT NULL,
+    subject   TEXT,
+    status    TEXT NOT NULL CHECK (status IN ('running', 'done', 'failed')),
+    step      TEXT NOT NULL DEFAULT '',
+    story_id  TEXT,
+    error     TEXT,
+    created   BIGINT NOT NULL,
+    updated   BIGINT NOT NULL
+);
+"#, r#"
+-- Members agreeing or disagreeing with a truth-check verdict (claim index idx).
+CREATE TABLE claim_votes (
+    story_id  TEXT NOT NULL REFERENCES stories (id) ON DELETE CASCADE,
+    idx       INT NOT NULL CHECK (idx >= 0 AND idx < 16),
+    subject   TEXT NOT NULL,
+    v         SMALLINT NOT NULL CHECK (v IN (-1, 1)),
+    at        BIGINT NOT NULL,
+    PRIMARY KEY (story_id, idx, subject)
+);
+"#];
+
+#[derive(Clone)]
+pub struct Db {
+    pool: Pool,
+}
+
+#[derive(Debug, Clone)]
+pub struct StoryRow {
+    pub id: String,
+    pub kind: String,
+    pub topic: String,
+    pub trend: String,
+    pub data: Value,
+    pub sig: String,
+    pub created: i64,
+    pub kept_until: i64,
+    pub archived: Option<i64>,
+}
+
+fn story_row(r: &Row) -> StoryRow {
+    StoryRow {
+        id: r.get("id"),
+        kind: r.get("kind"),
+        topic: r.get("topic"),
+        trend: r.get("trend"),
+        data: r.get("data"),
+        sig: r.get("sig"),
+        created: r.get("created"),
+        kept_until: r.get("kept_until"),
+        archived: r.get("archived"),
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Member {
+    pub plan: String,
+    pub paid_until: i64,
+    pub auto_renew: bool,
+}
+
+pub struct NewStory<'a> {
+    pub id: &'a str,
+    pub kind: &'a str,
+    pub topic: &'a str,
+    pub trend: &'a str,
+    pub skey: &'a str,
+    pub title: &'a str,
+    pub data: &'a Value,
+    pub by: Option<&'a str>,
+}
+
+const STORY_COLS: &str = "id, kind, topic, trend, data, sig, created, kept_until, archived";
+
+impl Db {
+    pub async fn connect(url: &str, pool_size: usize) -> Result<Self> {
+        let pg: tokio_postgres::Config = url.parse().map_err(|e| format!("DATABASE_URL: {e}"))?;
+        let mgr = Manager::from_config(
+            pg,
+            NoTls,
+            ManagerConfig {
+                recycling_method: RecyclingMethod::Fast,
+            },
+        );
+        let pool = Pool::builder(mgr)
+            .max_size(pool_size)
+            .runtime(deadpool_postgres::Runtime::Tokio1)
+            .build()
+            .map_err(e)?;
+        Ok(Db { pool })
+    }
+
+    pub async fn ping(&self) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.query_one("SELECT 1", &[]).await.map_err(e)?;
+        Ok(())
+    }
+
+    pub async fn migrate(&self) -> Result<()> {
+        let mut c = self.pool.get().await.map_err(e)?;
+        let tx = c.transaction().await.map_err(e)?;
+        tx.execute("SELECT pg_advisory_xact_lock(724_118_101)", &[])
+            .await
+            .map_err(e)?;
+        tx.batch_execute("CREATE TABLE IF NOT EXISTS schema_version (version INT PRIMARY KEY)")
+            .await
+            .map_err(e)?;
+        let v: i32 = tx
+            .query_one("SELECT COALESCE(MAX(version), 0) FROM schema_version", &[])
+            .await
+            .map_err(e)?
+            .get(0);
+        for (i, m) in MIGRATIONS.iter().enumerate().skip(v as usize) {
+            tx.batch_execute(m).await.map_err(e)?;
+            tx.execute(
+                "INSERT INTO schema_version (version) VALUES ($1)",
+                &[&(i as i32 + 1)],
+            )
+            .await
+            .map_err(e)?;
+        }
+        tx.commit().await.map_err(e)
+    }
+
+    /// Session-level advisory lock held by one connection while the edition runs.
+    /// Returns None when another pod already runs it.
+    pub async fn try_lock(&self, key: i64) -> Result<Option<deadpool_postgres::Object>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let got: bool = c
+            .query_one("SELECT pg_try_advisory_lock($1)", &[&key])
+            .await
+            .map_err(e)?
+            .get(0);
+        Ok(got.then_some(c))
+    }
+
+    pub async fn unlock(c: deadpool_postgres::Object, key: i64) {
+        let _ = c.execute("SELECT pg_advisory_unlock($1)", &[&key]).await;
+    }
+
+    // ── stories ────────────────────────────────────────────────────────────────
+
+    pub async fn insert_story(&self, s: NewStory<'_>, now: i64, keep_secs: i64) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        let sig = crate::util::sig(s.data);
+        c.execute(
+            "INSERT INTO stories (id, kind, topic, trend, skey, title, data, sig, by_subject, created, kept_until)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+             ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, sig = EXCLUDED.sig,
+               title = EXCLUDED.title, topic = EXCLUDED.topic, trend = EXCLUDED.trend,
+               archived = NULL, kept_until = GREATEST(stories.kept_until, EXCLUDED.kept_until)",
+            &[
+                &s.id, &s.kind, &s.topic, &s.trend, &s.skey, &s.title, s.data, &sig, &s.by,
+                &now, &(now + keep_secs),
+            ],
+        )
+        .await
+        .map_err(e)?;
+        Ok(())
+    }
+
+    pub async fn story(&self, id: &str) -> Result<Option<StoryRow>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_opt(&format!("SELECT {STORY_COLS} FROM stories WHERE id = $1"), &[&id])
+            .await
+            .map_err(e)?;
+        Ok(r.as_ref().map(story_row))
+    }
+
+    /// A recent live story built from the same link or headline, to avoid rebuilding it.
+    pub async fn story_by_skey(&self, skey: &str, since: i64) -> Result<Option<StoryRow>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_opt(
+                &format!(
+                    "SELECT {STORY_COLS} FROM stories WHERE skey = $1 AND skey <> '' AND created >= $2
+                     AND archived IS NULL ORDER BY created DESC LIMIT 1"
+                ),
+                &[&skey, &since],
+            )
+            .await
+            .map_err(e)?;
+        Ok(r.as_ref().map(story_row))
+    }
+
+    pub async fn stories_by_ids(&self, ids: &[String]) -> Result<Vec<StoryRow>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let rows = c
+            .query(
+                &format!("SELECT {STORY_COLS} FROM stories WHERE id = ANY($1) AND archived IS NULL"),
+                &[&ids],
+            )
+            .await
+            .map_err(e)?;
+        let mut v: Vec<StoryRow> = rows.iter().map(story_row).collect();
+        v.sort_by_key(|s| ids.iter().position(|i| *i == s.id).unwrap_or(usize::MAX));
+        Ok(v)
+    }
+
+    /// Live stories, newest first, filtered by kind / topic / trend ("" = any).
+    pub async fn list(
+        &self,
+        kind: &str,
+        topic: &str,
+        trend: &str,
+        limit: i64,
+        before: i64,
+    ) -> Result<Vec<StoryRow>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let rows = c
+            .query(
+                &format!(
+                    "SELECT {STORY_COLS} FROM stories WHERE archived IS NULL
+                     AND ($1 = '' OR kind = $1) AND ($2 = '' OR topic = $2) AND ($3 = '' OR trend = $3)
+                     AND created < $4 ORDER BY created DESC LIMIT $5"
+                ),
+                &[&kind, &topic, &trend, &before, &limit],
+            )
+            .await
+            .map_err(e)?;
+        Ok(rows.iter().map(story_row).collect())
+    }
+
+    /// Live stories whose headline contains every word of `q`, newest first.
+    pub async fn search(&self, q: &str, limit: i64) -> Result<Vec<StoryRow>> {
+        let words: Vec<String> = q
+            .split_whitespace()
+            .take(6)
+            .map(|w| format!("%{}%", w.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")))
+            .collect();
+        if words.is_empty() {
+            return Ok(vec![]);
+        }
+        let c = self.pool.get().await.map_err(e)?;
+        let rows = c
+            .query(
+                &format!(
+                    "SELECT {STORY_COLS} FROM stories WHERE archived IS NULL
+                     AND (title || ' ' || COALESCE(data->>'dek', '')) ILIKE ALL($1::TEXT[]) ORDER BY created DESC LIMIT $2"
+                ),
+                &[&words, &limit],
+            )
+            .await
+            .map_err(e)?;
+        Ok(rows.iter().map(story_row).collect())
+    }
+
+    pub async fn archived(&self, limit: i64) -> Result<Vec<StoryRow>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let rows = c
+            .query(
+                &format!(
+                    "SELECT {STORY_COLS} FROM stories WHERE archived IS NOT NULL ORDER BY archived DESC LIMIT $1"
+                ),
+                &[&limit],
+            )
+            .await
+            .map_err(e)?;
+        Ok(rows.iter().map(story_row).collect())
+    }
+
+    /// A member keeps an archived (or ageing) story for another retention period.
+    pub async fn recover(&self, id: &str, until: i64) -> Result<bool> {
+        let c = self.pool.get().await.map_err(e)?;
+        let n = c
+            .execute(
+                "UPDATE stories SET archived = NULL, kept_until = GREATEST(kept_until, $2) WHERE id = $1",
+                &[&id, &until],
+            )
+            .await
+            .map_err(e)?;
+        Ok(n == 1)
+    }
+
+    // ── editions, trends, misc state ───────────────────────────────────────────
+
+    pub async fn add_edition(&self, label: &str, ids: &[String], now: i64) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute(
+            "INSERT INTO editions (created, label, ids) VALUES ($1, $2, $3)",
+            &[&now, &label, &json!(ids)],
+        )
+        .await
+        .map_err(e)?;
+        Ok(())
+    }
+
+    pub async fn latest_edition(&self) -> Result<Option<(i64, String, Vec<String>)>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_opt("SELECT created, label, ids FROM editions ORDER BY id DESC LIMIT 1", &[])
+            .await
+            .map_err(e)?;
+        Ok(r.map(|r| {
+            let ids: Value = r.get(2);
+            (
+                r.get(0),
+                r.get(1),
+                ids.as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v.as_str().map(String::from))
+                    .collect(),
+            )
+        }))
+    }
+
+    pub async fn kv_get(&self, k: &str) -> Result<Option<(Value, i64)>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_opt("SELECT v, updated FROM kv WHERE k = $1", &[&k])
+            .await
+            .map_err(e)?;
+        Ok(r.map(|r| (r.get(0), r.get(1))))
+    }
+
+    pub async fn kv_set(&self, k: &str, v: &Value, now: i64) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute(
+            "INSERT INTO kv (k, v, updated) VALUES ($1, $2, $3)
+             ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v, updated = EXCLUDED.updated",
+            &[&k, v, &now],
+        )
+        .await
+        .map_err(e)?;
+        Ok(())
+    }
+
+    // ── translations ───────────────────────────────────────────────────────────
+
+    pub async fn translation(&self, id: &str, lang: &str) -> Result<Option<(String, String, Option<Value>, i64)>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_opt(
+                "SELECT sig, status, data, updated FROM translations WHERE story_id = $1 AND lang = $2",
+                &[&id, &lang],
+            )
+            .await
+            .map_err(e)?;
+        Ok(r.map(|r| (r.get(0), r.get(1), r.get(2), r.get(3))))
+    }
+
+    /// Translated headline and summary of several stories in one language.
+    pub async fn translated_heads(&self, ids: &[String], lang: &str) -> Result<std::collections::HashMap<String, (String, String)>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let rows = c
+            .query(
+                "SELECT t.story_id, COALESCE(t.data->>'title', ''), COALESCE(t.data->>'dek', '')
+                 FROM translations t JOIN stories s ON s.id = t.story_id
+                 WHERE t.story_id = ANY($1) AND t.lang = $2 AND t.status = 'done' AND t.sig = s.sig",
+                &[&ids, &lang],
+            )
+            .await
+            .map_err(e)?;
+        Ok(rows.iter().map(|r| (r.get(0), (r.get(1), r.get(2)))).collect())
+    }
+
+    /// Claim a translation job. False when a current one is pending or done.
+    pub async fn claim_translation(&self, id: &str, lang: &str, sig: &str, now: i64) -> Result<bool> {
+        let c = self.pool.get().await.map_err(e)?;
+        // A pending claim older than 15 minutes is considered lost (pod restart).
+        let n = c
+            .execute(
+                "INSERT INTO translations (story_id, lang, sig, status, updated) VALUES ($1,$2,$3,'pending',$4)
+                 ON CONFLICT (story_id, lang) DO UPDATE SET sig = EXCLUDED.sig, status = 'pending',
+                   updated = EXCLUDED.updated, data = NULL
+                 WHERE translations.sig <> EXCLUDED.sig
+                    OR translations.status = 'failed' AND translations.updated < $4::BIGINT - 300
+                    OR translations.status = 'pending' AND translations.updated < $4::BIGINT - 900",
+                &[&id, &lang, &sig, &now],
+            )
+            .await
+            .map_err(e)?;
+        Ok(n == 1)
+    }
+
+    pub async fn finish_translation(&self, id: &str, lang: &str, sig: &str, data: Option<&Value>, now: i64) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        let status = if data.is_some() { "done" } else { "failed" };
+        c.execute(
+            "UPDATE translations SET status = $4, data = $5, updated = $6
+             WHERE story_id = $1 AND lang = $2 AND sig = $3",
+            &[&id, &lang, &sig, &status, &data, &now],
+        )
+        .await
+        .map_err(e)?;
+        Ok(())
+    }
+
+    // ── members ────────────────────────────────────────────────────────────────
+
+    pub async fn member(&self, subject: &str) -> Result<Option<Member>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_opt("SELECT plan, paid_until, auto_renew FROM members WHERE subject = $1", &[&subject])
+            .await
+            .map_err(e)?;
+        Ok(r.map(|r| Member {
+            plan: r.get(0),
+            paid_until: r.get(1),
+            auto_renew: r.get(2),
+        }))
+    }
+
+    /// Extend a membership after a successful charge: from now if it lapsed,
+    /// from its end otherwise.
+    pub async fn extend_member(&self, subject: &str, plan: &str, secs: i64, now: i64) -> Result<i64> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_one(
+                "INSERT INTO members (subject, plan, paid_until, auto_renew, created) VALUES ($1,$2,$3::BIGINT + $4::BIGINT,TRUE,$3)
+                 ON CONFLICT (subject) DO UPDATE SET plan = EXCLUDED.plan, auto_renew = TRUE,
+                   paid_until = GREATEST(members.paid_until, $3::BIGINT) + $4::BIGINT
+                 RETURNING paid_until",
+                &[&subject, &plan, &now, &secs],
+            )
+            .await
+            .map_err(e)?;
+        Ok(r.get(0))
+    }
+
+    pub async fn set_auto_renew(&self, subject: &str, on: bool) -> Result<bool> {
+        let c = self.pool.get().await.map_err(e)?;
+        let n = c
+            .execute("UPDATE members SET auto_renew = $2 WHERE subject = $1", &[&subject, &on])
+            .await
+            .map_err(e)?;
+        Ok(n == 1)
+    }
+
+    /// Lock a lapsed, auto-renewing membership for renewal; the renewal happens in
+    /// `f` (a billing charge) while the row is locked, so two requests cannot both
+    /// charge. Returns the new paid_until, or None when nothing was due.
+    pub async fn renew_if_due<F, Fut>(&self, subject: &str, now: i64, period: impl Fn(&str) -> (i64, i64), f: F) -> Result<Option<i64>>
+    where
+        F: FnOnce(i64) -> Fut,
+        Fut: std::future::Future<Output = bool>,
+    {
+        let mut c = self.pool.get().await.map_err(e)?;
+        let tx = c.transaction().await.map_err(e)?;
+        let Some(r) = tx
+            .query_opt(
+                "SELECT plan, paid_until, auto_renew FROM members WHERE subject = $1 FOR UPDATE",
+                &[&subject],
+            )
+            .await
+            .map_err(e)?
+        else {
+            return Ok(None);
+        };
+        let (plan, paid_until, auto): (String, i64, bool) = (r.get(0), r.get(1), r.get(2));
+        // Renew only memberships that lapsed less than 30 days ago.
+        if !auto || paid_until > now || paid_until < now - 30 * 86_400 {
+            return Ok(None);
+        }
+        let (price, secs) = period(&plan);
+        if !f(price).await {
+            tx.execute("UPDATE members SET auto_renew = FALSE WHERE subject = $1", &[&subject])
+                .await
+                .map_err(e)?;
+            tx.commit().await.map_err(e)?;
+            return Ok(None);
+        }
+        let until = now + secs;
+        tx.execute("UPDATE members SET paid_until = $2 WHERE subject = $1", &[&subject, &until])
+            .await
+            .map_err(e)?;
+        tx.commit().await.map_err(e)?;
+        Ok(Some(until))
+    }
+
+    /// Count one use against this month's allowance. False when it is used up.
+    pub async fn use_allowance(&self, subject: &str, period: &str, kind: &str, limit: i32) -> Result<bool> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_opt(
+                "INSERT INTO usage (subject, period, kind, n) VALUES ($1,$2,$3,1)
+                 ON CONFLICT (subject, period, kind) DO UPDATE SET n = usage.n + 1 WHERE usage.n < $4
+                 RETURNING n",
+                &[&subject, &period, &kind, &limit],
+            )
+            .await
+            .map_err(e)?;
+        Ok(r.is_some_and(|r| r.get::<_, i32>(0) <= limit))
+    }
+
+    pub async fn refund_allowance(&self, subject: &str, period: &str, kind: &str) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute(
+            "UPDATE usage SET n = n - 1 WHERE subject = $1 AND period = $2 AND kind = $3 AND n > 0",
+            &[&subject, &period, &kind],
+        )
+        .await
+        .map_err(e)?;
+        Ok(())
+    }
+
+    pub async fn usage(&self, subject: &str, period: &str) -> Result<Value> {
+        let c = self.pool.get().await.map_err(e)?;
+        let rows = c
+            .query("SELECT kind, n FROM usage WHERE subject = $1 AND period = $2", &[&subject, &period])
+            .await
+            .map_err(e)?;
+        let mut m = serde_json::Map::new();
+        for r in rows {
+            m.insert(r.get::<_, String>(0), json!(r.get::<_, i32>(1)));
+        }
+        Ok(Value::Object(m))
+    }
+
+    // ── comments ───────────────────────────────────────────────────────────────
+
+    pub async fn comments(&self, story_id: &str, viewer: Option<&str>) -> Result<Vec<Value>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let rows = c
+            .query(
+                "SELECT c.id, c.subject, c.body, c.lang, c.created, c.likes, c.dislikes,
+                        COALESCE(v.v, 0)::INT AS mine
+                 FROM comments c LEFT JOIN votes v ON v.comment_id = c.id AND v.subject = $2
+                 WHERE c.story_id = $1 ORDER BY (c.likes - c.dislikes) DESC, c.created ASC LIMIT 500",
+                &[&story_id, &viewer.unwrap_or("")],
+            )
+            .await
+            .map_err(e)?;
+        Ok(rows
+            .iter()
+            .map(|r| {
+                let sub: String = r.get(1);
+                json!({
+                    "id": r.get::<_, i64>(0),
+                    "author": crate::util::handle(&sub),
+                    "yours": viewer == Some(sub.as_str()),
+                    "body": r.get::<_, String>(2),
+                    "lang": r.get::<_, String>(3),
+                    "created": r.get::<_, i64>(4),
+                    "likes": r.get::<_, i32>(5),
+                    "dislikes": r.get::<_, i32>(6),
+                    "vote": r.get::<_, i32>(7),
+                })
+            })
+            .collect())
+    }
+
+    pub async fn add_comment(&self, story_id: &str, subject: &str, body: &str, lang: &str, now: i64) -> Result<i64> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_one(
+                "INSERT INTO comments (story_id, subject, body, lang, created) VALUES ($1,$2,$3,$4,$5) RETURNING id",
+                &[&story_id, &subject, &body, &lang, &now],
+            )
+            .await
+            .map_err(e)?;
+        Ok(r.get(0))
+    }
+
+    pub async fn recent_comment_count(&self, subject: &str, since: i64) -> Result<i64> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_one(
+                "SELECT COUNT(*) FROM comments WHERE subject = $1 AND created >= $2",
+                &[&subject, &since],
+            )
+            .await
+            .map_err(e)?;
+        Ok(r.get(0))
+    }
+
+    pub async fn delete_comment(&self, id: i64, subject: &str) -> Result<bool> {
+        let c = self.pool.get().await.map_err(e)?;
+        let n = c
+            .execute("DELETE FROM comments WHERE id = $1 AND subject = $2", &[&id, &subject])
+            .await
+            .map_err(e)?;
+        Ok(n == 1)
+    }
+
+    /// v = 1 like, -1 dislike, 0 withdraw. One vote per member; counts are
+    /// recomputed in the same transaction. Members cannot vote on their own comment.
+    pub async fn vote(&self, id: i64, subject: &str, v: i16) -> Result<Option<(i32, i32)>> {
+        let mut c = self.pool.get().await.map_err(e)?;
+        let tx = c.transaction().await.map_err(e)?;
+        let Some(owner) = tx
+            .query_opt("SELECT subject FROM comments WHERE id = $1 FOR UPDATE", &[&id])
+            .await
+            .map_err(e)?
+        else {
+            return Ok(None);
+        };
+        if owner.get::<_, String>(0) == subject {
+            return Err("own comment".into());
+        }
+        if v == 0 {
+            tx.execute("DELETE FROM votes WHERE comment_id = $1 AND subject = $2", &[&id, &subject])
+                .await
+                .map_err(e)?;
+        } else {
+            tx.execute(
+                "INSERT INTO votes (comment_id, subject, v) VALUES ($1,$2,$3)
+                 ON CONFLICT (comment_id, subject) DO UPDATE SET v = EXCLUDED.v",
+                &[&id, &subject, &v],
+            )
+            .await
+            .map_err(e)?;
+        }
+        let r = tx
+            .query_one(
+                "UPDATE comments SET
+                   likes = (SELECT COUNT(*) FROM votes WHERE comment_id = $1 AND v = 1),
+                   dislikes = (SELECT COUNT(*) FROM votes WHERE comment_id = $1 AND v = -1)
+                 WHERE id = $1 RETURNING likes, dislikes",
+                &[&id],
+            )
+            .await
+            .map_err(e)?;
+        tx.commit().await.map_err(e)?;
+        Ok(Some((r.get(0), r.get(1))))
+    }
+
+    /// Per claim of a story's truth check: agree / disagree counts and the viewer's vote.
+    pub async fn claim_votes(&self, story_id: &str, viewer: Option<&str>) -> Result<Vec<Value>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let rows = c
+            .query(
+                "SELECT idx, COUNT(*) FILTER (WHERE v = 1), COUNT(*) FILTER (WHERE v = -1),
+                        COALESCE(MAX(v) FILTER (WHERE subject = $2), 0)::SMALLINT
+                 FROM claim_votes WHERE story_id = $1 GROUP BY idx ORDER BY idx",
+                &[&story_id, &viewer.unwrap_or("")],
+            )
+            .await
+            .map_err(e)?;
+        Ok(rows
+            .iter()
+            .map(|r| json!({"idx": r.get::<_, i32>(0), "agree": r.get::<_, i64>(1), "disagree": r.get::<_, i64>(2), "mine": r.get::<_, i16>(3)}))
+            .collect())
+    }
+
+    /// 1 agree, -1 disagree, 0 withdraw. Returns the claim's new (agree, disagree).
+    pub async fn claim_vote(&self, story_id: &str, idx: i32, subject: &str, v: i16, now: i64) -> Result<(i64, i64)> {
+        let c = self.pool.get().await.map_err(e)?;
+        if v == 0 {
+            c.execute("DELETE FROM claim_votes WHERE story_id = $1 AND idx = $2 AND subject = $3", &[&story_id, &idx, &subject])
+                .await
+                .map_err(e)?;
+        } else {
+            c.execute(
+                "INSERT INTO claim_votes (story_id, idx, subject, v, at) VALUES ($1,$2,$3,$4,$5)
+                 ON CONFLICT (story_id, idx, subject) DO UPDATE SET v = EXCLUDED.v, at = EXCLUDED.at",
+                &[&story_id, &idx, &subject, &v, &now],
+            )
+            .await
+            .map_err(e)?;
+        }
+        let r = c
+            .query_one(
+                "SELECT COUNT(*) FILTER (WHERE v = 1), COUNT(*) FILTER (WHERE v = -1) FROM claim_votes WHERE story_id = $1 AND idx = $2",
+                &[&story_id, &idx],
+            )
+            .await
+            .map_err(e)?;
+        Ok((r.get(0), r.get(1)))
+    }
+
+    // ── jobs (reader-started story builds) ─────────────────────────────────────
+
+    pub async fn job_start(&self, id: &str, kind: &str, subject: Option<&str>, now: i64) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute(
+            "INSERT INTO jobs (id, kind, subject, status, created, updated) VALUES ($1,$2,$3,'running',$4,$4)",
+            &[&id, &kind, &subject, &now],
+        )
+        .await
+        .map_err(e)?;
+        Ok(())
+    }
+
+    pub async fn job_step(&self, id: &str, step: &str, now: i64) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute("UPDATE jobs SET step = $2, updated = $3 WHERE id = $1", &[&id, &step, &now])
+            .await
+            .map_err(e)?;
+        Ok(())
+    }
+
+    pub async fn job_end(&self, id: &str, story: Option<&str>, err: Option<&str>, now: i64) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        let status = if err.is_some() { "failed" } else { "done" };
+        c.execute(
+            "UPDATE jobs SET status = $2, story_id = $3, error = $4, updated = $5 WHERE id = $1",
+            &[&id, &status, &story, &err, &now],
+        )
+        .await
+        .map_err(e)?;
+        Ok(())
+    }
+
+    pub async fn job(&self, id: &str) -> Result<Option<Value>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_opt("SELECT status, step, story_id, error, updated FROM jobs WHERE id = $1", &[&id])
+            .await
+            .map_err(e)?;
+        Ok(r.map(|r| {
+            json!({
+                "status": r.get::<_, String>(0),
+                "step": r.get::<_, String>(1),
+                "story": r.get::<_, Option<String>>(2),
+                "error": r.get::<_, Option<String>>(3),
+                "updated": r.get::<_, i64>(4),
+            })
+        }))
+    }
+
+    pub async fn running_jobs(&self, subject: &str, since: i64) -> Result<i64> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_one(
+                "SELECT COUNT(*) FROM jobs WHERE subject = $1 AND status = 'running' AND updated >= $2",
+                &[&subject, &since],
+            )
+            .await
+            .map_err(e)?;
+        Ok(r.get(0))
+    }
+
+    // ── retention ──────────────────────────────────────────────────────────────
+
+    /// Archive stories past their keep date; delete those archived longer than the
+    /// grace period (comments, votes and translations go with them); drop expired
+    /// bookkeeping. Returns (archived, deleted).
+    pub async fn retention(&self, now: i64, grace_secs: i64, keep_secs: i64) -> Result<(u64, u64)> {
+        let c = self.pool.get().await.map_err(e)?;
+        let archived = c
+            .execute(
+                "UPDATE stories SET archived = $1 WHERE archived IS NULL AND kept_until < $1",
+                &[&now],
+            )
+            .await
+            .map_err(e)?;
+        let deleted = c
+            .execute("DELETE FROM stories WHERE archived IS NOT NULL AND archived < $1", &[&(now - grace_secs)])
+            .await
+            .map_err(e)?;
+        let year_ago = now - keep_secs;
+        c.execute("DELETE FROM comments WHERE created < $1", &[&year_ago]).await.map_err(e)?;
+        c.execute("DELETE FROM editions WHERE created < $1", &[&year_ago]).await.map_err(e)?;
+        c.execute("DELETE FROM jobs WHERE updated < $1", &[&(now - 2 * 86_400)]).await.map_err(e)?;
+        // Usage counters of months older than ~13 months, lapsed members after a year.
+        let old = crate::util::period(now - 400 * 86_400);
+        c.execute("DELETE FROM usage WHERE period < $1", &[&old]).await.map_err(e)?;
+        c.execute("DELETE FROM members WHERE paid_until < $1", &[&year_ago]).await.map_err(e)?;
+        Ok((archived, deleted))
+    }
+
+    pub async fn counts(&self) -> Result<Value> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_one(
+                "SELECT (SELECT COUNT(*) FROM stories WHERE archived IS NULL),
+                        (SELECT COUNT(*) FROM stories WHERE archived IS NOT NULL),
+                        (SELECT COUNT(*) FROM comments),
+                        (SELECT COUNT(*) FROM members WHERE paid_until > $1)",
+                &[&crate::now()],
+            )
+            .await
+            .map_err(e)?;
+        Ok(json!({
+            "stories": r.get::<_, i64>(0),
+            "archived": r.get::<_, i64>(1),
+            "comments": r.get::<_, i64>(2),
+            "members": r.get::<_, i64>(3),
+        }))
+    }
+}
+
+#[cfg(test)]
+mod pg_tests {
+    //! Run against a throwaway database: NEWS_TEST_DATABASE_URL=postgres://… cargo test
+    use super::*;
+
+    // The tests share one database: run them one at a time.
+    static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    async fn db() -> Option<Db> {
+        let url = std::env::var("NEWS_TEST_DATABASE_URL").ok()?;
+        let db = Db::connect(&url, 4).await.expect("connect");
+        let c = db.pool.get().await.unwrap();
+        c.batch_execute(
+            "DROP TABLE IF EXISTS claim_votes, votes, comments, usage, members, kv, translations, editions, jobs, stories, schema_version CASCADE",
+        )
+        .await
+        .unwrap();
+        drop(c);
+        db.migrate().await.expect("migrate");
+        db.migrate().await.expect("migrate twice");
+        Some(db)
+    }
+
+    fn story(id: &str) -> Value {
+        json!({"id": id, "title": "T", "refs": []})
+    }
+
+    #[tokio::test]
+    async fn retention_comments_votes_allowance() {
+        let _serial = SERIAL.lock().await;
+        let Some(db) = db().await else { return };
+        let d = story("a");
+        let s = NewStory { id: "a", kind: "discussed", topic: "world", trend: "", skey: "k", title: "T", data: &d, by: Some("sub1") };
+        db.insert_story(s, 1_000, 100).await.unwrap();
+        assert_eq!(db.story_by_skey("k", 0).await.unwrap().unwrap().id, "a");
+        let ledger = story("l");
+        let l = NewStory { id: "l", kind: "edition", topic: "crypto", trend: "", skey: "l", title: "Ledger wallet flaw 100%", data: &ledger, by: None };
+        db.insert_story(l, 1_000, 1_000_000).await.unwrap();
+        assert_eq!(db.search("ledger FLAW", 10).await.unwrap()[0].id, "l");
+        assert_eq!(db.search("100%", 10).await.unwrap().len(), 1);
+        assert!(db.search("ledger rates", 10).await.unwrap().is_empty());
+        assert!(db.search("_", 10).await.unwrap().is_empty());
+
+        // Comments and one vote per member, never on one's own comment.
+        let cid = db.add_comment("a", "sub1", "hello", "en", 1_001).await.unwrap();
+        assert!(db.vote(cid, "sub1", 1).await.is_err());
+        assert_eq!(db.vote(cid, "sub2", 1).await.unwrap(), Some((1, 0)));
+        assert_eq!(db.vote(cid, "sub2", -1).await.unwrap(), Some((0, 1)));
+        assert_eq!(db.vote(cid, "sub3", -1).await.unwrap(), Some((0, 2)));
+        assert_eq!(db.vote(cid, "sub3", 0).await.unwrap(), Some((0, 1)));
+        let list = db.comments("a", Some("sub2")).await.unwrap();
+        assert_eq!(list[0]["vote"], -1);
+        assert_eq!(list[0]["yours"], false);
+        assert!(!db.delete_comment(cid, "sub2").await.unwrap());
+
+        // Agreeing or disagreeing with a truth-check verdict, one vote per member.
+        assert_eq!(db.claim_vote("a", 0, "sub1", 1, 1_002).await.unwrap(), (1, 0));
+        assert_eq!(db.claim_vote("a", 0, "sub2", -1, 1_002).await.unwrap(), (1, 1));
+        assert_eq!(db.claim_vote("a", 0, "sub2", 1, 1_003).await.unwrap(), (2, 0));
+        assert_eq!(db.claim_vote("a", 2, "sub2", -1, 1_003).await.unwrap(), (0, 1));
+        assert_eq!(db.claim_vote("a", 2, "sub2", 0, 1_004).await.unwrap(), (0, 0));
+        assert!(db.claim_vote("a", 99, "sub2", 1, 1_004).await.is_err(), "index out of range");
+        let cv = db.claim_votes("a", Some("sub1")).await.unwrap();
+        assert_eq!(cv, vec![json!({"idx": 0, "agree": 2, "disagree": 0, "mine": 1})]);
+        assert_eq!(db.claim_votes("a", None).await.unwrap()[0]["mine"], 0);
+
+        // Allowance stops at the limit and refunds.
+        for _ in 0..2 {
+            assert!(db.use_allowance("sub1", "2026-12", "discuss", 2).await.unwrap());
+        }
+        assert!(!db.use_allowance("sub1", "2026-12", "discuss", 2).await.unwrap());
+        db.refund_allowance("sub1", "2026-12", "discuss").await.unwrap();
+        assert!(db.use_allowance("sub1", "2026-12", "discuss", 2).await.unwrap());
+
+        // Past its keep date the story is archived, then recoverable, then deleted.
+        assert_eq!(db.retention(1_200, 50, 10_000).await.unwrap(), (1, 0));
+        assert!(db.story("a").await.unwrap().unwrap().archived.is_some());
+        assert!(db.recover("a", 2_000).await.unwrap());
+        assert_eq!(db.retention(1_300, 50, 10_000).await.unwrap(), (0, 0));
+        assert_eq!(db.retention(2_100, 50, 10_000).await.unwrap(), (1, 0));
+        assert_eq!(db.retention(2_200, 50, 10_000).await.unwrap(), (0, 1));
+        assert!(db.story("a").await.unwrap().is_none());
+        assert!(db.comments("a", None).await.unwrap().is_empty(), "comments go with the story");
+        assert!(db.claim_votes("a", None).await.unwrap().is_empty(), "so do verdict votes");
+    }
+
+    #[tokio::test]
+    async fn memberships_and_renewal() {
+        let _serial = SERIAL.lock().await;
+        let Some(db) = db().await else { return };
+        let until = db.extend_member("s", "month", 100, 1_000).await.unwrap();
+        assert_eq!(until, 1_100);
+        assert_eq!(db.extend_member("s", "month", 100, 1_050).await.unwrap(), 1_200, "stacks from the end");
+        // Not due yet.
+        let r = db.renew_if_due("s", 1_150, |_| (5, 100), |_| async { true }).await.unwrap();
+        assert_eq!(r, None);
+        // Due, charge fails: auto-renew switches off.
+        let r = db.renew_if_due("s", 1_300, |_| (5, 100), |_| async { false }).await.unwrap();
+        assert_eq!(r, None);
+        assert!(!db.member("s").await.unwrap().unwrap().auto_renew);
+        db.set_auto_renew("s", true).await.unwrap();
+        let r = db.renew_if_due("s", 1_300, |_| (5, 100), |_| async { true }).await.unwrap();
+        assert_eq!(r, Some(1_400));
+    }
+
+    #[tokio::test]
+    async fn translation_claims() {
+        let _serial = SERIAL.lock().await;
+        let Some(db) = db().await else { return };
+        let d = story("t");
+        db.insert_story(NewStory { id: "t", kind: "edition", topic: "", trend: "", skey: "", title: "T", data: &d, by: None }, 10, 100)
+            .await
+            .unwrap();
+        assert!(db.claim_translation("t", "ja", "s1", 10).await.unwrap());
+        assert!(!db.claim_translation("t", "ja", "s1", 11).await.unwrap(), "already pending");
+        db.finish_translation("t", "ja", "s1", Some(&json!({"title": "x"})), 12).await.unwrap();
+        assert!(!db.claim_translation("t", "ja", "s1", 13).await.unwrap(), "done");
+        assert!(db.claim_translation("t", "ja", "s2", 14).await.unwrap(), "story changed");
+    }
+}

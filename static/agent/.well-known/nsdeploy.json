@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "altera_news",
+      "front_man": "altera_desk",
+      "aliases": [
+        "altera_news",
+        "altera_desk"
+      ],
+      "url": "altera_news"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}
