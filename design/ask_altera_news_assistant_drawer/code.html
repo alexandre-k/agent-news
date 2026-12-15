@@ -1,0 +1,240 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Altera News — Ask Altera News (Assistant Drawer)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#E1261C',
+        'on-primary': '#FFFFFF',
+        'surface': '#121212',
+        'on-surface': '#F3F2EE',
+        'surface-container-low': '#181818',
+        'on-surface-container-low': '#F3F2EE',
+        'surface-container': '#1A1A1A',
+        'on-surface-container': '#F3F2EE',
+        'surface-container-high': '#242424',
+        'on-surface-container-high': '#F3F2EE',
+        'on-surface-variant': '#A8A6A1',
+        'outline': '#61615D',
+        'outline-variant': '#2A2A2A',
+        'inverse-surface': '#F3F2EE',
+        'inverse-on-surface': '#121212',
+        'paper': '#EFECE6',
+        'on-paper': '#161614',
+        'case-for': '#0F292D',
+        'on-case-for': '#E6F4F6',
+        'case-for-accent': '#4CC9F0',
+        'case-against': '#2B1E10',
+        'on-case-against': '#F5ECE2',
+        'case-against-accent': '#F4A261',
+        'rival-coral': '#E86D5F',
+        'member-green': '#4ADE80',
+        'rhetoric-fact': '#74D99F',
+        'rhetoric-reason': '#B8CCE4',
+        'rhetoric-emotion': '#F2A2C6',
+        'rhetoric-mixed': '#D4A5E6',
+        'tone-hostile': '#E07A5F',
+        'tone-skeptical': '#F4A261',
+        'tone-neutral': '#A8A6A1',
+        'tone-leaning': '#7FA8D4',
+        'tone-approving': '#4CC9F0',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Crimson Pro"', 'sans-serif'],
+        'headline': ['"Crimson Pro"', 'sans-serif'],
+        'title': ['"Lato"', 'sans-serif'],
+        'body': ['"Lato"', 'sans-serif'],
+        'label': ['"Lato"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['30px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['34px', { lineHeight: '40px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '700' }],
+        'body-lg': ['16px', { lineHeight: '25px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.6px', fontWeight: '700' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,400;0,600;0,700;1,400&amp;family=Lato:wght@400;600;700&amp;family=Spline+Sans+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[1024px] relative flex" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Background Page Context (Subtle preview behind slide-over drawer) -->
+    <div class="hidden md:flex flex-1 flex-col pointer-events-none select-none overflow-hidden">
+      <header class="border-b border-outline-variant bg-surface px-page-margin py-4 flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 2L2 21H7.2L12 11.4L16.8 21H22L12 2Z" fill="#E1261C"></path>
+            <path d="M12 11.4L9.2 17H14.8L12 11.4Z" fill="#7FA8D4"></path>
+          </svg>
+          <span class="font-display text-headline-md text-on-surface">Altera</span>
+          <span class="font-label text-label-sm uppercase text-on-surface-variant">NEWS</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="rounded-full border border-outline-variant bg-surface-container px-3 py-1 font-mono text-mono-sm text-on-surface-variant">Member ab9d1c</span>
+        </div>
+      </header>
+      <div class="max-w-3xl mx-auto px-page-margin py-section flex flex-col gap-6">
+        <span class="font-body text-body-sm text-on-surface-variant">World · 1 source · Dec 15, 2026, 8:11 PM</span>
+        <h1 class="font-display text-display-lg text-on-surface">Western leaders confront Putin over Ukraine war at Trump’s G20 summit</h1>
+        <div class="rounded-md border border-outline-variant bg-paper text-on-paper p-6">
+          <p class="font-headline text-headline-md">Is the main account of &#34;Western leaders confront Putin over Ukraine war at Trump’s G20 summit&#34; right?</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right-Hand Slide-Over Assistant Drawer -->
+    <aside aria-label="Ask Altera News" class="w-full md:w-[460px] shrink-0 min-h-[1024px] bg-surface-container border-l border-outline-variant flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+      <!-- Drawer Header -->
+      <div class="px-5 pt-5 pb-4 border-b border-outline-variant flex flex-col gap-3 shrink-0">
+        <div class="flex items-center justify-between gap-4">
+          <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Ask Altera News</h2>
+          <button data-component-id="button-tertiary" data-component-type="button" data-component-variant="tertiary" type="button" class="inline-flex items-center justify-center rounded-full border border-outline bg-surface-container text-on-surface px-4 py-1.5 font-label text-label-md hover:bg-surface-container-high">
+            <span data-design-text-token="label-md">Close</span>
+          </button>
+        </div>
+
+        <div class="flex flex-col gap-1.5">
+          <p class="font-body text-body-sm text-on-surface-variant text-pretty" data-design-text-token="body-sm">
+            Ask about any story: what is fact, what appeals to emotion, how rival countries report it. You confirm anything it posts or spends before it happens.
+          </p>
+          <p class="font-body text-body-sm text-on-surface-variant text-pretty" data-design-text-token="body-sm">
+            Members use the site&#39;s model, or you can pick your own model and key in Developer settings.
+          </p>
+        </div>
+
+        <!-- LLM Status & Developer Pill -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div class="inline-flex items-center gap-2 rounded-full border border-outline-variant bg-surface-container-low px-3 py-1">
+            <span class="w-2 h-2 rounded-full bg-member-green shrink-0" aria-hidden="true"></span>
+            <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">LLM configured</span>
+            <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">news.packetwraith.site</span>
+          </div>
+
+          <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center gap-1.5 rounded-full border border-outline bg-surface-container-low text-on-surface px-3.5 py-1 font-label text-label-md whitespace-nowrap hover:bg-surface-container-high">
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">settings</span>
+            <span data-design-text-token="label-md">Developer</span>
+          </button>
+        </div>
+
+        <!-- Collapsible Website Actions Accordion (Cleanly contained, never overlaps chat) -->
+        <details class="group rounded-md border border-outline-variant bg-surface-container-low">
+          <summary class="list-none cursor-pointer w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left">
+            <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">16 website actions connected</span>
+            <span class="material-symbols-outlined text-body-md text-on-surface-variant transition-transform duration-state-change group-open:rotate-180" aria-hidden="true">expand_more</span>
+          </summary>
+          <div class="px-3.5 pb-3 pt-1 border-t border-outline-variant flex flex-col gap-1.5 max-h-32 overflow-y-auto">
+            <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">
+              You confirm actions that cannot be undone before they run.
+            </p>
+            <p class="font-mono text-mono-sm text-on-surface-variant leading-relaxed" data-design-text-token="mono-sm">
+              get current view, get front page, search stories, get story, get comments, get claim votes, get trends, read feed, lookup term, find coverage, check job, open page, discuss story, ask story, post comment, vote claim
+            </p>
+          </div>
+        </details>
+      </div>
+
+      <!-- Scrollable Chat Area -->
+      <div class="flex-1 overflow-y-auto px-5 py-5 flex flex-col gap-4">
+        <div class="rounded-md border border-outline-variant bg-surface-container-low p-4 flex flex-col gap-2">
+          <span class="font-label text-label-sm uppercase text-case-for-accent" data-design-text-token="label-sm">Altera Assistant</span>
+          <p class="font-body text-body-md text-on-surface text-pretty" data-design-text-token="body-md">
+            I can read any story with you: what is fact and what appeals to emotion, how rival countries report it, and which claims hold up. Ask about this page, a word you highlighted, or any news link.
+          </p>
+        </div>
+
+        <div class="self-end max-w-[85%] rounded-md bg-surface-container-high border border-outline-variant px-4 py-3">
+          <p class="font-body text-body-md text-on-surface" data-design-text-token="body-md">
+            How do skeptics challenge the G20 summit headline?
+          </p>
+        </div>
+
+        <div class="rounded-md border border-outline-variant bg-surface-container-low p-4 flex flex-col gap-2">
+          <span class="font-label text-label-sm uppercase text-case-for-accent" data-design-text-token="label-sm">Altera Assistant</span>
+          <p class="font-body text-body-md text-on-surface text-pretty" data-design-text-token="body-md">
+            Skeptics flag two framing choices: calling the G20 &#34;Trump&#39;s summit&#34; implies ownership of a multilateral forum, and &#34;confront&#34; suggests open conflict not verified by the headline alone.
+          </p>
+        </div>
+      </div>
+
+      <!-- Pinned Bottom Chat Input & Docked Agents Status -->
+      <div class="border-t border-outline-variant bg-surface-container-low px-5 py-4 flex flex-col gap-3 shrink-0">
+        <div class="flex items-center gap-2">
+          <input type="text" aria-label="Ask about this page" placeholder="Ask about this page..." class="min-w-0 flex-1 rounded-full border border-outline-variant bg-surface-container px-4 py-2 font-body text-body-md text-on-surface placeholder:text-on-surface-variant focus:border-outline focus:outline-none focus:ring-1 focus:ring-outline">
+          <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center rounded-full bg-inverse-surface text-inverse-on-surface px-4 py-2 font-label text-label-md whitespace-nowrap shrink-0 hover:opacity-90">
+            <span data-design-text-token="label-md">Send</span>
+          </button>
+          <button data-component-id="button-tertiary" data-component-type="button" data-component-variant="tertiary" type="button" class="inline-flex items-center justify-center rounded-full border border-outline bg-surface-container text-on-surface px-3.5 py-2 font-label text-label-md whitespace-nowrap shrink-0 hover:bg-surface-container-high">
+            <span data-design-text-token="label-md">New chat</span>
+          </button>
+        </div>
+
+        <div class="flex items-center justify-between pt-2 border-t border-outline-variant">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-case-for-accent" aria-hidden="true"></span>
+            <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Agents working for you</span>
+          </div>
+          <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">2 active</span>
+        </div>
+      </div>
+
+    </aside>
+
+  </div>
+
+
+</body></html>

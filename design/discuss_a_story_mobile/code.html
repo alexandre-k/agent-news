@@ -1,0 +1,265 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Altera News — Discuss a Story (Inline Drawer)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#E1261C',
+        'on-primary': '#FFFFFF',
+        'surface': '#121212',
+        'on-surface': '#F3F2EE',
+        'surface-container-low': '#181818',
+        'on-surface-container-low': '#F3F2EE',
+        'surface-container': '#1A1A1A',
+        'on-surface-container': '#F3F2EE',
+        'surface-container-high': '#242424',
+        'on-surface-container-high': '#F3F2EE',
+        'on-surface-variant': '#A8A6A1',
+        'outline': '#61615D',
+        'outline-variant': '#2A2A2A',
+        'inverse-surface': '#F3F2EE',
+        'inverse-on-surface': '#121212',
+        'paper': '#EFECE6',
+        'on-paper': '#161614',
+        'case-for': '#0F292D',
+        'on-case-for': '#E6F4F6',
+        'case-for-accent': '#4CC9F0',
+        'case-against': '#2B1E10',
+        'on-case-against': '#F5ECE2',
+        'case-against-accent': '#F4A261',
+        'rival-coral': '#E86D5F',
+        'member-green': '#4ADE80',
+        'rhetoric-fact': '#74D99F',
+        'rhetoric-reason': '#B8CCE4',
+        'rhetoric-emotion': '#F2A2C6',
+        'rhetoric-mixed': '#D4A5E6',
+        'tone-hostile': '#E07A5F',
+        'tone-skeptical': '#F4A261',
+        'tone-neutral': '#A8A6A1',
+        'tone-leaning': '#7FA8D4',
+        'tone-approving': '#4CC9F0',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Crimson Pro"', 'sans-serif'],
+        'headline': ['"Crimson Pro"', 'sans-serif'],
+        'title': ['"Lato"', 'sans-serif'],
+        'body': ['"Lato"', 'sans-serif'],
+        'label': ['"Lato"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['30px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['34px', { lineHeight: '40px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '700' }],
+        'body-lg': ['16px', { lineHeight: '25px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.6px', fontWeight: '700' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,400;0,600;0,700;1,400&amp;family=Lato:wght@400;600;700&amp;family=Spline+Sans+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[884px] flex flex-col" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Global Header (Identical Shell) -->
+    <header class="border-b border-outline-variant bg-surface">
+      <div class="max-w-6xl mx-auto px-page-margin py-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div class="flex items-center justify-between gap-4">
+          <div class="flex items-center gap-4 min-w-0">
+            <a href="#front-page" class="flex items-center gap-2.5 shrink-0">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M12 2L2 21H7.2L12 11.4L16.8 21H22L12 2Z" fill="#E1261C"></path>
+                <path d="M12 11.4L9.2 17H14.8L12 11.4Z" fill="#7FA8D4"></path>
+              </svg>
+              <span class="font-display text-headline-md text-on-surface" data-design-text-token="headline-md">Altera</span>
+              <span class="font-label text-label-sm uppercase text-on-surface-variant" data-design-text-token="label-sm">NEWS</span>
+            </a>
+            <span class="hidden sm:inline-block font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">Edition of Dec 15, 2026, 8:11 PM</span>
+          </div>
+
+          <button data-component-id="chip-with-icon" data-component-type="chip" data-component-variant="with-icon" type="button" class="lg:hidden inline-flex items-center gap-2 rounded-full border border-outline-variant bg-surface-container px-3 py-1 font-mono text-mono-sm text-on-surface whitespace-nowrap">
+            <span class="w-2 h-2 rounded-full bg-member-green" aria-hidden="true"></span>
+            <span data-design-text-token="mono-sm">ab9d1c</span>
+          </button>
+        </div>
+
+        <div class="flex items-center justify-between lg:justify-end gap-1.5 sm:gap-2.5 flex-nowrap">
+          <button type="button" aria-label="Select language" class="inline-flex items-center gap-1 rounded-full border border-outline-variant bg-surface-container px-2.5 py-1.5 sm:px-3.5 sm:py-2 font-label text-label-md text-on-surface whitespace-nowrap shrink-0 hover:border-outline">
+            <span data-design-text-token="label-md">English</span>
+            <span class="material-symbols-outlined text-body-md text-on-surface-variant" aria-hidden="true">expand_more</span>
+          </button>
+
+          <button data-component-id="chip-with-icon" data-component-type="chip" data-component-variant="with-icon" type="button" class="hidden lg:inline-flex items-center gap-2 rounded-full border border-outline-variant bg-surface-container px-3.5 py-2 font-mono text-mono-sm text-on-surface whitespace-nowrap hover:border-outline">
+            <span class="w-2 h-2 rounded-full bg-member-green" aria-hidden="true"></span>
+            <span data-design-text-token="mono-sm">Member ab9d1c</span>
+          </button>
+
+          <button data-component-id="button-tertiary" data-component-type="button" data-component-variant="tertiary" type="button" class="inline-flex items-center justify-center rounded-full border border-outline bg-surface-container text-on-surface px-3 py-1.5 font-label text-label-md whitespace-nowrap shrink-0 hover:bg-surface-container-high">
+            <span data-design-text-token="label-md">Ask the assistant</span>
+          </button>
+
+          <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center rounded-full bg-primary text-on-primary px-3 py-1.5 font-label text-label-md whitespace-nowrap shrink-0 hover:opacity-90">
+            <span data-design-text-token="label-md">Discuss a story</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Expandable Inline "Discuss a story" Drawer -->
+    <section aria-label="Discuss a story" class="border-b border-outline-variant bg-surface-container">
+      <div class="max-w-6xl mx-auto px-page-margin py-6 flex flex-col gap-4">
+        <div class="flex flex-col gap-1">
+          <h1 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Discuss a story</h1>
+          <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">
+            Paste a link to an article, or type a few words about the news. The story is found, weighed from every side and kept for every reader.
+          </p>
+        </div>
+
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          <input type="text" aria-label="Article link or search keywords" value="ledger wallet flaw" class="flex-1 rounded-full border border-outline bg-surface px-5 py-2.5 font-body text-body-md text-on-surface placeholder:text-on-surface-variant focus:border-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <div class="flex items-center gap-2.5">
+            <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center rounded-full bg-inverse-surface text-inverse-on-surface px-6 py-2.5 font-label text-label-lg whitespace-nowrap hover:opacity-90">
+              <span data-design-text-token="label-lg">Find it</span>
+            </button>
+            <button data-component-id="button-tertiary" data-component-type="button" data-component-variant="tertiary" type="button" class="inline-flex items-center justify-center rounded-full border border-outline bg-surface-container text-on-surface px-5 py-2.5 font-label text-label-lg whitespace-nowrap hover:bg-surface-container-high">
+              <span data-design-text-token="label-lg">Close</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Graceful Inline Validation & Fallback (No raw error dumps) -->
+        <div role="status" class="rounded-md border border-outline-variant bg-surface-container-low px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-start gap-2.5">
+            <span class="material-symbols-outlined text-body-lg text-case-against-accent shrink-0 pt-0.5" aria-hidden="true">info</span>
+            <p class="font-body text-body-sm text-on-surface-variant text-pretty" data-design-text-token="body-sm">
+              No matching coverage was found for &#34;ledger wallet flaw&#34; right now. You can weigh this story directly from your own summary instead.
+            </p>
+          </div>
+          <button data-component-id="button-tertiary" data-component-type="button" data-component-variant="tertiary" type="button" class="inline-flex items-center justify-center rounded-full border border-outline bg-surface-container text-on-surface px-4 py-1.5 font-label text-label-md whitespace-nowrap shrink-0 hover:bg-surface-container-high">
+            <span data-design-text-token="label-md">Use my words</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Category Pill Bar -->
+    <nav aria-label="Topics" class="border-b border-outline-variant bg-surface">
+      <div class="max-w-6xl mx-auto px-page-margin py-3 relative flex items-center">
+        <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pr-12">
+          <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 hover:border-outline"><span data-design-text-token="label-lg">Front page</span></button>
+          <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 hover:border-outline"><span data-design-text-token="label-lg">World</span></button>
+          <button data-component-id="chip-filter-selected" data-component-type="chip" data-component-variant="filter" aria-pressed="true" type="button" class="inline-flex items-center rounded-full bg-inverse-surface text-inverse-on-surface px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0"><span data-design-text-token="label-lg">Politics</span></button>
+          <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 hover:border-outline"><span data-design-text-token="label-lg">Economy</span></button>
+          <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 hover:border-outline"><span data-design-text-token="label-lg">Security</span></button>
+          <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 hover:border-outline"><span data-design-text-token="label-lg">Technology</span></button>
+          <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 hover:border-outline"><span data-design-text-token="label-lg">Science</span></button>
+          <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 hover:border-outline"><span data-design-text-token="label-lg">Climate</span></button>
+          <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 hover:border-outline"><span data-design-text-token="label-lg">Health</span></button>
+          <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 hover:border-outline"><span data-design-text-token="label-lg">Society</span></button>
+          <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 hover:border-outline"><span data-design-text-token="label-lg">Crypto</span></button>
+        </div>
+        <div class="pointer-events-none absolute right-page-margin top-0 bottom-0 w-16 bg-gradient-to-l from-surface via-surface/90 to-transparent flex items-center justify-end">
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Scroll categories right" class="pointer-events-auto inline-flex items-center justify-center w-8 h-8 rounded-full border border-outline-variant bg-surface-container text-on-surface hover:bg-surface-container-high">
+            <span class="material-symbols-outlined text-body-lg">chevron_right</span>
+          </button>
+        </div>
+      </div>
+    </nav>
+
+    <!-- Topic Feed Below -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-page-margin py-8 flex flex-col gap-6">
+      <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Politics</h2>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-6 items-stretch">
+        <a data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" href="#p1" class="group block border-t border-outline-variant pt-5 pb-4 hover:border-outline transition-colors duration-state-change">
+          <header class="flex flex-wrap items-center gap-x-3 gap-y-1 mb-2.5">
+            <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Politics</span>
+            <span class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">16 sources</span>
+            <span class="font-label text-label-md text-rival-coral tabular-nums" data-design-text-token="label-md">5 from rival countries</span>
+            <span class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">Dec 15, 2026, 8:56 PM</span>
+          </header>
+          <h3 class="font-headline text-headline-sm text-on-surface group-hover:underline mb-2 text-balance" data-design-text-token="headline-sm">
+            Microsoft President Brad Smith Warns of Imminent AI Risks, Urges Global Action
+          </h3>
+          <p class="font-body text-body-sm text-on-surface-variant mb-2 text-pretty" data-design-text-token="body-sm">
+            Brad Smith says AI could cause a critical infrastructure accident within 60 days and that AI agents are developing incomprehensible communication, prompting calls for urgent regulation.
+          </p>
+          <p class="font-headline italic text-body-md text-on-surface-variant text-pretty" data-design-text-token="body-md">
+            Should governments impose immediate legal restrictions on advanced AI development to prevent near-term catastrophic risks?
+          </p>
+        </a>
+
+        <a data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" href="#p2" class="group block border-t border-outline-variant pt-5 pb-4 hover:border-outline transition-colors duration-state-change">
+          <header class="flex flex-wrap items-center gap-x-3 gap-y-1 mb-2.5">
+            <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Politics</span>
+            <span class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">8 sources</span>
+            <span class="font-label text-label-md text-rival-coral tabular-nums" data-design-text-token="label-md">1 from rival countries</span>
+            <span class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">Dec 15, 2026, 9:16 PM</span>
+          </header>
+          <h3 class="font-headline text-headline-sm text-on-surface group-hover:underline mb-2 text-balance" data-design-text-token="headline-sm">
+            Laid-off federal workers hit by RIFs get hiring preference to rejoin government under lawsuit settlement
+          </h3>
+          <p class="font-headline italic text-body-md text-on-surface-variant text-pretty" data-design-text-token="body-md">
+            Is the main account of &#34;Laid-off federal workers hit by RIFs get hiring preference to rejoin government under lawsuit settlement&#34; right?
+          </p>
+        </a>
+      </div>
+    </main>
+
+  </div>
+
+
+</body></html>

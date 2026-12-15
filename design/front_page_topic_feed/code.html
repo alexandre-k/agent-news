@@ -1,0 +1,405 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Altera News — Front Page &amp; Topic Feed</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#E1261C',
+        'on-primary': '#FFFFFF',
+        'surface': '#121212',
+        'on-surface': '#F3F2EE',
+        'surface-container-low': '#181818',
+        'on-surface-container-low': '#F3F2EE',
+        'surface-container': '#1A1A1A',
+        'on-surface-container': '#F3F2EE',
+        'surface-container-high': '#242424',
+        'on-surface-container-high': '#F3F2EE',
+        'on-surface-variant': '#A8A6A1',
+        'outline': '#61615D',
+        'outline-variant': '#2A2A2A',
+        'inverse-surface': '#F3F2EE',
+        'inverse-on-surface': '#121212',
+        'paper': '#EFECE6',
+        'on-paper': '#161614',
+        'case-for': '#0F292D',
+        'on-case-for': '#E6F4F6',
+        'case-for-accent': '#4CC9F0',
+        'case-against': '#2B1E10',
+        'on-case-against': '#F5ECE2',
+        'case-against-accent': '#F4A261',
+        'rival-coral': '#E86D5F',
+        'member-green': '#4ADE80',
+        'rhetoric-fact': '#74D99F',
+        'rhetoric-reason': '#B8CCE4',
+        'rhetoric-emotion': '#F2A2C6',
+        'rhetoric-mixed': '#D4A5E6',
+        'tone-hostile': '#E07A5F',
+        'tone-skeptical': '#F4A261',
+        'tone-neutral': '#A8A6A1',
+        'tone-leaning': '#7FA8D4',
+        'tone-approving': '#4CC9F0',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Crimson Pro"', 'sans-serif'],
+        'headline': ['"Crimson Pro"', 'sans-serif'],
+        'title': ['"Lato"', 'sans-serif'],
+        'body': ['"Lato"', 'sans-serif'],
+        'label': ['"Lato"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['30px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['34px', { lineHeight: '40px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '700' }],
+        'body-lg': ['16px', { lineHeight: '25px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.6px', fontWeight: '700' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,400;0,600;0,700;1,400&amp;family=Lato:wght@400;600;700&amp;family=Spline+Sans+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Global Header -->
+    <header class="border-b border-outline-variant bg-surface">
+      <div class="max-w-6xl mx-auto px-page-margin py-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <!-- Tier 1: Brand + Edition + Member (mobile) -->
+        <div class="flex items-center justify-between gap-4">
+          <div class="flex items-center gap-4 min-w-0">
+            <a href="#front-page" class="flex items-center gap-2.5 shrink-0">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M12 2L2 21H7.2L12 11.4L16.8 21H22L12 2Z" fill="#E1261C"></path>
+                <path d="M12 11.4L9.2 17H14.8L12 11.4Z" fill="#7FA8D4"></path>
+              </svg>
+              <span class="font-display text-headline-md text-on-surface" data-design-text-token="headline-md">Altera</span>
+              <span class="font-label text-label-sm uppercase text-on-surface-variant" data-design-text-token="label-sm">NEWS</span>
+            </a>
+            <span class="hidden sm:inline-block font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">Edition of Dec 15, 2026, 8:11 PM</span>
+          </div>
+
+          <!-- Mobile-only Member badge -->
+          <button data-component-id="chip-with-icon" data-component-type="chip" data-component-variant="with-icon" type="button" class="lg:hidden inline-flex items-center gap-2 rounded-full border border-outline-variant bg-surface-container px-3 py-1 font-mono text-mono-sm text-on-surface whitespace-nowrap">
+            <span class="w-2 h-2 rounded-full bg-member-green" aria-hidden="true"></span>
+            <span data-design-text-token="mono-sm">ab9d1c</span>
+          </button>
+        </div>
+
+        <!-- Tier 2 / Desktop Right Controls -->
+        <div class="flex items-center justify-between lg:justify-end gap-1.5 sm:gap-2.5 flex-nowrap">
+          <div class="relative shrink-0">
+            <button type="button" aria-label="Select language" class="inline-flex items-center gap-1 rounded-full border border-outline-variant bg-surface-container px-2.5 py-1.5 sm:px-3.5 sm:py-2 font-label text-label-md text-on-surface whitespace-nowrap hover:border-outline transition-colors duration-state-change">
+              <span data-design-text-token="label-md">English</span>
+              <span class="material-symbols-outlined text-body-md text-on-surface-variant" aria-hidden="true">expand_more</span>
+            </button>
+          </div>
+
+          <button data-component-id="chip-with-icon" data-component-type="chip" data-component-variant="with-icon" type="button" class="hidden lg:inline-flex items-center gap-2 rounded-full border border-outline-variant bg-surface-container px-3.5 py-2 font-mono text-mono-sm text-on-surface whitespace-nowrap hover:border-outline transition-colors duration-state-change">
+            <span class="w-2 h-2 rounded-full bg-member-green" aria-hidden="true"></span>
+            <span data-design-text-token="mono-sm">Member ab9d1c</span>
+          </button>
+
+          <button data-component-id="button-tertiary" data-component-type="button" data-component-variant="tertiary" type="button" class="inline-flex items-center justify-center rounded-full border border-outline bg-surface-container text-on-surface px-3 py-1.5 sm:px-4 sm:py-2 font-label text-label-md sm:text-label-lg whitespace-nowrap shrink-0 transition-colors duration-state-change ease-state-change hover:bg-surface-container-high">
+            <span data-design-text-token="label-lg">Ask the assistant</span>
+          </button>
+
+          <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center rounded-full bg-primary text-on-primary px-3 py-1.5 sm:px-4 sm:py-2 font-label text-label-md sm:text-label-lg whitespace-nowrap shrink-0 transition-colors duration-state-change ease-state-change hover:opacity-90">
+            <span data-design-text-token="label-lg">Discuss a story</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Sleek Category Pill Bar -->
+      <nav aria-label="Topics" class="max-w-6xl mx-auto px-page-margin pb-3.5 pt-1 relative group">
+        <div class="relative flex items-center">
+          <div id="category-scroll" class="flex items-center gap-2 overflow-x-auto no-scrollbar pr-12 scroll-smooth">
+            <button data-component-id="chip-filter-selected" data-component-type="chip" data-component-variant="filter" aria-pressed="true" type="button" class="inline-flex items-center rounded-full bg-inverse-surface text-inverse-on-surface px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 transition-colors duration-state-change">
+              <span data-design-text-token="label-lg">Front page</span>
+            </button>
+            <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 hover:border-outline hover:bg-surface-container-high transition-colors duration-state-change"><span data-design-text-token="label-lg">World</span></button>
+            <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 hover:border-outline hover:bg-surface-container-high transition-colors duration-state-change"><span data-design-text-token="label-lg">Politics</span></button>
+            <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 hover:border-outline hover:bg-surface-container-high transition-colors duration-state-change"><span data-design-text-token="label-lg">Economy</span></button>
+            <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 hover:border-outline hover:bg-surface-container-high transition-colors duration-state-change"><span data-design-text-token="label-lg">Security</span></button>
+            <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 hover:border-outline hover:bg-surface-container-high transition-colors duration-state-change"><span data-design-text-token="label-lg">Technology</span></button>
+            <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 hover:border-outline hover:bg-surface-container-high transition-colors duration-state-change"><span data-design-text-token="label-lg">Science</span></button>
+            <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 hover:border-outline hover:bg-surface-container-high transition-colors duration-state-change"><span data-design-text-token="label-lg">Climate</span></button>
+            <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 hover:border-outline hover:bg-surface-container-high transition-colors duration-state-change"><span data-design-text-token="label-lg">Health</span></button>
+            <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 hover:border-outline hover:bg-surface-container-high transition-colors duration-state-change"><span data-design-text-token="label-lg">Society</span></button>
+            <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 hover:border-outline hover:bg-surface-container-high transition-colors duration-state-change"><span data-design-text-token="label-lg">Crypto</span></button>
+          </div>
+          <!-- Edge fade + subtle chevron scroll button -->
+          <div class="pointer-events-none absolute right-0 top-0 bottom-0 w-16 bg-gradient-to-l from-surface via-surface/90 to-transparent flex items-center justify-end">
+            <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Scroll categories right" onclick="document.getElementById(&#39;category-scroll&#39;).scrollBy({ left: 180, behavior: &#39;smooth&#39; })" class="pointer-events-auto inline-flex items-center justify-center w-8 h-8 rounded-full border border-outline-variant bg-surface-container text-on-surface hover:bg-surface-container-high transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-body-lg">chevron_right</span>
+            </button>
+          </div>
+        </div>
+      </nav>
+    </header>
+
+    <!-- Main Editorial Content -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-page-margin py-section flex flex-col gap-section">
+
+      <!-- Lead Story Focal Card -->
+      <section aria-labelledby="lead-story-title" class="flex flex-col gap-gutter-lg">
+        <div class="flex flex-col gap-gutter-sm">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <span class="rounded-full bg-surface-container border border-outline-variant px-3 py-0.5 font-label text-label-md text-on-surface" data-design-text-token="label-md">World</span>
+            <span class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">1 source · Dec 15, 2026, 8:11 PM</span>
+          </div>
+          <h1 id="lead-story-title" class="font-display text-display-lg-mobile md:text-display-lg text-on-surface text-balance max-w-4xl" data-design-text-token="display-lg">
+            Western leaders confront Putin over Ukraine war at Trump’s G20 summit
+          </h1>
+        </div>
+
+        <!-- Central Claim Card with 50/50 Split -->
+        <article class="rounded-md overflow-hidden border border-outline-variant">
+          <!-- Warm Paper-White Question Header -->
+          <header class="bg-paper text-on-paper px-6 py-6 md:px-8 md:py-7">
+            <h2 class="font-headline text-headline-md text-balance" data-design-text-token="headline-md">
+              Is the main account of &#34;Western leaders confront Putin over Ukraine war at Trump’s G20 summit&#34; right?
+            </h2>
+          </header>
+
+          <!-- 50/50 Case For vs Case Against -->
+          <div class="grid grid-cols-1 md:grid-cols-2">
+            <!-- THE CASE FOR -->
+            <div class="bg-case-for text-on-case-for p-6 md:p-7 flex flex-col gap-5 border-b md:border-b-0 md:border-r border-outline-variant">
+              <span class="font-label text-label-sm uppercase text-case-for-accent" data-design-text-token="label-sm">THE CASE FOR</span>
+
+              <div class="border-l-2 border-tone-approving pl-4 flex flex-col gap-3">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="rounded-full border border-rhetoric-reason bg-surface-container-high text-rhetoric-reason px-2.5 py-0.5 font-label text-label-md" data-design-text-token="label-md">Appeals to reason</span>
+                  <span class="inline-flex items-center gap-1.5 rounded-full border border-tone-approving bg-surface-container-high text-tone-approving px-2.5 py-0.5 font-label text-label-md" data-design-text-token="label-md">
+                    <span class="w-2 h-2 rounded-full bg-tone-approving" aria-hidden="true"></span>
+                    <span>Approving</span>
+                  </span>
+                </div>
+                <p class="font-body text-body-md text-on-case-for text-pretty" data-design-text-token="body-md">
+                  CNBC reports Western leaders confronted Putin over Ukraine at the G20 summit hosted by Trump, indicating the account is factual.
+                </p>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-surface-container-high text-case-for-accent font-label text-label-sm" data-design-text-token="label-sm">PH</span>
+                  <span class="font-label text-label-md text-on-case-for" data-design-text-token="label-md">Proponents of the headline</span>
+                  <span class="rounded-full border border-outline-variant bg-surface-container px-2.5 py-0.5 font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">news.google.com</span>
+                </div>
+              </div>
+
+              <!-- Nested Reply -->
+              <div class="ml-3 border-l-2 border-tone-skeptical pl-4 flex flex-col gap-2.5">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-label text-label-md text-on-case-for" data-design-text-token="label-md">Reply:</span>
+                  <span class="rounded-full border border-rhetoric-reason bg-surface-container-high text-rhetoric-reason px-2.5 py-0.5 font-label text-label-md" data-design-text-token="label-md">Appeals to reason</span>
+                  <span class="inline-flex items-center gap-1.5 rounded-full border border-tone-skeptical bg-surface-container-high text-tone-skeptical px-2.5 py-0.5 font-label text-label-md" data-design-text-token="label-md">
+                    <span class="w-2 h-2 rounded-full bg-tone-skeptical" aria-hidden="true"></span>
+                    <span>Skeptical</span>
+                  </span>
+                </div>
+                <p class="font-body text-body-sm text-on-case-for text-pretty" data-design-text-token="body-sm">
+                  The headline calls it &#39;Trump&#39;s G20 summit&#39; though the G20 is a multilateral forum not owned by any leader; &#39;confront&#39; may overstate diplomatic exchanges.
+                </p>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-surface-container-high text-rhetoric-mixed font-label text-label-sm" data-design-text-token="label-sm">CR</span>
+                  <span class="font-label text-label-md text-on-case-for" data-design-text-token="label-md">Critics</span>
+                  <span class="rounded-full border border-outline-variant bg-surface-container px-2.5 py-0.5 font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">news.google.com</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- THE CASE AGAINST -->
+            <div class="bg-case-against text-on-case-against p-6 md:p-7 flex flex-col gap-5">
+              <span class="font-label text-label-sm uppercase text-case-against-accent" data-design-text-token="label-sm">THE CASE AGAINST</span>
+
+              <div class="border-l-2 border-tone-hostile pl-4 flex flex-col gap-3">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="rounded-full border border-rhetoric-mixed bg-surface-container-high text-rhetoric-mixed px-2.5 py-0.5 font-label text-label-md" data-design-text-token="label-md">Reason and emotion · doubt</span>
+                  <span class="inline-flex items-center gap-1.5 rounded-full border border-tone-hostile bg-surface-container-high text-tone-hostile px-2.5 py-0.5 font-label text-label-md" data-design-text-token="label-md">
+                    <span class="w-2 h-2 rounded-full bg-tone-hostile" aria-hidden="true"></span>
+                    <span>Hostile</span>
+                  </span>
+                </div>
+                <p class="font-body text-body-md text-on-case-against text-pretty" data-design-text-token="body-md">
+                  The phrasing &#39;Trump&#39;s G20 summit&#39; misrepresents the forum&#39;s nature and &#39;confront&#39; suggests open conflict not verified in the headline alone.
+                </p>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-surface-container-high text-case-against-accent font-label text-label-sm" data-design-text-token="label-sm">SK</span>
+                  <span class="font-label text-label-md text-on-case-against" data-design-text-token="label-md">Skeptics</span>
+                  <span class="rounded-full border border-outline-variant bg-surface-container px-2.5 py-0.5 font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">news.google.com</span>
+                </div>
+              </div>
+
+              <!-- Nested Reply -->
+              <div class="ml-3 border-l-2 border-tone-leaning pl-4 flex flex-col gap-2.5">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-label text-label-md text-on-case-against" data-design-text-token="label-md">Reply:</span>
+                  <span class="rounded-full border border-rhetoric-reason bg-surface-container-high text-rhetoric-reason px-2.5 py-0.5 font-label text-label-md" data-design-text-token="label-md">Appeals to reason</span>
+                  <span class="inline-flex items-center gap-1.5 rounded-full border border-tone-leaning bg-surface-container-high text-tone-leaning px-2.5 py-0.5 font-label text-label-md" data-design-text-token="label-md">
+                    <span class="w-2 h-2 rounded-full bg-tone-leaning" aria-hidden="true"></span>
+                    <span>Leaning</span>
+                  </span>
+                </div>
+                <p class="font-body text-body-sm text-on-case-against text-pretty" data-design-text-token="body-sm">
+                  Reputable outlets like CNBC use such shorthand; the headline reflects actual diplomatic pressure on Putin at the summit.
+                </p>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-surface-container-high text-rhetoric-emotion font-label text-label-sm" data-design-text-token="label-sm">DE</span>
+                  <span class="font-label text-label-md text-on-case-against" data-design-text-token="label-md">Defenders</span>
+                  <span class="rounded-full border border-outline-variant bg-surface-container px-2.5 py-0.5 font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">news.google.com</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <div>
+          <a href="#story-detail" class="inline-flex items-center gap-2 font-label text-label-lg text-on-surface underline underline-offset-4 hover:text-case-for-accent transition-colors duration-state-change">
+            <span data-design-text-token="label-lg">Read the full analysis</span>
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">arrow_forward</span>
+          </a>
+        </div>
+      </section>
+
+      <!-- More from this edition 2-Column Grid -->
+      <section aria-labelledby="edition-grid-title" class="border-t border-outline-variant pt-8 flex flex-col gap-6">
+        <h2 id="edition-grid-title" class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">
+          More from this edition
+        </h2>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-6 items-stretch">
+          <a data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" href="#story-1" class="group block border-t border-outline-variant pt-5 pb-4 hover:border-outline transition-colors duration-state-change">
+            <header class="flex flex-wrap items-center gap-x-3 gap-y-1 mb-2.5">
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Security</span>
+              <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Reported from United States</span>
+              <span class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">16 sources</span>
+              <span class="font-label text-label-md text-rival-coral tabular-nums" data-design-text-token="label-md">6 from rival countries</span>
+              <span class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">Dec 15, 2026, 8:17 PM</span>
+            </header>
+            <h3 class="font-headline text-headline-sm text-on-surface group-hover:underline mb-2 text-balance" data-design-text-token="headline-sm">
+              Pentagon Tightens Export Rules on Dual-Use AI Chips
+            </h3>
+            <p class="font-headline italic text-body-md text-on-surface-variant text-pretty" data-design-text-token="body-md">
+              Do the new export controls meaningfully slow rival military modernization?
+            </p>
+          </a>
+
+          <a data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" href="#story-2" class="group block border-t border-outline-variant pt-5 pb-4 hover:border-outline transition-colors duration-state-change">
+            <header class="flex flex-wrap items-center gap-x-3 gap-y-1 mb-2.5">
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">World</span>
+              <span class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">1 source</span>
+              <span class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">Dec 15, 2026, 8:23 PM</span>
+            </header>
+            <h3 class="font-headline text-headline-sm text-on-surface group-hover:underline mb-2 text-balance" data-design-text-token="headline-sm">
+              G20 Summit Focuses on Trump-Xi Meeting and AI Regulation
+            </h3>
+            <p class="font-headline italic text-body-md text-on-surface-variant text-pretty" data-design-text-token="body-md">
+              Can bilateral AI guardrails hold without binding international inspection?
+            </p>
+          </a>
+
+          <a data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" href="#story-3" class="group block border-t border-outline-variant pt-5 pb-4 hover:border-outline transition-colors duration-state-change">
+            <header class="flex flex-wrap items-center gap-x-3 gap-y-1 mb-2.5">
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Politics</span>
+              <span class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">8 sources</span>
+              <span class="font-label text-label-md text-rival-coral tabular-nums" data-design-text-token="label-md">1 from rival countries</span>
+              <span class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">Dec 15, 2026, 9:16 PM</span>
+            </header>
+            <h3 class="font-headline text-headline-sm text-on-surface group-hover:underline mb-2 text-balance" data-design-text-token="headline-sm">
+              Laid-off federal workers hit by RIFs get hiring preference to rejoin government under lawsuit settlement
+            </h3>
+            <p class="font-headline italic text-body-md text-on-surface-variant text-pretty" data-design-text-token="body-md">
+              Is the main account of &#34;Laid-off federal workers hit by RIFs get hiring preference to rejoin government under lawsuit settlement&#34; right?
+            </p>
+          </a>
+
+          <a data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" href="#story-4" class="group block border-t border-outline-variant pt-5 pb-4 hover:border-outline transition-colors duration-state-change">
+            <header class="flex flex-wrap items-center gap-x-3 gap-y-1 mb-2.5">
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Politics</span>
+              <span class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">16 sources</span>
+              <span class="font-label text-label-md text-rival-coral tabular-nums" data-design-text-token="label-md">5 from rival countries</span>
+              <span class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">Dec 15, 2026, 8:56 PM</span>
+            </header>
+            <h3 class="font-headline text-headline-sm text-on-surface group-hover:underline mb-2 text-balance" data-design-text-token="headline-sm">
+              Microsoft President Brad Smith Warns of Imminent AI Risks, Urges Global Action
+            </h3>
+            <p class="font-headline italic text-body-md text-on-surface-variant text-pretty" data-design-text-token="body-md">
+              Should governments impose immediate legal restrictions on advanced AI development to prevent near-term catastrophic risks?
+            </p>
+          </a>
+        </div>
+      </section>
+    </main>
+
+    <!-- Editorial Footer -->
+    <footer class="border-t border-outline-variant bg-surface mt-auto">
+      <div class="max-w-6xl mx-auto px-page-margin py-8 flex flex-col gap-3 max-w-prose md:max-w-6xl">
+        <p class="font-body text-body-sm text-on-surface-variant text-pretty" data-design-text-token="body-sm">
+          Altera News reads coverage from outlets in many countries and of different leanings, including media from countries that oppose the story&#39;s country of origin. It lays out what is confirmed, what is disputed and the strongest case on each side, with the strongest reply to each point.
+        </p>
+        <p class="font-body text-body-sm text-on-surface-variant text-pretty" data-design-text-token="body-sm">
+          Summaries are written in our own words by a language model, so they can be wrong. Follow the links for the full reporting.
+        </p>
+        <div>
+          <a href="#settings" class="font-body text-body-sm text-on-surface underline underline-offset-4 hover:text-case-for-accent" data-design-text-token="body-sm">
+            Settings, membership and models
+          </a>
+        </div>
+      </div>
+    </footer>
+
+  </div>
+
+
+</body></html>
