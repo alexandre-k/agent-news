@@ -26,6 +26,8 @@ pub struct Item {
     pub url: String,
     pub summary: String,
     pub published: String,
+    /// RSS `<source url>`: the outlet behind an aggregator's item (Google News).
+    pub source: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -146,7 +148,7 @@ pub fn parse(xml: &str) -> Feed {
             }
             let summary = first(e, "summary").or_else(|| first(e, "content")).map(|(_, v)| text(v, 400)).unwrap_or_default();
             let published = first(e, "published").or_else(|| first(e, "updated")).map(|(_, v)| cdata(v).to_string()).unwrap_or_default();
-            f.items.push(Item { title, url, summary, published });
+            f.items.push(Item { title, url, summary, published, source: String::new() });
         }
         return f;
     }
@@ -166,7 +168,8 @@ pub fn parse(xml: &str) -> Feed {
         }
         let summary = first(it, "description").map(|(_, v)| text(v, 400)).unwrap_or_default();
         let published = first(it, "pubDate").or_else(|| first(it, "dc:date")).map(|(_, v)| cdata(v).to_string()).unwrap_or_default();
-        f.items.push(Item { title, url, summary, published });
+        let source = first(it, "source").and_then(|(t, _)| attr(t, "url")).and_then(|u| http(&u)).unwrap_or_default();
+        f.items.push(Item { title, url, summary, published, source });
     }
     f
 }

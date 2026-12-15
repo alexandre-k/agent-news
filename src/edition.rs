@@ -89,7 +89,7 @@ async fn run_locked(app: &App) -> Result<Value, String> {
         for topic in TOPICS {
             let (hits, errors) = app
                 .search
-                .news(&Query { q: topic_query(topic).into(), country: None, span: "1d".into() }, 6)
+                .news(&Query { q: topic_query(topic).into(), country: None, span: "1d".into(), ..Default::default() }, 6)
                 .await;
             if hits.is_empty() {
                 eprintln!("edition: no coverage for {topic}: {}", errors.join("; "));
@@ -97,6 +97,32 @@ async fn run_locked(app: &App) -> Result<Value, String> {
             for h in hits {
                 cands.push(json!({"title": h.title, "about": format!("{} ({})", h.domain(), h.country), "query": "", "topic": topic, "trend": "", "url": h.url}));
             }
+        }
+        // What the press in each search language leads with today, and the events
+        // the most outlets cover: so the front page is not only English news.
+        status(app, "languages", json!({})).await;
+        let langs: Vec<String> = app.cfg.search_langs.clone();
+        let tops = langs.iter().map(|l| async move {
+            let ed = crate::index::edition_for_lang(l).unwrap_or_else(|| "US:en".into());
+            (l, app.search.googlenews_top(&ed, 4).await)
+        });
+        for (l, r) in futures_util::future::join_all(tops).await {
+            match r {
+                Ok(hits) => {
+                    for h in hits {
+                        cands.push(json!({"title": h.title, "about": format!("{} ({}, top story in {l})", h.domain(), h.country), "query": "", "topic": "", "trend": "", "url": h.url}));
+                    }
+                }
+                Err(e) => eprintln!("edition: Google News {l}: {e}"),
+            }
+        }
+        match app.search.newsmcp_top(10).await {
+            Ok(hits) => {
+                for h in hits {
+                    cands.push(json!({"title": h.title, "about": format!("{} ({}), widely covered: {}", h.domain(), h.country, crate::util::clip(&h.snippet, 160)), "query": "", "topic": "", "trend": "", "url": h.url}));
+                }
+            }
+            Err(e) => eprintln!("edition: NewsMCP: {e}"),
         }
     }
     if cands.is_empty() {

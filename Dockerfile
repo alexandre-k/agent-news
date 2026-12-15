@@ -9,6 +9,7 @@ RUN mkdir src static && echo 'fn main() {}' > src/main.rs && cargo build --relea
 COPY build.rs ./
 COPY src ./src
 COPY static ./static
+COPY data ./data
 # Unit tests here; the PostgreSQL integration tests run in CI with a database
 # (NEWS_TEST_DATABASE_URL) and skip themselves in this stage.
 RUN touch src/main.rs && cargo test --release --locked && cargo build --release --locked

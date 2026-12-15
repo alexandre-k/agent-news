@@ -1,0 +1,1510 @@
+# Outlets the local index reads (src/index.rs). One per line, tab-separated:
+#   country  language  name  home page  [feed address, when the home page names none]
+# Country names are the lower-case English names rivals.rs uses. The server finds
+# each feed from the home page's <link rel="alternate">, then tries /feed and /rss.
+# Edit freely: an outlet that fails is retried later and reported by `altera-news index`.
+united states	en	Associated Press	https://apnews.com/
+united states	en	Reuters	https://www.reuters.com/
+united states	en	The New York Times	https://www.nytimes.com/
+united states	en	The Washington Post	https://www.washingtonpost.com/
+united states	en	The Wall Street Journal	https://www.wsj.com/
+united states	en	USA Today	https://www.usatoday.com/
+united states	en	Los Angeles Times	https://www.latimes.com/
+united states	en	Chicago Tribune	https://www.chicagotribune.com/
+united states	en	The Boston Globe	https://www.bostonglobe.com/
+united states	en	NPR	https://www.npr.org/
+united states	en	PBS NewsHour	https://www.pbs.org/newshour/
+united states	en	CNN	https://www.cnn.com/
+united states	en	Fox News	https://www.foxnews.com/
+united states	en	NBC News	https://www.nbcnews.com/
+united states	en	CBS News	https://www.cbsnews.com/
+united states	en	ABC News	https://abcnews.go.com/
+united states	en	CNBC	https://www.cnbc.com/
+united states	en	Bloomberg	https://www.bloomberg.com/
+united states	en	Politico	https://www.politico.com/
+united states	en	The Hill	https://thehill.com/
+united states	en	Axios	https://www.axios.com/
+united states	en	The Atlantic	https://www.theatlantic.com/
+united states	en	The New Yorker	https://www.newyorker.com/
+united states	en	Time	https://time.com/
+united states	en	Newsweek	https://www.newsweek.com/
+united states	en	The Nation	https://www.thenation.com/
+united states	en	National Review	https://www.nationalreview.com/
+united states	en	The American Conservative	https://www.theamericanconservative.com/
+united states	en	Reason	https://reason.com/
+united states	en	Mother Jones	https://www.motherjones.com/
+united states	en	The Intercept	https://theintercept.com/
+united states	en	ProPublica	https://www.propublica.org/
+united states	en	Vox	https://www.vox.com/
+united states	en	Slate	https://slate.com/
+united states	en	Salon	https://www.salon.com/
+united states	en	The Daily Beast	https://www.thedailybeast.com/
+united states	en	New York Post	https://nypost.com/
+united states	en	Washington Examiner	https://www.washingtonexaminer.com/
+united states	en	The Washington Times	https://www.washingtontimes.com/
+united states	en	Breitbart	https://www.breitbart.com/
+united states	en	The Daily Wire	https://www.dailywire.com/
+united states	en	The Federalist	https://thefederalist.com/
+united states	en	Washington Free Beacon	https://freebeacon.com/
+united states	en	Democracy Now!	https://www.democracynow.org/
+united states	en	Jacobin	https://jacobin.com/
+united states	en	Common Dreams	https://www.commondreams.org/
+united states	en	Truthout	https://truthout.org/
+united states	en	The Christian Science Monitor	https://www.csmonitor.com/
+united states	en	Foreign Policy	https://foreignpolicy.com/
+united states	en	Foreign Affairs	https://www.foreignaffairs.com/
+united states	en	Defense News	https://www.defensenews.com/
+united states	en	Military Times	https://www.militarytimes.com/
+united states	en	Lawfare	https://www.lawfaremedia.org/
+united states	en	Responsible Statecraft	https://responsiblestatecraft.org/
+united states	en	The Diplomat	https://thediplomat.com/
+united states	en	Voice of America	https://www.voanews.com/
+united states	en	Radio Free Europe/Radio Liberty	https://www.rferl.org/
+united states	en	Radio Free Asia	https://www.rfa.org/english/
+united states	en	Wired	https://www.wired.com/
+united states	en	The Verge	https://www.theverge.com/
+united states	en	Ars Technica	https://arstechnica.com/
+united states	en	TechCrunch	https://techcrunch.com/
+united states	en	Engadget	https://www.engadget.com/
+united states	en	ZDNet	https://www.zdnet.com/
+united states	en	The Register	https://www.theregister.com/
+united states	en	404 Media	https://www.404media.co/
+united states	en	MIT Technology Review	https://www.technologyreview.com/
+united states	en	IEEE Spectrum	https://spectrum.ieee.org/
+united states	en	BleepingComputer	https://www.bleepingcomputer.com/
+united states	en	The Record	https://therecord.media/
+united states	en	Krebs on Security	https://krebsonsecurity.com/
+united states	en	SecurityWeek	https://www.securityweek.com/
+united states	en	Dark Reading	https://www.darkreading.com/
+united states	en	CoinDesk	https://www.coindesk.com/
+united states	en	The Block	https://www.theblock.co/
+united states	en	Decrypt	https://decrypt.co/
+united states	en	Cointelegraph	https://cointelegraph.com/
+united states	en	Bitcoin Magazine	https://bitcoinmagazine.com/
+united states	en	Blockworks	https://blockworks.co/
+united states	en	DL News	https://www.dlnews.com/
+united states	en	Fortune	https://fortune.com/
+united states	en	Forbes	https://www.forbes.com/
+united states	en	Business Insider	https://www.businessinsider.com/
+united states	en	MarketWatch	https://www.marketwatch.com/
+united states	en	Barron's	https://www.barrons.com/
+united states	en	Yahoo Finance	https://finance.yahoo.com/
+united states	en	Scientific American	https://www.scientificamerican.com/
+united states	en	Science	https://www.science.org/
+united states	en	Nature	https://www.nature.com/
+united states	en	Live Science	https://www.livescience.com/
+united states	en	Space.com	https://www.space.com/
+united states	en	STAT News	https://www.statnews.com/
+united states	en	KFF Health News	https://kffhealthnews.org/
+united states	en	Inside Climate News	https://insideclimatenews.org/
+united states	en	Grist	https://grist.org/
+united states	en	E&E News	https://www.eenews.net/
+united states	en	The Texas Tribune	https://www.texastribune.org/
+united states	en	The Miami Herald	https://www.miamiherald.com/
+united states	en	The Seattle Times	https://www.seattletimes.com/
+united states	en	San Francisco Chronicle	https://www.sfchronicle.com/
+united states	en	The Denver Post	https://www.denverpost.com/
+united states	en	The Atlanta Journal-Constitution	https://www.ajc.com/
+united states	en	The Philadelphia Inquirer	https://www.inquirer.com/
+united states	en	The Star Tribune	https://www.startribune.com/
+united states	en	The Arizona Republic	https://www.azcentral.com/
+united states	en	Honolulu Civil Beat	https://www.civilbeat.org/
+united states	en	Alaska Public Media	https://alaskapublic.org/
+united states	es	Univision Noticias	https://www.univision.com/noticias
+united states	es	Telemundo	https://www.telemundo.com/noticias
+united states	es	El Nuevo Herald	https://www.elnuevoherald.com/
+united states	en	Semafor	https://www.semafor.com/
+united states	en	The Free Press	https://www.thefp.com/
+united states	en	Rolling Stone	https://www.rollingstone.com/politics/
+united states	en	Al-Monitor	https://www.al-monitor.com/
+united states	en	Washington Monthly	https://washingtonmonthly.com/
+united states	en	The Dispatch	https://thedispatch.com/
+united states	en	RealClearPolitics	https://www.realclearpolitics.com/
+united states	en	Just Security	https://www.justsecurity.org/
+united states	en	War on the Rocks	https://warontherocks.com/
+united states	en	Bellingcat	https://www.bellingcat.com/
+united kingdom	en	BBC News	https://www.bbc.co.uk/news
+united kingdom	en	The Guardian	https://www.theguardian.com/
+united kingdom	en	The Times	https://www.thetimes.com/
+united kingdom	en	The Telegraph	https://www.telegraph.co.uk/
+united kingdom	en	Financial Times	https://www.ft.com/
+united kingdom	en	The Independent	https://www.independent.co.uk/
+united kingdom	en	The Economist	https://www.economist.com/
+united kingdom	en	Daily Mail	https://www.dailymail.co.uk/
+united kingdom	en	The Sun	https://www.thesun.co.uk/
+united kingdom	en	Daily Mirror	https://www.mirror.co.uk/
+united kingdom	en	Daily Express	https://www.express.co.uk/
+united kingdom	en	Evening Standard	https://www.standard.co.uk/
+united kingdom	en	Sky News	https://news.sky.com/
+united kingdom	en	ITV News	https://www.itv.com/news
+united kingdom	en	Channel 4 News	https://www.channel4.com/news/
+united kingdom	en	The Spectator	https://www.spectator.co.uk/
+united kingdom	en	New Statesman	https://www.newstatesman.com/
+united kingdom	en	Prospect	https://www.prospectmagazine.co.uk/
+united kingdom	en	The Critic	https://thecritic.co.uk/
+united kingdom	en	UnHerd	https://unherd.com/
+united kingdom	en	openDemocracy	https://www.opendemocracy.net/
+united kingdom	en	Morning Star	https://morningstaronline.co.uk/
+united kingdom	en	GB News	https://www.gbnews.com/
+united kingdom	en	The Herald	https://www.heraldscotland.com/
+united kingdom	en	The Scotsman	https://www.scotsman.com/
+united kingdom	en	The National	https://www.thenational.scot/
+united kingdom	en	The Irish News	https://www.irishnews.com/
+united kingdom	en	Belfast Telegraph	https://www.belfasttelegraph.co.uk/
+united kingdom	en	WalesOnline	https://www.walesonline.co.uk/
+united kingdom	en	Manchester Evening News	https://www.manchestereveningnews.co.uk/
+united kingdom	en	Middle East Eye	https://www.middleeasteye.net/
+united kingdom	en	The New Arab	https://www.newarab.com/
+united kingdom	en	Asharq Al-Awsat (English)	https://english.aawsat.com/
+united kingdom	en	The Conversation UK	https://theconversation.com/uk
+united kingdom	en	City A.M.	https://www.cityam.com/
+united kingdom	en	New Scientist	https://www.newscientist.com/
+united kingdom	en	Carbon Brief	https://www.carbonbrief.org/
+united kingdom	en	The BMJ	https://www.bmj.com/
+united kingdom	en	The Lancet	https://www.thelancet.com/
+united kingdom	en	Computer Weekly	https://www.computerweekly.com/
+united kingdom	fa	BBC Persian	https://www.bbc.com/persian
+united kingdom	ar	BBC Arabic	https://www.bbc.com/arabic
+united kingdom	ru	BBC Russian	https://www.bbc.com/russian
+united kingdom	zh	BBC Chinese	https://www.bbc.com/zhongwen/simp
+united kingdom	es	BBC Mundo	https://www.bbc.com/mundo
+united kingdom	ar	Asharq Al-Awsat	https://aawsat.com/
+united kingdom	ar	Al-Quds Al-Arabi	https://www.alquds.co.uk/
+ireland	en	The Irish Times	https://www.irishtimes.com/
+ireland	en	Irish Independent	https://www.independent.ie/
+ireland	en	RTÉ News	https://www.rte.ie/news/
+ireland	en	TheJournal.ie	https://www.thejournal.ie/
+ireland	en	Irish Examiner	https://www.irishexaminer.com/
+ireland	en	Business Post	https://www.businesspost.ie/
+canada	en	CBC News	https://www.cbc.ca/news
+canada	en	CTV News	https://www.ctvnews.ca/
+canada	en	Global News	https://globalnews.ca/
+canada	en	The Globe and Mail	https://www.theglobeandmail.com/
+canada	en	Toronto Star	https://www.thestar.com/
+canada	en	National Post	https://nationalpost.com/
+canada	en	Maclean's	https://macleans.ca/
+canada	en	The Tyee	https://thetyee.ca/
+canada	en	The Walrus	https://thewalrus.ca/
+canada	en	Vancouver Sun	https://vancouversun.com/
+canada	en	Montreal Gazette	https://montrealgazette.com/
+canada	en	The Narwhal	https://thenarwhal.ca/
+canada	en	The Logic	https://thelogic.co/
+canada	fr	Radio-Canada	https://ici.radio-canada.ca/
+canada	fr	La Presse	https://www.lapresse.ca/
+canada	fr	Le Devoir	https://www.ledevoir.com/
+canada	fr	Le Journal de Montréal	https://www.journaldemontreal.com/
+canada	fr	Le Soleil	https://www.lesoleil.com/
+australia	en	ABC News Australia	https://www.abc.net.au/news
+australia	en	The Sydney Morning Herald	https://www.smh.com.au/
+australia	en	The Age	https://www.theage.com.au/
+australia	en	The Australian	https://www.theaustralian.com.au/
+australia	en	The Australian Financial Review	https://www.afr.com/
+australia	en	Guardian Australia	https://www.theguardian.com/au
+australia	en	SBS News	https://www.sbs.com.au/news
+australia	en	news.com.au	https://www.news.com.au/
+australia	en	Crikey	https://www.crikey.com.au/
+australia	en	The Conversation AU	https://theconversation.com/au
+australia	en	The Saturday Paper	https://www.thesaturdaypaper.com.au/
+australia	en	Michael West Media	https://michaelwest.com.au/
+australia	en	The Strategist (ASPI)	https://www.aspistrategist.org.au/
+australia	en	Lowy Institute Interpreter	https://www.lowyinstitute.org/the-interpreter
+australia	en	The Canberra Times	https://www.canberratimes.com.au/
+australia	en	Brisbane Times	https://www.brisbanetimes.com.au/
+new zealand	en	RNZ	https://www.rnz.co.nz/
+new zealand	en	The New Zealand Herald	https://www.nzherald.co.nz/
+new zealand	en	Stuff	https://www.stuff.co.nz/
+new zealand	en	The Spinoff	https://thespinoff.co.nz/
+new zealand	en	Newsroom	https://newsroom.co.nz/
+new zealand	en	Otago Daily Times	https://www.odt.co.nz/
+france	fr	Le Monde	https://www.lemonde.fr/
+france	fr	Le Figaro	https://www.lefigaro.fr/
+france	fr	Libération	https://www.liberation.fr/
+france	fr	Les Échos	https://www.lesechos.fr/
+france	fr	La Croix	https://www.la-croix.com/
+france	fr	L'Humanité	https://www.humanite.fr/
+france	fr	L'Opinion	https://www.lopinion.fr/
+france	fr	Le Parisien	https://www.leparisien.fr/
+france	fr	Ouest-France	https://www.ouest-france.fr/
+france	fr	Sud Ouest	https://www.sudouest.fr/
+france	fr	La Dépêche	https://www.ladepeche.fr/
+france	fr	Le Progrès	https://www.leprogres.fr/
+france	fr	La Voix du Nord	https://www.lavoixdunord.fr/
+france	fr	Le Dauphiné libéré	https://www.ledauphine.com/
+france	fr	Nice-Matin	https://www.nicematin.com/
+france	fr	France 24	https://www.france24.com/fr/
+france	en	France 24 (English)	https://www.france24.com/en/
+france	ar	France 24 (Arabic)	https://www.france24.com/ar/
+france	es	France 24 (Español)	https://www.france24.com/es/
+france	fr	RFI	https://www.rfi.fr/fr/
+france	en	RFI (English)	https://www.rfi.fr/en/
+france	fr	Franceinfo	https://www.francetvinfo.fr/
+france	fr	BFMTV	https://www.bfmtv.com/
+france	fr	Europe 1	https://www.europe1.fr/
+france	fr	RTL	https://www.rtl.fr/
+france	fr	France Inter	https://www.radiofrance.fr/franceinter
+france	fr	CNews	https://www.cnews.fr/
+france	fr	L'Express	https://www.lexpress.fr/
+france	fr	Le Point	https://www.lepoint.fr/
+france	fr	Le Nouvel Obs	https://www.nouvelobs.com/
+france	fr	Marianne	https://www.marianne.net/
+france	fr	Valeurs actuelles	https://www.valeursactuelles.com/
+france	fr	Mediapart	https://www.mediapart.fr/
+france	fr	Le Monde diplomatique	https://www.monde-diplomatique.fr/
+france	fr	Courrier international	https://www.courrierinternational.com/
+france	fr	Challenges	https://www.challenges.fr/
+france	fr	La Tribune	https://www.latribune.fr/
+france	fr	Numerama	https://www.numerama.com/
+france	fr	01net	https://www.01net.com/
+france	fr	Le Journal du Dimanche	https://www.lejdd.fr/
+france	fr	Reporterre	https://reporterre.net/
+france	fr	Contexte	https://www.contexte.com/
+france	fr	Jeune Afrique	https://www.jeuneafrique.com/
+france	en	Euractiv	https://www.euractiv.com/
+germany	de	Frankfurter Allgemeine	https://www.faz.net/
+germany	de	Süddeutsche Zeitung	https://www.sueddeutsche.de/
+germany	de	Die Welt	https://www.welt.de/
+germany	de	Der Spiegel	https://www.spiegel.de/
+germany	de	Die Zeit	https://www.zeit.de/
+germany	de	Handelsblatt	https://www.handelsblatt.com/
+germany	de	Der Tagesspiegel	https://www.tagesspiegel.de/
+germany	de	taz	https://taz.de/
+germany	de	Bild	https://www.bild.de/
+germany	de	Focus	https://www.focus.de/
+germany	de	Stern	https://www.stern.de/
+germany	de	tagesschau	https://www.tagesschau.de/
+germany	de	ZDFheute	https://www.zdf.de/nachrichten
+germany	de	Deutschlandfunk	https://www.deutschlandfunk.de/
+germany	de	Deutsche Welle	https://www.dw.com/de/
+germany	en	Deutsche Welle (English)	https://www.dw.com/en/
+germany	ru	Deutsche Welle (Russian)	https://www.dw.com/ru/
+germany	zh	Deutsche Welle (Chinese)	https://www.dw.com/zh/
+germany	de	n-tv	https://www.n-tv.de/
+germany	de	Frankfurter Rundschau	https://www.fr.de/
+germany	de	Berliner Zeitung	https://www.berliner-zeitung.de/
+germany	de	Kölner Stadt-Anzeiger	https://www.ksta.de/
+germany	de	Rheinische Post	https://rp-online.de/
+germany	de	Stuttgarter Zeitung	https://www.stuttgarter-zeitung.de/
+germany	de	Hamburger Abendblatt	https://www.abendblatt.de/
+germany	de	Junge Welt	https://www.jungewelt.de/
+germany	de	Neues Deutschland	https://www.nd-aktuell.de/
+germany	de	Cicero	https://www.cicero.de/
+germany	de	Junge Freiheit	https://jungefreiheit.de/
+germany	de	Telepolis	https://www.telepolis.de/
+germany	de	heise online	https://www.heise.de/
+germany	de	golem.de	https://www.golem.de/
+germany	de	netzpolitik.org	https://netzpolitik.org/
+germany	de	Correctiv	https://correctiv.org/
+germany	de	WirtschaftsWoche	https://www.wiwo.de/
+germany	de	Manager Magazin	https://www.manager-magazin.de/
+germany	de	Das Erste	https://www.daserste.de/
+austria	de	Der Standard	https://www.derstandard.at/
+austria	de	Die Presse	https://www.diepresse.com/
+austria	de	ORF	https://orf.at/
+austria	de	Kurier	https://kurier.at/
+austria	de	Kronen Zeitung	https://www.krone.at/
+austria	de	Falter	https://www.falter.at/
+austria	de	profil	https://www.profil.at/
+switzerland	de	Neue Zürcher Zeitung	https://www.nzz.ch/
+switzerland	de	Tages-Anzeiger	https://www.tagesanzeiger.ch/
+switzerland	de	SRF	https://www.srf.ch/news
+switzerland	de	Blick	https://www.blick.ch/
+switzerland	de	Die Weltwoche	https://weltwoche.ch/
+switzerland	de	Watson	https://www.watson.ch/
+switzerland	fr	Le Temps	https://www.letemps.ch/
+switzerland	fr	RTS Info	https://www.rts.ch/info/
+switzerland	fr	24 heures	https://www.24heures.ch/
+switzerland	fr	Tribune de Genève	https://www.tdg.ch/
+switzerland	it	RSI	https://www.rsi.ch/info/
+switzerland	en	Swissinfo	https://www.swissinfo.ch/eng/
+italy	it	Corriere della Sera	https://www.corriere.it/
+italy	it	la Repubblica	https://www.repubblica.it/
+italy	it	La Stampa	https://www.lastampa.it/
+italy	it	Il Sole 24 Ore	https://www.ilsole24ore.com/
+italy	it	Il Messaggero	https://www.ilmessaggero.it/
+italy	it	Il Giornale	https://www.ilgiornale.it/
+italy	it	Il Fatto Quotidiano	https://www.ilfattoquotidiano.it/
+italy	it	Il Foglio	https://www.ilfoglio.it/
+italy	it	Libero	https://www.liberoquotidiano.it/
+italy	it	Il Manifesto	https://ilmanifesto.it/
+italy	it	Avvenire	https://www.avvenire.it/
+italy	it	ANSA	https://www.ansa.it/
+italy	en	ANSA (English)	https://www.ansa.it/english/
+italy	it	Rai News	https://www.rainews.it/
+italy	it	Sky TG24	https://tg24.sky.it/
+italy	it	Il Post	https://www.ilpost.it/
+italy	it	Open	https://www.open.online/
+italy	it	Il Mattino	https://www.ilmattino.it/
+italy	it	La Nazione	https://www.lanazione.it/
+italy	it	Il Resto del Carlino	https://www.ilrestodelcarlino.it/
+italy	it	Il Giorno	https://www.ilgiorno.it/
+italy	it	Domani	https://www.editorialedomani.it/
+italy	it	Limes	https://www.limesonline.com/
+italy	it	Agenzia Nova	https://www.agenzianova.com/
+italy	it	Formiche	https://formiche.net/
+spain	es	El País	https://elpais.com/
+spain	en	El País (English)	https://english.elpais.com/
+spain	es	El Mundo	https://www.elmundo.es/
+spain	es	ABC	https://www.abc.es/
+spain	es	La Vanguardia	https://www.lavanguardia.com/
+spain	es	El Confidencial	https://www.elconfidencial.com/
+spain	es	elDiario.es	https://www.eldiario.es/
+spain	es	Público	https://www.publico.es/
+spain	es	La Razón	https://www.larazon.es/
+spain	es	El Español	https://www.elespanol.com/
+spain	es	20minutos	https://www.20minutos.es/
+spain	es	Expansión	https://www.expansion.com/
+spain	es	Cinco Días	https://cincodias.elpais.com/
+spain	es	El Periódico	https://www.elperiodico.com/
+spain	es	RTVE	https://www.rtve.es/noticias/
+spain	es	Europa Press	https://www.europapress.es/
+spain	es	EFE	https://efe.com/
+spain	es	Libertad Digital	https://www.libertaddigital.com/
+spain	es	OKDiario	https://okdiario.com/
+spain	es	El Correo	https://www.elcorreo.com/
+spain	es	La Voz de Galicia	https://www.lavozdegalicia.es/
+spain	ca	Ara	https://www.ara.cat/
+spain	ca	VilaWeb	https://www.vilaweb.cat/
+spain	eu	Berria	https://www.berria.eus/
+spain	es	Infolibre	https://www.infolibre.es/
+spain	es	El Salto	https://www.elsaltodiario.com/
+portugal	pt	Público	https://www.publico.pt/
+portugal	pt	Expresso	https://expresso.pt/
+portugal	pt	Diário de Notícias	https://www.dn.pt/
+portugal	pt	Jornal de Notícias	https://www.jn.pt/
+portugal	pt	Observador	https://observador.pt/
+portugal	pt	RTP Notícias	https://www.rtp.pt/noticias/
+portugal	pt	SIC Notícias	https://sicnoticias.pt/
+portugal	pt	Correio da Manhã	https://www.cmjornal.pt/
+portugal	pt	Jornal de Negócios	https://www.jornaldenegocios.pt/
+portugal	pt	Lusa	https://www.lusa.pt/
+netherlands	nl	NOS	https://nos.nl/
+netherlands	nl	de Volkskrant	https://www.volkskrant.nl/
+netherlands	nl	NRC	https://www.nrc.nl/
+netherlands	nl	Trouw	https://www.trouw.nl/
+netherlands	nl	De Telegraaf	https://www.telegraaf.nl/
+netherlands	nl	Algemeen Dagblad	https://www.ad.nl/
+netherlands	nl	Het Parool	https://www.parool.nl/
+netherlands	nl	Het Financieele Dagblad	https://fd.nl/
+netherlands	nl	De Correspondent	https://decorrespondent.nl/
+netherlands	nl	RTL Nieuws	https://www.rtlnieuws.nl/
+netherlands	nl	Tweakers	https://tweakers.net/
+netherlands	en	NL Times	https://nltimes.nl/
+netherlands	en	DutchNews	https://www.dutchnews.nl/
+belgium	nl	De Standaard	https://www.standaard.be/
+belgium	nl	De Morgen	https://www.demorgen.be/
+belgium	nl	Het Laatste Nieuws	https://www.hln.be/
+belgium	nl	VRT NWS	https://www.vrt.be/vrtnws/nl/
+belgium	nl	De Tijd	https://www.tijd.be/
+belgium	fr	Le Soir	https://www.lesoir.be/
+belgium	fr	La Libre Belgique	https://www.lalibre.be/
+belgium	fr	RTBF	https://www.rtbf.be/info
+belgium	fr	L'Echo	https://www.lecho.be/
+belgium	en	Politico Europe	https://www.politico.eu/
+belgium	en	The Brussels Times	https://www.brusselstimes.com/
+belgium	en	EUobserver	https://euobserver.com/
+luxembourg	de	Luxemburger Wort	https://www.wort.lu/
+luxembourg	fr	L'essentiel	https://www.lessentiel.lu/
+luxembourg	lb	RTL Luxembourg	https://www.rtl.lu/
+denmark	da	Politiken	https://politiken.dk/
+denmark	da	Berlingske	https://www.berlingske.dk/
+denmark	da	Jyllands-Posten	https://jyllands-posten.dk/
+denmark	da	DR Nyheder	https://www.dr.dk/nyheder
+denmark	da	Information	https://www.information.dk/
+denmark	da	Ekstra Bladet	https://ekstrabladet.dk/
+denmark	da	Børsen	https://borsen.dk/
+denmark	da	TV 2 Nyheder	https://nyheder.tv2.dk/
+denmark	en	The Local Denmark	https://www.thelocal.dk/
+sweden	sv	Dagens Nyheter	https://www.dn.se/
+sweden	sv	Svenska Dagbladet	https://www.svd.se/
+sweden	sv	Aftonbladet	https://www.aftonbladet.se/
+sweden	sv	Expressen	https://www.expressen.se/
+sweden	sv	Göteborgs-Posten	https://www.gp.se/
+sweden	sv	Sydsvenskan	https://www.sydsvenskan.se/
+sweden	sv	SVT Nyheter	https://www.svt.se/nyheter
+sweden	sv	Sveriges Radio	https://sverigesradio.se/
+sweden	sv	Dagens Industri	https://www.di.se/
+sweden	sv	ETC	https://www.etc.se/
+sweden	en	The Local Sweden	https://www.thelocal.se/
+norway	no	Aftenposten	https://www.aftenposten.no/
+norway	no	VG	https://www.vg.no/
+norway	no	Dagbladet	https://www.dagbladet.no/
+norway	no	NRK	https://www.nrk.no/
+norway	no	Dagens Næringsliv	https://www.dn.no/
+norway	no	Klassekampen	https://klassekampen.no/
+norway	no	Bergens Tidende	https://www.bt.no/
+norway	en	The Barents Observer	https://www.thebarentsobserver.com/
+norway	en	High North News	https://www.highnorthnews.com/
+finland	fi	Helsingin Sanomat	https://www.hs.fi/
+finland	fi	Yle Uutiset	https://yle.fi/uutiset
+finland	en	Yle News	https://yle.fi/news
+finland	fi	Iltalehti	https://www.iltalehti.fi/
+finland	fi	Ilta-Sanomat	https://www.is.fi/
+finland	fi	Kauppalehti	https://www.kauppalehti.fi/
+finland	fi	Aamulehti	https://www.aamulehti.fi/
+finland	sv	Hufvudstadsbladet	https://www.hbl.fi/
+iceland	is	RÚV	https://www.ruv.is/
+iceland	is	Morgunblaðið	https://www.mbl.is/
+iceland	en	Iceland Review	https://www.icelandreview.com/
+estonia	et	Postimees	https://www.postimees.ee/
+estonia	et	ERR	https://www.err.ee/
+estonia	en	ERR News	https://news.err.ee/
+estonia	et	Delfi Estonia	https://www.delfi.ee/
+latvia	lv	LSM	https://www.lsm.lv/
+latvia	en	LSM (English)	https://eng.lsm.lv/
+latvia	lv	Delfi Latvia	https://www.delfi.lv/
+latvia	ru	Meduza	https://meduza.io/
+latvia	en	Meduza (English)	https://meduza.io/en
+lithuania	lt	LRT	https://www.lrt.lt/
+lithuania	en	LRT (English)	https://www.lrt.lt/en
+lithuania	lt	15min	https://www.15min.lt/
+lithuania	lt	Delfi Lithuania	https://www.delfi.lt/
+poland	pl	Gazeta Wyborcza	https://wyborcza.pl/
+poland	pl	Rzeczpospolita	https://www.rp.pl/
+poland	pl	Dziennik Gazeta Prawna	https://www.gazetaprawna.pl/
+poland	pl	Onet	https://wiadomosci.onet.pl/
+poland	pl	Wirtualna Polska	https://wiadomosci.wp.pl/
+poland	pl	Interia	https://wydarzenia.interia.pl/
+poland	pl	TVN24	https://tvn24.pl/
+poland	pl	Polsat News	https://www.polsatnews.pl/
+poland	pl	TVP Info	https://www.tvp.info/
+poland	pl	Polityka	https://www.polityka.pl/
+poland	pl	Newsweek Polska	https://www.newsweek.pl/
+poland	pl	Do Rzeczy	https://dorzeczy.pl/
+poland	pl	wPolityce	https://wpolityce.pl/
+poland	pl	Krytyka Polityczna	https://krytykapolityczna.pl/
+poland	pl	OKO.press	https://oko.press/
+poland	pl	Business Insider Polska	https://businessinsider.com.pl/
+poland	en	Notes from Poland	https://notesfrompoland.com/
+poland	en	TVP World	https://tvpworld.com/
+czech republic	cs	iDNES	https://www.idnes.cz/
+czech republic	cs	Aktuálně	https://www.aktualne.cz/
+czech republic	cs	Seznam Zprávy	https://www.seznamzpravy.cz/
+czech republic	cs	Hospodářské noviny	https://hn.cz/
+czech republic	cs	Lidovky	https://www.lidovky.cz/
+czech republic	cs	ČT24	https://ct24.ceskatelevize.cz/
+czech republic	cs	Deník N	https://denikn.cz/
+czech republic	cs	Novinky	https://www.novinky.cz/
+czech republic	cs	Respekt	https://www.respekt.cz/
+czech republic	en	Radio Prague International	https://english.radio.cz/
+slovakia	sk	SME	https://www.sme.sk/
+slovakia	sk	Denník N Slovakia	https://dennikn.sk/
+slovakia	sk	Pravda	https://spravy.pravda.sk/
+slovakia	sk	Aktuality	https://www.aktuality.sk/
+slovakia	sk	TA3	https://www.ta3.com/
+slovakia	en	The Slovak Spectator	https://spectator.sme.sk/
+hungary	hu	Telex	https://telex.hu/
+hungary	hu	444	https://444.hu/
+hungary	hu	Index	https://index.hu/
+hungary	hu	HVG	https://hvg.hu/
+hungary	hu	Magyar Nemzet	https://magyarnemzet.hu/
+hungary	hu	Népszava	https://nepszava.hu/
+hungary	hu	Mandiner	https://mandiner.hu/
+hungary	hu	Origo	https://www.origo.hu/
+hungary	hu	24.hu	https://24.hu/
+hungary	en	Hungary Today	https://hungarytoday.hu/
+hungary	en	Hungarian Conservative	https://www.hungarianconservative.com/
+romania	ro	Digi24	https://www.digi24.ro/
+romania	ro	HotNews	https://hotnews.ro/
+romania	ro	Adevărul	https://adevarul.ro/
+romania	ro	Libertatea	https://www.libertatea.ro/
+romania	ro	G4Media	https://www.g4media.ro/
+romania	ro	Ziarul Financiar	https://www.zf.ro/
+romania	ro	Agerpres	https://www.agerpres.ro/
+romania	en	Romania Insider	https://www.romania-insider.com/
+moldova	ro	Ziarul de Gardă	https://www.zdg.md/
+moldova	ro	NewsMaker	https://newsmaker.md/
+moldova	ru	Moldova Noi	https://noi.md/
+bulgaria	bg	Dnevnik	https://www.dnevnik.bg/
+bulgaria	bg	Capital	https://www.capital.bg/
+bulgaria	bg	Mediapool	https://www.mediapool.bg/
+bulgaria	bg	BNR	https://bnr.bg/
+bulgaria	bg	24 Chasa	https://www.24chasa.bg/
+bulgaria	en	Novinite	https://www.novinite.com/
+greece	el	Kathimerini	https://www.kathimerini.gr/
+greece	en	Kathimerini (English)	https://www.ekathimerini.com/
+greece	el	Ta Nea	https://www.tanea.gr/
+greece	el	To Vima	https://www.tovima.gr/
+greece	el	Efsyn	https://www.efsyn.gr/
+greece	el	Naftemporiki	https://www.naftemporiki.gr/
+greece	el	ERT News	https://www.ertnews.gr/
+greece	el	Proto Thema	https://www.protothema.gr/
+greece	en	Greek Reporter	https://greekreporter.com/
+greece	en	Keep Talking Greece	https://www.keeptalkinggreece.com/
+cyprus	el	Philenews	https://www.philenews.com/
+cyprus	en	Cyprus Mail	https://cyprus-mail.com/
+cyprus	en	In-Cyprus	https://in-cyprus.philenews.com/
+cyprus	tr	Kıbrıs Postası	https://www.kibrispostasi.com/
+malta	en	Times of Malta	https://timesofmalta.com/
+malta	en	Malta Today	https://www.maltatoday.com.mt/
+malta	en	The Shift	https://theshiftnews.com/
+croatia	hr	Jutarnji list	https://www.jutarnji.hr/
+croatia	hr	Večernji list	https://www.vecernji.hr/
+croatia	hr	Index.hr	https://www.index.hr/
+croatia	hr	HRT	https://vijesti.hrt.hr/
+croatia	hr	Telegram	https://www.telegram.hr/
+slovenia	sl	Delo	https://www.delo.si/
+slovenia	sl	RTV Slovenija	https://www.rtvslo.si/
+slovenia	sl	Dnevnik	https://www.dnevnik.si/
+slovenia	sl	24ur	https://www.24ur.com/
+serbia	sr	Politika	https://www.politika.rs/
+serbia	sr	N1 Srbija	https://n1info.rs/
+serbia	sr	Danas	https://www.danas.rs/
+serbia	sr	Blic	https://www.blic.rs/
+serbia	sr	Novosti	https://www.novosti.rs/
+serbia	sr	RTS	https://www.rts.rs/
+serbia	sr	Vreme	https://vreme.com/
+serbia	sr	Nova.rs	https://nova.rs/
+serbia	en	Balkan Insight	https://balkaninsight.com/
+bosnia and herzegovina	bs	Klix	https://www.klix.ba/
+bosnia and herzegovina	bs	Oslobođenje	https://www.oslobodjenje.ba/
+bosnia and herzegovina	bs	Avaz	https://avaz.ba/
+bosnia and herzegovina	sr	RTRS	https://www.rtrs.tv/
+montenegro	sr	Vijesti	https://www.vijesti.me/
+montenegro	sr	Pobjeda	https://www.pobjeda.me/
+north macedonia	mk	MIA	https://mia.mk/
+north macedonia	mk	Sloboden Pečat	https://www.slobodenpecat.mk/
+albania	sq	Top Channel	https://top-channel.tv/
+albania	sq	BalkanWeb	https://www.balkanweb.com/
+albania	en	Albanian Daily News	https://albaniandailynews.com/
+kosovo	sq	Koha	https://www.koha.net/
+kosovo	en	Prishtina Insight	https://prishtinainsight.com/
+ukraine	uk	Ukrainska Pravda	https://www.pravda.com.ua/
+ukraine	en	Ukrainska Pravda (English)	https://www.pravda.com.ua/eng/
+ukraine	en	Kyiv Independent	https://kyivindependent.com/
+ukraine	en	Kyiv Post	https://www.kyivpost.com/
+ukraine	uk	Ukrinform	https://www.ukrinform.ua/
+ukraine	en	Ukrinform (English)	https://www.ukrinform.net/
+ukraine	uk	Suspilne	https://suspilne.media/
+ukraine	uk	LIGA.net	https://www.liga.net/
+ukraine	uk	Zerkalo Nedeli	https://zn.ua/
+ukraine	uk	Hromadske	https://hromadske.ua/
+ukraine	uk	Ekonomichna Pravda	https://www.epravda.com.ua/
+ukraine	uk	NV	https://nv.ua/
+ukraine	uk	UNIAN	https://www.unian.ua/
+ukraine	uk	RBC-Ukraine	https://www.rbc.ua/
+ukraine	uk	Censor.net	https://censor.net/
+ukraine	en	Euromaidan Press	https://euromaidanpress.com/
+ukraine	en	New Voice of Ukraine	https://english.nv.ua/
+belarus	be	Nasha Niva	https://nashaniva.com/
+belarus	ru	Zerkalo	https://news.zerkalo.io/
+belarus	ru	BelTA	https://www.belta.by/
+belarus	ru	SB Belarus Segodnya	https://www.sb.by/
+belarus	ru	Belsat	https://belsat.eu/
+russia	ru	TASS	https://tass.ru/
+russia	en	TASS (English)	https://tass.com/
+russia	ru	RIA Novosti	https://ria.ru/
+russia	ru	Interfax	https://www.interfax.ru/
+russia	ru	Kommersant	https://www.kommersant.ru/
+russia	ru	Vedomosti	https://www.vedomosti.ru/
+russia	ru	RBC	https://www.rbc.ru/
+russia	ru	Izvestia	https://iz.ru/
+russia	ru	Rossiyskaya Gazeta	https://rg.ru/
+russia	ru	Komsomolskaya Pravda	https://www.kp.ru/
+russia	ru	Moskovsky Komsomolets	https://www.mk.ru/
+russia	ru	Lenta.ru	https://lenta.ru/
+russia	ru	Gazeta.ru	https://www.gazeta.ru/
+russia	ru	Nezavisimaya Gazeta	https://www.ng.ru/
+russia	ru	Argumenty i Fakty	https://aif.ru/
+russia	ru	Fontanka	https://www.fontanka.ru/
+russia	ru	Novaya Gazeta	https://novayagazeta.ru/
+russia	ru	Novaya Gazeta Europe	https://novayagazeta.eu/
+russia	ru	The Insider	https://theins.ru/
+russia	ru	Agentstvo	https://www.agents.media/
+russia	ru	iStories	https://istories.media/
+russia	ru	TV Rain	https://tvrain.tv/
+russia	ru	Mediazona	https://zona.media/
+russia	ru	Republic	https://republic.ru/
+russia	en	RT	https://www.rt.com/
+russia	es	RT en Español	https://actualidad.rt.com/
+russia	en	Sputnik	https://sputnikglobe.com/
+russia	en	The Moscow Times	https://www.themoscowtimes.com/
+russia	ru	Kremlin	https://www.kremlin.ru/
+russia	en	Russia in Global Affairs	https://eng.globalaffairs.ru/
+russia	ru	Vzglyad	https://vz.ru/
+russia	ru	Regnum	https://regnum.ru/
+russia	ru	Kavkaz Uzel	https://www.kavkaz-uzel.eu/
+georgia	ka	Interpressnews	https://www.interpressnews.ge/
+georgia	en	Civil Georgia	https://civil.ge/
+georgia	en	OC Media	https://oc-media.org/
+georgia	ka	Netgazeti	https://netgazeti.ge/
+georgia	en	Georgia Today	https://georgiatoday.ge/
+armenia	hy	Armenpress	https://armenpress.am/
+armenia	en	Armenpress (English)	https://armenpress.am/en
+armenia	en	Azatutyun	https://www.azatutyun.am/
+armenia	en	CivilNet	https://www.civilnet.am/en/
+armenia	en	Asbarez	https://asbarez.com/
+azerbaijan	az	APA	https://apa.az/
+azerbaijan	en	Azernews	https://www.azernews.az/
+azerbaijan	en	Trend	https://en.trend.az/
+azerbaijan	en	Report.az	https://report.az/en/
+azerbaijan	en	Meydan TV	https://www.meydan.tv/en/
+kazakhstan	ru	Tengrinews	https://tengrinews.kz/
+kazakhstan	ru	Kursiv	https://kursiv.media/
+kazakhstan	en	The Astana Times	https://astanatimes.com/
+kazakhstan	ru	Vlast.kz	https://vlast.kz/
+kazakhstan	en	Kazinform	https://www.inform.kz/en
+uzbekistan	ru	Gazeta.uz	https://www.gazeta.uz/
+uzbekistan	ru	Kun.uz	https://kun.uz/ru
+uzbekistan	en	Daryo	https://daryo.uz/en
+kyrgyzstan	ru	24.kg	https://24.kg/
+kyrgyzstan	ru	Kloop	https://kloop.kg/
+kyrgyzstan	en	AKIpress	https://akipress.com/
+tajikistan	ru	Asia-Plus	https://asiaplustj.info/
+turkmenistan	ru	Turkmen.news	https://turkmen.news/
+mongolia	en	Montsame	https://montsame.mn/en
+mongolia	en	The UB Post	https://theubpost.mn/
+china	zh	Xinhua	https://www.news.cn/
+china	en	Xinhua (English)	https://english.news.cn/
+china	zh	People's Daily	https://www.people.com.cn/
+china	en	People's Daily (English)	https://en.people.cn/
+china	en	China Daily	https://www.chinadaily.com.cn/
+china	en	Global Times	https://www.globaltimes.cn/
+china	zh	Huanqiu	https://www.huanqiu.com/
+china	en	CGTN	https://www.cgtn.com/
+china	zh	CCTV News	https://news.cctv.com/
+china	zh	Caixin	https://www.caixin.com/
+china	en	Caixin Global	https://www.caixinglobal.com/
+china	zh	The Paper	https://www.thepaper.cn/
+china	en	Sixth Tone	https://www.sixthtone.com/
+china	zh	Guancha	https://www.guancha.cn/
+china	zh	Southern Weekly	https://www.infzm.com/
+china	zh	China News Service	https://www.chinanews.com.cn/
+china	zh	Beijing News	https://www.bjnews.com.cn/
+china	zh	Jiemian	https://www.jiemian.com/
+china	zh	Yicai	https://www.yicai.com/
+china	zh	36Kr	https://36kr.com/
+china	zh	Sina News	https://news.sina.com.cn/
+china	zh	NetEase News	https://news.163.com/
+china	zh	China Youth Daily	https://www.cyol.com/
+china	zh	Economic Observer	https://www.eeo.com.cn/
+china	en	China Briefing	https://www.china-briefing.com/
+china	en	Pandaily	https://pandaily.com/
+hong kong	en	South China Morning Post	https://www.scmp.com/
+hong kong	en	The Standard	https://www.thestandard.com.hk/
+hong kong	en	RTHK	https://news.rthk.hk/rthk/en/
+hong kong	zh	RTHK (Chinese)	https://news.rthk.hk/rthk/ch/
+hong kong	zh	Ming Pao	https://news.mingpao.com/
+hong kong	zh	Sing Tao Daily	https://std.stheadline.com/
+hong kong	zh	Ta Kung Pao	https://www.takungpao.com/
+hong kong	zh	Wen Wei Po	https://www.wenweipo.com/
+hong kong	zh	HK01	https://www.hk01.com/
+hong kong	en	Hong Kong Free Press	https://hongkongfp.com/
+hong kong	zh	InMedia	https://www.inmediahk.net/
+hong kong	en	Asia Times	https://asiatimes.com/
+macau	en	Macau Daily Times	https://macaudailytimes.com.mo/
+macau	en	Macau Business	https://www.macaubusiness.com/
+taiwan	zh	Central News Agency	https://www.cna.com.tw/
+taiwan	en	Focus Taiwan	https://focustaiwan.tw/
+taiwan	en	Taipei Times	https://www.taipeitimes.com/
+taiwan	zh	Liberty Times	https://news.ltn.com.tw/
+taiwan	zh	United Daily News	https://udn.com/news/
+taiwan	zh	China Times	https://www.chinatimes.com/
+taiwan	zh	Storm Media	https://www.storm.mg/
+taiwan	zh	The Reporter	https://www.twreporter.org/
+taiwan	zh	CommonWealth	https://www.cw.com.tw/
+taiwan	zh	Public Television Service	https://news.pts.org.tw/
+taiwan	en	Taiwan News	https://www.taiwannews.com.tw/
+taiwan	en	Taiwan Insight	https://taiwaninsight.org/
+taiwan	zh	The News Lens	https://www.thenewslens.com/
+taiwan	zh	Up Media	https://www.upmedia.mg/
+japan	ja	NHK	https://www3.nhk.or.jp/news/
+japan	en	NHK World	https://www3.nhk.or.jp/nhkworld/en/news/
+japan	ja	Asahi Shimbun	https://www.asahi.com/
+japan	en	Asahi Shimbun (English)	https://www.asahi.com/ajw/
+japan	ja	Yomiuri Shimbun	https://www.yomiuri.co.jp/
+japan	en	The Japan News	https://japannews.yomiuri.co.jp/
+japan	ja	Mainichi Shimbun	https://mainichi.jp/
+japan	en	The Mainichi	https://mainichi.jp/english/
+japan	ja	Nikkei	https://www.nikkei.com/
+japan	en	Nikkei Asia	https://asia.nikkei.com/
+japan	ja	Sankei Shimbun	https://www.sankei.com/
+japan	en	Japan Forward	https://japan-forward.com/
+japan	ja	Tokyo Shimbun	https://www.tokyo-np.co.jp/
+japan	ja	Kyodo News	https://www.kyodonews.jp/
+japan	en	Kyodo News (English)	https://english.kyodonews.net/
+japan	ja	Jiji Press	https://www.jiji.com/
+japan	en	The Japan Times	https://www.japantimes.co.jp/
+japan	ja	Toyo Keizai	https://toyokeizai.net/
+japan	ja	Diamond Online	https://diamond.jp/
+japan	ja	Bunshun Online	https://bunshun.jp/
+japan	ja	Hokkaido Shimbun	https://www.hokkaido-np.co.jp/
+japan	ja	Chunichi Shimbun	https://www.chunichi.co.jp/
+japan	ja	Nishinippon Shimbun	https://www.nishinippon.co.jp/
+japan	ja	Ryukyu Shimpo	https://ryukyushimpo.jp/
+japan	ja	Okinawa Times	https://www.okinawatimes.co.jp/
+japan	ja	ITmedia	https://www.itmedia.co.jp/
+japan	ja	Impress Watch	https://www.watch.impress.co.jp/
+japan	ja	CoinPost	https://coinpost.jp/
+japan	ja	Huffington Post Japan	https://www.huffingtonpost.jp/
+japan	en	Tokyo Review	https://www.tokyoreview.net/
+south korea	ko	Yonhap	https://www.yna.co.kr/
+south korea	en	Yonhap (English)	https://en.yna.co.kr/
+south korea	ko	Chosun Ilbo	https://www.chosun.com/
+south korea	en	Chosun Ilbo (English)	https://www.chosun.com/english/
+south korea	ko	JoongAng Ilbo	https://www.joongang.co.kr/
+south korea	en	Korea JoongAng Daily	https://koreajoongangdaily.joins.com/
+south korea	ko	Dong-A Ilbo	https://www.donga.com/
+south korea	ko	Hankyoreh	https://www.hani.co.kr/
+south korea	en	Hankyoreh (English)	https://english.hani.co.kr/
+south korea	ko	Kyunghyang Shinmun	https://www.khan.co.kr/
+south korea	ko	Hankook Ilbo	https://www.hankookilbo.com/
+south korea	en	The Korea Herald	https://www.koreaherald.com/
+south korea	en	The Korea Times	https://www.koreatimes.co.kr/
+south korea	ko	KBS News	https://news.kbs.co.kr/
+south korea	ko	MBC News	https://imnews.imbc.com/
+south korea	ko	SBS News	https://news.sbs.co.kr/
+south korea	ko	JTBC	https://news.jtbc.co.kr/
+south korea	ko	Maeil Business	https://www.mk.co.kr/
+south korea	ko	Korea Economic Daily	https://www.hankyung.com/
+south korea	ko	OhmyNews	https://www.ohmynews.com/
+south korea	ko	Pressian	https://www.pressian.com/
+south korea	en	NK News	https://www.nknews.org/
+south korea	en	Daily NK	https://www.dailynk.com/english/
+north korea	en	KCNA Watch	https://kcnawatch.org/
+north korea	en	38 North	https://www.38north.org/
+north korea	ko	Rodong Sinmun	http://www.rodong.rep.kp/
+india	en	The Times of India	https://timesofindia.indiatimes.com/
+india	en	The Hindu	https://www.thehindu.com/
+india	en	Hindustan Times	https://www.hindustantimes.com/
+india	en	The Indian Express	https://indianexpress.com/
+india	en	The Economic Times	https://economictimes.indiatimes.com/
+india	en	Mint	https://www.livemint.com/
+india	en	Business Standard	https://www.business-standard.com/
+india	en	The Print	https://theprint.in/
+india	en	The Wire	https://thewire.in/
+india	en	Scroll	https://scroll.in/
+india	en	NDTV	https://www.ndtv.com/
+india	en	India Today	https://www.indiatoday.in/
+india	en	News18	https://www.news18.com/
+india	en	Republic World	https://www.republicworld.com/
+india	en	Firstpost	https://www.firstpost.com/
+india	en	Deccan Herald	https://www.deccanherald.com/
+india	en	The Telegraph India	https://www.telegraphindia.com/
+india	en	The Tribune	https://www.tribuneindia.com/
+india	en	The New Indian Express	https://www.newindianexpress.com/
+india	en	Swarajya	https://swarajyamag.com/
+india	en	OpIndia	https://www.opindia.com/
+india	en	The Quint	https://www.thequint.com/
+india	en	Newslaundry	https://www.newslaundry.com/
+india	en	Down To Earth	https://www.downtoearth.org.in/
+india	en	The Caravan	https://caravanmagazine.in/
+india	en	WION	https://www.wionews.com/
+india	en	Press Trust of India	https://www.ptinews.com/
+india	en	Frontline	https://frontline.thehindu.com/
+india	en	Medianama	https://www.medianama.com/
+india	en	Inc42	https://inc42.com/
+india	hi	Dainik Bhaskar	https://www.bhaskar.com/
+india	hi	Dainik Jagran	https://www.jagran.com/
+india	hi	Amar Ujala	https://www.amarujala.com/
+india	hi	Navbharat Times	https://navbharattimes.indiatimes.com/
+india	hi	Aaj Tak	https://www.aajtak.in/
+india	hi	BBC Hindi	https://www.bbc.com/hindi
+india	hi	Jansatta	https://www.jansatta.com/
+india	bn	Anandabazar Patrika	https://www.anandabazar.com/
+india	ta	Dinamalar	https://www.dinamalar.com/
+india	ta	Dinamani	https://www.dinamani.com/
+india	te	Eenadu	https://www.eenadu.net/
+india	ml	Malayala Manorama	https://www.manoramaonline.com/
+india	ml	Mathrubhumi	https://www.mathrubhumi.com/
+india	mr	Loksatta	https://www.loksatta.com/
+india	mr	Lokmat	https://www.lokmat.com/
+india	kn	Prajavani	https://www.prajavani.net/
+india	gu	Divya Bhaskar	https://www.divyabhaskar.co.in/
+india	pa	Ajit	https://www.ajitjalandhar.com/
+india	ur	Inquilab	https://www.inquilab.com/
+pakistan	en	Dawn	https://www.dawn.com/
+pakistan	en	The Express Tribune	https://tribune.com.pk/
+pakistan	en	The News International	https://www.thenews.com.pk/
+pakistan	en	Geo News	https://www.geo.tv/
+pakistan	en	Business Recorder	https://www.brecorder.com/
+pakistan	en	The Nation (Pakistan)	https://www.nation.com.pk/
+pakistan	en	Pakistan Today	https://www.pakistantoday.com.pk/
+pakistan	en	The Friday Times	https://thefridaytimes.com/
+pakistan	en	ARY News	https://arynews.tv/
+pakistan	en	Associated Press of Pakistan	https://www.app.com.pk/
+pakistan	ur	Jang	https://jang.com.pk/
+pakistan	ur	Express (Urdu)	https://www.express.pk/
+pakistan	ur	BBC Urdu	https://www.bbc.com/urdu
+pakistan	ur	Nawa-i-Waqt	https://www.nawaiwaqt.com.pk/
+bangladesh	en	The Daily Star	https://www.thedailystar.net/
+bangladesh	en	Dhaka Tribune	https://www.dhakatribune.com/
+bangladesh	en	The Business Standard (Bangladesh)	https://www.tbsnews.net/
+bangladesh	en	New Age	https://www.newagebd.net/
+bangladesh	bn	Prothom Alo	https://www.prothomalo.com/
+bangladesh	bn	Kaler Kantho	https://www.kalerkantho.com/
+bangladesh	bn	Jugantor	https://www.jugantor.com/
+bangladesh	bn	bdnews24	https://bangla.bdnews24.com/
+bangladesh	en	bdnews24 (English)	https://bdnews24.com/
+sri lanka	en	Daily Mirror (Sri Lanka)	https://www.dailymirror.lk/
+sri lanka	en	Daily FT	https://www.ft.lk/
+sri lanka	en	EconomyNext	https://economynext.com/
+sri lanka	en	The Sunday Times (Sri Lanka)	https://www.sundaytimes.lk/
+sri lanka	en	Colombo Gazette	https://colombogazette.com/
+sri lanka	si	Lankadeepa	https://www.lankadeepa.lk/
+sri lanka	ta	Virakesari	https://www.virakesari.lk/
+nepal	en	The Kathmandu Post	https://kathmandupost.com/
+nepal	en	The Himalayan Times	https://thehimalayantimes.com/
+nepal	ne	Kantipur	https://ekantipur.com/
+nepal	ne	Onlinekhabar	https://www.onlinekhabar.com/
+nepal	en	Nepali Times	https://nepalitimes.com/
+bhutan	en	Kuensel	https://kuenselonline.com/
+maldives	en	The Edition	https://edition.mv/
+maldives	en	Maldives Independent	https://maldivesindependent.com/
+afghanistan	en	TOLOnews	https://tolonews.com/
+afghanistan	en	Amu TV	https://amu.tv/
+afghanistan	en	Afghanistan International	https://www.afintl.com/en
+afghanistan	fa	Hasht-e Subh	https://8am.media/
+afghanistan	en	Ariana News	https://www.ariananews.af/
+afghanistan	ps	Pajhwok	https://pajhwok.com/
+singapore	en	The Straits Times	https://www.straitstimes.com/
+singapore	en	CNA	https://www.channelnewsasia.com/
+singapore	en	The Business Times	https://www.businesstimes.com.sg/
+singapore	en	TODAY	https://www.todayonline.com/
+singapore	en	Mothership	https://mothership.sg/
+singapore	en	Rice Media	https://www.ricemedia.co/
+singapore	zh	Lianhe Zaobao	https://www.zaobao.com.sg/
+singapore	en	The Online Citizen	https://www.theonlinecitizen.com/
+singapore	en	Fulcrum (ISEAS)	https://fulcrum.sg/
+malaysia	en	The Star (Malaysia)	https://www.thestar.com.my/
+malaysia	en	New Straits Times	https://www.nst.com.my/
+malaysia	en	Malaysiakini	https://www.malaysiakini.com/
+malaysia	en	Free Malaysia Today	https://www.freemalaysiatoday.com/
+malaysia	en	The Edge Malaysia	https://theedgemalaysia.com/
+malaysia	en	Malay Mail	https://www.malaymail.com/
+malaysia	en	The Vibes	https://www.thevibes.com/
+malaysia	ms	Berita Harian	https://www.bharian.com.my/
+malaysia	ms	Utusan Malaysia	https://www.utusan.com.my/
+malaysia	ms	Harian Metro	https://www.hmetro.com.my/
+malaysia	zh	Sin Chew Daily	https://www.sinchew.com.my/
+malaysia	en	Bernama	https://www.bernama.com/en/
+indonesia	id	Kompas	https://www.kompas.com/
+indonesia	id	Tempo	https://www.tempo.co/
+indonesia	en	Tempo (English)	https://en.tempo.co/
+indonesia	id	Detik	https://www.detik.com/
+indonesia	id	CNN Indonesia	https://www.cnnindonesia.com/
+indonesia	id	Republika	https://www.republika.co.id/
+indonesia	id	Media Indonesia	https://mediaindonesia.com/
+indonesia	id	Kumparan	https://kumparan.com/
+indonesia	id	Tirto	https://tirto.id/
+indonesia	id	Antara	https://www.antaranews.com/
+indonesia	en	Antara (English)	https://en.antaranews.com/
+indonesia	en	The Jakarta Post	https://www.thejakartapost.com/
+indonesia	en	Jakarta Globe	https://jakartaglobe.id/
+indonesia	id	Bisnis Indonesia	https://www.bisnis.com/
+indonesia	id	Katadata	https://katadata.co.id/
+indonesia	id	Liputan6	https://www.liputan6.com/
+indonesia	id	Suara	https://www.suara.com/
+philippines	en	Philippine Daily Inquirer	https://www.inquirer.net/
+philippines	en	The Philippine Star	https://www.philstar.com/
+philippines	en	Rappler	https://www.rappler.com/
+philippines	en	ABS-CBN News	https://news.abs-cbn.com/
+philippines	en	GMA News	https://www.gmanetwork.com/news/
+philippines	en	BusinessWorld	https://www.bworldonline.com/
+philippines	en	Manila Bulletin	https://mb.com.ph/
+philippines	en	Manila Times	https://www.manilatimes.net/
+philippines	en	BusinessMirror	https://businessmirror.com.ph/
+philippines	en	Philippine News Agency	https://www.pna.gov.ph/
+philippines	en	VERA Files	https://verafiles.org/
+philippines	en	Philippine Center for Investigative Journalism	https://pcij.org/
+vietnam	vi	VnExpress	https://vnexpress.net/
+vietnam	en	VnExpress International	https://e.vnexpress.net/
+vietnam	vi	Tuổi Trẻ	https://tuoitre.vn/
+vietnam	en	Tuoi Tre News	https://tuoitrenews.vn/
+vietnam	vi	Thanh Niên	https://thanhnien.vn/
+vietnam	vi	Nhân Dân	https://nhandan.vn/
+vietnam	vi	VietnamPlus	https://www.vietnamplus.vn/
+vietnam	en	Vietnam News	https://vietnamnews.vn/
+vietnam	vi	Dân Trí	https://dantri.com.vn/
+vietnam	vi	Zing News	https://znews.vn/
+vietnam	en	VietNamNet	https://vietnamnet.vn/en
+thailand	th	Thai Rath	https://www.thairath.co.th/
+thailand	th	Matichon	https://www.matichon.co.th/
+thailand	th	Prachatai	https://prachatai.com/
+thailand	en	Prachatai English	https://prachataienglish.com/
+thailand	en	Bangkok Post	https://www.bangkokpost.com/
+thailand	en	The Nation Thailand	https://www.nationthailand.com/
+thailand	en	Thai PBS World	https://world.thaipbs.or.th/
+thailand	en	Khaosod English	https://www.khaosodenglish.com/
+thailand	th	Thai PBS	https://www.thaipbs.or.th/news
+thailand	th	The Standard	https://thestandard.co/
+cambodia	en	Khmer Times	https://www.khmertimeskh.com/
+cambodia	en	Phnom Penh Post	https://www.phnompenhpost.com/
+cambodia	en	CamboJA News	https://cambojanews.com/
+laos	en	Laotian Times	https://laotiantimes.com/
+laos	en	Vientiane Times	https://www.vientianetimes.org.la/
+myanmar	en	The Irrawaddy	https://www.irrawaddy.com/
+myanmar	en	Myanmar Now	https://myanmar-now.org/en/
+myanmar	en	Frontier Myanmar	https://www.frontiermyanmar.net/en/
+myanmar	en	Global New Light of Myanmar	https://www.gnlm.com.mm/
+myanmar	my	DVB	https://burmese.dvb.no/
+brunei	en	Borneo Bulletin	https://borneobulletin.com.bn/
+timor-leste	en	Tatoli	https://en.tatoli.tl/
+papua new guinea	en	Post-Courier	https://www.postcourier.com.pg/
+papua new guinea	en	The National (PNG)	https://www.thenational.com.pg/
+fiji	en	Fiji Times	https://www.fijitimes.com.fj/
+fiji	en	FBC News	https://www.fbcnews.com.fj/
+pacific	en	RNZ Pacific	https://www.rnz.co.nz/international/pacific-news
+pacific	en	Islands Business	https://islandsbusiness.com/
+israel	en	The Times of Israel	https://www.timesofisrael.com/
+israel	en	Haaretz	https://www.haaretz.com/
+israel	he	Haaretz (Hebrew)	https://www.haaretz.co.il/
+israel	en	The Jerusalem Post	https://www.jpost.com/
+israel	he	Ynet	https://www.ynet.co.il/
+israel	en	Ynetnews	https://www.ynetnews.com/
+israel	he	Israel Hayom	https://www.israelhayom.co.il/
+israel	en	Israel Hayom (English)	https://www.israelhayom.com/
+israel	he	Maariv	https://www.maariv.co.il/
+israel	he	Walla	https://news.walla.co.il/
+israel	he	Globes	https://www.globes.co.il/
+israel	en	Globes (English)	https://en.globes.co.il/
+israel	he	N12	https://www.mako.co.il/news
+israel	he	Kan News	https://www.kan.org.il/
+israel	en	i24NEWS	https://www.i24news.tv/en
+israel	en	+972 Magazine	https://www.972mag.com/
+israel	en	Arutz Sheva	https://www.israelnationalnews.com/
+israel	he	Calcalist	https://www.calcalist.co.il/
+israel	en	Ctech	https://www.calcalistech.com/
+palestine	ar	WAFA	https://www.wafa.ps/
+palestine	en	WAFA (English)	https://english.wafa.ps/
+palestine	ar	Al-Quds	https://www.alquds.com/
+palestine	ar	Maan News	https://www.maannews.net/
+palestine	en	Palestine Chronicle	https://www.palestinechronicle.com/
+palestine	en	Mondoweiss	https://mondoweiss.net/
+palestine	ar	Al-Ayyam	https://www.al-ayyam.ps/
+palestine	en	The Electronic Intifada	https://electronicintifada.net/
+lebanon	ar	An-Nahar	https://www.annahar.com/
+lebanon	ar	Al-Akhbar	https://al-akhbar.com/
+lebanon	en	L'Orient Today	https://today.lorientlejour.com/
+lebanon	fr	L'Orient-Le Jour	https://www.lorientlejour.com/
+lebanon	ar	Al Mayadeen	https://www.almayadeen.net/
+lebanon	en	Al Mayadeen (English)	https://english.almayadeen.net/
+lebanon	ar	Al-Manar	https://www.almanar.com.lb/
+lebanon	en	Naharnet	https://www.naharnet.com/
+lebanon	ar	Nidaa al-Watan	https://www.nidaalwatan.com/
+syria	ar	SANA	https://sana.sy/
+syria	en	SANA (English)	https://sana.sy/en/
+syria	en	Enab Baladi	https://english.enabbaladi.net/
+syria	ar	Enab Baladi (Arabic)	https://www.enabbaladi.net/
+syria	en	Syria Direct	https://syriadirect.org/
+syria	en	North Press Agency	https://npasyria.com/en/
+jordan	ar	Al Ghad	https://alghad.com/
+jordan	ar	Ad-Dustour	https://www.addustour.com/
+jordan	en	The Jordan Times	https://jordantimes.com/
+jordan	en	Roya News	https://en.royanews.tv/
+jordan	ar	Ammon News	https://www.ammonnews.net/
+iraq	ar	Al Sumaria	https://www.alsumaria.tv/
+iraq	en	Rudaw	https://www.rudaw.net/english
+iraq	en	Kurdistan24	https://www.kurdistan24.net/en
+iraq	en	Shafaq News	https://shafaq.com/en
+iraq	en	The New Region	https://thenewregion.com/
+iraq	ar	Al Mada	https://almadapaper.net/
+iraq	en	Iraqi News Agency	https://ina.iq/eng/
+iran	fa	IRNA	https://www.irna.ir/
+iran	en	IRNA (English)	https://en.irna.ir/
+iran	en	Tehran Times	https://www.tehrantimes.com/
+iran	en	Press TV	https://www.presstv.ir/
+iran	fa	Tasnim	https://www.tasnimnews.com/
+iran	en	Tasnim (English)	https://www.tasnimnews.com/en
+iran	fa	Fars News	https://www.farsnews.ir/
+iran	fa	Mehr News	https://www.mehrnews.com/
+iran	en	Mehr News (English)	https://en.mehrnews.com/
+iran	fa	ISNA	https://www.isna.ir/
+iran	fa	Hamshahri	https://www.hamshahrionline.ir/
+iran	fa	Shargh	https://www.sharghdaily.com/
+iran	fa	Etemad	https://www.etemadonline.com/
+iran	fa	Kayhan	https://kayhan.ir/
+iran	fa	Donya-e-Eqtesad	https://donya-e-eqtesad.com/
+iran	en	Iran Front Page	https://ifpnews.com/
+iran	fa	Iran International	https://www.iranintl.com/
+iran	en	Iran International (English)	https://www.iranintl.com/en
+iran	fa	Radio Farda	https://www.radiofarda.com/
+iran	en	IranWire	https://iranwire.com/en/
+iran	en	Amwaj.media	https://amwaj.media/
+turkey	tr	Hürriyet	https://www.hurriyet.com.tr/
+turkey	en	Hürriyet Daily News	https://www.hurriyetdailynews.com/
+turkey	tr	Sabah	https://www.sabah.com.tr/
+turkey	en	Daily Sabah	https://www.dailysabah.com/
+turkey	tr	Milliyet	https://www.milliyet.com.tr/
+turkey	tr	Sözcü	https://www.sozcu.com.tr/
+turkey	tr	Cumhuriyet	https://www.cumhuriyet.com.tr/
+turkey	tr	BirGün	https://www.birgun.net/
+turkey	tr	Yeni Şafak	https://www.yenisafak.com/
+turkey	tr	Karar	https://www.karar.com/
+turkey	tr	T24	https://t24.com.tr/
+turkey	tr	Medyascope	https://medyascope.tv/
+turkey	tr	Bianet	https://bianet.org/
+turkey	en	Bianet (English)	https://bianet.org/english
+turkey	tr	Anadolu Agency	https://www.aa.com.tr/tr
+turkey	en	Anadolu Agency (English)	https://www.aa.com.tr/en
+turkey	tr	TRT Haber	https://www.trthaber.com/
+turkey	en	TRT World	https://www.trtworld.com/
+turkey	en	Turkish Minute	https://www.turkishminute.com/
+turkey	en	Duvar English	https://www.duvarenglish.com/
+turkey	tr	Habertürk	https://www.haberturk.com/
+turkey	tr	Dünya	https://www.dunya.com/
+saudi arabia	ar	Okaz	https://www.okaz.com.sa/
+saudi arabia	ar	Al Riyadh	https://www.alriyadh.com/
+saudi arabia	ar	Al Watan (Saudi)	https://www.alwatan.com.sa/
+saudi arabia	en	Arab News	https://www.arabnews.com/
+saudi arabia	en	Saudi Gazette	https://saudigazette.com.sa/
+saudi arabia	ar	Al Arabiya	https://www.alarabiya.net/
+saudi arabia	en	Al Arabiya (English)	https://english.alarabiya.net/
+saudi arabia	ar	Saudi Press Agency	https://www.spa.gov.sa/
+saudi arabia	ar	Al Eqtisadiah	https://www.aleqt.com/
+united arab emirates	en	The National	https://www.thenationalnews.com/
+united arab emirates	en	Gulf News	https://gulfnews.com/
+united arab emirates	en	Khaleej Times	https://www.khaleejtimes.com/
+united arab emirates	ar	Al Khaleej	https://www.alkhaleej.ae/
+united arab emirates	ar	Al Bayan	https://www.albayan.ae/
+united arab emirates	ar	Emarat Al Youm	https://www.emaratalyoum.com/
+united arab emirates	en	WAM	https://www.wam.ae/en
+united arab emirates	ar	Sky News Arabia	https://www.skynewsarabia.com/
+united arab emirates	en	Arabian Business	https://www.arabianbusiness.com/
+qatar	en	Al Jazeera English	https://www.aljazeera.com/
+qatar	ar	Al Jazeera	https://www.aljazeera.net/
+qatar	en	The Peninsula	https://thepeninsulaqatar.com/
+qatar	en	Gulf Times	https://www.gulf-times.com/
+qatar	ar	Al Sharq	https://al-sharq.com/
+qatar	ar	Al Araby Al Jadeed	https://www.alaraby.co.uk/
+qatar	en	Doha News	https://dohanews.co/
+qatar	en	Qatar News Agency	https://www.qna.org.qa/en
+kuwait	en	Kuwait Times	https://kuwaittimes.com/
+kuwait	en	Arab Times	https://www.arabtimesonline.com/
+kuwait	ar	Al Qabas	https://www.alqabas.com/
+kuwait	ar	Al Rai	https://www.alraimedia.com/
+kuwait	en	KUNA	https://www.kuna.net.kw/
+bahrain	en	Gulf Daily News	https://www.gdnonline.com/
+bahrain	en	News of Bahrain	https://www.newsofbahrain.com/
+bahrain	ar	Al Wasat	https://www.alwasatnews.com/
+oman	en	Times of Oman	https://timesofoman.com/
+oman	en	Muscat Daily	https://www.muscatdaily.com/
+oman	en	Oman Observer	https://www.omanobserver.om/
+yemen	en	Saba	https://www.saba.ye/en
+yemen	en	South24	https://south24.net/news/
+yemen	ar	Al-Masirah	https://www.almasirah.net/
+yemen	ar	Al-Ayyam (Yemen)	https://www.alayyam.info/
+egypt	ar	Al-Ahram	https://gate.ahram.org.eg/
+egypt	en	Ahram Online	https://english.ahram.org.eg/
+egypt	ar	Al-Masry Al-Youm	https://www.almasryalyoum.com/
+egypt	en	Egypt Independent	https://www.egyptindependent.com/
+egypt	ar	Youm7	https://www.youm7.com/
+egypt	ar	Al-Shorouk	https://www.shorouknews.com/
+egypt	en	Mada Masr	https://www.madamasr.com/en/
+egypt	ar	Mada Masr (Arabic)	https://www.madamasr.com/ar/
+egypt	en	Daily News Egypt	https://www.dailynewsegypt.com/
+egypt	en	Egypt Today	https://www.egypttoday.com/
+egypt	ar	Al Watan (Egypt)	https://www.elwatannews.com/
+egypt	ar	Masrawy	https://www.masrawy.com/
+libya	en	Libya Observer	https://libyaobserver.ly/
+libya	en	Libya Herald	https://libyaherald.com/
+libya	ar	Al Wasat (Libya)	https://alwasat.ly/
+tunisia	fr	La Presse de Tunisie	https://lapresse.tn/
+tunisia	fr	Business News	https://www.businessnews.com.tn/
+tunisia	fr	Kapitalis	https://kapitalis.com/tunisie/
+tunisia	ar	Mosaique FM	https://www.mosaiquefm.net/
+tunisia	fr	Nawaat	https://nawaat.org/
+tunisia	en	TAP	https://www.tap.info.tn/en
+algeria	fr	El Watan	https://www.elwatan-dz.com/
+algeria	fr	TSA	https://www.tsa-algerie.com/
+algeria	ar	Echorouk	https://www.echoroukonline.com/
+algeria	en	APS	https://www.aps.dz/en/
+algeria	fr	Liberté	https://www.liberte-algerie.com/
+algeria	ar	El Khabar	https://www.elkhabar.com/
+morocco	fr	Le360	https://fr.le360.ma/
+morocco	fr	TelQuel	https://telquel.ma/
+morocco	fr	Médias24	https://medias24.com/
+morocco	ar	Hespress	https://www.hespress.com/
+morocco	en	Hespress (English)	https://en.hespress.com/
+morocco	en	Morocco World News	https://www.moroccoworldnews.com/
+morocco	fr	Le Matin	https://lematin.ma/
+morocco	ar	Al Akhbar (Morocco)	https://www.alakhbar.press.ma/
+sudan	en	Sudan Tribune	https://sudantribune.com/
+sudan	en	Dabanga	https://www.dabangasudan.org/en
+sudan	ar	Al-Rakoba	https://www.alrakoba.net/
+south sudan	en	Radio Tamazuj	https://www.radiotamazuj.org/en
+south sudan	en	Eye Radio	https://www.eyeradio.org/
+ethiopia	en	Addis Standard	https://addisstandard.com/
+ethiopia	en	The Reporter Ethiopia	https://www.thereporterethiopia.com/
+ethiopia	en	Ethiopian News Agency	https://www.ena.et/web/eng
+ethiopia	en	Fana Broadcasting	https://www.fanabc.com/english/
+ethiopia	en	Borkena	https://borkena.com/
+eritrea	en	Shabait	https://shabait.com/
+somalia	en	Hiiraan Online	https://www.hiiraan.com/
+somalia	en	Garowe Online	https://www.garoweonline.com/
+somalia	en	Horn Observer	https://hornobserver.com/
+djibouti	fr	La Nation	https://www.lanation.dj/
+kenya	en	Daily Nation	https://nation.africa/kenya
+kenya	en	The Standard (Kenya)	https://www.standardmedia.co.ke/
+kenya	en	The Star (Kenya)	https://www.the-star.co.ke/
+kenya	en	Capital FM News	https://www.capitalfm.co.ke/news/
+kenya	en	Citizen Digital	https://www.citizen.digital/
+kenya	en	Business Daily Africa	https://www.businessdailyafrica.com/
+kenya	en	The EastAfrican	https://www.theeastafrican.co.ke/
+kenya	en	Kenyans.co.ke	https://www.kenyans.co.ke/
+kenya	sw	Taifa Leo	https://taifaleo.nation.co.ke/
+uganda	en	Daily Monitor	https://www.monitor.co.ug/
+uganda	en	New Vision	https://www.newvision.co.ug/
+uganda	en	The Observer (Uganda)	https://observer.ug/
+uganda	en	Nile Post	https://nilepost.co.ug/
+tanzania	en	The Citizen (Tanzania)	https://www.thecitizen.co.tz/
+tanzania	en	Daily News (Tanzania)	https://dailynews.co.tz/
+tanzania	sw	Mwananchi	https://www.mwananchi.co.tz/
+tanzania	en	The Guardian (Tanzania)	https://www.ippmedia.com/
+rwanda	en	The New Times	https://www.newtimes.co.rw/
+rwanda	en	KT Press	https://www.ktpress.rw/
+rwanda	en	Taarifa	https://taarifa.rw/
+burundi	fr	Iwacu	https://www.iwacu-burundi.org/
+democratic republic of the congo	fr	Actualite.cd	https://actualite.cd/
+democratic republic of the congo	fr	Radio Okapi	https://www.radiookapi.net/
+democratic republic of the congo	fr	7sur7.cd	https://7sur7.cd/
+democratic republic of the congo	fr	Le Potentiel	https://lepotentielonline.net/
+republic of the congo	fr	Les Dépêches de Brazzaville	https://www.adiac-congo.com/
+cameroon	fr	Cameroon Tribune	https://www.cameroon-tribune.cm/
+cameroon	fr	Journal du Cameroun	https://www.journalducameroun.com/
+cameroon	en	The Guardian Post	https://theguardianpostcameroon.com/
+cameroon	fr	Actu Cameroun	https://actucameroun.com/
+gabon	fr	Gabonreview	https://www.gabonreview.com/
+central african republic	fr	Corbeau News	https://corbeaunews-centrafrique.org/
+chad	fr	Tchadinfos	https://tchadinfos.com/
+nigeria	en	Premium Times	https://www.premiumtimesng.com/
+nigeria	en	The Punch	https://punchng.com/
+nigeria	en	The Guardian Nigeria	https://guardian.ng/
+nigeria	en	Vanguard	https://www.vanguardngr.com/
+nigeria	en	ThisDay	https://www.thisdaylive.com/
+nigeria	en	Daily Trust	https://dailytrust.com/
+nigeria	en	The Nation (Nigeria)	https://thenationonlineng.net/
+nigeria	en	Sahara Reporters	https://saharareporters.com/
+nigeria	en	BusinessDay	https://businessday.ng/
+nigeria	en	Channels TV	https://www.channelstv.com/
+nigeria	en	TheCable	https://www.thecable.ng/
+nigeria	en	Leadership	https://leadership.ng/
+nigeria	en	Nairametrics	https://nairametrics.com/
+nigeria	en	HumAngle	https://humanglemedia.com/
+nigeria	ha	BBC Hausa	https://www.bbc.com/hausa
+ghana	en	GhanaWeb	https://www.ghanaweb.com/
+ghana	en	MyJoyOnline	https://www.myjoyonline.com/
+ghana	en	Graphic Online	https://www.graphic.com.gh/
+ghana	en	Citi Newsroom	https://citinewsroom.com/
+ghana	en	Ghana News Agency	https://gna.org.gh/
+ivory coast	fr	Fraternité Matin	https://www.fratmat.info/
+ivory coast	fr	Abidjan.net	https://news.abidjan.net/
+ivory coast	fr	Linfodrome	https://www.linfodrome.com/
+senegal	fr	Le Soleil (Sénégal)	https://lesoleil.sn/
+senegal	fr	Seneweb	https://www.seneweb.com/
+senegal	fr	Dakaractu	https://www.dakaractu.com/
+senegal	fr	APS Sénégal	https://aps.sn/
+mali	fr	Maliweb	https://www.maliweb.net/
+mali	fr	Studio Tamani	https://www.studiotamani.org/
+burkina faso	fr	Lefaso.net	https://lefaso.net/
+burkina faso	fr	Burkina24	https://burkina24.com/
+niger	fr	ActuNiger	https://www.actuniger.com/
+niger	fr	Le Sahel	https://www.lesahel.org/
+guinea	fr	Guinéenews	https://guineenews.org/
+benin	fr	La Nouvelle Tribune	https://lanouvelletribune.info/
+togo	fr	Republicoftogo.com	https://www.republicoftogo.com/
+liberia	en	FrontPage Africa	https://frontpageafricaonline.com/
+sierra leone	en	Awoko	https://awokonewspaper.sl/
+gambia	en	The Point	https://thepoint.gm/
+mauritania	fr	Cridem	https://cridem.org/
+cape verde	pt	Expresso das Ilhas	https://expressodasilhas.cv/
+south africa	en	News24	https://www.news24.com/
+south africa	en	Daily Maverick	https://www.dailymaverick.co.za/
+south africa	en	Mail & Guardian	https://mg.co.za/
+south africa	en	TimesLIVE	https://www.timeslive.co.za/
+south africa	en	IOL	https://iol.co.za/
+south africa	en	BusinessDay (South Africa)	https://www.businesslive.co.za/bd/
+south africa	en	SABC News	https://www.sabcnews.com/
+south africa	en	eNCA	https://www.enca.com/
+south africa	en	GroundUp	https://groundup.org.za/
+south africa	en	The Citizen (South Africa)	https://www.citizen.co.za/
+south africa	en	Moneyweb	https://www.moneyweb.co.za/
+south africa	en	TechCentral	https://techcentral.co.za/
+south africa	en	The South African	https://www.thesouthafrican.com/
+south africa	af	Netwerk24	https://www.netwerk24.com/
+south africa	af	Maroela Media	https://maroelamedia.co.za/
+south africa	en	Africa Check	https://africacheck.org/
+south africa	en	The Conversation Africa	https://theconversation.com/africa
+zimbabwe	en	The Herald (Zimbabwe)	https://www.herald.co.zw/
+zimbabwe	en	NewsDay	https://www.newsday.co.zw/
+zimbabwe	en	ZimLive	https://www.zimlive.com/
+zimbabwe	en	New Zimbabwe	https://www.newzimbabwe.com/
+zambia	en	Lusaka Times	https://www.lusakatimes.com/
+zambia	en	Zambia Daily Mail	https://www.daily-mail.co.zm/
+malawi	en	Nyasa Times	https://www.nyasatimes.com/
+malawi	en	The Nation (Malawi)	https://mwnation.com/
+mozambique	pt	O País (Moçambique)	https://opais.co.mz/
+mozambique	en	Club of Mozambique	https://clubofmozambique.com/
+angola	pt	Jornal de Angola	https://www.jornaldeangola.ao/
+angola	pt	Novo Jornal	https://novojornal.co.ao/
+angola	pt	Rede Angola	https://www.redeangola.info/
+namibia	en	The Namibian	https://www.namibian.com.na/
+namibia	en	New Era	https://neweralive.na/
+botswana	en	Mmegi	https://www.mmegi.bw/
+botswana	en	Sunday Standard	https://www.sundaystandard.info/
+madagascar	fr	L'Express de Madagascar	https://lexpress.mg/
+madagascar	fr	Midi Madagasikara	https://midi-madagasikara.mg/
+mauritius	fr	L'Express (Maurice)	https://lexpress.mu/
+mauritius	fr	Le Mauricien	https://www.lemauricien.com/
+seychelles	en	Seychelles Nation	https://www.nation.sc/
+africa	en	The Africa Report	https://www.theafricareport.com/
+africa	en	AllAfrica	https://allafrica.com/
+africa	en	African Arguments	https://africanarguments.org/
+africa	en	Semafor Africa	https://www.semafor.com/vertical/africa
+africa	en	TechCabal	https://techcabal.com/
+africa	en	Rest of World	https://restofworld.org/
+mexico	es	El Universal	https://www.eluniversal.com.mx/
+mexico	es	Reforma	https://www.reforma.com/
+mexico	es	Milenio	https://www.milenio.com/
+mexico	es	La Jornada	https://www.jornada.com.mx/
+mexico	es	Excélsior	https://www.excelsior.com.mx/
+mexico	es	El Financiero	https://www.elfinanciero.com.mx/
+mexico	es	El Economista (México)	https://www.eleconomista.com.mx/
+mexico	es	Proceso	https://www.proceso.com.mx/
+mexico	es	Animal Político	https://www.animalpolitico.com/
+mexico	es	Aristegui Noticias	https://aristeguinoticias.com/
+mexico	es	Sin Embargo	https://www.sinembargo.mx/
+mexico	es	El Sol de México	https://www.elsoldemexico.com.mx/
+mexico	es	Expansión	https://expansion.mx/
+mexico	es	Infobae México	https://www.infobae.com/mexico/
+mexico	es	Latinus	https://latinus.us/
+mexico	en	Mexico News Daily	https://mexiconewsdaily.com/
+guatemala	es	Prensa Libre	https://www.prensalibre.com/
+guatemala	es	Plaza Pública	https://www.plazapublica.com.gt/
+guatemala	es	elPeriódico	https://elperiodico.com.gt/
+el salvador	es	La Prensa Gráfica	https://www.laprensagrafica.com/
+el salvador	es	El Faro	https://elfaro.net/
+el salvador	es	Diario El Mundo	https://diario.elmundo.sv/
+honduras	es	La Prensa (Honduras)	https://www.laprensa.hn/
+honduras	es	El Heraldo	https://www.elheraldo.hn/
+nicaragua	es	La Prensa (Nicaragua)	https://www.laprensani.com/
+nicaragua	es	Confidencial	https://confidencial.digital/
+nicaragua	es	El 19 Digital	https://www.el19digital.com/
+costa rica	es	La Nación (Costa Rica)	https://www.nacion.com/
+costa rica	es	CRHoy	https://www.crhoy.com/
+costa rica	en	The Tico Times	https://ticotimes.net/
+panama	es	La Prensa (Panamá)	https://www.prensa.com/
+panama	es	La Estrella de Panamá	https://www.laestrella.com.pa/
+cuba	es	Granma	https://www.granma.cu/
+cuba	es	Cubadebate	http://www.cubadebate.cu/
+cuba	es	14ymedio	https://www.14ymedio.com/
+cuba	es	Diario de Cuba	https://diariodecuba.com/
+cuba	es	CiberCuba	https://www.cibercuba.com/
+cuba	es	El Toque	https://eltoque.com/
+dominican republic	es	Diario Libre	https://www.diariolibre.com/
+dominican republic	es	Listín Diario	https://listindiario.com/
+haiti	fr	Le Nouvelliste	https://lenouvelliste.com/
+haiti	en	The Haitian Times	https://haitiantimes.com/
+puerto rico	es	El Nuevo Día	https://www.elnuevodia.com/
+puerto rico	es	Centro de Periodismo Investigativo	https://periodismoinvestigativo.com/
+jamaica	en	The Gleaner	https://jamaica-gleaner.com/
+jamaica	en	Jamaica Observer	https://www.jamaicaobserver.com/
+trinidad and tobago	en	Trinidad Express	https://trinidadexpress.com/
+trinidad and tobago	en	Trinidad and Tobago Newsday	https://newsday.co.tt/
+barbados	en	Barbados Today	https://barbadostoday.bb/
+bahamas	en	The Nassau Guardian	https://thenassauguardian.com/
+guyana	en	Stabroek News	https://www.stabroeknews.com/
+guyana	en	Demerara Waves	https://demerarawaves.com/
+colombia	es	El Tiempo	https://www.eltiempo.com/
+colombia	es	El Espectador	https://www.elespectador.com/
+colombia	es	Semana	https://www.semana.com/
+colombia	es	La República	https://www.larepublica.co/
+colombia	es	El Colombiano	https://www.elcolombiano.com/
+colombia	es	La Silla Vacía	https://www.lasillavacia.com/
+colombia	es	Cambio	https://cambiocolombia.com/
+colombia	es	El País Cali	https://www.elpais.com.co/
+colombia	en	Colombia Reports	https://colombiareports.com/
+venezuela	es	El Nacional	https://www.elnacional.com/
+venezuela	es	Efecto Cocuyo	https://efectococuyo.com/
+venezuela	es	El Pitazo	https://elpitazo.net/
+venezuela	es	Últimas Noticias	https://ultimasnoticias.com.ve/
+venezuela	es	TeleSUR	https://www.telesurtv.net/
+venezuela	en	TeleSUR (English)	https://www.telesurenglish.net/
+venezuela	es	Tal Cual	https://talcualdigital.com/
+venezuela	es	Runrunes	https://runrun.es/
+venezuela	es	Correo del Orinoco	http://www.correodelorinoco.gob.ve/
+venezuela	en	Caracas Chronicles	https://www.caracaschronicles.com/
+venezuela	en	Venezuelanalysis	https://venezuelanalysis.com/
+ecuador	es	El Universo	https://www.eluniverso.com/
+ecuador	es	El Comercio (Ecuador)	https://www.elcomercio.com/
+ecuador	es	Primicias	https://www.primicias.ec/
+ecuador	es	GK	https://gk.city/
+ecuador	es	Expreso	https://www.expreso.ec/
+peru	es	El Comercio (Perú)	https://elcomercio.pe/
+peru	es	La República (Perú)	https://larepublica.pe/
+peru	es	Gestión	https://gestion.pe/
+peru	es	IDL-Reporteros	https://www.idl-reporteros.pe/
+peru	es	Ojo Público	https://ojo-publico.com/
+peru	es	RPP Noticias	https://rpp.pe/
+peru	es	Andina	https://andina.pe/
+bolivia	es	El Deber	https://eldeber.com.bo/
+bolivia	es	Página Siete	https://www.paginasiete.bo/
+bolivia	es	La Razón (Bolivia)	https://www.la-razon.com/
+bolivia	es	Opinión	https://www.opinion.com.bo/
+chile	es	El Mercurio	https://www.emol.com/
+chile	es	La Tercera	https://www.latercera.com/
+chile	es	BioBioChile	https://www.biobiochile.cl/
+chile	es	El Mostrador	https://www.elmostrador.cl/
+chile	es	CIPER	https://www.ciperchile.cl/
+chile	es	Cooperativa	https://www.cooperativa.cl/
+chile	es	El Desconcierto	https://www.eldesconcierto.cl/
+chile	es	Diario Financiero	https://www.df.cl/
+chile	es	La Nación (Chile)	https://www.lanacion.cl/
+argentina	es	Clarín	https://www.clarin.com/
+argentina	es	La Nación	https://www.lanacion.com.ar/
+argentina	es	Página/12	https://www.pagina12.com.ar/
+argentina	es	Infobae	https://www.infobae.com/
+argentina	es	Ámbito	https://www.ambito.com/
+argentina	es	El Cronista	https://www.cronista.com/
+argentina	es	Perfil	https://www.perfil.com/
+argentina	es	elDiarioAR	https://www.eldiarioar.com/
+argentina	es	La Política Online	https://www.lapoliticaonline.com/
+argentina	es	Télam	https://www.telam.com.ar/
+argentina	es	Chequeado	https://chequeado.com/
+argentina	es	La Voz del Interior	https://www.lavoz.com.ar/
+argentina	es	Los Andes	https://www.losandes.com.ar/
+argentina	en	Buenos Aires Times	https://www.batimes.com.ar/
+argentina	en	Buenos Aires Herald	https://buenosairesherald.com/
+uruguay	es	El País (Uruguay)	https://www.elpais.com.uy/
+uruguay	es	El Observador	https://www.elobservador.com.uy/
+uruguay	es	la diaria	https://ladiaria.com.uy/
+uruguay	es	Montevideo Portal	https://www.montevideo.com.uy/
+uruguay	es	Búsqueda	https://www.busqueda.com.uy/
+paraguay	es	ABC Color	https://www.abc.com.py/
+paraguay	es	Última Hora	https://www.ultimahora.com/
+paraguay	es	La Nación (Paraguay)	https://www.lanacion.com.py/
+brazil	pt	Folha de S.Paulo	https://www.folha.uol.com.br/
+brazil	pt	O Estado de S. Paulo	https://www.estadao.com.br/
+brazil	pt	O Globo	https://oglobo.globo.com/
+brazil	pt	g1	https://g1.globo.com/
+brazil	pt	Valor Econômico	https://valor.globo.com/
+brazil	pt	UOL Notícias	https://noticias.uol.com.br/
+brazil	pt	CNN Brasil	https://www.cnnbrasil.com.br/
+brazil	pt	Agência Brasil	https://agenciabrasil.ebc.com.br/
+brazil	en	Agência Brasil (English)	https://agenciabrasil.ebc.com.br/en
+brazil	pt	Veja	https://veja.abril.com.br/
+brazil	pt	CartaCapital	https://www.cartacapital.com.br/
+brazil	pt	Revista Fórum	https://revistaforum.com.br/
+brazil	pt	Brasil de Fato	https://www.brasildefato.com.br/
+brazil	pt	Gazeta do Povo	https://www.gazetadopovo.com.br/
+brazil	pt	Revista Oeste	https://revistaoeste.com/
+brazil	pt	Poder360	https://www.poder360.com.br/
+brazil	pt	The Intercept Brasil	https://www.intercept.com.br/
+brazil	pt	Agência Pública	https://apublica.org/
+brazil	pt	Metrópoles	https://www.metropoles.com/
+brazil	pt	Correio Braziliense	https://www.correiobraziliense.com.br/
+brazil	pt	Zero Hora	https://gauchazh.clicrbs.com.br/
+brazil	pt	Estado de Minas	https://www.em.com.br/
+brazil	pt	InfoMoney	https://www.infomoney.com.br/
+brazil	pt	Exame	https://exame.com/
+brazil	pt	Nexo Jornal	https://www.nexojornal.com.br/
+brazil	pt	BBC Brasil	https://www.bbc.com/portuguese
+brazil	pt	Tecnoblog	https://tecnoblog.net/
+brazil	en	The Brazilian Report	https://brazilian.report/
+brazil	en	Rio Times	https://www.riotimesonline.com/
+brazil	pt	Mongabay Brasil	https://brasil.mongabay.com/
+latin america	en	Americas Quarterly	https://www.americasquarterly.org/
+latin america	en	InSight Crime	https://insightcrime.org/
+latin america	es	CNN en Español	https://cnnespanol.cnn.com/
+latin america	es	DW Español	https://www.dw.com/es/
+latin america	es	Nueva Sociedad	https://nuso.org/
+global	en	The Conversation	https://theconversation.com/global
+global	en	Global Voices	https://globalvoices.org/
+global	en	Mongabay	https://news.mongabay.com/
+global	en	The New Humanitarian	https://www.thenewhumanitarian.org/
+global	en	UN News	https://news.un.org/en/
+global	fr	ONU Info	https://news.un.org/fr/
+global	es	Noticias ONU	https://news.un.org/es/
+global	ar	UN News Arabic	https://news.un.org/ar/
+global	zh	UN News Chinese	https://news.un.org/zh/
+global	ru	UN News Russian	https://news.un.org/ru/
+global	en	Devex	https://www.devex.com/
+global	en	Climate Home News	https://www.climatechangenews.com/
+global	en	Euronews	https://www.euronews.com/
+global	fr	Euronews (Français)	https://fr.euronews.com/
+global	de	Euronews (Deutsch)	https://de.euronews.com/
+global	es	Euronews (Español)	https://es.euronews.com/
+global	it	Euronews (Italiano)	https://it.euronews.com/
+global	pt	Euronews (Português)	https://pt.euronews.com/
+global	ru	Euronews (Russian)	https://ru.euronews.com/
+global	tr	Euronews (Türkçe)	https://tr.euronews.com/
+global	ar	Euronews (Arabic)	https://arabic.euronews.com/
+global	fa	Euronews (Persian)	https://parsi.euronews.com/
+global	en	OCCRP	https://www.occrp.org/en
+global	en	ICIJ	https://www.icij.org/
+global	en	Reporters Without Borders	https://rsf.org/en
+global	en	Amnesty International	https://www.amnesty.org/en/latest/
+global	en	Human Rights Watch	https://www.hrw.org/news
+global	en	International Crisis Group	https://www.crisisgroup.org/
+global	en	Chatham House	https://www.chathamhouse.org/
+global	en	Carnegie Endowment	https://carnegieendowment.org/
+global	en	Brookings	https://www.brookings.edu/
+global	en	CSIS	https://www.csis.org/
+global	en	RAND	https://www.rand.org/
+global	en	Council on Foreign Relations	https://www.cfr.org/
+global	en	Atlantic Council	https://www.atlanticcouncil.org/
+global	en	ECFR	https://ecfr.eu/
+global	en	IISS	https://www.iiss.org/
+global	en	SIPRI	https://www.sipri.org/
+global	en	Valdai Club	https://valdaiclub.com/
+global	en	East Asia Forum	https://eastasiaforum.org/
+global	en	Project Syndicate	https://www.project-syndicate.org/
+global	en	IMF Blog	https://www.imf.org/en/Blogs
+global	en	World Bank Blogs	https://blogs.worldbank.org/
+global	en	WHO News	https://www.who.int/news
+global	en	Hacker News	https://news.ycombinator.com/
+global	en	Slashdot	https://slashdot.org/
+global	en	Lobsters	https://lobste.rs/
+global	en	The Hacker News	https://thehackernews.com/
+global	en	Schneier on Security	https://www.schneier.com/
+global	en	LWN.net	https://lwn.net/
+global	en	Phoronix	https://www.phoronix.com/
+global	en	Tom's Hardware	https://www.tomshardware.com/
+global	en	AnandTech	https://www.anandtech.com/
+global	en	The Next Web	https://thenextweb.com/
+global	en	VentureBeat	https://venturebeat.com/
+global	en	The Information	https://www.theinformation.com/
+global	en	Bitcoin Optech	https://bitcoinops.org/
+global	en	Protos	https://protos.com/
+global	en	The Defiant	https://thedefiant.io/
+global	en	Unchained	https://unchainedcrypto.com/
+global	en	Rekt News	https://rekt.news/
+global	en	Crypto Briefing	https://cryptobriefing.com/
+global	en	CryptoSlate	https://cryptoslate.com/
+global	en	Bitcoinist	https://bitcoinist.com/
+global	en	NewsBTC	https://www.newsbtc.com/
+global	en	CryptoPotato	https://cryptopotato.com/
+global	en	The Coin Republic	https://www.thecoinrepublic.com/
+global	en	Coinpedia	https://coinpedia.org/
+global	en	U.Today	https://u.today/
+global	en	BeInCrypto	https://beincrypto.com/
+global	ja	BeInCrypto Japan	https://jp.beincrypto.com/
+global	en	Cryptonews	https://cryptonews.com/
+global	en	The Crypto Basic	https://thecryptobasic.com/
+global	en	Bitcoin.com News	https://news.bitcoin.com/
+global	ko	Block Media	https://www.blockmedia.co.kr/
+global	zh	PANews	https://www.panewslab.com/
+global	zh	Odaily	https://www.odaily.news/
+global	zh	BlockBeats	https://www.theblockbeats.info/
+global	zh	Wu Blockchain	https://wublock.substack.com/
+global	en	Space News	https://spacenews.com/
+global	en	Phys.org	https://phys.org/
+global	en	ScienceDaily	https://www.sciencedaily.com/
+global	en	Quanta Magazine	https://www.quantamagazine.org/
+global	en	Ars Technica Science	https://arstechnica.com/science/
+global	en	Retraction Watch	https://retractionwatch.com/
+global	en	The Lancet Global Health	https://www.thelancet.com/journals/langlo/home
+global	en	CIDRAP	https://www.cidrap.umn.edu/
+global	en	Health Policy Watch	https://healthpolicy-watch.news/
+global	en	Climate Central	https://www.climatecentral.org/
+global	en	Dialogue Earth	https://dialogue.earth/en/
+global	en	Energy Monitor	https://www.energymonitor.ai/
+global	en	Oilprice.com	https://oilprice.com/
+global	en	Splash247	https://splash247.com/
+global	en	gCaptain	https://gcaptain.com/
+global	en	Lloyd's List	https://www.lloydslist.com/
+global	en	Aviation Week	https://aviationweek.com/
+global	en	The Aviation Herald	https://avherald.com/
+global	en	Naval News	https://www.navalnews.com/
+global	en	Breaking Defense	https://breakingdefense.com/
+global	en	The War Zone	https://www.twz.com/
+global	en	Janes	https://www.janes.com/

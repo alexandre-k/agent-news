@@ -1,0 +1,175 @@
+# Countries the index and the search backends know (src/index.rs).
+#   country  ISO 3166 code  languages (main one first)  Google News editions
+# The languages come from the outlets list; the editions are Google News's own
+# country:language codes, empty where Google News has no edition.
+united states	US	en,es	US:en,US:es-419
+united kingdom	GB	en,ar,fa,ru,zh,es	GB:en
+ireland	IE	en	IE:en
+canada	CA	en,fr	CA:en,CA:fr
+australia	AU	en	AU:en
+new zealand	NZ	en	NZ:en
+france	FR	fr,ar,es,en	FR:fr
+germany	DE	de,ru,zh,en	DE:de
+austria	AT	de	AT:de
+switzerland	CH	de,fr,it,en	CH:de,CH:fr
+italy	IT	it,en	IT:it
+spain	ES	es,ca,eu,en	ES:es
+portugal	PT	pt	PT:pt-150
+netherlands	NL	nl,en	NL:nl
+belgium	BE	nl,fr,en	BE:nl,BE:fr
+luxembourg	LU	de,fr,lb	
+denmark	DK	da,en	
+sweden	SE	sv,en	SE:sv
+norway	NO	no,en	NO:no
+finland	FI	fi,sv,en	FI:fi
+iceland	IS	is,en	
+estonia	EE	et,en	
+latvia	LV	lv,ru,en	LV:lv
+lithuania	LT	lt,en	LT:lt
+poland	PL	pl,en	PL:pl
+czech republic	CZ	cs,en	CZ:cs
+slovakia	SK	sk,en	SK:sk
+hungary	HU	hu,en	HU:hu
+romania	RO	ro,en	RO:ro
+moldova	MD	ro,ru	
+bulgaria	BG	bg,en	BG:bg
+greece	GR	el,en	GR:el
+cyprus	CY	el,tr,en	
+malta	MT	en	
+croatia	HR	hr	
+slovenia	SI	sl	SI:sl
+serbia	RS	sr,en	RS:sr
+bosnia and herzegovina	BA	bs,sr	
+montenegro	ME	sr	
+north macedonia	MK	mk	
+albania	AL	sq,en	
+kosovo	XK	sq,en	
+ukraine	UA	uk,en	UA:uk,UA:ru
+belarus	BY	ru,be	
+russia	RU	ru,es,en	RU:ru
+georgia	GE	ka,en	
+armenia	AM	hy,en	
+azerbaijan	AZ	az,en	
+kazakhstan	KZ	ru,en	
+uzbekistan	UZ	ru,en	
+kyrgyzstan	KG	ru,en	
+tajikistan	TJ	ru	
+turkmenistan	TM	ru	
+mongolia	MN	en	
+china	CN	zh,en	CN:zh-Hans
+hong kong	HK	zh,en	HK:zh-Hant
+macau	MO	en	
+taiwan	TW	zh,en	TW:zh-Hant
+japan	JP	ja,en	JP:ja
+south korea	KR	ko,en	KR:ko
+north korea	KP	ko,en	
+india	IN	hi,ta,ml,mr,bn,te,kn,gu,pa,ur,en	IN:en,IN:hi,IN:bn,IN:ta,IN:te,IN:ml,IN:mr
+pakistan	PK	en,ur	PK:en
+bangladesh	BD	bn,en	BD:bn
+sri lanka	LK	en,si,ta	
+nepal	NP	en,ne	
+bhutan	BT	en	
+maldives	MV	en	
+afghanistan	AF	fa,ps,en	
+singapore	SG	en,zh	SG:en
+malaysia	MY	ms,zh,en	MY:en,MY:ms
+indonesia	ID	id,en	ID:id
+philippines	PH	en	PH:en
+vietnam	VN	vi,en	VN:vi
+thailand	TH	th,en	TH:th
+cambodia	KH	en	
+laos	LA	en	
+myanmar	MM	my,en	
+brunei	BN	en	
+timor-leste	TL	en	
+papua new guinea	PG	en	
+fiji	FJ	en	
+israel	IL	he,en	IL:he,IL:en
+palestine	PS	ar,en	
+lebanon	LB	ar,fr,en	LB:ar
+syria	SY	ar,en	
+jordan	JO	ar,en	
+iraq	IQ	ar,en	
+iran	IR	fa,en	
+turkey	TR	tr,en	TR:tr
+saudi arabia	SA	ar,en	SA:ar
+united arab emirates	AE	ar,en	AE:ar
+qatar	QA	ar,en	
+kuwait	KW	ar,en	
+bahrain	BH	ar,en	
+oman	OM	en	
+yemen	YE	ar,en	
+egypt	EG	ar,en	EG:ar
+libya	LY	ar,en	
+tunisia	TN	fr,ar,en	
+algeria	DZ	fr,ar,en	
+morocco	MA	fr,ar,en	MA:fr
+sudan	SD	ar,en	
+south sudan	SS	en	
+ethiopia	ET	en	ET:en
+eritrea	ER	en	
+somalia	SO	en	
+djibouti	DJ	fr	
+kenya	KE	en,sw	KE:en
+uganda	UG	en	UG:en
+tanzania	TZ	sw,en	TZ:en
+rwanda	RW	en	
+burundi	BI	fr	
+democratic republic of the congo	CD	fr	
+republic of the congo	CG	fr	
+cameroon	CM	fr,en	
+gabon	GA	fr	
+central african republic	CF	fr	
+chad	TD	fr	
+nigeria	NG	en,ha	NG:en
+ghana	GH	en	GH:en
+ivory coast	CI	fr	
+senegal	SN	fr	SN:fr
+mali	ML	fr	
+burkina faso	BF	fr	
+niger	NE	fr	
+guinea	GN	fr	
+benin	BJ	fr	
+togo	TG	fr	
+liberia	LR	en	
+sierra leone	SL	en	
+gambia	GM	en	
+mauritania	MR	fr	
+cape verde	CV	pt	
+south africa	ZA	en,af	ZA:en
+zimbabwe	ZW	en	ZW:en
+zambia	ZM	en	
+malawi	MW	en	
+mozambique	MZ	pt,en	
+angola	AO	pt	
+namibia	NA	en	NA:en
+botswana	BW	en	BW:en
+madagascar	MG	fr	
+mauritius	MU	fr	
+seychelles	SC	en	
+mexico	MX	es,en	MX:es-419
+guatemala	GT	es	
+el salvador	SV	es	
+honduras	HN	es	
+nicaragua	NI	es	
+costa rica	CR	es,en	
+panama	PA	es	
+cuba	CU	es	CU:es-419
+dominican republic	DO	es	
+haiti	HT	fr,en	
+puerto rico	PR	es	
+jamaica	JM	en	
+trinidad and tobago	TT	en	
+barbados	BB	en	
+bahamas	BS	en	
+guyana	GY	en	
+colombia	CO	es,en	CO:es-419
+venezuela	VE	es,en	VE:es-419
+ecuador	EC	es	
+peru	PE	es	PE:es-419
+bolivia	BO	es	
+chile	CL	es	CL:es-419
+argentina	AR	es,en	AR:es-419
+uruguay	UY	es	
+paraguay	PY	es	
+brazil	BR	pt,en	BR:pt-419

@@ -4,15 +4,22 @@
 //!   altera-news migrate    apply the schema and exit
 //!   altera-news edition    build one front page now
 //!   altera-news trends     refresh the trends now
+//!   altera-news index      read the outlets' feeds that are due now, show the index
+//!   altera-news ccnews [n] import the n newest CC-NEWS files (about 1 GB each)
+//!   altera-news relations  where the country rivalries come from, pairs to review
+//!   altera-news compare "keywords" [--country NAME]
+//!                          one query in every language through every search option
 //!   altera-news version
 
 mod agent;
 mod app;
+mod backends;
 mod billing;
 mod config;
 mod db;
 mod edition;
 mod feeds;
+mod index;
 mod llm;
 mod lookup;
 mod mcp;
@@ -20,6 +27,7 @@ mod pipeline;
 mod rivals;
 mod search;
 mod session;
+mod tools;
 mod translate;
 mod trends;
 mod util;
@@ -66,6 +74,10 @@ async fn run(args: Vec<String>) -> Result<(), String> {
             println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
             Ok(())
         }
+        "index" => tools::index(&app).await,
+        "ccnews" => tools::ccnews(&app, args.get(1).and_then(|n| n.parse().ok()).unwrap_or(1)).await,
+        "relations" => tools::relations(),
+        "compare" => tools::compare(&app, &args[1..]).await,
         "serve" => serve(app).await,
         other => Err(format!("unknown command {other}")),
     }
@@ -76,6 +88,12 @@ async fn serve(app: app::App) -> Result<(), String> {
         tokio::spawn(edition::run_loop(app.clone()));
     }
     tokio::spawn(edition::retention_loop(app.clone()));
+    if app.cfg.index_enabled {
+        tokio::spawn(index::run_loop(app.clone()));
+    }
+    if app.cfg.ccnews_files > 0 {
+        tokio::spawn(index::ccnews_loop(app.clone()));
+    }
     if !app.llm.house_configured() {
         eprintln!("warning: NEWS_HOUSE_KEY is not set: no automatic edition, no translations, members pay all inference from their own credit");
     }

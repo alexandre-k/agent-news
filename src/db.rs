@@ -120,6 +120,34 @@ CREATE TABLE claim_votes (
     at        BIGINT NOT NULL,
     PRIMARY KEY (story_id, idx, subject)
 );
+"#, r#"
+-- The local news index (src/index.rs): what each outlet's feed last gave, and
+-- the headlines and publisher summaries read from it. No article text is kept.
+CREATE TABLE outlet_feeds (
+    home     TEXT PRIMARY KEY,
+    feed     TEXT,
+    ok_at    BIGINT,
+    fails    INT NOT NULL DEFAULT 0,
+    next_at  BIGINT NOT NULL DEFAULT 0,
+    error    TEXT NOT NULL DEFAULT '',
+    items    INT NOT NULL DEFAULT 0
+);
+CREATE TABLE news_items (
+    url        TEXT PRIMARY KEY,
+    source     TEXT NOT NULL,
+    country    TEXT NOT NULL DEFAULT '',
+    lang       TEXT NOT NULL DEFAULT '',
+    title      TEXT NOT NULL,
+    summary    TEXT NOT NULL DEFAULT '',
+    published  BIGINT NOT NULL,
+    seen       BIGINT NOT NULL,
+    via        TEXT NOT NULL DEFAULT 'rss',
+    tsv        TSVECTOR GENERATED ALWAYS AS (to_tsvector('simple', title || ' ' || summary)) STORED
+);
+CREATE INDEX news_items_tsv ON news_items USING GIN (tsv);
+CREATE INDEX news_items_published ON news_items (published DESC);
+CREATE INDEX news_items_country ON news_items (country, published DESC);
+CREATE INDEX news_items_lang ON news_items (lang, published DESC);
 "#];
 
 #[derive(Clone)]
@@ -854,6 +882,128 @@ impl Db {
         Ok((archived, deleted))
     }
 
+    // ── local news index ───────────────────────────────────────────────────────
+
+    /// Feed state per outlet home page: (feed, next_at, fails).
+    pub async fn outlet_feeds(&self) -> Result<std::collections::HashMap<String, (Option<String>, i64, i32)>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let rows = c.query("SELECT home, feed, next_at, fails FROM outlet_feeds", &[]).await.map_err(e)?;
+        Ok(rows.iter().map(|r| (r.get(0), (r.get(1), r.get(2), r.get(3)))).collect())
+    }
+
+    /// Record one read of an outlet. A failure keeps the last known feed.
+    pub async fn outlet_result(&self, home: &str, feed: Option<&str>, error: &str, items: i32, now: i64, next_at: i64) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        let ok = error.is_empty();
+        c.execute(
+            "INSERT INTO outlet_feeds (home, feed, ok_at, fails, next_at, error, items)
+             VALUES ($1, $2, CASE WHEN $3 THEN $4 END, CASE WHEN $3 THEN 0 ELSE 1 END, $5, $6, $7)
+             ON CONFLICT (home) DO UPDATE SET
+                feed = COALESCE(EXCLUDED.feed, outlet_feeds.feed),
+                ok_at = COALESCE(EXCLUDED.ok_at, outlet_feeds.ok_at),
+                fails = CASE WHEN $3 THEN 0 ELSE outlet_feeds.fails + 1 END,
+                next_at = EXCLUDED.next_at, error = EXCLUDED.error,
+                items = CASE WHEN $3 THEN EXCLUDED.items ELSE outlet_feeds.items END",
+            &[&home, &feed, &ok, &now, &next_at, &error, &items],
+        )
+        .await
+        .map_err(e)?;
+        Ok(())
+    }
+
+    /// Store headlines; ones already known are left as they are. Returns how many were new.
+    pub async fn insert_items(&self, items: &[crate::index::NewsItem]) -> Result<u64> {
+        if items.is_empty() {
+            return Ok(0);
+        }
+        let col = |f: fn(&crate::index::NewsItem) -> String| items.iter().map(f).collect::<Vec<String>>();
+        let (url, source, country, lang, title, summary, via) = (
+            col(|i| i.url.clone()),
+            col(|i| i.source.clone()),
+            col(|i| i.country.clone()),
+            col(|i| i.lang.clone()),
+            col(|i| i.title.clone()),
+            col(|i| i.summary.clone()),
+            col(|i| i.via.clone()),
+        );
+        let published: Vec<i64> = items.iter().map(|i| i.published).collect();
+        let seen: Vec<i64> = items.iter().map(|i| i.seen).collect();
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute(
+            "INSERT INTO news_items (url, source, country, lang, title, summary, published, seen, via)
+             SELECT * FROM UNNEST($1::TEXT[], $2::TEXT[], $3::TEXT[], $4::TEXT[], $5::TEXT[], $6::TEXT[], $7::BIGINT[], $8::BIGINT[], $9::TEXT[])
+             ON CONFLICT (url) DO NOTHING",
+            &[&url, &source, &country, &lang, &title, &summary, &published, &seen, &via],
+        )
+        .await
+        .map_err(e)
+    }
+
+    /// Headlines matching a parsed query (see index::sql_for), best first.
+    pub async fn search_items(&self, sql: &str, params: &[Box<dyn tokio_postgres::types::ToSql + Sync + Send>]) -> Result<Vec<crate::index::NewsItem>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let p: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = params.iter().map(|b| b.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
+        let rows = c.query(sql, &p).await.map_err(e)?;
+        Ok(rows
+            .iter()
+            .map(|r| crate::index::NewsItem {
+                url: r.get("url"),
+                source: r.get("source"),
+                country: r.get("country"),
+                lang: r.get("lang"),
+                title: r.get("title"),
+                summary: r.get("summary"),
+                published: r.get("published"),
+                seen: r.get("seen"),
+                via: r.get("via"),
+            })
+            .collect())
+    }
+
+    /// Newest headlines, optionally in one language: edition candidates.
+    pub async fn prune_items(&self, before: i64) -> Result<u64> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute("DELETE FROM news_items WHERE published < $1", &[&before]).await.map_err(e)
+    }
+
+    pub async fn index_stats(&self, now: i64) -> Result<Value> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_one(
+                "SELECT (SELECT COUNT(*) FROM news_items),
+                        (SELECT COUNT(*) FROM news_items WHERE published >= $1),
+                        (SELECT COALESCE(MAX(published), 0) FROM news_items),
+                        (SELECT COUNT(*) FROM outlet_feeds WHERE fails = 0 AND ok_at IS NOT NULL),
+                        (SELECT COUNT(*) FROM outlet_feeds WHERE fails > 0)",
+                &[&(now - 86_400)],
+            )
+            .await
+            .map_err(e)?;
+        let langs = c
+            .query("SELECT lang, COUNT(*) FROM news_items WHERE published >= $1 GROUP BY lang ORDER BY 2 DESC LIMIT 40", &[&(now - 86_400)])
+            .await
+            .map_err(e)?;
+        let by_lang: serde_json::Map<String, Value> = langs.iter().map(|r| (r.get::<_, String>(0), json!(r.get::<_, i64>(1)))).collect();
+        Ok(json!({
+            "items": r.get::<_, i64>(0),
+            "lastDay": r.get::<_, i64>(1),
+            "newest": r.get::<_, i64>(2),
+            "outletsOk": r.get::<_, i64>(3),
+            "outletsFailing": r.get::<_, i64>(4),
+            "lastDayByLanguage": by_lang,
+        }))
+    }
+
+    /// Outlets whose feed fails, most failures first: what to fix in data/outlets.tsv.
+    pub async fn failing_outlets(&self, limit: i64) -> Result<Vec<(String, i32, String)>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let rows = c
+            .query("SELECT home, fails, error FROM outlet_feeds WHERE fails > 0 ORDER BY fails DESC, home LIMIT $1", &[&limit])
+            .await
+            .map_err(e)?;
+        Ok(rows.iter().map(|r| (r.get(0), r.get(1), r.get(2))).collect())
+    }
+
     pub async fn counts(&self) -> Result<Value> {
         let c = self.pool.get().await.map_err(e)?;
         let r = c
@@ -888,7 +1038,7 @@ mod pg_tests {
         let db = Db::connect(&url, 4).await.expect("connect");
         let c = db.pool.get().await.unwrap();
         c.batch_execute(
-            "DROP TABLE IF EXISTS claim_votes, votes, comments, usage, members, kv, translations, editions, jobs, stories, schema_version CASCADE",
+            "DROP TABLE IF EXISTS news_items, outlet_feeds, claim_votes, votes, comments, usage, members, kv, translations, editions, jobs, stories, schema_version CASCADE",
         )
         .await
         .unwrap();
@@ -978,6 +1128,45 @@ mod pg_tests {
         db.set_auto_renew("s", true).await.unwrap();
         let r = db.renew_if_due("s", 1_300, |_| (5, 100), |_| async { true }).await.unwrap();
         assert_eq!(r, Some(1_400));
+    }
+
+    #[tokio::test]
+    async fn local_index_search() {
+        let _serial = SERIAL.lock().await;
+        let Some(db) = db().await else { return };
+        let now = crate::now();
+        let item = |url: &str, country: &str, lang: &str, title: &str, age: i64| crate::index::NewsItem {
+            url: url.into(),
+            source: "Test".into(),
+            country: country.into(),
+            lang: lang.into(),
+            title: title.into(),
+            summary: String::new(),
+            published: now - age,
+            seen: now,
+            via: "rss".into(),
+        };
+        let items = vec![
+            item("https://a.example/1", "france", "fr", "Ledger corrige une faille de portefeuille", 3_600),
+            item("https://b.example/2", "japan", "ja", "レジャーのウォレットに脆弱性", 7_200),
+            item("https://c.example/3", "united states", "en", "Ledger patches wallet flaw found by researchers", 600),
+            item("https://d.example/4", "united states", "en", "Wallet makers face new rules", 600),
+            item("https://e.example/5", "united states", "en", "Ledger wallet news from last month", 40 * 86_400),
+        ];
+        assert_eq!(db.insert_items(&items).await.unwrap(), 5);
+        assert_eq!(db.insert_items(&items).await.unwrap(), 0, "same urls are not stored twice");
+
+        let s = |q: &'static str, c: &'static str, l: &'static str| crate::index::search(&db, q, c, l, "1w", 10);
+        let urls = |v: Vec<crate::index::NewsItem>| v.into_iter().map(|i| i.url).collect::<Vec<_>>();
+        assert_eq!(urls(s("ledger wallet flaw", "", "").await.unwrap()), vec!["https://c.example/3"]);
+        // Every word together finds nothing: the first two groups do.
+        assert_eq!(urls(s("ledger wallet taproot", "", "en").await.unwrap()), vec!["https://c.example/3"]);
+        assert_eq!(urls(s("(ledger OR faille) portefeuille", "france", "").await.unwrap()), vec!["https://a.example/1"]);
+        assert_eq!(urls(s("脆弱性", "", "ja").await.unwrap()), vec!["https://b.example/2"]);
+        assert!(s("ledger", "japan", "").await.unwrap().is_empty(), "country filter");
+        assert_eq!(db.prune_items(now - 7 * 86_400).await.unwrap(), 1);
+        let st = db.index_stats(now).await.unwrap();
+        assert_eq!(st["items"], 4);
     }
 
     #[tokio::test]

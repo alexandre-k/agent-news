@@ -108,7 +108,26 @@ Given a story lead, return JSON only: {\"headline\": neutral English headline (n
 \"query\": 3 to 6 English keywords that find coverage of this exact story in a news index (names, places, the event; no dates, no quotes), \
 \"web\": up to 3 web searches for primary material: official statements, company advisories, research papers, expert blogs, forum threads, \
 \"parties\": up to 5 actors whose side must be heard, \
-\"extraRivals\": up to 2 more countries whose press would see this very differently (English names), or []}.";
+\"extraRivals\": up to 2 more countries whose press would see this very differently (English names), or []";
+
+/// The plan prompt, asking for the keywords in each search language too.
+fn plan_sys(langs: &[String]) -> String {
+    let other: Vec<&str> = langs.iter().map(String::as_str).filter(|l| *l != "en").collect();
+    if other.is_empty() {
+        return format!("{PLAN_SYS}}}.");
+    }
+    format!(
+        "{PLAN_SYS}, \
+\"queries\": an object with the same keywords as the local press would write them, one entry per language code: {} \
+(names in their usual local spelling and script; for zh use simplified Chinese; for hi use Devanagari)}}.",
+        other.join(", ")
+    )
+}
+
+/// Keywords for one language from the plan, when the plan gave some.
+fn native(plan: &Value, lang: &str) -> Option<String> {
+    plan["queries"][lang].as_str().map(str::trim).filter(|q| !q.is_empty() && lang != "en").map(str::to_string)
+}
 
 const WEIGH_A_SYS: &str = "You are an adversarial, scrupulously balanced news analyst preparing a debate brief. \
 You get numbered sources from outlets in several countries, including countries rival to where the story comes from. \
@@ -224,28 +243,58 @@ async fn gather(app: &App, plan: &Value, seed: &Seed, rivals: &[String], progres
     let query = if query.trim().is_empty() { seed.title.clone() } else { query };
     let span = "1w".to_string();
     let mut errors = vec![];
-    let mut buckets: Vec<(Vec<Hit>, bool)> = vec![];
+    // (hits, from a rival country, how many to take per round)
+    let mut buckets: Vec<(Vec<Hit>, bool, usize)> = vec![];
 
     progress("search");
-    let (general, e) = app.search.news(&Query { q: query.clone(), country: None, span: span.clone() }, 12).await;
+    let (general, e) = app.search.news(&Query { q: query.clone(), country: None, span: span.clone(), ..Default::default() }, 12).await;
     errors.extend(e);
-    buckets.push((general, false));
-    for c in rivals {
-        progress("rivals");
-        let (h, e) = app
-            .search
-            .news(&Query { q: query.clone(), country: Some(c.clone()), span: span.clone() }, 5)
-            .await;
+    buckets.push((general, false, 3));
+    progress("rivals");
+    let rival_runs = rivals.iter().map(|c| {
+        let lang = crate::index::country(c).and_then(|ct| ct.langs.first().cloned());
+        let q = Query {
+            q: query.clone(),
+            country: Some(c.clone()),
+            span: span.clone(),
+            native: lang.as_deref().and_then(|l| native(plan, l)),
+            lang,
+        };
+        async move { (c, app.search.news(&q, 5).await) }
+    });
+    let mut covered: HashSet<String> = HashSet::new();
+    for (c, (h, e)) in futures_util::future::join_all(rival_runs).await {
         errors.extend(e.into_iter().map(|x| format!("{c}: {x}")));
-        // Web backends cannot filter by country: keep only hits GDELT tagged, or all.
-        buckets.push((h, true));
+        if !h.is_empty()
+            && let Some(l) = crate::index::country(c).and_then(|ct| ct.langs.first())
+        {
+            covered.insert(l.clone());
+        }
+        buckets.push((h, true, 2));
+    }
+    // Every search language that no rival country already brought: one or two
+    // sources each, so a story is read in more than English.
+    let langs: Vec<&String> = app.cfg.search_langs.iter().filter(|l| l.as_str() != "en" && !covered.contains(*l)).collect();
+    let mut lang_buckets = vec![];
+    if !langs.is_empty() {
+        progress("languages");
+        let runs = langs.iter().map(|l| {
+            let q = Query { q: query.clone(), country: None, span: span.clone(), lang: Some((*l).clone()), native: native(plan, l) };
+            async move { (*l, app.search.news(&q, 4).await) }
+        });
+        for (l, (h, e)) in futures_util::future::join_all(runs).await {
+            errors.extend(e.into_iter().map(|x| format!("{l}: {x}")));
+            lang_buckets.push((h, false, 1));
+        }
     }
     for q in plan["web"].as_array().into_iter().flatten().filter_map(|q| q.as_str()).take(3) {
         progress("web");
         let (h, e) = app.search.web(q, 5).await;
         errors.extend(e);
-        buckets.push((h, false));
+        buckets.push((h, false, 3));
     }
+    // After the primary material, so a small MAX_SOURCES still keeps it.
+    buckets.extend(lang_buckets);
 
     // Interleave buckets so every camp is represented before any gets a 4th source.
     let mut seen_url = HashSet::new();
@@ -265,8 +314,8 @@ async fn gather(app: &App, plan: &Value, seed: &Seed, rivals: &[String], progres
     let mut idx = vec![0usize; buckets.len()];
     loop {
         let mut progressed = false;
-        for (b, (hits, is_rival)) in buckets.iter().enumerate() {
-            let take = if *is_rival { 2 } else { 3 };
+        for (b, (hits, is_rival, take)) in buckets.iter().enumerate() {
+            let take = *take;
             let mut took = 0;
             while idx[b] < hits.len() && took < take && picked.len() < max {
                 let h = &hits[idx[b]];
@@ -469,7 +518,7 @@ pub async fn build(app: &App, seed: &Seed, payer: &Payer, progress: Progress<'_>
         seed.url.as_deref().unwrap_or("none"),
         util::clip(&seed.context, 1_500)
     );
-    let plan = app.llm.json(payer, &cfg.model_fast, PLAN_SYS, &lead, 700).await?;
+    let plan = app.llm.json(payer, &cfg.model_fast, &plan_sys(&cfg.search_langs), &lead, 1_000).await?;
     let topic = s(&plan["topic"]).to_lowercase();
     let topic = if TOPICS.contains(&topic.as_str()) {
         topic
