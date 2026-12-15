@@ -950,7 +950,7 @@ async function findDiscuss(ev) {
   } catch (e) { $("discS").replaceChildren(why(e), " ", fundsLink(e) || ""); }
 }
 
-const STEPS = { start: 5, search: 12, rivals: 25, web: 35, read: 45, plan: 55, weigh: 68, debate: 80, truth: 92 };
+const STEPS = { start: 5, search: 12, rivals: 25, languages: 30, web: 35, read: 45, plan: 55, weigh: 68, debate: 80, truth: 92 };
 
 // The logo plays its light once on arrival, and loops while an analysis runs.
 let busyJobs = 0;

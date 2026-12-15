@@ -6,6 +6,7 @@ description = "Balanced news: every story weighed against outlets from rival and
 license = "Apache-2.0"
 
 [dependencies]
+flate2 = "1"
 aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc", "getrandom"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query"] }
 base64 = "0.22"

@@ -1,0 +1,963 @@
+//! The local news index: headlines and publisher summaries from about 1,500
+//! outlets in 175 countries (data/outlets.tsv), read from their RSS or Atom feeds
+//! every INDEX_INTERVAL_MIN minutes and kept INDEX_KEEP_DAYS days in Postgres,
+//! searched with Postgres text search. It answers when GDELT or the paid APIs do
+//! not, and it is where most non-English coverage comes from.
+//!
+//! Only what a feed itself publishes is stored: the title, the link and the
+//! publisher's own short summary. Article text is never kept here.
+//!
+//! With CCNEWS_FILES_PER_DAY above 0, Common Crawl's CC-NEWS archive (news pages
+//! crawled worldwide, about 1 GB per file) adds the title and description of
+//! every page it holds, for outlets that have no feed.
+
+use crate::app::App;
+use crate::feeds;
+use futures_util::StreamExt;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::sync::OnceLock;
+use std::time::Duration;
+
+const LOCK: i64 = 724_118_103;
+const CC_LOCK: i64 = 724_118_104;
+const OUTLETS: &str = include_str!("../data/outlets.tsv");
+const COUNTRIES: &str = include_str!("../data/countries.tsv");
+/// Where feeds usually live when the home page names none.
+const COMMON_FEEDS: &[&str] = &["/feed", "/rss", "/rss.xml", "/feed.xml", "/index.xml", "/atom.xml", "/feeds/all.rss", "/rss/index.xml"];
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NewsItem {
+    pub url: String,
+    pub source: String,
+    pub country: String,
+    pub lang: String,
+    pub title: String,
+    pub summary: String,
+    pub published: i64,
+    pub seen: i64,
+    pub via: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Outlet {
+    pub country: String,
+    pub lang: String,
+    pub name: String,
+    pub home: String,
+    pub feed: Option<String>,
+}
+
+/// Read an outlets list. Returns the outlets and the lines that could not be read.
+pub fn parse_outlets(text: &str) -> (Vec<Outlet>, Vec<String>) {
+    let mut out = vec![];
+    let mut problems = vec![];
+    let mut seen = std::collections::HashSet::new();
+    for (i, line) in text.lines().enumerate() {
+        let line = line.trim_end_matches('\r');
+        if line.trim().is_empty() || line.trim_start().starts_with('#') {
+            continue;
+        }
+        let f: Vec<&str> = line.split('\t').map(str::trim).collect();
+        if f.len() < 4 || !f[3].starts_with("http") {
+            problems.push(format!("line {}: needs country, language, name and home page", i + 1));
+            continue;
+        }
+        if !seen.insert(f[3].to_string()) {
+            problems.push(format!("line {}: {} is listed twice", i + 1, f[3]));
+            continue;
+        }
+        out.push(Outlet {
+            country: crate::rivals::canon(f[0]),
+            lang: f[1].to_ascii_lowercase(),
+            name: f[2].to_string(),
+            home: f[3].to_string(),
+            feed: f.get(4).filter(|u| u.starts_with("http")).map(|u| u.to_string()),
+        });
+    }
+    (out, problems)
+}
+
+/// The outlets list: OUTLETS_FILE when set and readable, else the built-in one.
+pub fn outlets() -> Vec<Outlet> {
+    if let Some(p) = std::env::var("OUTLETS_FILE").ok().filter(|p| !p.trim().is_empty()) {
+        match std::fs::read_to_string(&p) {
+            Ok(t) => {
+                let (o, problems) = parse_outlets(&t);
+                for e in problems.iter().take(20) {
+                    eprintln!("index: {p}: {e}");
+                }
+                if !o.is_empty() {
+                    return o;
+                }
+            }
+            Err(e) => eprintln!("index: {p}: {e}, using the built-in list"),
+        }
+    }
+    parse_outlets(OUTLETS).0
+}
+
+// ── countries ───────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone)]
+pub struct Country {
+    pub name: String,
+    pub iso2: String,
+    /// Main language first.
+    pub langs: Vec<String>,
+    /// Google News editions, "JP:ja".
+    pub editions: Vec<String>,
+}
+
+fn countries() -> &'static Vec<Country> {
+    static C: OnceLock<Vec<Country>> = OnceLock::new();
+    C.get_or_init(|| {
+        COUNTRIES
+            .lines()
+            .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+            .filter_map(|l| {
+                let f: Vec<&str> = l.split('\t').collect();
+                let list = |i: usize| f.get(i).map(|v| v.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()).unwrap_or_default();
+                Some(Country { name: f.first()?.to_string(), iso2: f.get(1)?.to_string(), langs: list(2), editions: list(3) })
+            })
+            .collect()
+    })
+}
+
+/// A country by any name rivals::canon understands, or by its ISO code.
+pub fn country(name: &str) -> Option<&'static Country> {
+    let c = crate::rivals::canon(name);
+    countries().iter().find(|x| x.name == c || x.iso2.eq_ignore_ascii_case(name.trim()))
+}
+
+/// "united states" → "United States", for display and for Wikipedia titles.
+pub fn title_case(name: &str) -> String {
+    name.split(' ')
+        .enumerate()
+        .map(|(i, w)| {
+            if i > 0 && matches!(w, "of" | "the" | "and") {
+                return w.to_string();
+            }
+            w.split('-')
+                .map(|p| {
+                    let mut c = p.chars();
+                    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+                })
+                .collect::<Vec<_>>()
+                .join("-")
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The Google News edition for a language when no country is asked for.
+pub fn edition_for_lang(lang: &str) -> Option<String> {
+    let fixed = match lang {
+        "en" => Some("US:en"),
+        "es" => Some("MX:es-419"),
+        "pt" => Some("BR:pt-419"),
+        "ar" => Some("EG:ar"),
+        "zh" => Some("TW:zh-Hant"),
+        "fr" => Some("FR:fr"),
+        "de" => Some("DE:de"),
+        "hi" => Some("IN:hi"),
+        _ => None,
+    };
+    if let Some(f) = fixed {
+        return Some(f.to_string());
+    }
+    countries().iter().flat_map(|c| c.editions.iter()).find(|e| edition_lang(e) == lang).cloned()
+}
+
+/// "BR:pt-419" → "pt".
+pub fn edition_lang(ceid: &str) -> String {
+    ceid.split(':').nth(1).unwrap_or("").split('-').next().unwrap_or("").to_string()
+}
+
+/// Google News's (hl, gl, ceid) for an edition.
+pub fn edition_params(ceid: &str) -> (String, String, String) {
+    let (gl, l) = ceid.split_once(':').unwrap_or(("US", "en"));
+    let hl = match l {
+        "zh-Hans" => "zh-CN".to_string(),
+        "zh-Hant" if gl == "HK" => "zh-HK".to_string(),
+        "zh-Hant" => "zh-TW".to_string(),
+        "pt-419" => "pt-BR".to_string(),
+        "pt-150" => "pt-PT".to_string(),
+        "es-419" => "es-419".to_string(),
+        other => format!("{other}-{gl}"),
+    };
+    (hl, gl.to_string(), ceid.to_string())
+}
+
+/// Country of a site from its top-level domain (".jp" → japan), when it has one.
+pub fn country_of_host(host: &str) -> String {
+    let tld = host.rsplit('.').next().unwrap_or("").to_ascii_uppercase();
+    let code = if tld == "UK" { "GB".to_string() } else { tld };
+    if code.len() != 2 {
+        return String::new();
+    }
+    countries().iter().find(|c| c.iso2 == code).map(|c| c.name.clone()).unwrap_or_default()
+}
+
+// ── dates ───────────────────────────────────────────────────────────────────
+
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+fn num(s: &str) -> Option<i64> {
+    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    s.parse().ok()
+}
+
+fn offset_secs(z: &str) -> Option<i64> {
+    let z = z.trim();
+    match z.to_ascii_uppercase().as_str() {
+        "" | "Z" | "GMT" | "UT" | "UTC" => return Some(0),
+        "EST" => return Some(-5 * 3600),
+        "EDT" | "CST" => return Some(if z.eq_ignore_ascii_case("EDT") { -4 } else { -6 } * 3600),
+        "CDT" => return Some(-5 * 3600),
+        "MST" => return Some(-7 * 3600),
+        "MDT" => return Some(-6 * 3600),
+        "PST" => return Some(-8 * 3600),
+        "PDT" => return Some(-7 * 3600),
+        "JST" => return Some(9 * 3600),
+        "CET" => return Some(3600),
+        "CEST" => return Some(2 * 3600),
+        _ => {}
+    }
+    let sign = match z.as_bytes().first()? {
+        b'+' => 1,
+        b'-' => -1,
+        _ => return Some(0),
+    };
+    let digits: String = z[1..].chars().filter(|c| c.is_ascii_digit()).collect();
+    if digits.len() < 2 {
+        return None;
+    }
+    let h = num(&digits[..2])?;
+    let m = if digits.len() >= 4 { num(&digits[2..4])? } else { 0 };
+    Some(sign * (h * 3600 + m * 60))
+}
+
+fn hms(t: &str) -> Option<i64> {
+    let p: Vec<&str> = t.split(':').collect();
+    let h = num(p.first()?)?;
+    let m = num(p.get(1)?)?;
+    let s = p.get(2).map(|s| s.split('.').next().unwrap_or("0")).and_then(num).unwrap_or(0);
+    (h < 24 && m < 60 && s < 61).then_some(h * 3600 + m * 60 + s)
+}
+
+/// Unix seconds from an RSS (RFC 2822) or Atom (RFC 3339) date; None when unreadable.
+pub fn parse_date(s: &str) -> Option<i64> {
+    let s = s.trim();
+    if s.len() >= 10 && s.as_bytes()[4] == b'-' && s.as_bytes()[7] == b'-' {
+        let (y, m, d) = (num(&s[..4])?, num(&s[5..7])?, num(&s[8..10])?);
+        if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+            return None;
+        }
+        let rest = s[10..].trim_start_matches(['T', 't', ' ']);
+        let mut secs = 0;
+        let mut off = 0;
+        if !rest.is_empty() {
+            let cut = rest.find(['Z', 'z', '+', '-']).unwrap_or(rest.len());
+            secs = hms(&rest[..cut])?;
+            off = offset_secs(&rest[cut..])?;
+        }
+        return Some(days_from_civil(y, m, d) * 86_400 + secs - off);
+    }
+    // RFC 2822: [Day,] DD Mon YYYY HH:MM[:SS] [zone]
+    let s = s.split_once(',').map(|(_, r)| r).unwrap_or(s);
+    let p: Vec<&str> = s.split_whitespace().collect();
+    if p.len() < 4 {
+        return None;
+    }
+    let d = num(p[0])?;
+    let mon = p[1].to_ascii_lowercase();
+    let m = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+        .iter()
+        .position(|x| mon.starts_with(x))? as i64
+        + 1;
+    let mut y = num(p[2])?;
+    if y < 100 {
+        y += 2000;
+    }
+    let secs = hms(p[3])?;
+    let off = p.get(4).map(|z| offset_secs(z).unwrap_or(0)).unwrap_or(0);
+    if !(1..=31).contains(&d) {
+        return None;
+    }
+    Some(days_from_civil(y, m, d) * 86_400 + secs - off)
+}
+
+// ── queries ─────────────────────────────────────────────────────────────────
+
+/// Scripts written without spaces between words: word search cannot split them.
+pub fn unspaced(t: &str) -> bool {
+    t.chars().any(|c| {
+        matches!(c as u32,
+            0x3040..=0x30FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF
+            | 0x0E00..=0x0EFF | 0x1000..=0x109F | 0x1780..=0x17FF)
+    })
+}
+
+/// A query as AND of OR groups: `a b` is two groups, `(a OR b OR "c d")` one group
+/// of three, `a OR b` one group. Words are lower-cased and stripped of punctuation.
+pub fn parse_query(q: &str) -> Vec<Vec<String>> {
+    let mut groups: Vec<Vec<String>> = vec![];
+    let mut paren: Option<Vec<String>> = None;
+    let mut or_next = false;
+    let mut chars = q.chars().peekable();
+    let push = |term: String, groups: &mut Vec<Vec<String>>, paren: &mut Option<Vec<String>>, or_next: &mut bool| {
+        let t: String = term
+            .chars()
+            .map(|c| if c.is_alphanumeric() || unspaced(&c.to_string()) { c.to_lowercase().next().unwrap_or(c) } else { ' ' })
+            .collect::<String>()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if t.is_empty() || (t.chars().count() < 2 && t.is_ascii()) {
+            return;
+        }
+        if let Some(p) = paren.as_mut() {
+            p.push(t);
+        } else if *or_next && !groups.is_empty() {
+            groups.last_mut().unwrap().push(t);
+        } else {
+            groups.push(vec![t]);
+        }
+        *or_next = false;
+    };
+    while let Some(c) = chars.next() {
+        match c {
+            '(' => paren = Some(vec![]),
+            ')' => {
+                if let Some(p) = paren.take().filter(|p| !p.is_empty()) {
+                    if or_next && !groups.is_empty() {
+                        groups.last_mut().unwrap().extend(p);
+                    } else {
+                        groups.push(p);
+                    }
+                    or_next = false;
+                }
+            }
+            '"' => {
+                let mut t = String::new();
+                for c in chars.by_ref() {
+                    if c == '"' {
+                        break;
+                    }
+                    t.push(c);
+                }
+                push(t, &mut groups, &mut paren, &mut or_next);
+            }
+            c if c.is_whitespace() => {}
+            c => {
+                let mut t = c.to_string();
+                while let Some(&n) = chars.peek() {
+                    if n.is_whitespace() || n == '(' || n == ')' || n == '"' {
+                        break;
+                    }
+                    t.push(n);
+                    chars.next();
+                }
+                if t == "OR" || t == "|" {
+                    or_next = true;
+                } else {
+                    push(t, &mut groups, &mut paren, &mut or_next);
+                }
+            }
+        }
+    }
+    if let Some(p) = paren.filter(|p| !p.is_empty()) {
+        groups.push(p);
+    }
+    groups.truncate(8);
+    groups
+}
+
+/// tsquery text for one term: words joined as a phrase, the last one as a prefix
+/// when it is long enough to be a stem ("tariffs" also finds "tariff…").
+fn ts_term(t: &str) -> String {
+    let words: Vec<String> = t.split_whitespace().map(|w| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>()).filter(|w| !w.is_empty()).collect();
+    let n = words.len();
+    words
+        .into_iter()
+        .enumerate()
+        .map(|(i, w)| if i + 1 == n && w.chars().count() >= 5 { format!("{w}:*") } else { w })
+        .collect::<Vec<_>>()
+        .join(" <-> ")
+}
+
+pub type Params = Vec<Box<dyn tokio_postgres::types::ToSql + Sync + Send>>;
+
+/// SQL that finds items matching the first `need` groups, ranked by text match
+/// and recency, with optional country and language filters.
+pub fn sql_for(groups: &[Vec<String>], need: usize, country: &str, lang: &str, since: i64, now: i64, limit: i64) -> (String, Params) {
+    let mut p: Params = vec![Box::new(since)];
+    let mut conds = vec!["published >= $1".to_string()];
+    for g in groups.iter().take(need) {
+        let mut parts = vec![];
+        let ts: Vec<String> = g.iter().filter(|t| !unspaced(t)).map(|t| ts_term(t)).filter(|t| !t.is_empty()).collect();
+        if !ts.is_empty() {
+            p.push(Box::new(ts.iter().map(|t| format!("({t})")).collect::<Vec<_>>().join(" | ")));
+            parts.push(format!("tsv @@ to_tsquery('simple', ${})", p.len()));
+        }
+        for t in g.iter().filter(|t| unspaced(t)) {
+            p.push(Box::new(format!("%{}%", t.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"))));
+            parts.push(format!("(title || ' ' || summary) ILIKE ${}", p.len()));
+        }
+        if !parts.is_empty() {
+            conds.push(format!("({})", parts.join(" OR ")));
+        }
+    }
+    if !country.is_empty() {
+        p.push(Box::new(country.to_string()));
+        conds.push(format!("country = ${}", p.len()));
+    }
+    if !lang.is_empty() {
+        p.push(Box::new(lang.to_string()));
+        conds.push(format!("lang = ${}", p.len()));
+    }
+    let all: Vec<String> = groups.iter().flatten().filter(|t| !unspaced(t)).map(|t| ts_term(t)).filter(|t| !t.is_empty()).map(|t| format!("({t})")).collect();
+    let rank = if all.is_empty() {
+        "1.0".to_string()
+    } else {
+        p.push(Box::new(all.join(" | ")));
+        format!("(0.1 + ts_rank(tsv, to_tsquery('simple', ${})))", p.len())
+    };
+    p.push(Box::new(now));
+    let now_i = p.len();
+    p.push(Box::new(limit));
+    let sql = format!(
+        "SELECT url, source, country, lang, title, summary, published, seen, via FROM news_items WHERE {}
+         ORDER BY {rank} / (1.0 + GREATEST(${now_i} - published, 0) / 86400.0) DESC LIMIT ${}",
+        conds.join(" AND "),
+        p.len()
+    );
+    (sql, p)
+}
+
+/// "1d" / "2w" / "12h" → seconds (GDELT timespan style); default one week.
+pub fn span_secs(span: &str) -> i64 {
+    let s = span.trim();
+    let (n, unit) = s.split_at(s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len()));
+    let n: i64 = n.parse().unwrap_or(1);
+    match unit.trim().to_ascii_lowercase().as_str() {
+        "h" | "hour" | "hours" => n * 3_600,
+        "d" | "day" | "days" => n * 86_400,
+        "w" | "week" | "weeks" => n * 7 * 86_400,
+        "m" | "month" | "months" => n * 30 * 86_400,
+        "min" => n * 60,
+        _ => 7 * 86_400,
+    }
+}
+
+/// Search the index: every group first, then only the first two (the planner
+/// puts the strongest words first), as GDELT's fallback does.
+pub async fn search(db: &crate::db::Db, q: &str, country: &str, lang: &str, span: &str, n: usize) -> Result<Vec<NewsItem>, String> {
+    let groups = parse_query(q);
+    if groups.is_empty() {
+        return Ok(vec![]);
+    }
+    let now = crate::now();
+    let since = now - span_secs(span);
+    let country = if country.is_empty() { String::new() } else { crate::rivals::canon(country) };
+    let (sql, p) = sql_for(&groups, groups.len(), &country, lang, since, now, n as i64);
+    let hits = db.search_items(&sql, &p).await?;
+    if !hits.is_empty() || groups.len() <= 2 {
+        return Ok(hits);
+    }
+    let (sql, p) = sql_for(&groups, 2, &country, lang, since, now, n as i64);
+    db.search_items(&sql, &p).await
+}
+
+// ── reading the feeds ───────────────────────────────────────────────────────
+
+fn to_items(o: &Outlet, f: &feeds::Feed, now: i64, keep: i64) -> Vec<NewsItem> {
+    f.items
+        .iter()
+        .filter_map(|i| {
+            let published = parse_date(&i.published).unwrap_or(now).min(now);
+            (published >= now - keep).then(|| NewsItem {
+                url: i.url.clone(),
+                source: o.name.clone(),
+                country: o.country.clone(),
+                lang: o.lang.clone(),
+                title: i.title.clone(),
+                summary: i.summary.clone(),
+                published,
+                seen: now,
+                via: "rss".into(),
+            })
+        })
+        .collect()
+}
+
+async fn try_feed(app: &App, url: &str) -> Option<(String, feeds::Feed)> {
+    let (fin, body) = app.search.get_capped(url, 3_000_000).await.ok()?;
+    let f = feeds::parse(&body);
+    (!f.items.is_empty()).then_some((fin, f))
+}
+
+/// The outlet's feed and its items: the known feed first, else what the home page
+/// names, else the usual addresses.
+async fn read_outlet(app: &App, o: &Outlet, cached: Option<&str>) -> Result<(String, feeds::Feed), String> {
+    if let Some(u) = o.feed.as_deref().or(cached)
+        && let Some(r) = try_feed(app, u).await
+    {
+        return Ok(r);
+    }
+    let (fin, body) = app.search.get_capped(&o.home, 2_000_000).await?;
+    let f = feeds::parse(&body);
+    if !f.items.is_empty() {
+        return Ok((fin, f));
+    }
+    if let Some(found) = feeds::discover(&body, &fin)
+        && let Some(r) = try_feed(app, &found).await
+    {
+        return Ok(r);
+    }
+    let base = reqwest::Url::parse(&fin).map_err(|e| e.to_string())?;
+    let prefix = base.path().trim_end_matches('/').to_string();
+    for p in COMMON_FEEDS {
+        // A home page under a path (bbc.com/persian) keeps it: /persian/rss.xml.
+        for cand in [format!("{prefix}{p}"), p.to_string()] {
+            if let Ok(u) = base.join(&cand)
+                && let Some(r) = try_feed(app, u.as_str()).await
+            {
+                return Ok(r);
+            }
+            if prefix.is_empty() {
+                break;
+            }
+        }
+    }
+    Err("no feed found on the home page or at the usual addresses".into())
+}
+
+fn jitter(s: &str) -> i64 {
+    s.bytes().fold(0i64, |a, b| (a * 31 + b as i64) % 600)
+}
+
+/// Read every outlet that is due. Returns counts.
+pub async fn run_pass(app: &App) -> Result<Value, String> {
+    let Some(lock) = app.db.try_lock(LOCK).await? else {
+        return Err("another index pass is running".into());
+    };
+    let r = run_pass_locked(app).await;
+    crate::db::Db::unlock(lock, LOCK).await;
+    r
+}
+
+async fn run_pass_locked(app: &App) -> Result<Value, String> {
+    let now = crate::now();
+    let keep = app.cfg.index_keep_days.max(1) * 86_400;
+    let every = app.cfg.index_interval_min.max(5) as i64 * 60;
+    let state = app.db.outlet_feeds().await?;
+    let due: Vec<Outlet> = outlets()
+        .into_iter()
+        .filter(|o| state.get(&o.home).is_none_or(|s| s.1 <= now))
+        .collect();
+    let total = due.len();
+    let results = futures_util::stream::iter(due.into_iter().map(|o| {
+        let cached = state.get(&o.home).filter(|s| s.2 < 2).and_then(|s| s.0.clone());
+        async move {
+            let r = tokio::time::timeout(Duration::from_secs(90), read_outlet(app, &o, cached.as_deref())).await;
+            (o, r.unwrap_or_else(|_| Err("timed out".into())))
+        }
+    }))
+    .buffer_unordered(app.cfg.index_concurrency);
+    let mut results = std::pin::pin!(results);
+    let (mut ok, mut failed, mut new) = (0, 0, 0u64);
+    while let Some((o, r)) = results.next().await {
+        let fails = state.get(&o.home).map(|s| s.2).unwrap_or(0);
+        match r {
+            Ok((feed, f)) => {
+                let items = to_items(&o, &f, now, keep);
+                new += app.db.insert_items(&items).await.unwrap_or_else(|e| {
+                    eprintln!("index: {}: {e}", o.home);
+                    0
+                });
+                let _ = app.db.outlet_result(&o.home, Some(&feed), "", items.len() as i32, now, now + every + jitter(&o.home)).await;
+                ok += 1;
+            }
+            Err(e) => {
+                let back = (every << (fails.clamp(0, 5) as u32)).min(86_400);
+                let _ = app.db.outlet_result(&o.home, None, &crate::util::clip(&e, 200), 0, now, now + back + jitter(&o.home)).await;
+                failed += 1;
+            }
+        }
+    }
+    let pruned = app.db.prune_items(now - keep).await.unwrap_or(0);
+    Ok(json!({"due": total, "read": ok, "failed": failed, "new": new, "pruned": pruned}))
+}
+
+/// The background reader, started by `serve`.
+pub async fn run_loop(app: App) {
+    tokio::time::sleep(Duration::from_secs(45)).await;
+    loop {
+        match run_pass(&app).await {
+            Ok(v) if v["due"].as_u64().unwrap_or(0) > 0 => eprintln!("index: {v}"),
+            Ok(_) => {}
+            Err(e) if e.contains("another index pass") => {}
+            Err(e) => eprintln!("index: {e}"),
+        }
+        tokio::time::sleep(Duration::from_secs(300)).await;
+    }
+}
+
+// ── CC-NEWS ─────────────────────────────────────────────────────────────────
+
+const CC_BASE: &str = "https://data.commoncrawl.org/";
+
+/// A blocking reader over chunks a download task sends, for the gzip decoder.
+struct ChanReader {
+    rx: std::sync::mpsc::Receiver<Result<Vec<u8>, String>>,
+    buf: Vec<u8>,
+    pos: usize,
+}
+
+impl std::io::Read for ChanReader {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        while self.pos >= self.buf.len() {
+            match self.rx.recv() {
+                Ok(Ok(b)) => {
+                    self.buf = b;
+                    self.pos = 0;
+                }
+                Ok(Err(e)) => return Err(std::io::Error::other(e)),
+                Err(_) => return Ok(0),
+            }
+        }
+        let n = out.len().min(self.buf.len() - self.pos);
+        out[..n].copy_from_slice(&self.buf[self.pos..self.pos + n]);
+        self.pos += n;
+        Ok(n)
+    }
+}
+
+/// One WARC response record: target URL, date, HTTP payload.
+pub struct WarcRecord {
+    pub url: String,
+    pub date: String,
+    pub payload: Vec<u8>,
+}
+
+/// Read the next `response` record from a WARC stream; None at the end.
+pub fn next_record<R: std::io::BufRead>(r: &mut R) -> std::io::Result<Option<WarcRecord>> {
+    loop {
+        let mut line = String::new();
+        // Skip blank lines between records.
+        loop {
+            line.clear();
+            if r.read_line(&mut line)? == 0 {
+                return Ok(None);
+            }
+            if !line.trim().is_empty() {
+                break;
+            }
+        }
+        if !line.starts_with("WARC/") {
+            continue;
+        }
+        let (mut len, mut kind, mut url, mut date) = (0usize, String::new(), String::new(), String::new());
+        loop {
+            line.clear();
+            if r.read_line(&mut line)? == 0 {
+                return Ok(None);
+            }
+            let l = line.trim_end();
+            if l.is_empty() {
+                break;
+            }
+            if let Some((k, v)) = l.split_once(':') {
+                let v = v.trim();
+                match k.to_ascii_lowercase().as_str() {
+                    "content-length" => len = v.parse().unwrap_or(0),
+                    "warc-type" => kind = v.to_string(),
+                    "warc-target-uri" => url = v.trim_matches(['<', '>']).to_string(),
+                    "warc-date" => date = v.to_string(),
+                    _ => {}
+                }
+            }
+        }
+        let mut payload = vec![0u8; len.min(8_000_000)];
+        r.read_exact(&mut payload)?;
+        if len > payload.len() {
+            std::io::copy(&mut std::io::Read::take(&mut *r, (len - payload.len()) as u64), &mut std::io::sink())?;
+        }
+        if kind == "response" {
+            return Ok(Some(WarcRecord { url, date, payload }));
+        }
+    }
+}
+
+/// A news item from one crawled page: its title and description, nothing more.
+pub fn item_from_record(rec: &WarcRecord, outlets_by_host: &HashMap<String, (String, String, String)>, now: i64) -> Option<NewsItem> {
+    let text = String::from_utf8_lossy(&rec.payload);
+    let (head, body) = text.split_once("\r\n\r\n").or_else(|| text.split_once("\n\n"))?;
+    let status_ok = head.lines().next().is_some_and(|l| l.contains(" 200"));
+    let html = head.to_ascii_lowercase().contains("content-type: text/html");
+    if !status_ok || !html {
+        return None;
+    }
+    let u = reqwest::Url::parse(&rec.url).ok()?;
+    if u.path().len() < 12 {
+        return None; // home and section pages
+    }
+    let page = crate::search::parse_page(&rec.url, body, 0);
+    let title = page.title.trim().to_string();
+    if title.chars().count() < 15 {
+        return None;
+    }
+    let host = crate::search::domain(&rec.url);
+    let (source, country, lang) = outlets_by_host.get(&host).cloned().unwrap_or_else(|| {
+        let l = page.lang.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
+        (if page.site.is_empty() { host.clone() } else { page.site.clone() }, country_of_host(&host), l)
+    });
+    Some(NewsItem {
+        url: rec.url.clone(),
+        source,
+        country,
+        lang,
+        title: crate::util::clip(&title, 220),
+        summary: crate::util::clip(page.description.trim(), 400),
+        published: parse_date(&rec.date).unwrap_or(now).min(now),
+        seen: now,
+        via: "ccnews".into(),
+    })
+}
+
+/// CC-NEWS once a day, `CCNEWS_FILES_PER_DAY` files (about 1 GB each), started by `serve`.
+pub async fn ccnews_loop(app: App) {
+    tokio::time::sleep(Duration::from_secs(600)).await;
+    loop {
+        match ccnews_pass(&app, app.cfg.ccnews_files).await {
+            Ok(v) => eprintln!("ccnews: {v}"),
+            Err(e) if e.contains("another CC-NEWS") => {}
+            Err(e) => eprintln!("ccnews: {e}"),
+        }
+        tokio::time::sleep(Duration::from_secs(86_400)).await;
+    }
+}
+
+/// Import the newest CC-NEWS files not imported yet; at most `files` of them.
+pub async fn ccnews_pass(app: &App, files: usize) -> Result<Value, String> {
+    let Some(lock) = app.db.try_lock(CC_LOCK).await? else {
+        return Err("another CC-NEWS import is running".into());
+    };
+    let r = ccnews_locked(app, files).await;
+    crate::db::Db::unlock(lock, CC_LOCK).await;
+    r
+}
+
+async fn ccnews_paths(app: &App, now: i64) -> Result<Vec<String>, String> {
+    let days = now.div_euclid(86_400);
+    let mut out = vec![];
+    // This month's list, and last month's in the first days of a month.
+    for back in [0i64, 3] {
+        let (y, m, _) = civil_from_days(days - back);
+        let url = format!("{CC_BASE}crawl-data/CC-NEWS/{y}/{m:02}/warc.paths.gz");
+        let Ok((_, gz)) = app.search.get_bytes(&url, 2_000_000).await else { continue };
+        let mut s = String::new();
+        let _ = std::io::Read::read_to_string(&mut flate2::read::MultiGzDecoder::new(&gz[..]), &mut s);
+        for l in s.lines().filter(|l| l.ends_with(".warc.gz")) {
+            if !out.iter().any(|x: &String| x == l) {
+                out.push(l.to_string());
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+pub fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let z = z + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+async fn ccnews_locked(app: &App, files: usize) -> Result<Value, String> {
+    let now = crate::now();
+    let done: Vec<String> = app
+        .db
+        .kv_get("ccnews_done")
+        .await?
+        .and_then(|(v, _)| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+    let paths = ccnews_paths(app, now).await?;
+    if paths.is_empty() {
+        return Err("could not read the CC-NEWS file list".into());
+    }
+    let todo: Vec<String> = paths.iter().rev().filter(|p| !done.contains(p)).take(files).cloned().collect();
+    let by_host: HashMap<String, (String, String, String)> = outlets()
+        .into_iter()
+        .map(|o| (crate::search::domain(&o.home), (o.name, o.country, o.lang)))
+        .collect();
+    let keep = app.cfg.index_keep_days.max(1) * 86_400;
+    let mut report = vec![];
+    let mut done = done;
+    for path in todo {
+        let r = import_warc(app, &format!("{CC_BASE}{path}"), &by_host, now, keep).await;
+        match &r {
+            Ok(n) => report.push(json!({"file": path, "new": n})),
+            Err(e) => report.push(json!({"file": path, "error": e})),
+        }
+        if r.is_ok() {
+            done.push(path);
+            let keep_from = done.len().saturating_sub(500);
+            done.drain(..keep_from);
+            app.db.kv_set("ccnews_done", &json!(done), now).await?;
+        }
+    }
+    Ok(json!({"files": report}))
+}
+
+async fn import_warc(app: &App, url: &str, by_host: &HashMap<String, (String, String, String)>, now: i64, keep: i64) -> Result<u64, String> {
+    let resp = app.search.get_stream(url, Duration::from_secs(3_600)).await?;
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Result<Vec<u8>, String>>(64);
+    let (itx, mut irx) = tokio::sync::mpsc::channel::<Vec<NewsItem>>(4);
+    let by_host = by_host.clone();
+    let parser = tokio::task::spawn_blocking(move || {
+        let reader = ChanReader { rx, buf: vec![], pos: 0 };
+        let mut r = std::io::BufReader::with_capacity(1 << 16, flate2::read::MultiGzDecoder::new(reader));
+        let mut batch = vec![];
+        loop {
+            match next_record(&mut r) {
+                Ok(Some(rec)) => {
+                    if let Some(it) = item_from_record(&rec, &by_host, now).filter(|i| i.published >= now - keep) {
+                        batch.push(it);
+                    }
+                    if batch.len() >= 500 && itx.blocking_send(std::mem::take(&mut batch)).is_err() {
+                        return Err("stopped".to_string());
+                    }
+                }
+                Ok(None) => break,
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        if !batch.is_empty() {
+            let _ = itx.blocking_send(batch);
+        }
+        Ok(())
+    });
+    let download = async move {
+        let mut s = resp.bytes_stream();
+        while let Some(c) = s.next().await {
+            let c = c.map_err(|e| crate::search::error_chain(&e));
+            let stop = c.is_err();
+            let tx2 = tx.clone();
+            if tokio::task::spawn_blocking(move || tx2.send(c.map(|b| b.to_vec()))).await.map(|r| r.is_err()).unwrap_or(true) || stop {
+                break;
+            }
+        }
+    };
+    let store = async {
+        let mut n = 0u64;
+        while let Some(batch) = irx.recv().await {
+            n += app.db.insert_items(&batch).await?;
+        }
+        Ok::<u64, String>(n)
+    };
+    let (_, stored) = tokio::join!(download, store);
+    parser.await.map_err(|e| e.to_string())??;
+    stored
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builtin_outlets_read_cleanly() {
+        let (o, problems) = parse_outlets(OUTLETS);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert!(o.len() >= 1_000, "{}", o.len());
+        let langs: std::collections::HashSet<&str> = o.iter().map(|x| x.lang.as_str()).collect();
+        for l in ["en", "fr", "ja", "zh", "pt", "ar", "hi", "es", "ta", "bn"] {
+            assert!(langs.contains(l), "no outlet in {l}");
+        }
+        // Every outlet's country is one the country table knows, or a region.
+        for x in &o {
+            assert!(country(&x.country).is_some() || matches!(x.country.as_str(), "global" | "africa" | "latin america" | "pacific"), "{}", x.country);
+        }
+    }
+
+    #[test]
+    fn dates() {
+        assert_eq!(parse_date("Tue, 15 Dec 2026 08:01:57 +0000"), Some(1_797_321_717));
+        assert_eq!(parse_date("15 Dec 2026 17:01:57 +0900"), Some(1_797_321_717));
+        assert_eq!(parse_date("Tue, 15 Dec 2026 03:01:57 EST"), Some(1_797_321_717));
+        assert_eq!(parse_date("2026-12-15T08:01:57Z"), Some(1_797_321_717));
+        assert_eq!(parse_date("2026-12-15T17:01:57.123+09:00"), Some(1_797_321_717));
+        assert_eq!(parse_date("2026-12-15"), Some(1_797_292_800));
+        assert_eq!(parse_date("yesterday"), None);
+        assert_eq!(civil_from_days(1_797_292_800 / 86_400), (2026, 12, 15));
+    }
+
+    #[test]
+    fn queries() {
+        assert_eq!(parse_query("Ledger wallet flaw"), vec![vec!["ledger"], vec!["wallet"], vec!["flaw"]]);
+        assert_eq!(
+            parse_query("(inflation OR tariffs OR \"central bank\")"),
+            vec![vec!["inflation", "tariffs", "central bank"]]
+        );
+        assert_eq!(parse_query("taproot OR segwit, wallet"), vec![vec!["taproot", "segwit"], vec!["wallet"]]);
+        assert_eq!(parse_query("日本銀行 利上げ"), vec![vec!["日本銀行"], vec!["利上げ"]]);
+        assert_eq!(ts_term("central bank"), "central <-> bank");
+        assert_eq!(ts_term("tariffs"), "tariffs:*");
+        let (sql, p) = sql_for(&parse_query("(tariffs OR 関税) wto"), 2, "japan", "ja", 0, 100, 5);
+        assert!(sql.contains("ILIKE $3"), "{sql}");
+        assert!(sql.contains("country = $5") && sql.contains("lang = $6"), "{sql}");
+        assert_eq!(p.len(), 9);
+        assert_eq!(span_secs("2w"), 14 * 86_400);
+        assert_eq!(span_secs("1d"), 86_400);
+    }
+
+    #[test]
+    fn countries_and_editions() {
+        assert_eq!(country("USA").unwrap().iso2, "US");
+        assert_eq!(country("jp").unwrap().name, "japan");
+        assert_eq!(country("India").unwrap().langs[0], "hi");
+        assert_eq!(edition_for_lang("ja").as_deref(), Some("JP:ja"));
+        assert_eq!(edition_params("BR:pt-419"), ("pt-BR".into(), "BR".into(), "BR:pt-419".into()));
+        assert_eq!(edition_params("JP:ja").0, "ja-JP");
+        assert_eq!(country_of_host("www.asahi.co.jp"), "japan");
+        assert_eq!(country_of_host("bbc.co.uk"), "united kingdom");
+        assert_eq!(title_case("democratic republic of the congo"), "Democratic Republic of the Congo");
+        assert_eq!(title_case("timor-leste"), "Timor-Leste");
+    }
+
+    #[test]
+    fn warc_records() {
+        let html = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<html lang=\"fr\"><head><title>La banque centrale relève ses taux</title><meta name=\"description\" content=\"Une hausse attendue.\"></head><body>x</body></html>";
+        let warc = format!(
+            "WARC/1.0\r\nWARC-Type: request\r\nContent-Length: 3\r\n\r\nabc\r\n\r\nWARC/1.0\r\nWARC-Type: response\r\nWARC-Target-URI: https://www.lemonde.fr/economie/article/2026/12/15/taux.html\r\nWARC-Date: 2026-12-15T08:01:57Z\r\nContent-Length: {}\r\n\r\n{html}\r\n\r\n",
+            html.len()
+        );
+        let mut r = std::io::BufReader::new(warc.as_bytes());
+        let rec = next_record(&mut r).unwrap().unwrap();
+        assert!(next_record(&mut r).unwrap().is_none());
+        let it = item_from_record(&rec, &HashMap::new(), 1_797_400_000).unwrap();
+        assert_eq!(it.title, "La banque centrale relève ses taux");
+        assert_eq!(it.summary, "Une hausse attendue.");
+        assert_eq!((it.country.as_str(), it.lang.as_str()), ("france", "fr"));
+        assert_eq!(it.published, 1_797_321_717);
+    }
+}

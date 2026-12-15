@@ -68,7 +68,23 @@ pub struct Config {
     pub search_backends: Vec<String>,
     pub searxng_url: Option<String>,
     pub brave_api_key: Option<String>,
+    pub eventregistry_key: Option<String>,
+    pub newscatcher_key: Option<String>,
+    pub perigon_key: Option<String>,
+    /// first: the first backend with results answers; merge: every backend is
+    /// asked at once and the results interleaved.
+    pub search_mode: String,
+    /// Languages every story is also searched in (planner-written keywords).
+    pub search_langs: Vec<String>,
     pub max_sources: usize,
+
+    // ── local news index (src/index.rs) ──
+    pub index_enabled: bool,
+    pub index_interval_min: u64,
+    pub index_concurrency: usize,
+    pub index_keep_days: i64,
+    /// CC-NEWS archive files to import per pass (about 1 GB each); 0 = off.
+    pub ccnews_files: usize,
 
     // ── edition ──
     pub edition_enabled: bool,
@@ -140,10 +156,20 @@ impl Config {
             llm_json_mode: b("LLM_JSON_MODE", true),
             llm_concurrency: n("LLM_CONCURRENCY", 3),
             llm_timeout_secs: n("LLM_TIMEOUT_SECS", 300),
-            search_backends: list("SEARCH_BACKENDS", "gdelt,searxng,brave"),
+            search_backends: list("SEARCH_BACKENDS", "gdelt,local,googlenews,newsmcp,eventregistry,newscatcher,perigon,searxng,brave"),
             searxng_url: opt("SEARXNG_URL").map(|u| u.trim_end_matches('/').to_string()),
             brave_api_key: opt("BRAVE_API_KEY"),
-            max_sources: n("MAX_SOURCES", 14),
+            eventregistry_key: opt("EVENTREGISTRY_API_KEY"),
+            newscatcher_key: opt("NEWSCATCHER_API_KEY"),
+            perigon_key: opt("PERIGON_API_KEY"),
+            search_mode: if s("SEARCH_MODE", "first").eq_ignore_ascii_case("merge") { "merge".into() } else { "first".into() },
+            search_langs: list("SEARCH_LANGS", "en,fr,ja,zh,pt,ar,hi,es"),
+            index_enabled: b("INDEX_ENABLED", true),
+            index_interval_min: n("INDEX_INTERVAL_MIN", 30),
+            index_concurrency: n::<usize>("INDEX_CONCURRENCY", 8).clamp(1, 32),
+            index_keep_days: n("INDEX_KEEP_DAYS", 7),
+            ccnews_files: n("CCNEWS_FILES_PER_DAY", 0),
+            max_sources: n("MAX_SOURCES", 16),
             edition_enabled: b("EDITION_ENABLED", true),
             edition_interval_min: n("EDITION_INTERVAL_MIN", 360),
             edition_size: n("EDITION_SIZE", 8),

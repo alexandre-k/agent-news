@@ -7,6 +7,14 @@
 //! * searxng: a self-hosted SearXNG (JSON format on) for blogs, official pages,
 //!   forums and social posts that news indexes miss.
 //! * brave: the Brave Search API (needs BRAVE_API_KEY).
+//! * local, googlenews, newsmcp, eventregistry, newscatcher, perigon: see
+//!   backends.rs. The first three need no key.
+//!
+//! SEARCH_MODE=first asks the backends in order and keeps the first that finds
+//! something; SEARCH_MODE=merge asks them all at once and interleaves the results.
+//! A backend that fails to connect, times out or is refused rests for ten minutes
+//! (an hour when its key is refused), so one broken service does not slow every
+//! search. `stats()` counts calls, results and errors per backend since start.
 //!
 //! Page fetches refuse private and in-cluster targets, also after DNS and on
 //! redirects (the resolver drops private addresses); the NetworkPolicy blocks them
@@ -36,11 +44,14 @@ pub struct Hit {
     pub lang: String,
     #[serde(default)]
     pub seen: String,
+    /// The outlet's site when the link goes through an aggregator (Google News).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub site: String,
 }
 
 impl Hit {
     pub fn domain(&self) -> String {
-        domain(&self.url)
+        if self.site.is_empty() { domain(&self.url) } else { self.site.trim_start_matches("www.").to_string() }
     }
 }
 
@@ -58,6 +69,11 @@ pub struct Query {
     pub country: Option<String>,
     /// GDELT timespan, e.g. "3d", "1w".
     pub span: String,
+    /// Language the coverage should be in (ISO 639-1), when it matters.
+    pub lang: Option<String>,
+    /// The same keywords in that language or in the country's own language,
+    /// for backends that match words rather than translate (all but GDELT).
+    pub native: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -87,21 +103,47 @@ impl reqwest::dns::Resolve for PublicResolver {
     }
 }
 
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Stat {
+    pub calls: u64,
+    pub found: u64,
+    pub empty: u64,
+    pub errors: u64,
+    pub hits: u64,
+    pub ms: u64,
+    #[serde(rename = "lastError")]
+    pub last_error: String,
+}
+
 #[derive(Clone)]
 pub struct Search {
-    order: Vec<String>,
-    searxng: Option<String>,
-    brave_key: Option<String>,
-    http: reqwest::Client,
+    pub(crate) order: Vec<String>,
+    pub(crate) mode: String,
+    pub(crate) searxng: Option<String>,
+    pub(crate) brave_key: Option<String>,
+    pub(crate) er_key: Option<String>,
+    pub(crate) nc_key: Option<String>,
+    pub(crate) pg_key: Option<String>,
+    pub(crate) db: Option<crate::db::Db>,
+    pub(crate) http: reqwest::Client,
     gdelt_next: Arc<Mutex<Instant>>,
+    /// Backend → (resting until, why).
+    rest: Arc<std::sync::Mutex<std::collections::HashMap<String, (Instant, String)>>>,
+    stats: Arc<std::sync::Mutex<std::collections::HashMap<String, Stat>>>,
+    pub(crate) mcp_cache: Arc<Mutex<std::collections::HashMap<String, (Instant, Value)>>>,
 }
 
 impl Search {
     pub fn new(cfg: &Config) -> Self {
         Search {
             order: cfg.search_backends.clone(),
+            mode: cfg.search_mode.clone(),
             searxng: cfg.searxng_url.clone(),
             brave_key: cfg.brave_api_key.clone(),
+            er_key: cfg.eventregistry_key.clone(),
+            nc_key: cfg.newscatcher_key.clone(),
+            pg_key: cfg.perigon_key.clone(),
+            db: None,
             http: reqwest::Client::builder()
                 .timeout(Duration::from_secs(20))
                 .connect_timeout(Duration::from_secs(6))
@@ -116,43 +158,168 @@ impl Search {
                 .build()
                 .expect("http client"),
             gdelt_next: Arc::new(Mutex::new(Instant::now())),
+            rest: Default::default(),
+            stats: Default::default(),
+            mcp_cache: Default::default(),
         }
+    }
+
+    /// Give the local index backend its database.
+    pub fn with_db(mut self, db: crate::db::Db) -> Self {
+        self.db = Some(db);
+        self
     }
 
     pub fn configured(&self) -> Vec<&str> {
         self.order
             .iter()
-            .filter(|b| match b.as_str() {
-                "gdelt" => true,
-                "searxng" => self.searxng.is_some(),
-                "brave" => self.brave_key.is_some(),
-                _ => false,
-            })
+            .filter(|b| self.available(b))
             .map(String::as_str)
             .collect()
     }
 
-    /// News coverage (GDELT first; web backends as fallback or for open web).
+    pub fn available(&self, b: &str) -> bool {
+        match b {
+            "gdelt" | "googlenews" | "newsmcp" => true,
+            "local" => self.db.is_some(),
+            "searxng" => self.searxng.is_some(),
+            "brave" => self.brave_key.is_some(),
+            "eventregistry" => self.er_key.is_some(),
+            "newscatcher" => self.nc_key.is_some(),
+            "perigon" => self.pg_key.is_some(),
+            _ => false,
+        }
+    }
+
+    /// Counts per backend since the server started, and which ones are resting.
+    pub fn stats(&self) -> Value {
+        let stats = self.stats.lock().map(|m| m.clone()).unwrap_or_default();
+        let rest = self.rest.lock().map(|m| m.clone()).unwrap_or_default();
+        let now = Instant::now();
+        let mut out = serde_json::Map::new();
+        for b in &self.order {
+            let st = stats.get(b).cloned().unwrap_or_default();
+            let mut v = serde_json::to_value(&st).unwrap_or_default();
+            v["configured"] = Value::Bool(self.available(b));
+            v["avgMs"] = serde_json::json!(st.ms.checked_div(st.calls).unwrap_or(0));
+            if let Some((until, why)) = rest.get(b).filter(|(u, _)| *u > now) {
+                v["restingSecs"] = serde_json::json!(until.duration_since(now).as_secs());
+                v["restingAfter"] = Value::String(why.clone());
+            }
+            out.insert(b.clone(), v);
+        }
+        Value::Object(out)
+    }
+
+    fn resting(&self, b: &str) -> Option<String> {
+        let m = self.rest.lock().ok()?;
+        let (until, why) = m.get(b)?;
+        (*until > Instant::now()).then(|| format!("resting {} more min after: {why}", until.duration_since(Instant::now()).as_secs() / 60 + 1))
+    }
+
+    fn record(&self, b: &str, r: &Result<Vec<Hit>, String>, ms: u64) {
+        if let Ok(mut m) = self.stats.lock() {
+            let st = m.entry(b.to_string()).or_default();
+            st.calls += 1;
+            st.ms += ms;
+            match r {
+                Ok(h) if h.is_empty() => st.empty += 1,
+                Ok(h) => {
+                    st.found += 1;
+                    st.hits += h.len() as u64;
+                }
+                Err(e) => {
+                    st.errors += 1;
+                    st.last_error = clip(e, 200);
+                }
+            }
+        }
+        if let Err(e) = r {
+            let l = e.to_ascii_lowercase();
+            let mins = if l.contains("401") || l.contains("403") || l.contains("unauthorized") || l.contains("invalid api key") {
+                60
+            } else if l.contains("timed out") || l.contains("connect") || l.contains("429") || l.contains("dns") || l.contains("reset") {
+                10
+            } else {
+                0
+            };
+            if mins > 0
+                && let Ok(mut m) = self.rest.lock()
+            {
+                m.insert(b.to_string(), (Instant::now() + Duration::from_secs(mins * 60), clip(e, 160)));
+            }
+        }
+    }
+
+    /// One backend, timed and counted. Keyword backends get a second try with
+    /// the first two keyword groups when every keyword together finds nothing.
+    pub async fn one(&self, b: &str, q: &Query, n: usize) -> Result<Vec<Hit>, String> {
+        if let Some(why) = self.resting(b) {
+            return Err(why);
+        }
+        let started = Instant::now();
+        let mut r = self.dispatch(b, q, n).await;
+        if matches!(&r, Ok(h) if h.is_empty()) && matches!(b, "local" | "googlenews" | "eventregistry" | "newscatcher" | "perigon") {
+            let text = q.native.clone().unwrap_or_else(|| q.q.clone());
+            let groups = crate::index::parse_query(&text);
+            if groups.len() > 2 {
+                let short = crate::backends::groups_to_query(&groups[..2]);
+                let q2 = Query { q: if q.native.is_some() { q.q.clone() } else { short.clone() }, native: q.native.as_ref().map(|_| short), ..q.clone() };
+                r = self.dispatch(b, &q2, n).await;
+            }
+        }
+        self.record(b, &r, started.elapsed().as_millis() as u64);
+        r
+    }
+
+    /// One backend, timed, without the rest rules or the counters: for `compare`.
+    pub async fn probe(&self, b: &str, q: &Query, n: usize) -> (Result<Vec<Hit>, String>, u64) {
+        let started = Instant::now();
+        let r = if self.available(b) { self.dispatch(b, q, n).await } else { Err("not configured".into()) };
+        (r, started.elapsed().as_millis() as u64)
+    }
+
+    async fn dispatch(&self, b: &str, q: &Query, n: usize) -> Result<Vec<Hit>, String> {
+        match b {
+            "gdelt" => self.gdelt(q, n).await,
+            "local" => self.local(q, n).await,
+            "googlenews" => self.googlenews(q, n).await,
+            "newsmcp" => self.newsmcp(q, n).await,
+            "eventregistry" => self.eventregistry(q, n).await,
+            "newscatcher" => self.newscatcher(q, n).await,
+            "perigon" => self.perigon(q, n).await,
+            // Web backends have no country filter: name the country in the query.
+            "searxng" | "brave" => {
+                let base = q.native.clone().unwrap_or_else(|| q.q.clone());
+                let text = match &q.country {
+                    Some(c) => format!("{base} {c}"),
+                    None => base,
+                };
+                if b == "searxng" { self.searxng(&text, n, "news").await } else { self.brave(&text, n).await }
+            }
+            other => Err(format!("unknown backend {other}")),
+        }
+    }
+
+    /// News coverage from the configured backends, in SEARCH_MODE.
     pub async fn news(&self, q: &Query, n: usize) -> (Vec<Hit>, Vec<String>) {
         let mut errors = vec![];
-        for b in self.configured() {
-            let r = match b {
-                "gdelt" => self.gdelt(q, n).await,
-                // Web backends have no country filter: name the country in the query.
-                "searxng" | "brave" => {
-                    let text = match &q.country {
-                        Some(c) => format!("{} {}", q.q, c),
-                        None => q.q.clone(),
-                    };
-                    if b == "searxng" {
-                        self.searxng(&text, n, "news").await
-                    } else {
-                        self.brave(&text, n).await
-                    }
+        let backends = self.configured();
+        if self.mode == "merge" {
+            let runs = backends.iter().map(|b| async move { (*b, self.one(b, q, n).await) });
+            let results = futures_util::future::join_all(runs).await;
+            let mut lists = vec![];
+            for (b, r) in results {
+                match r {
+                    Ok(h) if !h.is_empty() => lists.push(h),
+                    Ok(_) => errors.push(format!("{b}: no results")),
+                    Err(e) => errors.push(format!("{b}: {e}")),
                 }
-                _ => continue,
-            };
-            match r {
+            }
+            return (interleave(lists, n), errors);
+        }
+        for b in backends {
+            match self.one(b, q, n).await {
                 Ok(h) if !h.is_empty() => return (h, errors),
                 Ok(_) => errors.push(format!("{b}: no results")),
                 Err(e) => errors.push(format!("{b}: {e}")),
@@ -211,6 +378,8 @@ impl Search {
             if !c.is_empty() {
                 query.push_str(&format!(" sourcecountry:{c}"));
             }
+        } else if let Some(l) = q.lang.as_deref().and_then(gdelt_lang) {
+            query.push_str(&format!(" sourcelang:{l}"));
         }
         let span = if q.span.is_empty() { "1w" } else { q.span.as_str() };
         let max = n.clamp(1, 75).to_string();
@@ -331,6 +500,16 @@ impl Search {
             }
         }
         Ok((fin, String::from_utf8_lossy(&body).into_owned()))
+    }
+
+    /// Start a long download (CC-NEWS files): a public URL, a long timeout.
+    pub async fn get_stream(&self, url: &str, timeout: Duration) -> Result<reqwest::Response, String> {
+        let u = public_url(url)?;
+        let r = self.http.get(u).timeout(timeout).send().await.map_err(|e| error_chain(&e))?;
+        if !r.status().is_success() {
+            return Err(r.status().to_string());
+        }
+        Ok(r)
     }
 
     /// Fetch raw bytes (an image), with its content type; refuses anything larger than `cap`.
@@ -458,6 +637,7 @@ pub fn parse_gdelt(text: &str, n: usize) -> Result<Vec<Hit>, String> {
             country: a["sourcecountry"].as_str().unwrap_or("").to_string(),
             lang: a["language"].as_str().unwrap_or("").to_string(),
             seen: a["seendate"].as_str().unwrap_or("").to_string(),
+            site: String::new(),
         })
         .filter(|h| h.url.starts_with("http"))
         .take(n)
@@ -517,6 +697,57 @@ pub fn gdelt_country(c: &str) -> String {
     mapped.chars().filter(|c| c.is_ascii_alphabetic()).collect()
 }
 
+/// GDELT's `sourcelang:` names for the languages the site searches in.
+pub fn gdelt_lang(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "en" => "english",
+        "fr" => "french",
+        "ja" => "japanese",
+        "zh" => "chinese",
+        "pt" => "portuguese",
+        "ar" => "arabic",
+        "hi" => "hindi",
+        "es" => "spanish",
+        "de" => "german",
+        "ru" => "russian",
+        "ko" => "korean",
+        "it" => "italian",
+        "tr" => "turkish",
+        "fa" => "persian",
+        "he" => "hebrew",
+        "id" => "indonesian",
+        "vi" => "vietnamese",
+        "bn" => "bengali",
+        "ta" => "tamil",
+        "ur" => "urdu",
+        "uk" => "ukrainian",
+        "pl" => "polish",
+        "nl" => "dutch",
+        "th" => "thai",
+        _ => return None,
+    })
+}
+
+/// Round-robin over result lists, dropping repeated links, at most `n`.
+pub fn interleave(lists: Vec<Vec<Hit>>, n: usize) -> Vec<Hit> {
+    let mut out: Vec<Hit> = vec![];
+    let mut seen = std::collections::HashSet::new();
+    let longest = lists.iter().map(Vec::len).max().unwrap_or(0);
+    for i in 0..longest {
+        for l in &lists {
+            if let Some(h) = l.get(i)
+                && seen.insert(h.url.clone())
+            {
+                out.push(h.clone());
+                if out.len() >= n {
+                    return out;
+                }
+            }
+        }
+    }
+    out
+}
+
 /// An error with its causes: reqwest's own text ("error sending request for url")
 /// hides whether the connection timed out, was refused or was reset.
 pub fn error_chain(e: &dyn std::error::Error) -> String {
@@ -533,7 +764,7 @@ pub fn error_chain(e: &dyn std::error::Error) -> String {
     out
 }
 
-fn clip(s: &str, n: usize) -> String {
+pub(crate) fn clip(s: &str, n: usize) -> String {
     s.trim().chars().take(n).collect()
 }
 

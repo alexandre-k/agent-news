@@ -74,7 +74,7 @@ impl App {
         let billing = Billing::new(&cfg)?;
         Ok(App {
             llm: Llm::new(&cfg),
-            search: Search::new(&cfg),
+            search: Search::new(&cfg).with_db(db.clone()),
             billing,
             db,
             cfg: Arc::new(cfg),
@@ -431,6 +431,11 @@ async fn config(State(app): St) -> Json<Value> {
         "allowance": {"discuss": c.allowance_discuss, "ask": c.allowance_ask},
         "models": {"analysis": c.model_analysis, "plan": c.model_fast, "translate": c.model_translate},
         "search": app.search.configured(),
+        "searchMode": c.search_mode,
+        "searchLanguages": c.search_langs,
+        "searchStats": app.search.stats(),
+        "index": app.db.index_stats(crate::now()).await.ok(),
+        "relations": crate::rivals::summary(),
         "trendSources": ["Google Trends", "Hacker News", "Reddit", "Wikipedia", "Mastodon", "Bluesky"],
         "billing": {
             "enabled": app.billing.is_some(),
@@ -934,7 +939,7 @@ pub(crate) async fn discuss_find(State(app): St, h: HeaderMap, Json(b): Json<Fin
         let p = app.search.page(input, 600).await.map_err(|e| err(StatusCode::BAD_REQUEST, "fetch", &format!("could not open that link: {e}")))?;
         return Ok(Json(json!({"candidates": [{"title": p.title, "url": p.url, "site": p.site, "about": p.description}]})));
     }
-    let (mut hits, mut errors) = app.search.news(&crate::search::Query { q: input.into(), country: None, span: "2w".into() }, 8).await;
+    let (mut hits, mut errors) = app.search.news(&crate::search::Query { q: input.into(), country: None, span: "2w".into(), ..Default::default() }, 8).await;
     let (web, web_errors) = app.search.web(input, 4).await;
     hits.extend(web);
     errors.extend(web_errors);
