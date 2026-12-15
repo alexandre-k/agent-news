@@ -1,0 +1,176 @@
+//! Settings from the environment (apps/news/configmap.yaml + news-secrets.sops.yaml).
+
+fn opt(k: &str) -> Option<String> {
+    std::env::var(k)
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty() && v != "REPLACE_ME")
+}
+fn s(k: &str, d: &str) -> String {
+    opt(k).unwrap_or_else(|| d.to_string())
+}
+fn n<T: std::str::FromStr>(k: &str, d: T) -> T {
+    opt(k).and_then(|v| v.parse().ok()).unwrap_or(d)
+}
+fn b(k: &str, d: bool) -> bool {
+    opt(k)
+        .map(|v| matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .unwrap_or(d)
+}
+fn list(k: &str, d: &str) -> Vec<String> {
+    s(k, d)
+        .split(',')
+        .map(|x| x.trim().to_string())
+        .filter(|x| !x.is_empty())
+        .collect()
+}
+
+#[derive(Clone, Debug)]
+pub struct BillingTls {
+    pub ca_file: String,
+    pub cert_file: String,
+    pub key_file: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub listen: String,
+    pub public_url: String,
+    pub database_url: String,
+    pub db_pool_size: usize,
+    /// 32-byte AES-256-GCM key for the member cookie.
+    pub session_key: Vec<u8>,
+    pub session_ttl_secs: i64,
+    /// Header that carries the visitor's IP behind Traefik / the tunnel.
+    pub client_ip_header: String,
+
+    // ── billing (apps/billing): subscriptions and the members' wallets ──
+    pub billing_url: Option<String>,
+    pub billing_token: String,
+    pub billing_tls: Option<BillingTls>,
+    pub billing_allow_plaintext: bool,
+    /// Where members add credit (pay.<zone>), also the Connect popup.
+    pub billing_public_url: String,
+
+    // ── inference (llm-gateway → LiteLLM) ──
+    pub llm_url: String,
+    /// bk_ key, scoped to `llm`, that pays for the edition, translations and the
+    /// members' monthly allowance. Funding it is the spending cap.
+    pub house_key: Option<String>,
+    pub model_analysis: String,
+    pub model_fast: String,
+    pub model_translate: String,
+    pub llm_json_mode: bool,
+    pub llm_concurrency: usize,
+    pub llm_timeout_secs: u64,
+
+    // ── search ──
+    pub search_backends: Vec<String>,
+    pub searxng_url: Option<String>,
+    pub brave_api_key: Option<String>,
+    pub max_sources: usize,
+
+    // ── edition ──
+    pub edition_enabled: bool,
+    pub edition_interval_min: u64,
+    pub edition_size: usize,
+    pub trends_enabled: bool,
+    pub trends_geos: Vec<String>,
+    /// RSS/Atom feeds (or sites) the edition starts from; empty = none.
+    pub feeds: Vec<String>,
+    /// mix: feeds plus trends and topics; only: the feeds alone.
+    pub feed_mode: String,
+
+    // ── membership ──
+    pub price_month_micros: i64,
+    pub price_year_micros: i64,
+    pub allowance_discuss: i32,
+    pub allowance_ask: i32,
+
+    // ── agent network (the assistant on the page, /agent) ──
+    /// Model the publisher-funded assistant uses, whatever the browser asks for.
+    pub agent_model: String,
+    pub agent_max_tokens: u32,
+    /// House-paid assistant model calls per member per month, then their own credit.
+    pub allowance_agent: i32,
+    /// House-paid assistant calls per visitor IP per day without an account; 0 = off.
+    pub agent_free_calls: u32,
+
+    // ── retention ──
+    pub retention_days: i64,
+    pub archive_grace_days: i64,
+}
+
+impl Config {
+    pub fn from_env() -> Result<Self, String> {
+        let key_hex = opt("SESSION_KEY").ok_or("SESSION_KEY is required (64 hex characters)")?;
+        let session_key = hex::decode(&key_hex).map_err(|_| "SESSION_KEY must be hex")?;
+        if session_key.len() != 32 {
+            return Err("SESSION_KEY must be 64 hex characters (32 bytes)".into());
+        }
+        let billing_tls = opt("BILLING_CA_FILE").map(|ca_file| BillingTls {
+            ca_file,
+            cert_file: s("BILLING_CLIENT_CERT", "/billing-tls/tls.crt"),
+            key_file: s("BILLING_CLIENT_KEY", "/billing-tls/tls.key"),
+        });
+        let cfg = Config {
+            listen: s("LISTEN_ADDR", "0.0.0.0:8080"),
+            public_url: s("PUBLIC_URL", "http://localhost:8080")
+                .trim_end_matches('/')
+                .to_string(),
+            database_url: opt("DATABASE_URL").ok_or("DATABASE_URL is required")?,
+            db_pool_size: n("DB_POOL_SIZE", 6),
+            session_key,
+            session_ttl_secs: n("SESSION_TTL_SECS", 30 * 86_400),
+            client_ip_header: s("CLIENT_IP_HEADER", "cf-connecting-ip").to_ascii_lowercase(),
+            billing_url: opt("BILLING_URL").map(|u| u.trim_end_matches('/').to_string()),
+            billing_token: opt("BILLING_SERVICE_TOKEN").unwrap_or_default(),
+            billing_tls,
+            billing_allow_plaintext: b("BILLING_ALLOW_PLAINTEXT", false),
+            billing_public_url: s("BILLING_PUBLIC_URL", "http://localhost:8081")
+                .trim_end_matches('/')
+                .to_string(),
+            llm_url: s("LLM_URL", "http://localhost:4000")
+                .trim_end_matches('/')
+                .to_string(),
+            house_key: opt("NEWS_HOUSE_KEY"),
+            model_analysis: s("MODEL_ANALYSIS", "openrouter/free"),
+            model_fast: s("MODEL_FAST", "lan/default"),
+            model_translate: s("MODEL_TRANSLATE", "openrouter/free"),
+            llm_json_mode: b("LLM_JSON_MODE", true),
+            llm_concurrency: n("LLM_CONCURRENCY", 3),
+            llm_timeout_secs: n("LLM_TIMEOUT_SECS", 300),
+            search_backends: list("SEARCH_BACKENDS", "gdelt,searxng,brave"),
+            searxng_url: opt("SEARXNG_URL").map(|u| u.trim_end_matches('/').to_string()),
+            brave_api_key: opt("BRAVE_API_KEY"),
+            max_sources: n("MAX_SOURCES", 14),
+            edition_enabled: b("EDITION_ENABLED", true),
+            edition_interval_min: n("EDITION_INTERVAL_MIN", 360),
+            edition_size: n("EDITION_SIZE", 8),
+            trends_enabled: b("TRENDS_ENABLED", true),
+            trends_geos: list("TRENDS_GEOS", "US,GB,FR,DE,JP,BR,ES,IN"),
+            feeds: list("FEEDS", ""),
+            feed_mode: if s("FEED_MODE", "mix").eq_ignore_ascii_case("only") { "only".into() } else { "mix".into() },
+            price_month_micros: n("PRICE_MONTH_MICROS", 4_000_000),
+            price_year_micros: n("PRICE_YEAR_MICROS", 40_000_000),
+            allowance_discuss: n("ALLOWANCE_DISCUSS", 30),
+            allowance_ask: n("ALLOWANCE_ASK", 200),
+            agent_model: opt("AGENT_MODEL").unwrap_or_else(|| s("MODEL_FAST", "lan/default")),
+            agent_max_tokens: n("AGENT_MAX_TOKENS", 1_500),
+            allowance_agent: n("ALLOWANCE_AGENT", 300),
+            agent_free_calls: n("AGENT_FREE_CALLS", 0),
+            retention_days: n("RETENTION_DAYS", 365),
+            archive_grace_days: n("ARCHIVE_GRACE_DAYS", 30),
+        };
+        if cfg.billing_url.is_some() && cfg.billing_token.len() < 24 {
+            return Err("BILLING_SERVICE_TOKEN is required with BILLING_URL".into());
+        }
+        if cfg.billing_url.is_some() && cfg.billing_tls.is_none() && !cfg.billing_allow_plaintext {
+            return Err(
+                "BILLING_CA_FILE is required (or BILLING_ALLOW_PLAINTEXT=true for local development)"
+                    .into(),
+            );
+        }
+        Ok(cfg)
+    }
+}

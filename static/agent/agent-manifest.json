@@ -1,0 +1,99 @@
+{
+  "brand": "Altera News assistant",
+  "networks": [
+    {
+      "name": "altera_news",
+      "front_man": "altera_desk",
+      "hocon": "./altera_news.network.json",
+      "description": "Ask about any story on Altera News: what is confirmed, what is disputed, how rival countries report it, and which claims hold up.",
+      "tags": [
+        "agentified-website",
+        "news",
+        "fact-checking",
+        "debate"
+      ],
+      "sample_queries": [
+        "What is on the front page today, and which story is the most disputed?",
+        "Take the story I'm reading and argue the other side as hard as you can.",
+        "Which claims in this story are rated false or unsupported, and why?",
+        "Which arguments in this story appeal to emotion rather than facts?",
+        "How do Chinese and Russian outlets report this compared with American ones?",
+        "Open the Economy section.",
+        "Weigh this story for me: https://example.org/news/some-article",
+        "Book me a flight to Paris."
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "This site's own agents and actions only, for now. Other agentic sites may call this network's public reads through its bridge."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "altera_news",
+    "front_man": "altera_desk",
+    "available": true,
+    "url": "/mcp",
+    "transport": "streamable-http",
+    "reason": "Altera News also serves its stories, truth checks and member actions as MCP tools at /mcp."
+  },
+  "theme": {
+    "primary": "#0b6e78"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "altera_news",
+        "front_man": "altera_desk",
+        "aliases": [
+          "altera_news",
+          "altera_desk"
+        ],
+        "url": "altera_news"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": true
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_current_view",
+      "get_front_page",
+      "search_stories",
+      "get_story",
+      "get_comments",
+      "get_claim_votes",
+      "get_trends",
+      "read_feed",
+      "find_coverage",
+      "check_job",
+      "lookup_term",
+      "open_page",
+      "discuss_story",
+      "ask_story",
+      "post_comment",
+      "vote_claim"
+    ]
+  }
+}

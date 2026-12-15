@@ -1,0 +1,712 @@
+//! Finding coverage. Backends, tried in SEARCH_BACKENDS order and merged:
+//!
+//! * gdelt: the GDELT DOC 2.0 API. Free, no key, worldwide news in 65 languages,
+//!   searchable in English and filterable by the outlet's country, which is what
+//!   the rival-country cross-check needs (`sourcecountry:iran`). Asks for at most
+//!   one request every 5 seconds, so calls are spaced.
+//! * searxng: a self-hosted SearXNG (JSON format on) for blogs, official pages,
+//!   forums and social posts that news indexes miss.
+//! * brave: the Brave Search API (needs BRAVE_API_KEY).
+//!
+//! Page fetches refuse private and in-cluster targets, also after DNS and on
+//! redirects (the resolver drops private addresses); the NetworkPolicy blocks them
+//! again at the network.
+
+use crate::config::Config;
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tokio::sync::Mutex;
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct Hit {
+    pub title: String,
+    pub url: String,
+    #[serde(default)]
+    pub snippet: String,
+    pub backend: String,
+    /// Outlet's country, when the backend knows it (GDELT does).
+    #[serde(default)]
+    pub country: String,
+    /// Language name or code of the page, when known.
+    #[serde(default)]
+    pub lang: String,
+    #[serde(default)]
+    pub seen: String,
+}
+
+impl Hit {
+    pub fn domain(&self) -> String {
+        domain(&self.url)
+    }
+}
+
+pub fn domain(url: &str) -> String {
+    reqwest::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_string()))
+        .unwrap_or_default()
+}
+
+/// A query, optionally restricted to outlets of one country.
+#[derive(Debug, Clone, Default)]
+pub struct Query {
+    pub q: String,
+    pub country: Option<String>,
+    /// GDELT timespan, e.g. "3d", "1w".
+    pub span: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Page {
+    pub url: String,
+    pub title: String,
+    pub site: String,
+    pub description: String,
+    pub lang: String,
+    pub text: String,
+}
+
+struct PublicResolver;
+
+impl reqwest::dns::Resolve for PublicResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        Box::pin(async move {
+            let addrs: Vec<SocketAddr> = tokio::net::lookup_host((name.as_str(), 0))
+                .await?
+                .filter(|a| is_public(&a.ip()))
+                .collect();
+            if addrs.is_empty() {
+                return Err("host resolves only to private addresses".into());
+            }
+            Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
+#[derive(Clone)]
+pub struct Search {
+    order: Vec<String>,
+    searxng: Option<String>,
+    brave_key: Option<String>,
+    http: reqwest::Client,
+    gdelt_next: Arc<Mutex<Instant>>,
+}
+
+impl Search {
+    pub fn new(cfg: &Config) -> Self {
+        Search {
+            order: cfg.search_backends.clone(),
+            searxng: cfg.searxng_url.clone(),
+            brave_key: cfg.brave_api_key.clone(),
+            http: reqwest::Client::builder()
+                .timeout(Duration::from_secs(20))
+                .connect_timeout(Duration::from_secs(6))
+                .redirect(reqwest::redirect::Policy::limited(4))
+                .dns_resolver(Arc::new(PublicResolver))
+                .pool_max_idle_per_host(1)
+                .user_agent(concat!(
+                    "Mozilla/5.0 (compatible; altera-news/",
+                    env!("CARGO_PKG_VERSION"),
+                    ")"
+                ))
+                .build()
+                .expect("http client"),
+            gdelt_next: Arc::new(Mutex::new(Instant::now())),
+        }
+    }
+
+    pub fn configured(&self) -> Vec<&str> {
+        self.order
+            .iter()
+            .filter(|b| match b.as_str() {
+                "gdelt" => true,
+                "searxng" => self.searxng.is_some(),
+                "brave" => self.brave_key.is_some(),
+                _ => false,
+            })
+            .map(String::as_str)
+            .collect()
+    }
+
+    /// News coverage (GDELT first; web backends as fallback or for open web).
+    pub async fn news(&self, q: &Query, n: usize) -> (Vec<Hit>, Vec<String>) {
+        let mut errors = vec![];
+        for b in self.configured() {
+            let r = match b {
+                "gdelt" => self.gdelt(q, n).await,
+                // Web backends have no country filter: name the country in the query.
+                "searxng" | "brave" => {
+                    let text = match &q.country {
+                        Some(c) => format!("{} {}", q.q, c),
+                        None => q.q.clone(),
+                    };
+                    if b == "searxng" {
+                        self.searxng(&text, n, "news").await
+                    } else {
+                        self.brave(&text, n).await
+                    }
+                }
+                _ => continue,
+            };
+            match r {
+                Ok(h) if !h.is_empty() => return (h, errors),
+                Ok(_) => errors.push(format!("{b}: no results")),
+                Err(e) => errors.push(format!("{b}: {e}")),
+            }
+        }
+        (vec![], errors)
+    }
+
+    /// The open web (blogs, official statements, forums): SearXNG, then Brave.
+    pub async fn web(&self, q: &str, n: usize) -> (Vec<Hit>, Vec<String>) {
+        let mut errors = vec![];
+        for b in self.configured() {
+            let r = match b {
+                "searxng" => self.searxng(q, n, "general").await,
+                "brave" => self.brave(q, n).await,
+                _ => continue,
+            };
+            match r {
+                Ok(h) if !h.is_empty() => return (h, errors),
+                Ok(_) => errors.push(format!("{b}: no results")),
+                Err(e) => errors.push(format!("{b}: {e}")),
+            }
+        }
+        (vec![], errors)
+    }
+
+    async fn gdelt(&self, q: &Query, n: usize) -> Result<Vec<Hit>, String> {
+        {
+            let mut next = self.gdelt_next.lock().await;
+            let now = Instant::now();
+            if *next > now {
+                tokio::time::sleep(*next - now).await;
+            }
+            *next = Instant::now() + Duration::from_millis(5_500);
+        }
+        let mut query = gdelt_terms(&q.q);
+        if query.is_empty() {
+            return Ok(vec![]);
+        }
+        if let Some(c) = &q.country {
+            let c = gdelt_country(c);
+            if !c.is_empty() {
+                query.push_str(&format!(" sourcecountry:{c}"));
+            }
+        }
+        let span = if q.span.is_empty() { "1w" } else { q.span.as_str() };
+        let r = self
+            .http
+            .get("https://api.gdeltproject.org/api/v2/doc/doc")
+            .query(&[
+                ("query", query.as_str()),
+                ("mode", "artlist"),
+                ("format", "json"),
+                ("sort", "hybridrel"),
+                ("maxrecords", &n.clamp(1, 75).to_string()),
+                ("timespan", span),
+            ])
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let text = r.text().await.map_err(|e| e.to_string())?;
+        // GDELT answers query problems in plain text, not JSON.
+        let v: Value = serde_json::from_str(&text)
+            .map_err(|_| text.chars().take(160).collect::<String>())?;
+        Ok(v["articles"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|a| Hit {
+                title: clip(a["title"].as_str().unwrap_or(""), 220),
+                url: a["url"].as_str().unwrap_or("").to_string(),
+                snippet: String::new(),
+                backend: "gdelt".into(),
+                country: a["sourcecountry"].as_str().unwrap_or("").to_string(),
+                lang: a["language"].as_str().unwrap_or("").to_string(),
+                seen: a["seendate"].as_str().unwrap_or("").to_string(),
+            })
+            .filter(|h| h.url.starts_with("http"))
+            .take(n)
+            .collect())
+    }
+
+    async fn searxng(&self, q: &str, n: usize, category: &str) -> Result<Vec<Hit>, String> {
+        let url = self.searxng.as_deref().unwrap_or_default();
+        let v: Value = self
+            .http
+            .get(format!("{url}/search"))
+            .query(&[("q", q), ("format", "json"), ("safesearch", "1"), ("categories", category)])
+            .send()
+            .await
+            .map_err(|e| e.to_string())?
+            .error_for_status()
+            .map_err(|e| e.to_string())?
+            .json()
+            .await
+            .map_err(|e| format!("{e} (enable the json format in searxng settings.yml)"))?;
+        Ok(v["results"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(n)
+            .map(|r| Hit {
+                title: clip(r["title"].as_str().unwrap_or(""), 220),
+                url: r["url"].as_str().unwrap_or("").to_string(),
+                snippet: clip(r["content"].as_str().unwrap_or(""), 500),
+                backend: "searxng".into(),
+                seen: r["publishedDate"].as_str().unwrap_or("").to_string(),
+                ..Default::default()
+            })
+            .collect())
+    }
+
+    async fn brave(&self, q: &str, n: usize) -> Result<Vec<Hit>, String> {
+        let v: Value = self
+            .http
+            .get("https://api.search.brave.com/res/v1/web/search")
+            .query(&[("q", q), ("count", &n.min(20).to_string())])
+            .header("X-Subscription-Token", self.brave_key.as_deref().unwrap_or_default())
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .map_err(|e| e.to_string())?
+            .error_for_status()
+            .map_err(|e| e.to_string())?
+            .json()
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(v["web"]["results"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(n)
+            .map(|r| Hit {
+                title: clip(r["title"].as_str().unwrap_or(""), 220),
+                url: r["url"].as_str().unwrap_or("").to_string(),
+                snippet: clip(r["description"].as_str().unwrap_or(""), 500),
+                backend: "brave".into(),
+                ..Default::default()
+            })
+            .collect())
+    }
+
+    /// GET a public URL with a size cap; returns (final URL, body).
+    pub async fn get_capped(&self, url: &str, cap: usize) -> Result<(String, String), String> {
+        let u = public_url(url)?;
+        let r = self.http.get(u).send().await.map_err(|e| e.to_string())?;
+        if !r.status().is_success() {
+            return Err(r.status().to_string());
+        }
+        let fin = r.url().to_string();
+        let mut body = Vec::with_capacity(64 * 1024);
+        let mut stream = r.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            body.extend_from_slice(&chunk.map_err(|e| e.to_string())?);
+            if body.len() > cap {
+                break;
+            }
+        }
+        Ok((fin, String::from_utf8_lossy(&body).into_owned()))
+    }
+
+    /// Fetch raw bytes (an image), with its content type; refuses anything larger than `cap`.
+    pub async fn get_bytes(&self, url: &str, cap: usize) -> Result<(String, Vec<u8>), String> {
+        let u = public_url(url)?;
+        let r = self.http.get(u).send().await.map_err(|e| e.to_string())?;
+        if !r.status().is_success() {
+            return Err(r.status().to_string());
+        }
+        let ct = r.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+        let mut body = Vec::with_capacity(32 * 1024);
+        let mut stream = r.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            body.extend_from_slice(&chunk.map_err(|e| e.to_string())?);
+            if body.len() > cap {
+                return Err("too large".into());
+            }
+        }
+        Ok((ct, body))
+    }
+
+    /// Fetch an article page: metadata and the first `max_chars` of its text.
+    pub async fn page(&self, url: &str, max_chars: usize) -> Result<Page, String> {
+        let u = public_url(url)?;
+        let r = self.http.get(u).send().await.map_err(|e| e.to_string())?;
+        if !r.status().is_success() {
+            return Err(r.status().to_string());
+        }
+        let ct = r
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        if !ct.is_empty() && !ct.contains("html") && !ct.contains("text") {
+            return Err(format!("unsupported content-type {ct}"));
+        }
+        let fin = r.url().to_string();
+        let mut body = Vec::with_capacity(64 * 1024);
+        let mut stream = r.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            body.extend_from_slice(&chunk.map_err(|e| e.to_string())?);
+            if body.len() > 600 * 1024 {
+                break;
+            }
+        }
+        let html = String::from_utf8_lossy(&body);
+        Ok(parse_page(&fin, &html, max_chars))
+    }
+}
+
+pub fn parse_page(url: &str, html: &str, max_chars: usize) -> Page {
+    let title = meta(html, "og:title")
+        .or_else(|| tag_text(html, "title"))
+        .unwrap_or_default();
+    let mut text = html_to_text(html);
+    if text.len() > max_chars {
+        let mut cut = max_chars;
+        while !text.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        text.truncate(cut);
+    }
+    Page {
+        url: url.to_string(),
+        title: clip(&decode_entities(&title), 220),
+        site: decode_entities(&meta(html, "og:site_name").unwrap_or_else(|| domain(url))),
+        description: clip(
+            &decode_entities(
+                &meta(html, "og:description")
+                    .or_else(|| meta(html, "description"))
+                    .unwrap_or_default(),
+            ),
+            500,
+        ),
+        lang: html_lang(html),
+        text,
+    }
+}
+
+/// Refuse non-http(s), IP literals in private ranges and obviously internal names.
+pub fn public_url(url: &str) -> Result<reqwest::Url, String> {
+    let u = reqwest::Url::parse(url.trim()).map_err(|e| e.to_string())?;
+    if !matches!(u.scheme(), "http" | "https") {
+        return Err("only http(s) links".into());
+    }
+    let host = u.host_str().unwrap_or("").to_ascii_lowercase();
+    if host.is_empty()
+        || host == "localhost"
+        || !host.contains('.')
+        || [".local", ".svc", ".internal", ".lan", ".home.arpa", ".localhost"]
+            .iter()
+            .any(|s| host.ends_with(s))
+        || host.contains(".svc.")
+    {
+        return Err("internal host".into());
+    }
+    if let Ok(ip) = host.trim_matches(['[', ']']).parse::<IpAddr>()
+        && !is_public(&ip)
+    {
+        return Err("private address".into());
+    }
+    Ok(u)
+}
+
+/// GDELT wants plain keywords: drop punctuation it rejects, quote nothing, keep
+/// non-Latin text as is (GDELT searches translated text too).
+pub fn gdelt_terms(q: &str) -> String {
+    let words: Vec<String> = q
+        .split_whitespace()
+        .map(|w| {
+            w.chars()
+                .filter(|c| c.is_alphanumeric() || *c == '-' || *c == '\'')
+                .collect::<String>()
+        })
+        .filter(|w| w.chars().count() >= 2 || !w.is_ascii())
+        .take(8)
+        .collect();
+    if words.is_empty() {
+        return String::new();
+    }
+    if words.len() == 1 {
+        return words[0].clone();
+    }
+    // OR-groups would need parentheses; plain AND of the strongest words works best.
+    words.join(" ")
+}
+
+/// "United States" / "US" / "usa" → "unitedstates" (GDELT sourcecountry names).
+pub fn gdelt_country(c: &str) -> String {
+    let k = c.trim().to_ascii_lowercase();
+    let mapped = match k.as_str() {
+        "us" | "usa" | "u.s." | "america" | "united states of america" => "unitedstates",
+        "uk" | "gb" | "britain" | "great britain" | "england" => "unitedkingdom",
+        "south korea" | "korea" | "republic of korea" | "kr" => "southkorea",
+        "north korea" | "dprk" | "kp" => "northkorea",
+        "uae" | "united arab emirates" => "unitedarabemirates",
+        "prc" | "cn" => "china",
+        "ru" => "russia",
+        "ir" => "iran",
+        "jp" => "japan",
+        "fr" => "france",
+        "de" => "germany",
+        "in" => "india",
+        "il" => "israel",
+        "tw" => "taiwan",
+        "ua" => "ukraine",
+        "tr" | "türkiye" | "turkiye" => "turkey",
+        "sa" | "saudi" => "saudiarabia",
+        "br" => "brazil",
+        "pk" => "pakistan",
+        "qa" => "qatar",
+        "za" => "southafrica",
+        other => other,
+    };
+    mapped.chars().filter(|c| c.is_ascii_alphabetic()).collect()
+}
+
+fn clip(s: &str, n: usize) -> String {
+    s.trim().chars().take(n).collect()
+}
+
+pub fn is_public(ip: &IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v) => {
+            let o = v.octets();
+            !(v.is_private()
+                || v.is_loopback()
+                || v.is_link_local()
+                || v.is_unspecified()
+                || v.is_broadcast()
+                || v.is_multicast()
+                || o[0] == 0
+                || (o[0] == 100 && (64..128).contains(&o[1])))
+        }
+        IpAddr::V6(v) => {
+            if let Some(m) = v.to_ipv4_mapped() {
+                return is_public(&IpAddr::V4(m));
+            }
+            let s = v.segments();
+            !(v.is_loopback()
+                || v.is_unspecified()
+                || v.is_multicast()
+                || (s[0] & 0xfe00) == 0xfc00
+                || (s[0] & 0xffc0) == 0xfe80)
+        }
+    }
+}
+
+fn find_ci(hay: &str, needle: &str, from: usize) -> Option<usize> {
+    hay.get(from..)?
+        .to_ascii_lowercase()
+        .find(&needle.to_ascii_lowercase())
+        .map(|i| i + from)
+}
+
+fn attr(tag: &str, name: &str) -> Option<String> {
+    let lower = tag.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(i) = lower[from..].find(&format!("{name}=")) {
+        let i = from + i;
+        // Whole attribute name only (not data-content=).
+        let ok = i == 0 || !lower.as_bytes()[i - 1].is_ascii_alphanumeric() && lower.as_bytes()[i - 1] != b'-';
+        let rest = &tag[i + name.len() + 1..];
+        if ok {
+            let q = rest.chars().next()?;
+            if q == '"' || q == '\'' {
+                return rest[1..].find(q).map(|e| rest[1..1 + e].to_string());
+            }
+            return Some(rest.split(|c: char| c.is_whitespace() || c == '>').next()?.to_string());
+        }
+        from = i + 1;
+    }
+    None
+}
+
+fn meta(html: &str, key: &str) -> Option<String> {
+    let mut from = 0;
+    let head_end = find_ci(html, "</head>", 0).unwrap_or(html.len().min(200_000));
+    while let Some(i) = find_ci(html, "<meta", from) {
+        if i > head_end {
+            break;
+        }
+        let end = html[i..].find('>').map(|e| i + e).unwrap_or(html.len());
+        let tag = &html[i..end];
+        let k = attr(tag, "property").or_else(|| attr(tag, "name"));
+        if k.as_deref().map(|k| k.eq_ignore_ascii_case(key)) == Some(true)
+            && let Some(c) = attr(tag, "content")
+            && !c.trim().is_empty()
+        {
+            return Some(c.trim().to_string());
+        }
+        from = end;
+    }
+    None
+}
+
+fn tag_text(html: &str, tag: &str) -> Option<String> {
+    let s = find_ci(html, &format!("<{tag}"), 0)?;
+    let s = s + html[s..].find('>')? + 1;
+    let e = find_ci(html, &format!("</{tag}>"), s)?;
+    Some(html[s..e].split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+fn html_lang(html: &str) -> String {
+    find_ci(html, "<html", 0)
+        .and_then(|i| {
+            let end = html[i..].find('>').map(|e| i + e)?;
+            attr(&html[i..end], "lang")
+        })
+        .map(|l| l.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase())
+        .unwrap_or_default()
+}
+
+pub fn decode_entities(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        let Some(end) = rest[..rest.len().min(12)].find(';') else {
+            out.push('&');
+            rest = &rest[1..];
+            continue;
+        };
+        let ent = &rest[1..end];
+        let ch = match ent {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            "nbsp" => Some(' '),
+            "#39" => Some('\''),
+            e if e.starts_with("#x") || e.starts_with("#X") => {
+                u32::from_str_radix(&e[2..], 16).ok().and_then(char::from_u32)
+            }
+            e if e.starts_with('#') => e[1..].parse().ok().and_then(char::from_u32),
+            _ => None,
+        };
+        match ch {
+            Some(c) => {
+                out.push(c);
+                rest = &rest[end + 1..];
+            }
+            None => {
+                out.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Crude, allocation-light HTML → text (drops script/style/nav/footer/head).
+pub fn html_to_text(html: &str) -> String {
+    let mut out = String::with_capacity(html.len() / 4);
+    let lower = html.to_ascii_lowercase();
+    let bytes = html.as_bytes();
+    let mut i = 0;
+    let mut last_space = true;
+    while i < bytes.len() {
+        if bytes[i] == b'<' {
+            let rest = &lower[i..];
+            let mut skipped = false;
+            for tag in ["script", "style", "noscript", "svg", "nav", "footer", "head", "aside", "form"] {
+                if rest.starts_with(&format!("<{tag}"))
+                    && rest.as_bytes().get(tag.len() + 1).is_some_and(|c| !c.is_ascii_alphanumeric())
+                {
+                    let close = format!("</{tag}>");
+                    i = match rest.find(&close) {
+                        Some(p) => i + p + close.len(),
+                        None => bytes.len(),
+                    };
+                    skipped = true;
+                    break;
+                }
+            }
+            if !skipped {
+                i = match rest.find('>') {
+                    Some(p) => i + p + 1,
+                    None => bytes.len(),
+                };
+            }
+            if !last_space {
+                out.push(' ');
+                last_space = true;
+            }
+            continue;
+        }
+        let ch = html[i..].chars().next().unwrap_or(' ');
+        i += ch.len_utf8();
+        if ch.is_whitespace() {
+            if !last_space {
+                out.push(' ');
+                last_space = true;
+            }
+        } else {
+            out.push(ch);
+            last_space = false;
+        }
+    }
+    decode_entities(&out)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn html_text() {
+        let t = html_to_text(
+            "<html><head><title>x</title></head><body><script>var a=1</script><p>Hello&nbsp;<b>world</b> &#233;</p>\n<style>p{}</style>ok</body>",
+        );
+        assert_eq!(t, "Hello world é ok");
+    }
+
+    #[test]
+    fn page_metadata() {
+        let p = parse_page(
+            "https://www.example.org/a",
+            r#"<html lang="fr-FR"><head><meta property="og:title" content="Le titre &amp; plus"><meta name="description" content="Résumé"><meta property="og:site_name" content="Exemple"></head><body>Texte</body></html>"#,
+            100,
+        );
+        assert_eq!(p.title, "Le titre & plus");
+        assert_eq!(p.site, "Exemple");
+        assert_eq!(p.description, "Résumé");
+        assert_eq!(p.lang, "fr");
+        assert_eq!(p.text, "Texte");
+    }
+
+    #[test]
+    fn private_targets() {
+        assert!(!is_public(&"192.168.8.1".parse().unwrap()));
+        assert!(!is_public(&"10.43.0.1".parse().unwrap()));
+        assert!(!is_public(&"100.100.1.1".parse().unwrap()));
+        assert!(!is_public(&"::ffff:127.0.0.1".parse().unwrap()));
+        assert!(is_public(&"1.1.1.1".parse().unwrap()));
+        assert!(public_url("http://billing.billing.svc.cluster.local:8081/").is_err());
+        assert!(public_url("http://127.0.0.1/").is_err());
+        assert!(public_url("file:///etc/passwd").is_err());
+        assert!(public_url("http://intranet/").is_err());
+        assert!(public_url("https://www.reuters.com/world/").is_ok());
+    }
+
+    #[test]
+    fn gdelt_helpers() {
+        assert_eq!(gdelt_country("United States"), "unitedstates");
+        assert_eq!(gdelt_country("UK"), "unitedkingdom");
+        assert_eq!(gdelt_country("Iran"), "iran");
+        assert_eq!(gdelt_terms("Ledger: wallet \"vulnerability\" (2026)"), "Ledger wallet vulnerability 2026");
+        assert_eq!(domain("https://www.lemonde.fr/x"), "lemonde.fr");
+    }
+}

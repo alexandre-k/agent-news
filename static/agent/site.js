@@ -1,0 +1,315 @@
+// Mounts the Altera News assistant in the page's drawer (#assistant in index.html).
+// app.js imports this module the first time the visitor opens the assistant, then calls
+// AssistantMount.start(). Before each irreversible action it shows its own confirmation
+// dialog, with the action's details in plain words.
+//
+// Adapted from the agentify-website skill's template (Apache-2.0).
+
+/** The page object app.js exposes. */
+function page() {
+  return (typeof window !== "undefined" && window.AlteraPage) || { member: false, signedIn: false, story: null, handle: "" };
+}
+
+export class AssistantMount {
+  /** The first chat message once the assistant can answer. */
+  static GREETING = "I can read any story with you: what is fact and what appeals to emotion, how rival countries report it, and which claims hold up. Ask about this page, a word you highlighted, or any news link.";
+
+  /** The confirmation dialog's words for each irreversible action. */
+  static DIALOGS = {
+    discuss_story: {
+      title: "Weigh this story for everyone?",
+      sentence: "Altera News will gather coverage from rival and non-aligned countries, write the debate and check each claim. The story becomes public.",
+      confirm: "Weigh the story",
+      decline: "Don't weigh it",
+    },
+    ask_story: {
+      title: "Ask the site's analyst?",
+      sentence: "The analyst answers from this story's sources only.",
+      confirm: "Ask the analyst",
+      decline: "Don't ask",
+    },
+    post_comment: {
+      title: "Post this comment?",
+      sentence: "It will be public under your member handle. You can delete it later.",
+      confirm: "Post the comment",
+      decline: "Don't post",
+    },
+    vote_claim: {
+      title: "Record your vote on this verdict?",
+      sentence: "Other readers will see the count of members who agree or disagree.",
+      confirm: "Record the vote",
+      decline: "Don't vote",
+    },
+  };
+
+  /** Members-only actions, refused before any dialog when the visitor is not one. */
+  static MEMBERS = ["discuss_story", "ask_story", "post_comment", "vote_claim"];
+
+  /**
+   * Boot the runtime in the drawer and report the result in the status line.
+   *
+   * :return: The runtime engine, or null when boot failed.
+   */
+  static async start() {
+    if (AssistantMount.booting) {
+      return AssistantMount.booting;
+    }
+    AssistantMount.booting = AssistantMount.boot();
+    return AssistantMount.booting;
+  }
+
+  static async boot() {
+    const status = document.querySelector("#assistant-status");
+    const siteBase = new URL("./", import.meta.url).href;
+    try {
+      const { boot } = await import("./runtime/index.js");
+      const booted = await boot("#agent-app", {
+        originUrl: siteBase,
+        sandboxWorkerUrl: new URL("runtime/sandbox-worker.js", siteBase).href,
+      });
+      AssistantMount.engine = booted.engine;
+      AssistantMount.defaultReview = booted.engine.onActionConfirm;
+      booted.engine.onActionConfirm = AssistantMount.review;
+      AssistantMount.defaultConsent = booted.engine.onConsent;
+      booted.engine.onConsent = AssistantMount.consent;
+      const needsKey = AssistantMount.needsKey(booted.engine);
+      status.textContent = needsKey
+        ? "Sign in as a member to use the site's model, or add your own AI provider key under AI model settings."
+        : "Assistant connected to this page.";
+      AssistantMount.greet();
+      return booted.engine;
+    } catch (error) {
+      status.textContent = "The assistant could not load. You can still use the page directly.";
+      console.error("Assistant startup failed", error);
+      AssistantMount.booting = null;
+      return null;
+    }
+  }
+
+  /**
+   * Tell whether the chat needs the visitor's key before it can answer.
+   *
+   * :param engine: The runtime's engine.
+   * :return: True when the site uses a real model, does not pay for it, and has no key.
+   */
+  static needsKey(engine) {
+    return !engine.mockLLM
+      && !engine.publisherFundedLLM
+      && (!engine.byokKey || engine.byokKey === "demo");
+  }
+
+  /** Replace the runtime's general first chat message with GREETING. */
+  static greet() {
+    const first = document.querySelector("#ns-msgs .ns-msg.bot");
+    if (first) {
+      first.textContent = AssistantMount.GREETING;
+    }
+  }
+
+  /**
+   * Put a question in the chat box for the visitor to send or change. Nothing is sent.
+   *
+   * :param text: The question.
+   */
+  static prefill(text) {
+    const input = document.querySelector("#ns-input");
+    if (!input || !text) {
+      return;
+    }
+    input.value = text;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.focus();
+  }
+
+  /**
+   * Ask the visitor to confirm actions before they run.
+   *
+   * :param items: The actions waiting for confirmation, each with action, origin, effect
+   *   and arguments.
+   * :return: True when the visitor confirms.
+   * :raises Error: The site's reason, when its own check refuses the action, or when a
+   *   chat form bundles one of this page's DIALOGS actions with other actions.
+   */
+  static async review(items) {
+    let confirmed = false;
+    const pageOrigin = new URL(document.URL).origin;
+    if (items.length > 1) {
+      for (const item of items) {
+        if (item.origin === pageOrigin && Object.hasOwn(AssistantMount.DIALOGS, item.action)) {
+          throw new Error(`Nothing ran. "${AssistantMount.DIALOGS[item.action].confirm}" needs its own confirmation, so ask the assistant to do that on its own.`);
+        }
+      }
+    }
+    const own = items.length === 1 && items[0].origin === pageOrigin;
+    if (own && Object.hasOwn(AssistantMount.DIALOGS, items[0].action)) {
+      const content = AssistantMount.dialogContent(items[0]);
+      if (content.refusal) {
+        throw new Error(content.refusal);
+      }
+      confirmed = await new Promise(AssistantMount.openDialog.bind(null, content));
+    } else {
+      confirmed = await AssistantMount.defaultReview(items);
+    }
+    AssistantMount.keepFocusInChat();
+    return confirmed;
+  }
+
+  /**
+   * Ask the visitor, with the runtime's consent card, whether to contact a partner site.
+   *
+   * :param info: What the card shows.
+   * :return: The card's answer, unchanged: "allow", "always" or "decline".
+   */
+  static async consent(info) {
+    const answer = AssistantMount.defaultConsent(info);
+    AssistantMount.focusConsentCard();
+    const decision = await answer;
+    AssistantMount.keepFocusInChat();
+    return decision;
+  }
+
+  /** Name the newest consent card after its title and focus it, for screen readers. */
+  static focusConsentCard() {
+    const cards = document.querySelectorAll("#ns-msgs .ns-consent");
+    const card = cards[cards.length - 1];
+    const title = card ? card.querySelector(".ns-consent-title") : null;
+    if (!title) {
+      return;
+    }
+    card.setAttribute("role", "group");
+    card.setAttribute("aria-label", title.textContent);
+    const active = document.activeElement;
+    if (active && active !== document.body && !active.closest("#agent-app")) {
+      return;
+    }
+    title.tabIndex = -1;
+    title.focus();
+  }
+
+  /**
+   * Work out what the dialog says for one action. Plain data, so tests can check it.
+   *
+   * :param item: An action waiting for confirmation.
+   * :return: The title, sentence, button labels, details, exact call text and refusal.
+   */
+  static dialogContent(item) {
+    let details = {};
+    try {
+      details = AssistantMount.reviewDetails(item.action, item.arguments) || {};
+    } catch (error) {
+      console.error("Could not add details to the confirmation dialog", error);
+    }
+    return {
+      ...AssistantMount.DIALOGS[item.action],
+      details: details,
+      refusal: details.refusal,
+      exact: `${item.action} on ${item.origin} (${item.effect})\n${JSON.stringify(item.arguments, null, 2)}`,
+    };
+  }
+
+  /**
+   * The readable details of one irreversible action, from what the page knows.
+   *
+   * :param action: The action name.
+   * :param args: The action's arguments.
+   * :return: Details by label, {refusal: reason}, or {}.
+   */
+  static reviewDetails(action, args) {
+    const p = page();
+    if (AssistantMount.MEMBERS.includes(action) && !p.member) {
+      return {
+        refusal: p.signedIn
+          ? "This needs an active membership. The visitor can join on the Settings page."
+          : "The visitor is not signed in. Members sign in on the Settings page.",
+      };
+    }
+    const story = p.story && args && p.story.id === args.id ? p.story : null;
+    const storyLabel = story ? story.title : (args && args.id) || "";
+    const cost = "One of your monthly allowance, then your credit";
+    if (action === "discuss_story") {
+      return { "Story": args.title, "Link": args.url || "None: found from your words", "Paid from": cost };
+    }
+    if (action === "ask_story") {
+      return { "Story": storyLabel, "Question": args.question, "Paid from": cost };
+    }
+    if (action === "post_comment") {
+      return { "Story": storyLabel, "Comment": args.body, "Shown as": p.handle ? `Member ${p.handle}` : "Your member handle" };
+    }
+    if (action === "vote_claim") {
+      const claim = story && story.truthCheck && story.truthCheck[args.index];
+      if (story && !claim) {
+        return { refusal: "That story has no claim with this number." };
+      }
+      const word = { 1: "Agree with the verdict", "-1": "Disagree with the verdict", 0: "Withdraw my vote" }[String(args.vote)];
+      return {
+        "Story": storyLabel,
+        "Claim": claim ? claim.claim : `Claim ${args.index + 1}`,
+        "Verdict": claim ? claim.verdict : "",
+        "Your vote": word,
+      };
+    }
+    return {};
+  }
+
+  /**
+   * Open the confirmation dialog.
+   *
+   * :param content: What the dialog says, from dialogContent().
+   * :param resolve: Receives true when the visitor confirms, and false otherwise.
+   */
+  static openDialog(content, resolve) {
+    const dialog = document.createElement("dialog");
+    dialog.className = "assistant-review";
+    dialog.setAttribute("aria-labelledby", "assistant-review-title");
+    const heading = document.createElement("h2");
+    heading.id = "assistant-review-title";
+    heading.textContent = content.title;
+    heading.tabIndex = -1;
+    heading.autofocus = true;
+    const sentence = document.createElement("p");
+    sentence.textContent = content.sentence;
+    dialog.append(heading, sentence);
+    const exact = document.createElement("details");
+    const exactLabel = document.createElement("summary");
+    exactLabel.textContent = "Technical details";
+    const exactText = document.createElement("pre");
+    exactText.textContent = content.exact;
+    exact.append(exactLabel, exactText);
+    const entries = Object.entries(content.details).filter(([, v]) => v !== undefined && v !== "");
+    if (entries.length) {
+      const list = document.createElement("dl");
+      for (const [label, value] of entries) {
+        const term = document.createElement("dt");
+        term.textContent = label;
+        const description = document.createElement("dd");
+        description.textContent = String(value);
+        list.append(term, description);
+      }
+      dialog.append(list);
+    } else {
+      exact.open = true;
+    }
+    const confirmButton = document.createElement("button");
+    confirmButton.textContent = content.confirm;
+    confirmButton.addEventListener("click", dialog.close.bind(dialog, "confirm"));
+    const declineButton = document.createElement("button");
+    declineButton.className = "assistant-decline";
+    declineButton.textContent = content.decline;
+    declineButton.addEventListener("click", dialog.close.bind(dialog, "decline"));
+    dialog.addEventListener("close", AssistantMount.finishDialog.bind(null, dialog, resolve));
+    dialog.append(exact, confirmButton, declineButton);
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+
+  static finishDialog(dialog, resolve) {
+    dialog.remove();
+    resolve(dialog.returnValue === "confirm");
+  }
+
+  static keepFocusInChat() {
+    if (document.activeElement === document.body || document.activeElement === null) {
+      document.querySelector("#ns-input")?.focus();
+    }
+  }
+}

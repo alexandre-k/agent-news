@@ -1,0 +1,1059 @@
+//! HTTP surface (one port, behind Traefik and the news.<zone> tunnel route).
+//!
+//! Reading is free and needs no account:
+//!   GET  /api/config                  languages, topics, plans, models, engines
+//!   GET  /api/edition?lang=           the latest front page
+//!   GET  /api/stories?kind=&topic=&trend=&before=&lang=&q=
+//!   GET  /api/stories/{id}?lang=      a story (translated when ready)
+//!   POST /api/stories/{id}/translate  {lang} start translating it (house-paid, cached)
+//!   GET  /api/stories/{id}/comments
+//!   GET  /api/stories/{id}/claims     members' agreement with each truth-check verdict
+//!   GET  /api/trends?lang=
+//!   GET  /api/archive                 stories past a year, recoverable for 30 days
+//!   GET  /api/feeds                   the feeds the edition starts from, newest items
+//!   GET  /api/feed?url=               any RSS/Atom feed or site, for a reader's own list
+//!   GET  /api/jobs/{id}               progress of a reader-started story
+//!   GET  /api/lookup?q=&lang=         a highlighted word: dictionary and background
+//!
+//!   POST /mcp                         the same, as tools for AI assistants (see mcp.rs)
+//!
+//! Members (cookie from /api/login, or `Authorization: Bearer <billing key>`;
+//! header `X-News: 1` on every write):
+//!   POST /api/login {credential}      bk_ key or account number, checked by billing
+//!   POST /api/logout · GET /api/me
+//!   POST /api/subscribe {plan}        month | year, charged by billing
+//!   POST /api/subscribe/auto {on}     renew automatically or not
+//!   POST /api/discuss/find {input}    link or words → candidate stories (no model)
+//!   POST /api/discuss {title,url,query}  build it for everyone → job
+//!   POST /api/stories/{id}/ask {question, lang}
+//!   POST /api/stories/{id}/comments {body, lang} · DELETE /api/comments/{id}
+//!   POST /api/comments/{id}/vote {v}  1 like, -1 dislike, 0 withdraw
+//!   POST /api/stories/{id}/claims/{i}/vote {v}  agree 1 / disagree -1 / 0 with verdict i
+//!   POST /api/stories/{id}/recover    keep an archived story another year
+//!
+//! Who pays for inference: the house key for the edition, translations and each
+//! member's monthly allowance (ALLOWANCE_DISCUSS / ALLOWANCE_ASK); beyond it the
+//! member's own credit, through llm-gateway, per token.
+
+use crate::billing::{BillErr, Billing};
+use crate::config::Config;
+use crate::db::{Db, Member, NewStory};
+use crate::llm::{Llm, LlmErr, Payer};
+use crate::pipeline::{self, BuildErr, Seed, TOPICS};
+use crate::search::Search;
+use crate::session::{self, Session};
+use crate::translate::{self, LANGS};
+use crate::util;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post};
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+#[derive(Clone)]
+pub struct App {
+    pub cfg: Arc<Config>,
+    pub db: Db,
+    pub llm: Llm,
+    pub search: Search,
+    pub billing: Option<Billing>,
+    limiter: Arc<Mutex<HashMap<String, (i64, u32)>>>,
+    /// sha256(bearer key) → (subject, valid until): keys checked with billing recently.
+    keys: Arc<Mutex<HashMap<String, (String, i64)>>>,
+    translating: Arc<tokio::sync::Semaphore>,
+    pub lookups: crate::lookup::Cache,
+}
+
+impl App {
+    pub fn new(cfg: Config, db: Db) -> Result<Self, String> {
+        let billing = Billing::new(&cfg)?;
+        Ok(App {
+            llm: Llm::new(&cfg),
+            search: Search::new(&cfg),
+            billing,
+            db,
+            cfg: Arc::new(cfg),
+            limiter: Arc::new(Mutex::new(HashMap::new())),
+            keys: Arc::new(Mutex::new(HashMap::new())),
+            translating: Arc::new(tokio::sync::Semaphore::new(2)),
+            lookups: crate::lookup::Cache::default(),
+        })
+    }
+
+    /// Fixed-window limiter: at most `max` hits per `window` seconds per key.
+    pub(crate) fn allow(&self, key: &str, max: u32, window: i64) -> bool {
+        let now = crate::now();
+        let mut m = self.limiter.lock().unwrap();
+        if m.len() > 50_000 {
+            m.retain(|_, (t, _)| now - *t < 3_600);
+        }
+        let e = m.entry(key.to_string()).or_insert((now, 0));
+        if now - e.0 >= window {
+            *e = (now, 0);
+        }
+        e.1 += 1;
+        e.1 <= max
+    }
+}
+
+// ── errors ─────────────────────────────────────────────────────────────────────
+
+pub struct ApiError(pub StatusCode, pub Value);
+type R<T> = Result<T, ApiError>;
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (self.0, Json(self.1)).into_response()
+    }
+}
+
+fn err(st: StatusCode, code: &str, msg: &str) -> ApiError {
+    ApiError(st, json!({"error": code, "message": msg}))
+}
+fn dbe(e: String) -> ApiError {
+    eprintln!("db: {e}");
+    err(StatusCode::SERVICE_UNAVAILABLE, "db", "storage unavailable, try again shortly")
+}
+fn bill_err(app: &App, e: BillErr) -> ApiError {
+    let topup = app.cfg.billing_public_url.clone();
+    match e {
+        BillErr::Unauthorized => err(StatusCode::UNAUTHORIZED, "unauthorized", "unknown account number or key"),
+        BillErr::Forbidden => err(StatusCode::FORBIDDEN, "scope", "this key is not allowed for news: connect again or create a key for news and llm"),
+        BillErr::Funds { balance_micros } => ApiError(
+            StatusCode::PAYMENT_REQUIRED,
+            json!({"error": "funds", "message": "not enough credit", "balance_micros": balance_micros, "topup_url": topup}),
+        ),
+        BillErr::Unavailable(m) => {
+            eprintln!("billing: {m}");
+            err(StatusCode::SERVICE_UNAVAILABLE, "billing", "payments are unavailable right now")
+        }
+    }
+}
+fn build_err(app: &App, e: BuildErr) -> ApiError {
+    match e {
+        BuildErr::Llm(LlmErr::Funds) => ApiError(
+            StatusCode::PAYMENT_REQUIRED,
+            json!({"error": "funds", "message": "not enough credit for this", "topup_url": app.cfg.billing_public_url}),
+        ),
+        BuildErr::Llm(LlmErr::Denied) => err(StatusCode::FORBIDDEN, "scope", "your key may not use inference: connect again with news and llm"),
+        BuildErr::NoSources => err(StatusCode::NOT_FOUND, "nosources", "no coverage found for this story yet"),
+        other => {
+            eprintln!("build: {other}");
+            err(StatusCode::BAD_GATEWAY, "failed", "the analysis failed, try again later")
+        }
+    }
+}
+
+// ── request helpers ────────────────────────────────────────────────────────────
+
+fn cookie<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    h.get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|kv| kv.trim().split_once('='))
+        .find(|(k, _)| *k == name)
+        .map(|(_, v)| v)
+}
+
+pub(crate) fn client_ip(app: &App, h: &HeaderMap) -> String {
+    h.get(app.cfg.client_ip_header.as_str())
+        .or_else(|| h.get("x-real-ip"))
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.split(',').next().unwrap_or("").trim().to_string())
+        .unwrap_or_else(|| "unknown".into())
+}
+
+/// The member behind a request: the site's cookie, or `Authorization: Bearer`
+/// with a billing key (for scripts and the MCP endpoint). A bearer key is
+/// checked with billing and remembered for a minute.
+pub(crate) async fn session_of(app: &App, h: &HeaderMap) -> Option<Session> {
+    let now = crate::now();
+    if let Some(s) = cookie(h, session::COOKIE).and_then(|c| session::open(&app.cfg.session_key, c, now)) {
+        return Some(s);
+    }
+    let cred = h
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("bearer ")))
+        .map(|v| v.trim().to_string())
+        .filter(|v| v.len() >= 8 && v.len() <= 200)?;
+    let key = util::hash(&cred);
+    if let Some((sub, until)) = app.keys.lock().unwrap().get(&key).cloned()
+        && until > now
+    {
+        return Some(Session { cred, sub, exp: until });
+    }
+    if !app.allow(&format!("bearer:{}", client_ip(app, h)), 30, 600) {
+        return None;
+    }
+    let v = app.billing.as_ref()?.verify(&cred).await.ok()?;
+    let mut m = app.keys.lock().unwrap();
+    if m.len() > 10_000 {
+        m.retain(|_, (_, t)| *t > now);
+    }
+    m.insert(key, (v.subject.clone(), now + 60));
+    Some(Session { cred, sub: v.subject, exp: now + 60 })
+}
+
+fn lang_of(l: Option<&String>) -> String {
+    let l = l.map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+    if LANGS.iter().any(|(c, _)| *c == l) { l } else { "en".into() }
+}
+
+fn plan_terms(app: &App, plan: &str) -> (i64, i64) {
+    match plan {
+        "year" => (app.cfg.price_year_micros, 365 * 86_400),
+        _ => (app.cfg.price_month_micros, 31 * 86_400),
+    }
+}
+
+/// The member behind the cookie, renewing a lapsed auto-renew membership lazily.
+async fn member(app: &App, h: &HeaderMap) -> R<(Session, Member)> {
+    let s = session_of(app, h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
+    let now = crate::now();
+    let m = app.db.member(&s.sub).await.map_err(dbe)?;
+    match m {
+        Some(m) if m.paid_until > now => Ok((s, m)),
+        Some(_) => {
+            let billing = app.billing.clone();
+            let cred = s.cred.clone();
+            let renewed = app
+                .db
+                .renew_if_due(&s.sub, now, |p| plan_terms(app, p), |price| async move {
+                    match billing {
+                        Some(b) => b.charge(&cred, price).await.is_ok(),
+                        None => false,
+                    }
+                })
+                .await
+                .map_err(dbe)?;
+            match (renewed, app.db.member(&s.sub).await.map_err(dbe)?) {
+                (Some(_), Some(m)) => Ok((s, m)),
+                _ => Err(err(StatusCode::PAYMENT_REQUIRED, "subscribe", "your membership has ended")),
+            }
+        }
+        None => Err(err(StatusCode::PAYMENT_REQUIRED, "subscribe", "become a member to take part")),
+    }
+}
+
+/// House-paid while the monthly allowance lasts, then the member's own credit.
+async fn payer(app: &App, s: &Session, kind: &str, limit: i32) -> R<(Payer, bool)> {
+    let period = util::period(crate::now());
+    if app.llm.house_configured() && app.db.use_allowance(&s.sub, &period, kind, limit).await.map_err(dbe)? {
+        return Ok((Payer::House, true));
+    }
+    Ok((Payer::Member(s.cred.clone()), false))
+}
+
+fn summary(r: &crate::db::StoryRow, tr: Option<&(String, String)>) -> Value {
+    let d = &r.data;
+    let refs = d["refs"].as_array().map(|a| a.len()).unwrap_or(0);
+    let rivals = d["refs"].as_array().into_iter().flatten().filter(|x| x["rival"] == true).count();
+    let (title, dek) = match tr {
+        Some((t, k)) if !t.is_empty() => (json!(t), json!(k)),
+        _ => (d["title"].clone(), d["dek"].clone()),
+    };
+    json!({
+        "id": r.id, "kind": r.kind, "title": title, "dek": dek, "topic": r.topic, "trend": r.trend,
+        "origin": d["origin"], "question": d["question"], "refs": refs, "rivalRefs": rivals,
+        "built": d["built"], "created": r.created, "keptUntil": r.kept_until, "archived": r.archived,
+        "translated": tr.is_some(),
+    })
+}
+
+async fn summaries(app: &App, rows: &[crate::db::StoryRow], lang: &str) -> R<Vec<Value>> {
+    let tr = if lang == "en" {
+        HashMap::new()
+    } else {
+        let ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+        app.db.translated_heads(&ids, lang).await.map_err(dbe)?
+    };
+    Ok(rows.iter().map(|r| summary(r, tr.get(&r.id))).collect())
+}
+
+// ── static files ───────────────────────────────────────────────────────────────
+
+const INDEX: &str = include_str!("../static/index.html");
+const APP_JS: &str = include_str!("../static/app.js");
+const STYLE: &str = include_str!("../static/style.css");
+/// The Altera News mark, redrawn as SVG from the logo, plus raster icons.
+const BRAND: &[(&str, &str, &[u8])] = &[
+    ("mark.svg", "image/svg+xml", include_bytes!("../static/brand/mark.svg")),
+    ("apple-touch-icon.png", "image/png", include_bytes!("../static/brand/apple-touch-icon.png")),
+    ("mark-512.png", "image/png", include_bytes!("../static/brand/mark-512.png")),
+];
+const I18N: &[(&str, &str)] = &[
+    ("en", include_str!("../static/i18n/en.json")),
+    ("ja", include_str!("../static/i18n/ja.json")),
+    ("fr", include_str!("../static/i18n/fr.json")),
+    ("es", include_str!("../static/i18n/es.json")),
+    ("pt", include_str!("../static/i18n/pt.json")),
+    ("de", include_str!("../static/i18n/de.json")),
+    ("ru", include_str!("../static/i18n/ru.json")),
+    ("zh", include_str!("../static/i18n/zh.json")),
+];
+
+fn asset(ct: &'static str, body: &'static str, cache: &'static str) -> Response {
+    ([(header::CONTENT_TYPE, ct), (header::CACHE_CONTROL, cache)], body).into_response()
+}
+
+async fn index() -> Response {
+    asset("text/html; charset=utf-8", INDEX, "no-cache")
+}
+async fn app_js() -> Response {
+    asset("text/javascript; charset=utf-8", APP_JS, "no-cache")
+}
+async fn style() -> Response {
+    asset("text/css; charset=utf-8", STYLE, "no-cache")
+}
+async fn brand(Path(file): Path<String>) -> Response {
+    match BRAND.iter().find(|(f, _, _)| *f == file) {
+        Some((_, ct, body)) => {
+            ([(header::CONTENT_TYPE, *ct), (header::CACHE_CONTROL, "public, max-age=86400")], *body).into_response()
+        }
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+/// Old browsers and crawlers ask for /favicon.ico; a PNG served there works.
+async fn favicon() -> Response {
+    brand(Path("apple-touch-icon.png".into())).await
+}
+async fn i18n(Path(file): Path<String>) -> Response {
+    let lang = file.trim_end_matches(".json");
+    match I18N.iter().find(|(l, _)| *l == lang) {
+        Some((_, body)) => asset("application/json; charset=utf-8", body, "public, max-age=3600"),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// Strict CSP (no third-party anything), CSRF header on writes, no-store on API.
+async fn guard(req: Request<axum::body::Body>, next: Next) -> Response {
+    let writes = !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
+    let api = req.uri().path().starts_with("/api/");
+    if writes && api && req.headers().get("x-news").and_then(|v| v.to_str().ok()) != Some("1") {
+        return err(StatusCode::FORBIDDEN, "csrf", "missing X-News header").into_response();
+    }
+    let path = req.uri().path().to_string();
+    let mut r = next.run(req).await;
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(crate::agent::csp_for(&path)));
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    h.insert("cross-origin-opener-policy", HeaderValue::from_static("same-origin-allow-popups"));
+    if api && !h.contains_key(header::CACHE_CONTROL) {
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    r
+}
+
+pub fn router(app: App) -> Router {
+    Router::new()
+        .route("/", get(index))
+        .route("/story/{id}", get(index))
+        .route("/topic/{t}", get(index))
+        .route("/trend/{t}", get(index))
+        .route("/discussed", get(index))
+        .route("/archive", get(index))
+        .route("/settings", get(index))
+        .route("/feed", get(index))
+        .route("/app.js", get(app_js))
+        .route("/style.css", get(style))
+        .route("/i18n/{file}", get(i18n))
+        .route("/brand/{file}", get(brand))
+        .route("/favicon.ico", get(favicon))
+        .route("/healthz", get(|| async { "ok" }))
+        .route("/readyz", get(readyz))
+        .route("/api/config", get(config))
+        .route("/api/edition", get(edition))
+        .route("/api/stories", get(stories))
+        .route("/api/stories/{id}", get(story))
+        .route("/api/stories/{id}/translate", post(translate_story))
+        .route("/api/stories/{id}/comments", get(comments).post(add_comment))
+        .route("/api/stories/{id}/ask", post(ask))
+        .route("/api/stories/{id}/claims", get(claims))
+        .route("/api/stories/{id}/claims/{i}/vote", post(claim_vote))
+        .route("/api/stories/{id}/recover", post(recover))
+        .route("/api/comments/{id}", delete(delete_comment))
+        .route("/api/comments/{id}/vote", post(vote))
+        .route("/api/trends", get(trends))
+        .route("/api/archive", get(archive))
+        .route("/api/feeds", get(feeds))
+        .route("/api/feed", get(feed))
+        .route("/api/jobs/{id}", get(job))
+        .route("/api/lookup", get(lookup))
+        .route("/api/lookup/img", get(lookup_img))
+        .route("/api/login", post(login))
+        .route("/api/logout", post(logout))
+        .route("/api/me", get(me))
+        .route("/api/subscribe", post(subscribe))
+        .route("/api/subscribe/auto", post(auto_renew))
+        .route("/api/discuss/find", post(discuss_find))
+        .route("/api/discuss", post(discuss))
+        .route("/agent/llm/v1/chat/completions", post(crate::agent::chat).layer(axum::extract::DefaultBodyLimit::max(512 * 1024)))
+        .route("/agent/llm/v1/models", get(crate::agent::models))
+        .route("/agent/{*path}", get(crate::agent::file))
+        .route("/agent-manifest.json", get(crate::agent::root_manifest))
+        .route("/.well-known/nsdeploy.json", get(crate::agent::well_known))
+        .route("/.well-known/nsdeploy-agent.json", get(crate::agent::well_known_agent))
+        .route("/llms.txt", get(crate::agent::llms_txt))
+        .route("/md/{id}", get(crate::agent::md))
+        .route("/mcp", post(crate::mcp::post).get(crate::mcp::get).options(crate::mcp::options))
+        .layer(middleware::from_fn(guard))
+        .layer(axum::extract::DefaultBodyLimit::max(32 * 1024))
+        .with_state(app)
+}
+
+type St = State<App>;
+
+async fn readyz(State(app): St) -> StatusCode {
+    match app.db.ping().await {
+        Ok(()) => StatusCode::OK,
+        Err(_) => StatusCode::SERVICE_UNAVAILABLE,
+    }
+}
+
+async fn config(State(app): St) -> Json<Value> {
+    let c = &app.cfg;
+    let edition = app.db.kv_get("edition_status").await.ok().flatten().map(|(v, _)| v);
+    Json(json!({
+        "languages": LANGS.iter().map(|(c, n)| json!({"code": c, "name": n})).collect::<Vec<_>>(),
+        "topics": TOPICS,
+        "plans": {
+            "month": {"micros": c.price_month_micros},
+            "year": {"micros": c.price_year_micros},
+        },
+        "allowance": {"discuss": c.allowance_discuss, "ask": c.allowance_ask},
+        "models": {"analysis": c.model_analysis, "plan": c.model_fast, "translate": c.model_translate},
+        "search": app.search.configured(),
+        "trendSources": ["Google Trends", "Hacker News", "Reddit", "Wikipedia", "Mastodon", "Bluesky"],
+        "billing": {
+            "enabled": app.billing.is_some(),
+            "topup": c.billing_public_url,
+            "connect": format!("{}/?connect=news&origin={}&services=news,llm", c.billing_public_url, c.public_url),
+            "origin": c.billing_public_url,
+        },
+        "house": app.llm.house_configured(),
+        "feeds": {"default": c.feeds, "mode": c.feed_mode},
+        "mcp": format!("{}/mcp", c.public_url.trim_end_matches('/')),
+        "edition": {"enabled": c.edition_enabled, "everyMinutes": c.edition_interval_min, "status": edition},
+        "retention": {"days": c.retention_days, "graceDays": c.archive_grace_days},
+        "stats": app.db.counts().await.ok(),
+    }))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct LangQ {
+    pub(crate) lang: Option<String>,
+}
+
+pub(crate) async fn edition(State(app): St, Query(q): Query<LangQ>) -> R<Json<Value>> {
+    let lang = lang_of(q.lang.as_ref());
+    let Some((created, label, ids)) = app.db.latest_edition().await.map_err(dbe)? else {
+        return Ok(Json(json!({"label": null, "stories": []})));
+    };
+    let rows = app.db.stories_by_ids(&ids).await.map_err(dbe)?;
+    Ok(Json(json!({"label": label, "created": created, "stories": summaries(&app, &rows, &lang).await?})))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct ListQ {
+    kind: Option<String>,
+    topic: Option<String>,
+    trend: Option<String>,
+    before: Option<i64>,
+    lang: Option<String>,
+    /// words that must all appear in the headline or summary
+    q: Option<String>,
+}
+
+pub(crate) async fn stories(State(app): St, Query(q): Query<ListQ>) -> R<Json<Value>> {
+    let lang = lang_of(q.lang.as_ref());
+    let kind = q.kind.unwrap_or_default();
+    let kind = if kind == "edition" || kind == "discussed" { kind } else { String::new() };
+    let topic = q.topic.unwrap_or_default();
+    let words = q.q.as_deref().map(str::trim).unwrap_or("");
+    let rows = if words.is_empty() {
+        app.db.list(&kind, &topic, q.trend.as_deref().unwrap_or(""), 30, q.before.unwrap_or(i64::MAX)).await
+    } else {
+        app.db.search(&util::clip(words, 200), 30).await
+    }
+    .map_err(dbe)?;
+    Ok(Json(json!({"stories": summaries(&app, &rows, &lang).await?})))
+}
+
+pub(crate) async fn story(State(app): St, Path(id): Path<String>, Query(q): Query<LangQ>) -> R<Json<Value>> {
+    let lang = lang_of(q.lang.as_ref());
+    let r = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
+    let mut data = r.data.clone();
+    let mut tr_status = if lang == "en" { "none" } else { "missing" };
+    if lang != "en"
+        && let Some((sig, status, tdata, _)) = app.db.translation(&id, &lang).await.map_err(dbe)?
+        && sig == r.sig
+    {
+        tr_status = match status.as_str() {
+            "done" => "done",
+            "pending" => "pending",
+            _ => "failed",
+        };
+        if let Some(t) = tdata.filter(|_| status == "done") {
+            data = t;
+        }
+    }
+    data["id"] = json!(r.id);
+    Ok(Json(json!({
+        "story": data,
+        "translation": tr_status,
+        "kind": r.kind,
+        "created": r.created,
+        "keptUntil": r.kept_until,
+        "archived": r.archived,
+    })))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct LangB {
+    lang: String,
+}
+
+pub(crate) async fn translate_story(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<LangB>) -> R<Json<Value>> {
+    let lang = lang_of(Some(&b.lang));
+    if lang == "en" {
+        return Ok(Json(json!({"status": "none"})));
+    }
+    if !app.llm.house_configured() {
+        return Err(err(StatusCode::SERVICE_UNAVAILABLE, "nohouse", "translation is switched off"));
+    }
+    if !app.allow(&format!("tr:{}", client_ip(&app, &h)), 30, 3_600) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "too many translation requests, try later"));
+    }
+    let r = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
+    if app.db.claim_translation(&id, &lang, &r.sig, crate::now()).await.map_err(dbe)? {
+        let a = app.clone();
+        tokio::spawn(async move {
+            let _p = a.translating.clone().acquire_owned().await;
+            translate::story(a, r.id, lang, r.sig, r.data).await;
+        });
+        return Ok(Json(json!({"status": "pending"})));
+    }
+    let st = app.db.translation(&id, &lang).await.map_err(dbe)?.map(|t| t.1).unwrap_or_else(|| "pending".into());
+    Ok(Json(json!({"status": st})))
+}
+
+pub(crate) async fn comments(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R<Json<Value>> {
+    let viewer = session_of(&app, &h).await.map(|s| s.sub);
+    let list = app.db.comments(&id, viewer.as_deref()).await.map_err(dbe)?;
+    Ok(Json(json!({"comments": list})))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct CommentB {
+    body: String,
+    #[serde(default)]
+    lang: String,
+}
+
+pub(crate) async fn add_comment(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<CommentB>) -> R<Json<Value>> {
+    let (s, _) = member(&app, &h).await?;
+    let body = b.body.trim();
+    if body.is_empty() || body.chars().count() > 2_000 {
+        return Err(err(StatusCode::BAD_REQUEST, "length", "comments are 1 to 2,000 characters"));
+    }
+    let now = crate::now();
+    if app.db.recent_comment_count(&s.sub, now - 600).await.map_err(dbe)? >= 10 {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "ten comments per ten minutes at most"));
+    }
+    let st = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
+    if st.archived.is_some() {
+        return Err(err(StatusCode::CONFLICT, "archived", "recover this story before commenting"));
+    }
+    let lang = lang_of(Some(&b.lang));
+    let cid = app.db.add_comment(&id, &s.sub, body, &lang, now).await.map_err(dbe)?;
+    Ok(Json(json!({"id": cid})))
+}
+
+async fn delete_comment(State(app): St, h: HeaderMap, Path(id): Path<i64>) -> R<Json<Value>> {
+    let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
+    let ok = app.db.delete_comment(id, &s.sub).await.map_err(dbe)?;
+    if !ok {
+        return Err(err(StatusCode::NOT_FOUND, "notfound", "no such comment of yours"));
+    }
+    Ok(Json(json!({"deleted": true})))
+}
+
+#[derive(Deserialize)]
+struct VoteB {
+    v: i16,
+}
+
+async fn vote(State(app): St, h: HeaderMap, Path(id): Path<i64>, Json(b): Json<VoteB>) -> R<Json<Value>> {
+    let (s, _) = member(&app, &h).await?;
+    if !(-1..=1).contains(&b.v) {
+        return Err(err(StatusCode::BAD_REQUEST, "vote", "v is 1, -1 or 0"));
+    }
+    match app.db.vote(id, &s.sub, b.v).await {
+        Ok(Some((likes, dislikes))) => Ok(Json(json!({"likes": likes, "dislikes": dislikes, "vote": b.v}))),
+        Ok(None) => Err(err(StatusCode::NOT_FOUND, "notfound", "no such comment")),
+        Err(e) if e == "own comment" => Err(err(StatusCode::BAD_REQUEST, "own", "you cannot vote on your own comment")),
+        Err(e) => Err(dbe(e)),
+    }
+}
+
+/// Members' agreement with each truth-check verdict, with the viewer's own vote.
+pub(crate) async fn claims(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R<Json<Value>> {
+    let viewer = session_of(&app, &h).await.map(|s| s.sub);
+    let list = app.db.claim_votes(&id, viewer.as_deref()).await.map_err(dbe)?;
+    Ok(Json(json!({"votes": list})))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct ClaimVoteB {
+    v: i16,
+}
+
+pub(crate) async fn claim_vote(State(app): St, h: HeaderMap, Path((id, idx)): Path<(String, i32)>, Json(b): Json<ClaimVoteB>) -> R<Json<Value>> {
+    let (s, _) = member(&app, &h).await?;
+    if !(-1..=1).contains(&b.v) {
+        return Err(err(StatusCode::BAD_REQUEST, "vote", "v is 1 (agree), -1 (disagree) or 0"));
+    }
+    let Some(st) = app.db.story(&id).await.map_err(dbe)? else {
+        return Err(err(StatusCode::NOT_FOUND, "notfound", "no such story"));
+    };
+    let n = st.data["truthCheck"].as_array().map(|a| a.len()).unwrap_or(0) as i32;
+    if idx < 0 || idx >= n {
+        return Err(err(StatusCode::NOT_FOUND, "notfound", "no such claim"));
+    }
+    if !app.allow(&format!("cvote:{}", s.sub), 120, 600) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "too many votes, wait a few minutes"));
+    }
+    let (agree, disagree) = app.db.claim_vote(&id, idx, &s.sub, b.v, crate::now()).await.map_err(dbe)?;
+    Ok(Json(json!({"idx": idx, "agree": agree, "disagree": disagree, "mine": b.v})))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct AskB {
+    question: String,
+    #[serde(default)]
+    lang: String,
+}
+
+pub(crate) async fn ask(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<AskB>) -> R<Json<Value>> {
+    let (s, _) = member(&app, &h).await?;
+    if b.question.trim().len() < 3 || b.question.chars().count() > 600 {
+        return Err(err(StatusCode::BAD_REQUEST, "length", "ask in 3 to 600 characters"));
+    }
+    if !app.allow(&format!("ask:{}", s.sub), 20, 600) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "too many questions, wait a few minutes"));
+    }
+    let r = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
+    let lang = lang_of(Some(&b.lang));
+    let (pay, counted) = payer(&app, &s, "ask", app.cfg.allowance_ask).await?;
+    let res = pipeline::ask(&app, &r.data, &b.question, translate::lang_name(&lang).unwrap_or("English"), &pay).await;
+    match res {
+        Ok(v) => Ok(Json(json!({"answer": v, "paidBy": if counted { "allowance" } else { "credit" }}))),
+        Err(e) => {
+            if counted {
+                let _ = app.db.refund_allowance(&s.sub, &util::period(crate::now()), "ask").await;
+                if matches!(e, BuildErr::Llm(LlmErr::Funds)) {
+                    return Err(err(StatusCode::SERVICE_UNAVAILABLE, "house", "the included allowance is paused right now; try again later"));
+                }
+            }
+            Err(build_err(&app, e))
+        }
+    }
+}
+
+async fn recover(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R<Json<Value>> {
+    let _ = member(&app, &h).await?;
+    let until = crate::now() + app.cfg.retention_days * 86_400;
+    if !app.db.recover(&id, until).await.map_err(dbe)? {
+        return Err(err(StatusCode::NOT_FOUND, "notfound", "no such story (it may be deleted already)"));
+    }
+    Ok(Json(json!({"keptUntil": until})))
+}
+
+pub(crate) async fn feeds(State(app): St) -> R<Json<Value>> {
+    let mut out = vec![];
+    for f in app.cfg.feeds.iter().take(12) {
+        match crate::feeds::fetch(&app, f).await {
+            Ok(mut v) => {
+                crate::feeds::mark(&app, &mut v).await;
+                out.push(v);
+            }
+            Err(e) => out.push(json!({"url": f, "error": e})),
+        }
+    }
+    Ok(Json(json!({"mode": app.cfg.feed_mode, "feeds": out})))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct FeedQ {
+    url: String,
+}
+
+pub(crate) async fn feed(State(app): St, h: HeaderMap, Query(q): Query<FeedQ>) -> R<Json<Value>> {
+    if crate::feeds::normalise(&q.url).is_none() {
+        return Err(err(StatusCode::BAD_REQUEST, "feedurl", "give the address of a public RSS or Atom feed, or of a news site"));
+    }
+    if !app.allow(&format!("feed:{}", client_ip(&app, &h)), 60, 600) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "too many feeds read, wait a few minutes"));
+    }
+    let mut v = crate::feeds::fetch(&app, &q.url)
+        .await
+        .map_err(|e| err(StatusCode::BAD_GATEWAY, "feed", &format!("could not read that feed: {e}")))?;
+    crate::feeds::mark(&app, &mut v).await;
+    Ok(Json(v))
+}
+
+pub(crate) async fn trends(State(app): St, Query(q): Query<LangQ>) -> R<Json<Value>> {
+    let lang = lang_of(q.lang.as_ref());
+    let Some((v, updated)) = app.db.kv_get("trends").await.map_err(dbe)? else {
+        return Ok(Json(json!({"trends": [], "updated": null})));
+    };
+    let mut out = v.clone();
+    out["updated"] = json!(updated);
+    if lang != "en" && app.llm.house_configured() {
+        let key = format!("trends:{lang}");
+        let sig = util::sig(&v);
+        match app.db.kv_get(&key).await.map_err(dbe)? {
+            Some((t, _)) if t["sig"] == sig.as_str() && t["status"] == "done" => {
+                out["trends"] = t["trends"].clone();
+            }
+            Some((t, at)) if t["sig"] == sig.as_str() && crate::now() - at < 900 => {}
+            _ => {
+                let _ = app.db.kv_set(&key, &json!({"sig": sig, "status": "pending"}), crate::now()).await;
+                let a = app.clone();
+                tokio::spawn(async move {
+                    let Some(name) = translate::lang_name(&lang) else { return };
+                    let list = v["trends"].as_array().cloned().unwrap_or_default();
+                    let texts: Vec<String> = list
+                        .iter()
+                        .flat_map(|t| [t["name"].as_str().unwrap_or("").to_string(), t["summary"].as_str().unwrap_or(" ").to_string()])
+                        .collect();
+                    if let Ok(tr) = translate::strings(&a, &texts, name).await {
+                        let trs: Vec<Value> = list
+                            .iter()
+                            .enumerate()
+                            .map(|(i, t)| {
+                                let mut t = t.clone();
+                                t["name"] = json!(tr[2 * i]);
+                                t["summary"] = json!(tr[2 * i + 1]);
+                                t
+                            })
+                            .collect();
+                        let _ = a.db.kv_set(&key, &json!({"sig": sig, "status": "done", "trends": trs}), crate::now()).await;
+                    }
+                });
+            }
+        }
+    }
+    Ok(Json(out))
+}
+
+async fn archive(State(app): St, Query(q): Query<LangQ>) -> R<Json<Value>> {
+    let rows = app.db.archived(60).await.map_err(dbe)?;
+    let lang = lang_of(q.lang.as_ref());
+    let mut list = summaries(&app, &rows, &lang).await?;
+    for (s, r) in list.iter_mut().zip(&rows) {
+        s["deletesAt"] = json!(r.archived.unwrap_or(0) + app.cfg.archive_grace_days * 86_400);
+    }
+    Ok(Json(json!({"stories": list})))
+}
+
+pub(crate) async fn job(State(app): St, Path(id): Path<String>) -> R<Json<Value>> {
+    let j = app.db.job(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such job"))?;
+    Ok(Json(j))
+}
+
+// ── word lookup ────────────────────────────────────────────────────────────────
+
+pub(crate) async fn lookup(State(app): St, h: HeaderMap, Query(q): Query<HashMap<String, String>>) -> R<Response> {
+    let lang = lang_of(q.get("lang"));
+    let raw = q.get("q").map(String::as_str).unwrap_or("");
+    if crate::lookup::term(raw).is_none() {
+        return Err(err(StatusCode::BAD_REQUEST, "term", "select a word or a short phrase, up to six words"));
+    }
+    if !app.allow(&format!("lookup:{}", client_ip(&app, &h)), 40, 60) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "too many lookups, wait a minute"));
+    }
+    let v = crate::lookup::lookup(&app, raw, &lang).await.unwrap_or(Value::Null);
+    let cache = if crate::lookup::found(&v) { "public, max-age=86400" } else { "no-store" };
+    let mut r = Json(v).into_response();
+    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+    Ok(r)
+}
+
+/// A Wikimedia picture for a lookup card, so the page itself never calls a third party.
+async fn lookup_img(State(app): St, h: HeaderMap, Query(q): Query<HashMap<String, String>>) -> R<Response> {
+    let u = q.get("u").map(String::as_str).unwrap_or("");
+    let ok = reqwest::Url::parse(u).is_ok_and(|x| x.scheme() == "https" && x.host_str() == Some(crate::lookup::IMG_HOST));
+    if !ok {
+        return Err(err(StatusCode::BAD_REQUEST, "img", "only Wikimedia pictures"));
+    }
+    if !app.allow(&format!("lookupimg:{}", client_ip(&app, &h)), 60, 60) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "too many pictures, wait a minute"));
+    }
+    let (ct, body) = app.search.get_bytes(u, 600_000).await.map_err(|_| err(StatusCode::BAD_GATEWAY, "img", "picture unavailable"))?;
+    let ct = match ct.split(';').next().unwrap_or("").trim() {
+        c @ ("image/jpeg" | "image/png" | "image/gif" | "image/webp") => c.to_string(),
+        _ => return Err(err(StatusCode::BAD_GATEWAY, "img", "not a picture")),
+    };
+    Ok((
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_str(&ct).expect("ct")),
+            (header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=604800")),
+        ],
+        body,
+    )
+        .into_response())
+}
+
+// ── membership ─────────────────────────────────────────────────────────────────
+
+fn set_cookie(app: &App, value: &str, max_age: i64) -> HeaderValue {
+    let secure = if app.cfg.public_url.starts_with("https://") { "; Secure" } else { "" };
+    HeaderValue::from_str(&format!(
+        "{}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}",
+        session::COOKIE
+    ))
+    .expect("cookie")
+}
+
+#[derive(Deserialize)]
+struct LoginB {
+    credential: String,
+}
+
+async fn login(State(app): St, h: HeaderMap, Json(b): Json<LoginB>) -> R<Response> {
+    let billing = app.billing.clone().ok_or(err(StatusCode::SERVICE_UNAVAILABLE, "billing", "memberships are not switched on"))?;
+    if !app.allow(&format!("login:{}", client_ip(&app, &h)), 10, 600) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "too many attempts, try again in a few minutes"));
+    }
+    let cred = b.credential.trim().to_string();
+    if cred.len() < 8 || cred.len() > 200 {
+        return Err(err(StatusCode::UNAUTHORIZED, "unauthorized", "unknown account number or key"));
+    }
+    let v = billing.verify(&cred).await.map_err(|e| bill_err(&app, e))?;
+    let exp = crate::now() + app.cfg.session_ttl_secs;
+    let tok = session::seal(&app.cfg.session_key, &Session { cred, sub: v.subject.clone(), exp });
+    let mut r = Json(json!({"ok": true, "handle": util::handle(&v.subject)})).into_response();
+    r.headers_mut().insert(header::SET_COOKIE, set_cookie(&app, &tok, app.cfg.session_ttl_secs));
+    Ok(r)
+}
+
+async fn logout(State(app): St) -> Response {
+    let mut r = Json(json!({"ok": true})).into_response();
+    r.headers_mut().insert(header::SET_COOKIE, set_cookie(&app, "", 0));
+    r
+}
+
+pub(crate) async fn me(State(app): St, h: HeaderMap) -> R<Json<Value>> {
+    let Some(s) = session_of(&app, &h).await else {
+        return Ok(Json(json!({"signedIn": false})));
+    };
+    let balance = match &app.billing {
+        Some(b) => b.verify(&s.cred).await.ok().map(|v| v.balance_micros),
+        None => None,
+    };
+    let m = app.db.member(&s.sub).await.map_err(dbe)?;
+    let now = crate::now();
+    let period = util::period(now);
+    let used = app.db.usage(&s.sub, &period).await.map_err(dbe)?;
+    Ok(Json(json!({
+        "signedIn": true,
+        "handle": util::handle(&s.sub),
+        "balanceMicros": balance,
+        "member": m.as_ref().map(|m| json!({"plan": m.plan, "paidUntil": m.paid_until, "autoRenew": m.auto_renew, "active": m.paid_until > now})),
+        "usage": {"discuss": used["discuss"].as_i64().unwrap_or(0), "ask": used["ask"].as_i64().unwrap_or(0),
+                  "resets": util::next_month(now)},
+        "allowance": {"discuss": app.cfg.allowance_discuss, "ask": app.cfg.allowance_ask},
+        "topup": app.cfg.billing_public_url,
+    })))
+}
+
+#[derive(Deserialize)]
+struct PlanB {
+    plan: String,
+}
+
+async fn subscribe(State(app): St, h: HeaderMap, Json(b): Json<PlanB>) -> R<Json<Value>> {
+    let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
+    let billing = app.billing.clone().ok_or(err(StatusCode::SERVICE_UNAVAILABLE, "billing", "memberships are not switched on"))?;
+    if b.plan != "month" && b.plan != "year" {
+        return Err(err(StatusCode::BAD_REQUEST, "plan", "plan is month or year"));
+    }
+    if !app.allow(&format!("sub:{}", s.sub), 3, 600) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "wait a few minutes"));
+    }
+    let (price, secs) = plan_terms(&app, &b.plan);
+    let v = billing.charge(&s.cred, price).await.map_err(|e| bill_err(&app, e))?;
+    let until = app.db.extend_member(&v.subject, &b.plan, secs, crate::now()).await.map_err(dbe)?;
+    Ok(Json(json!({"paidUntil": until, "balanceMicros": v.balance_micros})))
+}
+
+#[derive(Deserialize)]
+struct AutoB {
+    on: bool,
+}
+
+async fn auto_renew(State(app): St, h: HeaderMap, Json(b): Json<AutoB>) -> R<Json<Value>> {
+    let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
+    if !app.db.set_auto_renew(&s.sub, b.on).await.map_err(dbe)? {
+        return Err(err(StatusCode::NOT_FOUND, "notfound", "no membership"));
+    }
+    Ok(Json(json!({"autoRenew": b.on})))
+}
+
+// ── Discuss: readers bring a story; it is built once and shown to everyone ─────
+
+#[derive(Deserialize)]
+pub(crate) struct FindB {
+    input: String,
+}
+
+pub(crate) async fn discuss_find(State(app): St, h: HeaderMap, Json(b): Json<FindB>) -> R<Json<Value>> {
+    let (s, _) = member(&app, &h).await?;
+    if !app.allow(&format!("find:{}", s.sub), 30, 600) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "too many searches, wait a few minutes"));
+    }
+    let input = b.input.trim();
+    if input.len() < 3 || input.chars().count() > 500 {
+        return Err(err(StatusCode::BAD_REQUEST, "length", "a link, or a few words"));
+    }
+    let since = crate::now() - 3 * 86_400;
+    if input.starts_with("http://") || input.starts_with("https://") {
+        let skey = util::story_key(Some(input), "");
+        if let Some(r) = app.db.story_by_skey(&skey, since).await.map_err(dbe)? {
+            return Ok(Json(json!({"existing": summary(&r, None), "candidates": []})));
+        }
+        let p = app.search.page(input, 600).await.map_err(|e| err(StatusCode::BAD_REQUEST, "fetch", &format!("could not open that link: {e}")))?;
+        return Ok(Json(json!({"candidates": [{"title": p.title, "url": p.url, "site": p.site, "about": p.description}]})));
+    }
+    let (mut hits, _) = app.search.news(&crate::search::Query { q: input.into(), country: None, span: "2w".into() }, 8).await;
+    let (web, _) = app.search.web(input, 4).await;
+    hits.extend(web);
+    let mut seen = std::collections::HashSet::new();
+    let cands: Vec<Value> = hits
+        .into_iter()
+        .filter(|h| seen.insert(h.url.clone()))
+        .take(8)
+        .map(|h| json!({"title": h.title, "url": h.url, "site": h.domain(), "about": h.snippet, "country": h.country, "seen": h.seen}))
+        .collect();
+    Ok(Json(json!({"candidates": cands, "query": input})))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct DiscussB {
+    title: String,
+    url: Option<String>,
+    #[serde(default)]
+    query: String,
+    #[serde(default)]
+    trend: String,
+}
+
+pub(crate) async fn discuss(State(app): St, h: HeaderMap, Json(b): Json<DiscussB>) -> R<Json<Value>> {
+    let (s, _) = member(&app, &h).await?;
+    let title = util::clip(&b.title, 220);
+    if title.trim().len() < 3 {
+        return Err(err(StatusCode::BAD_REQUEST, "length", "which story?"));
+    }
+    let url = b.url.filter(|u| crate::search::public_url(u).is_ok());
+    let now = crate::now();
+    let skey = util::story_key(url.as_deref(), &title);
+    if let Some(r) = app.db.story_by_skey(&skey, now - 3 * 86_400).await.map_err(dbe)? {
+        return Ok(Json(json!({"story": r.id})));
+    }
+    if app.db.running_jobs(&s.sub, now - 900).await.map_err(dbe)? >= 2 {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "two of your stories are still being weighed"));
+    }
+    let (pay, counted) = payer(&app, &s, "discuss", app.cfg.allowance_discuss).await?;
+    if !counted
+        && let Some(b) = &app.billing
+    {
+        // Paying from credit: refuse early when the wallet is empty.
+        let v = b.verify(&s.cred).await.map_err(|e| bill_err(&app, e))?;
+        if v.balance_micros <= 0 {
+            return Err(bill_err(&app, BillErr::Funds { balance_micros: v.balance_micros }));
+        }
+    }
+    let job = format!("j-{}", &util::hash(&format!("{}{}{}", s.sub, now, title))[..16]);
+    app.db.job_start(&job, "discuss", Some(&s.sub), now).await.map_err(dbe)?;
+    let a = app.clone();
+    let jid = job.clone();
+    let sub = s.sub.clone();
+    tokio::spawn(async move {
+        let context = match &url {
+            Some(u) => a.search.page(u, 2_500).await.map(|p| format!("{} {}", p.description, p.text)).unwrap_or_default(),
+            None => String::new(),
+        };
+        let seed = Seed { title: title.clone(), url: url.clone(), query: b.query, topic: String::new(), trend: b.trend, context };
+        let db = a.db.clone();
+        let j2 = jid.clone();
+        let progress = move |step: &str| {
+            let db = db.clone();
+            let j = j2.clone();
+            let step = step.to_string();
+            tokio::spawn(async move {
+                let _ = db.job_step(&j, &step, crate::now()).await;
+            });
+        };
+        match pipeline::build(&a, &seed, &pay, &progress).await {
+            Ok(mut story) => {
+                let t = story["title"].as_str().unwrap_or(&title).to_string();
+                let id = format!("d-{}-{}", util::day(now), &util::hash(&skey)[..8]);
+                story["id"] = json!(id);
+                story["kind"] = json!("discussed");
+                let topic = story["topic"].as_str().unwrap_or("world").to_string();
+                let trend = story["trend"].as_str().unwrap_or("").to_string();
+                let r = a
+                    .db
+                    .insert_story(
+                        NewStory { id: &id, kind: "discussed", topic: &topic, trend: &trend, skey: &skey, title: &t, data: &story, by: Some(&sub) },
+                        now,
+                        a.cfg.retention_days * 86_400,
+                    )
+                    .await;
+                let _ = match r {
+                    Ok(()) => a.db.job_end(&jid, Some(&id), None, crate::now()).await,
+                    Err(e) => a.db.job_end(&jid, None, Some(&e), crate::now()).await,
+                };
+            }
+            Err(e) => {
+                if counted {
+                    let _ = a.db.refund_allowance(&sub, &util::period(now), "discuss").await;
+                }
+                let code = match &e {
+                    BuildErr::Llm(LlmErr::Funds) if counted => "house",
+                    BuildErr::Llm(LlmErr::Funds) => "funds",
+                    BuildErr::Llm(LlmErr::Denied) => "scope",
+                    BuildErr::NoSources => "nosources",
+                    _ => "failed",
+                };
+                eprintln!("discuss {jid}: {e}");
+                let _ = a.db.job_end(&jid, None, Some(code), crate::now()).await;
+            }
+        }
+    });
+    Ok(Json(json!({"job": job, "paidBy": if counted { "allowance" } else { "credit" }})))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cookies() {
+        let mut h = HeaderMap::new();
+        h.insert(header::COOKIE, "a=1; ns=tok; c=3".parse().unwrap());
+        assert_eq!(cookie(&h, "ns"), Some("tok"));
+        assert_eq!(cookie(&h, "x"), None);
+        assert_eq!(lang_of(Some(&"JA".to_string())), "ja");
+        assert_eq!(lang_of(Some(&"xx".to_string())), "en");
+    }
+}

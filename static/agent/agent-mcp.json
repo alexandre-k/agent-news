@@ -1,0 +1,9 @@
+{
+  "protocol": "nsdeploy-agent-mcp/v1",
+  "network": "altera_news",
+  "front_man": "altera_desk",
+  "available": true,
+  "url": "/mcp",
+  "transport": "streamable-http",
+  "reason": "Altera News also serves its stories, truth checks and member actions as MCP tools at /mcp."
+}

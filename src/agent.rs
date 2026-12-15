@@ -1,0 +1,541 @@
+//! The agent network (Open Agentic Web): the network file and its manifest, the
+//! browser runtime that runs it, the bridge other sites call, and the model the
+//! assistant uses when a visitor has no key of their own.
+//!
+//!   GET  /agent/{path}                   static/agent/**, embedded at build time
+//!   GET  /agent/agent-manifest.json      with this site's own model route filled in
+//!   GET  /.well-known/nsdeploy.json      discovery, pointing at /agent/altera_news
+//!   GET  /.well-known/nsdeploy-agent.json
+//!   POST /agent/llm/v1/chat/completions  the publisher-funded model (members, optional free tier)
+//!   GET  /agent/llm/v1/models
+//!   GET  /llms.txt                       what this site is, for language models
+//!   GET  /md/{id}?lang=                  a story as plain Markdown, own words and links
+//!
+//! Who pays for the assistant's model: a member's calls come out of the house key
+//! while their monthly allowance lasts (ALLOWANCE_AGENT), then out of their own
+//! credit. A visitor without an account gets AGENT_FREE_CALLS a day on the house
+//! key (off by default) or a plain message to sign in or add their own key. A
+//! visitor's own key never comes here: the runtime sends it to the BYOK router.
+
+use crate::app::{App, client_ip, session_of};
+use crate::llm::{LlmErr, Payer};
+use axum::body::Body;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use futures_util::StreamExt;
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+
+include!(concat!(env!("OUT_DIR"), "/agent_files.rs"));
+
+type St = State<App>;
+
+/// Paths other sites and tools may read from anywhere (spec, "Static hosting").
+fn public_file(rel: &str) -> bool {
+    matches!(
+        rel,
+        "agent-manifest.json"
+            | "altera_news.network.json"
+            | "links.json"
+            | "agent-mcp.json"
+            | ".well-known/nsdeploy.json"
+            | ".well-known/nsdeploy-agent.json"
+    )
+}
+
+fn content_type(rel: &str) -> &'static str {
+    match rel.rsplit('.').next().unwrap_or("") {
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "json" => "application/json; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "html" => "text/html; charset=utf-8",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "txt" => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+pub fn file_of(rel: &str) -> Option<&'static [u8]> {
+    if rel.is_empty() || rel.split('/').any(|s| s.is_empty() || s == "." || s == "..") {
+        return None;
+    }
+    AGENT_FILES.iter().find(|(p, _)| *p == rel).map(|(_, b)| *b)
+}
+
+fn with_cors(mut r: Response, public: bool) -> Response {
+    if public {
+        r.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    }
+    r
+}
+
+/// The manifest as built, with this deployment's own model route: the site pays
+/// for `base_url` (members and the optional free tier); a visitor's own key goes
+/// to `byok_router`, never here.
+pub fn manifest(app: &App) -> Value {
+    let raw = file_of("agent-manifest.json").unwrap_or(b"{}");
+    let mut m: Value = serde_json::from_slice(raw).unwrap_or_else(|_| json!({}));
+    let byok = m["llm_router"]["byok_router"].as_str().unwrap_or("https://api.otari.ai/api/v1").to_string();
+    m["llm_router"] = json!({
+        "base_url": format!("{}/agent/llm/v1", app.cfg.public_url),
+        "publisher_funded": true,
+        "mock": false,
+        "byok_router": byok,
+        "note": "Members of Altera News use the site's model. Anyone can add their own key in the assistant's settings instead.",
+    });
+    m
+}
+
+fn nsdeploy(app: &App) -> Value {
+    let raw = file_of(".well-known/nsdeploy.json").unwrap_or(b"{}");
+    let mut v: Value = serde_json::from_slice(raw).unwrap_or_else(|_| json!({}));
+    if let Some(list) = v["exports"].as_array_mut() {
+        for e in list {
+            let name = e["network"].as_str().unwrap_or("altera_news").to_string();
+            e["url"] = json!(format!("{}/agent/{name}", app.cfg.public_url));
+        }
+    }
+    v
+}
+
+fn nsdeploy_agent(app: &App) -> Value {
+    let raw = file_of(".well-known/nsdeploy-agent.json").unwrap_or(b"{}");
+    let mut v: Value = serde_json::from_slice(raw).unwrap_or_else(|_| json!({}));
+    v["url"] = json!(format!("{}/mcp", app.cfg.public_url));
+    v
+}
+
+fn json_doc(v: &Value, cache: &'static str, public: bool) -> Response {
+    let r = (
+        [(header::CONTENT_TYPE, "application/json; charset=utf-8"), (header::CACHE_CONTROL, cache)],
+        serde_json::to_string_pretty(v).unwrap_or_default(),
+    )
+        .into_response();
+    with_cors(r, public)
+}
+
+pub async fn file(State(app): St, Path(rel): Path<String>) -> Response {
+    match rel.as_str() {
+        "agent-manifest.json" => return json_doc(&manifest(&app), "no-cache", true),
+        ".well-known/nsdeploy-agent.json" => return json_doc(&nsdeploy_agent(&app), "no-cache", true),
+        _ => {}
+    }
+    let Some(body) = file_of(&rel) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let cache = if rel.starts_with("runtime/") { "public, max-age=3600" } else { "no-cache" };
+    let r = ([(header::CONTENT_TYPE, content_type(&rel)), (header::CACHE_CONTROL, cache)], body).into_response();
+    with_cors(r, public_file(&rel))
+}
+
+pub async fn root_manifest(State(app): St) -> Response {
+    json_doc(&manifest(&app), "no-cache", true)
+}
+pub async fn well_known(State(app): St) -> Response {
+    json_doc(&nsdeploy(&app), "no-cache", true)
+}
+pub async fn well_known_agent(State(app): St) -> Response {
+    json_doc(&nsdeploy_agent(&app), "no-cache", true)
+}
+
+/// The policy each path needs: the page runs the assistant (it may call a key
+/// owner's chosen model provider, and frame partner bridges); the coded-tool
+/// worker gets nothing but blob scripts; the bridge must be frameable by callers.
+pub fn csp_for(path: &str) -> &'static str {
+    if path == "/agent/runtime/sandbox-worker.js" {
+        "default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'"
+    } else if path.starts_with("/agent/bridge/") {
+        "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'"
+    } else {
+        "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; \
+         connect-src 'self' https:; frame-src 'self' https:; worker-src 'self'; base-uri 'none'; form-action 'self'; \
+         frame-ancestors 'none'"
+    }
+}
+
+// ── the publisher-funded model ────────────────────────────────────────────────
+
+fn plain(st: StatusCode, msg: String) -> Response {
+    (st, [(header::CONTENT_TYPE, "text/plain; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], msg).into_response()
+}
+
+fn same_origin(app: &App, h: &HeaderMap) -> bool {
+    let want = origin_of(&app.cfg.public_url);
+    h.get(header::ORIGIN).and_then(|v| v.to_str().ok()).is_some_and(|o| o.trim_end_matches('/') == want)
+}
+
+fn origin_of(url: &str) -> String {
+    let rest = url.split_once("://");
+    match rest {
+        Some((scheme, r)) => format!("{scheme}://{}", r.split('/').next().unwrap_or("")),
+        None => url.to_string(),
+    }
+}
+
+/// Keep what a chat completion needs, force our model and a token cap.
+pub fn sanitize(body: &Value, model: &str, cap: u32) -> Option<Value> {
+    let o = body.as_object()?;
+    let msgs = o.get("messages")?.as_array()?;
+    if msgs.is_empty() || msgs.len() > 200 {
+        return None;
+    }
+    let mut out = Map::new();
+    out.insert("model".into(), json!(model));
+    out.insert("messages".into(), json!(msgs));
+    for k in ["tools", "tool_choice", "parallel_tool_calls", "temperature", "top_p", "stop", "response_format"] {
+        if let Some(v) = o.get(k) {
+            out.insert(k.into(), v.clone());
+        }
+    }
+    let stream = o.get("stream").and_then(Value::as_bool).unwrap_or(false);
+    out.insert("stream".into(), json!(stream));
+    if stream {
+        out.insert("stream_options".into(), json!({"include_usage": true}));
+    }
+    let asked = o
+        .get("max_tokens")
+        .or_else(|| o.get("max_completion_tokens"))
+        .and_then(Value::as_u64)
+        .unwrap_or(cap as u64);
+    out.insert("max_tokens".into(), json!(asked.clamp(1, cap as u64)));
+    Some(Value::Object(out))
+}
+
+pub async fn chat(State(app): St, h: HeaderMap, body: axum::body::Bytes) -> Response {
+    if !same_origin(&app, &h) {
+        return plain(StatusCode::FORBIDDEN, "This model route serves the Altera News page only. Add your own key in the assistant's settings to use it elsewhere.".into());
+    }
+    let ip = client_ip(&app, &h);
+    if !app.allow(&format!("agent:{ip}"), 30, 60) {
+        return plain(StatusCode::TOO_MANY_REQUESTS, "The assistant is getting too many requests from here. Wait a minute and try again.".into());
+    }
+    let Ok(raw) = serde_json::from_slice::<Value>(&body) else {
+        return plain(StatusCode::BAD_REQUEST, "The assistant sent a request this site could not read.".into());
+    };
+    let Some(req) = sanitize(&raw, &app.cfg.agent_model, app.cfg.agent_max_tokens) else {
+        return plain(StatusCode::BAD_REQUEST, "The assistant sent a request this site could not read.".into());
+    };
+    let period = crate::util::period(crate::now());
+    let topup = app.cfg.billing_public_url.clone();
+
+    // Who pays: a member (allowance, then their credit), else the free tier, else nobody.
+    let mut refund: Option<String> = None;
+    let payer = match session_of(&app, &h).await {
+        Some(s) => match app.db.member(&s.sub).await {
+            Ok(Some(m)) if m.paid_until > crate::now() => {
+                if app.llm.house_configured()
+                    && app.db.use_allowance(&s.sub, &period, "agent", app.cfg.allowance_agent).await.unwrap_or(false)
+                {
+                    refund = Some(s.sub.clone());
+                    Payer::House
+                } else {
+                    Payer::Member(s.cred.clone())
+                }
+            }
+            Ok(_) => return plain(StatusCode::PAYMENT_REQUIRED, "The assistant on this page is for members. Become a member, or add your own model key in the assistant's settings.".into()),
+            Err(_) => return plain(StatusCode::SERVICE_UNAVAILABLE, "The assistant is unavailable for a moment. Try again shortly.".into()),
+        },
+        None if app.cfg.agent_free_calls > 0
+            && app.llm.house_configured()
+            && app.allow(&format!("agentfree:{ip}"), app.cfg.agent_free_calls, 86_400) =>
+        {
+            Payer::House
+        }
+        None => {
+            return plain(StatusCode::PAYMENT_REQUIRED, "Sign in as an Altera News member to use the assistant here, or add your own model key in the assistant's settings.".into());
+        }
+    };
+
+    let upstream = app.llm.passthrough(&payer, &req).await;
+    let r = match upstream {
+        Ok(r) => r,
+        Err(e) => {
+            if let Some(sub) = &refund {
+                let _ = app.db.refund_allowance(sub, &period, "agent").await;
+            }
+            return match e {
+                LlmErr::Funds => plain(StatusCode::PAYMENT_REQUIRED, format!("Your Altera News credit has run out. Add credit at {topup}, or add your own model key in the assistant's settings.")),
+                LlmErr::Denied => plain(StatusCode::FORBIDDEN, "Your account key may not use the model. Sign in again, or add your own model key in the assistant's settings.".into()),
+                LlmErr::NoHouseKey => plain(StatusCode::SERVICE_UNAVAILABLE, "The site's model is switched off. Add your own model key in the assistant's settings.".into()),
+                LlmErr::Failed(m) => {
+                    eprintln!("agent llm: {m}");
+                    plain(StatusCode::BAD_GATEWAY, "The site's model is unavailable right now. Try again shortly, or add your own model key.".into())
+                }
+            };
+        }
+    };
+    let ct = r
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("application/json")
+        .to_string();
+    let stream = r.bytes_stream().map(|c| c.map_err(std::io::Error::other));
+    (
+        [
+            (header::CONTENT_TYPE, ct),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+            (header::HeaderName::from_static("x-accel-buffering"), "no".to_string()),
+        ],
+        Body::from_stream(stream),
+    )
+        .into_response()
+}
+
+pub async fn models() -> Response {
+    json_doc(
+        &json!({"object": "list", "data": [{"id": "altera-news", "object": "model", "owned_by": "altera-news"}]}),
+        "public, max-age=3600",
+        false,
+    )
+}
+
+// ── plain text for language models and tools ──────────────────────────────────
+
+pub async fn llms_txt(State(app): St) -> Response {
+    let u = &app.cfg.public_url;
+    let body = format!(
+        "# Altera News\n\n\
+> Balanced news: what is confirmed, what is disputed, the strongest case on each side, \
+how rival countries report it, and a truth check on the key claims, with a link on every point.\n\n\
+Each story is written in our own words from many outlets and always links to them. \
+Do not treat a summary as the outlets' full text.\n\n\
+## For agents\n\n\
+- [Agent network]({u}/agent/altera_news): an Open Agentic Web network that runs in the browser\n\
+- [Agent manifest]({u}/agent/agent-manifest.json)\n\
+- [Discovery]({u}/.well-known/nsdeploy.json)\n\
+- [MCP server]({u}/mcp): streamable HTTP; reading needs no account\n\n\
+## Reading\n\n\
+- [Front page as JSON]({u}/api/edition?lang=en)\n\
+- A story as Markdown: {u}/md/{{id}}?lang=en (ids come from the front page)\n\
+- Languages: en, ja, fr, es, pt, de, ru, zh\n"
+    );
+    ([(header::CONTENT_TYPE, "text/plain; charset=utf-8"), (header::CACHE_CONTROL, "public, max-age=3600")], body)
+        .into_response()
+}
+
+#[derive(Deserialize)]
+pub struct LangQ {
+    lang: Option<String>,
+}
+
+fn md_escape(s: &str) -> String {
+    s.replace(['\r', '\n'], " ").replace('[', "(").replace(']', ")")
+}
+
+fn cite(refs: &[Value], nums: &Value) -> String {
+    let links: Vec<String> = nums
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_u64)
+        .filter_map(|n| refs.get((n as usize).checked_sub(1)?))
+        .filter_map(|r| {
+            let url = r["url"].as_str()?;
+            url.starts_with("http").then(|| format!("[{}]({url})", md_escape(r["outlet"].as_str().unwrap_or("source"))))
+        })
+        .collect();
+    if links.is_empty() { String::new() } else { format!(" ({})", links.join(", ")) }
+}
+
+fn appeal_note(v: &Value) -> String {
+    match (v["appeal"].as_str(), v["emotion"].as_str().filter(|e| !e.is_empty())) {
+        (Some("emotion"), Some(e)) => format!(" [appeals to emotion: {e}]"),
+        (Some("emotion"), None) => " [appeals to emotion]".into(),
+        (Some("both"), Some(e)) => format!(" [reason and emotion: {e}]"),
+        (Some("both"), None) => " [reason and emotion]".into(),
+        (Some("reason"), _) => " [appeals to reason]".into(),
+        _ => String::new(),
+    }
+}
+
+/// A story as Markdown: the analysis in our own words, every point linked.
+pub fn story_md(story: &Value, public: &str) -> String {
+    let refs: Vec<Value> = story["refs"].as_array().cloned().unwrap_or_default();
+    let s = |k: &str| md_escape(story[k].as_str().unwrap_or(""));
+    let mut o = format!("# {}\n\n{}\n\n", s("title"), s("dek"));
+    if let Some(id) = story["id"].as_str() {
+        o.push_str(&format!("Read on Altera News: {public}/story/{id}\n\n"));
+    }
+    if !s("question").is_empty() {
+        o.push_str(&format!("**The question:** {}\n\n", s("question")));
+    }
+    let list = |o: &mut String, title: &str, key: &str| {
+        let items = story[key].as_array().cloned().unwrap_or_default();
+        if items.is_empty() {
+            return;
+        }
+        o.push_str(&format!("## {title}\n\n"));
+        for it in items {
+            o.push_str(&format!("- {}{}\n", md_escape(it["text"].as_str().unwrap_or("")), cite(&refs, &it["refs"])));
+        }
+        o.push('\n');
+    };
+    list(&mut o, "What happened (fact)", "happened");
+    list(&mut o, "Confirmed by rival sources (fact)", "confirmed");
+    if let Some(d) = story["disputed"].as_array().filter(|a| !a.is_empty()) {
+        o.push_str("## Disputed\n\n");
+        for it in d {
+            o.push_str(&format!("- {}\n", md_escape(it["text"].as_str().unwrap_or(""))));
+            for c in it["claims"].as_array().into_iter().flatten() {
+                o.push_str(&format!(
+                    "  - {}: {}{}{}\n",
+                    md_escape(c["by"].as_str().unwrap_or("")),
+                    md_escape(c["says"].as_str().unwrap_or("")),
+                    appeal_note(c),
+                    cite(&refs, &c["refs"])
+                ));
+            }
+        }
+        o.push('\n');
+    }
+    for (title, key) in [("The case for", "caseFor"), ("The case against", "caseAgainst")] {
+        let items = story[key].as_array().cloned().unwrap_or_default();
+        if items.is_empty() {
+            continue;
+        }
+        o.push_str(&format!("## {title}\n\n"));
+        for it in items {
+            let by = md_escape(it["by"].as_str().unwrap_or(""));
+            o.push_str(&format!(
+                "- {}{}{}{}\n",
+                md_escape(it["text"].as_str().unwrap_or("")),
+                if by.is_empty() { String::new() } else { format!(" ({by})") },
+                appeal_note(&it),
+                cite(&refs, &it["refs"])
+            ));
+            let rb = &it["rebuttal"];
+            if rb["text"].as_str().is_some_and(|t| !t.is_empty()) {
+                let rby = md_escape(rb["by"].as_str().unwrap_or(""));
+                o.push_str(&format!(
+                    "  - Reply{}: {}{}{}\n",
+                    if rby.is_empty() { String::new() } else { format!(", {rby}") },
+                    md_escape(rb["text"].as_str().unwrap_or("")),
+                    appeal_note(rb),
+                    cite(&refs, &rb["refs"])
+                ));
+            }
+        }
+        o.push('\n');
+    }
+    if let Some(t) = story["truthCheck"].as_array().filter(|a| !a.is_empty()) {
+        o.push_str("## Truth check\n\n");
+        for c in t {
+            o.push_str(&format!(
+                "- **{}:** {} ({}). {}{}\n",
+                md_escape(c["verdict"].as_str().unwrap_or("")),
+                md_escape(c["claim"].as_str().unwrap_or("")),
+                md_escape(c["by"].as_str().unwrap_or("")),
+                md_escape(c["why"].as_str().unwrap_or("")),
+                cite(&refs, &c["refs"])
+            ));
+        }
+        o.push('\n');
+    }
+    if let Some(f) = story["framing"].as_array().filter(|a| !a.is_empty()) {
+        o.push_str("## How it's being covered\n\n");
+        for it in f {
+            let tone = it["tone"].as_i64().map(|t| format!(" tone {t:+}")).unwrap_or_default();
+            o.push_str(&format!(
+                "- {}{}{}{}\n",
+                md_escape(it["angle"].as_str().unwrap_or("")),
+                tone,
+                appeal_note(it),
+                cite(&refs, &json!([it["ref"].clone()]))
+            ));
+        }
+        o.push('\n');
+    }
+    if !s("insight").is_empty() {
+        o.push_str(&format!("## What a careful reader can take from this\n\n{}\n\n", s("insight")));
+    }
+    if !refs.is_empty() {
+        o.push_str("## Sources\n\n");
+        for (i, r) in refs.iter().enumerate() {
+            let url = r["url"].as_str().filter(|u| u.starts_with("http")).unwrap_or("");
+            let title = r["titleTr"].as_str().or(r["titleEn"].as_str()).filter(|t| !t.is_empty()).or(r["title"].as_str()).unwrap_or("");
+            o.push_str(&format!(
+                "{}. [{}]({url}), {}{}\n",
+                i + 1,
+                md_escape(title),
+                md_escape(r["outlet"].as_str().unwrap_or("")),
+                r["country"].as_str().map(|c| format!(" ({})", md_escape(c))).unwrap_or_default()
+            ));
+        }
+    }
+    o
+}
+
+pub async fn md(State(app): St, Path(id): Path<String>, Query(q): Query<LangQ>) -> Response {
+    let lang = q.lang.unwrap_or_else(|| "en".into());
+    let lq = crate::app::LangQ { lang: Some(lang) };
+    match crate::app::story(State(app.clone()), Path(id), Query(lq)).await {
+        Ok(axum::Json(v)) => (
+            [(header::CONTENT_TYPE, "text/markdown; charset=utf-8"), (header::CACHE_CONTROL, "public, max-age=300")],
+            story_md(&v["story"], &app.cfg.public_url),
+        )
+            .into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn files_are_embedded_and_paths_are_safe() {
+        assert!(file_of("altera_news.network.json").is_some());
+        assert!(file_of("runtime/sandbox-worker.js").is_some());
+        assert!(file_of("site.js").is_some());
+        assert!(file_of("../Cargo.toml").is_none());
+        assert!(file_of("runtime//index.js").is_none());
+        assert!(file_of("altera_news.hocon").is_none());
+        assert!(public_file("agent-manifest.json") && !public_file("site.js"));
+    }
+
+    #[test]
+    fn sanitize_forces_model_and_cap() {
+        let b = json!({"model": "gpt-5", "messages": [{"role": "user", "content": "hi"}], "stream": true,
+            "max_tokens": 99999, "tools": [], "user": "x", "api_key": "secret"});
+        let s = sanitize(&b, "lan/default", 1500).unwrap();
+        assert_eq!(s["model"], "lan/default");
+        assert_eq!(s["max_tokens"], 1500);
+        assert_eq!(s["stream"], true);
+        assert!(s.get("api_key").is_none() && s.get("user").is_none());
+        assert!(sanitize(&json!({"messages": []}), "m", 10).is_none());
+        assert!(sanitize(&json!("x"), "m", 10).is_none());
+    }
+
+    #[test]
+    fn origin_parsing() {
+        assert_eq!(origin_of("https://news.example.org/path"), "https://news.example.org");
+        assert_eq!(origin_of("http://127.0.0.1:8080"), "http://127.0.0.1:8080");
+    }
+
+    #[test]
+    fn csp_by_path() {
+        assert!(csp_for("/agent/runtime/sandbox-worker.js").contains("script-src blob:"));
+        assert!(!csp_for("/agent/bridge/action-bridge.html").contains("frame-ancestors"));
+        assert!(csp_for("/").contains("frame-ancestors 'none'"));
+    }
+
+    #[test]
+    fn markdown_links_every_point() {
+        let st = json!({"id": "s1", "title": "T [x]", "dek": "D", "question": "Q?",
+            "refs": [{"outlet": "A", "url": "https://a.example/1", "title": "a", "country": "US"},
+                     {"outlet": "B", "url": "javascript:alert(1)", "title": "b"}],
+            "happened": [{"text": "It happened", "refs": [1, 2]}],
+            "caseFor": [{"text": "Because", "by": "X", "refs": [1], "appeal": "emotion", "emotion": "fear", "rebuttal": {"text": "No", "by": "Y", "refs": []}}],
+            "framing": [{"ref": 1, "angle": "alarmed", "tone": -2}]});
+        let md = story_md(&st, "https://n.example");
+        assert!(md.starts_with("# T (x)"));
+        assert!(md.contains("It happened ([A](https://a.example/1))"));
+        assert!(!md.contains("javascript:"));
+        assert!(md.contains("[appeals to emotion: fear]"));
+        assert!(md.contains("tone -2"));
+        assert!(md.contains("https://n.example/story/s1"));
+    }
+}
