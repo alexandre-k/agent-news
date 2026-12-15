@@ -572,7 +572,10 @@ pub fn decode_entities(s: &str) -> String {
     while let Some(i) = rest.find('&') {
         out.push_str(&rest[..i]);
         rest = &rest[i..];
-        let Some(end) = rest[..rest.len().min(12)].find(';') else {
+        // Look for ';' in the next 12 bytes. Bytes, not a str slice: byte 12 can fall
+        // inside a multi-byte character ("&ç…"), and ';' is ASCII, so the index found
+        // is always a character boundary.
+        let Some(end) = rest.as_bytes().iter().take(12).position(|&b| b == b';') else {
             out.push('&');
             rest = &rest[1..];
             continue;
@@ -664,6 +667,17 @@ pub fn html_to_text(html: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn entities_near_multibyte_text() {
+        // An '&' with a multi-byte character across byte 12 used to panic
+        // (seen in production on a French page).
+        assert_eq!(decode_entities("&amp ça français"), "&amp ça français");
+        assert_eq!(decode_entities("a & façonnée ç"), "a & façonnée ç");
+        assert_eq!(decode_entities("&eacute;té &amp; ç"), "&eacute;té & ç");
+        assert_eq!(decode_entities("日本&語の記事です&#233;"), "日本&語の記事です\u{e9}");
+        assert_eq!(html_to_text("<p>Le & ça, très bien</p>"), "Le & ça, très bien");
+    }
 
     #[test]
     fn html_text() {
