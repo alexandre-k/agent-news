@@ -934,9 +934,10 @@ pub(crate) async fn discuss_find(State(app): St, h: HeaderMap, Json(b): Json<Fin
         let p = app.search.page(input, 600).await.map_err(|e| err(StatusCode::BAD_REQUEST, "fetch", &format!("could not open that link: {e}")))?;
         return Ok(Json(json!({"candidates": [{"title": p.title, "url": p.url, "site": p.site, "about": p.description}]})));
     }
-    let (mut hits, _) = app.search.news(&crate::search::Query { q: input.into(), country: None, span: "2w".into() }, 8).await;
-    let (web, _) = app.search.web(input, 4).await;
+    let (mut hits, mut errors) = app.search.news(&crate::search::Query { q: input.into(), country: None, span: "2w".into() }, 8).await;
+    let (web, web_errors) = app.search.web(input, 4).await;
     hits.extend(web);
+    errors.extend(web_errors);
     let mut seen = std::collections::HashSet::new();
     let cands: Vec<Value> = hits
         .into_iter()
@@ -944,6 +945,12 @@ pub(crate) async fn discuss_find(State(app): St, h: HeaderMap, Json(b): Json<Fin
         .take(8)
         .map(|h| json!({"title": h.title, "url": h.url, "site": h.domain(), "about": h.snippet, "country": h.country, "seen": h.seen}))
         .collect();
+    // With nothing found, say why (a source that failed, or one that had no match),
+    // so an empty list isn't mistaken for a site that doesn't search at all.
+    if cands.is_empty() && !errors.is_empty() {
+        eprintln!("discuss find: nothing for {input:?}: {}", errors.join("; "));
+        return Ok(Json(json!({"candidates": cands, "query": input, "errors": errors})));
+    }
     Ok(Json(json!({"candidates": cands, "query": input})))
 }
 

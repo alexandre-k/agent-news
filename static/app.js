@@ -935,6 +935,7 @@ async function findDiscuss(ev) {
     }
     const cands = r.candidates || [];
     $("discS").textContent = cands.length ? t("disc.pick") : t("disc.nothing");
+    if (!cands.length && r.errors && r.errors.length) m.append(el("div", { class: "note", text: r.errors.join(" · ") }));
     for (const c of cands) {
       m.append(el("div", { class: "match" },
         el("div", {}, el("b", { text: c.title }),
