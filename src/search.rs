@@ -53,6 +53,31 @@ impl Hit {
     pub fn domain(&self) -> String {
         if self.site.is_empty() { domain(&self.url) } else { self.site.trim_start_matches("www.").to_string() }
     }
+
+    /// When the source says it was published, as seconds since 1970, whatever
+    /// form the source gave it in; None when it gave none or it can't be read.
+    pub fn seen_at(&self) -> Option<i64> {
+        seen_secs(&self.seen)
+    }
+}
+
+/// Seconds since 1970 from a source's date: digits, GDELT's "20261215T080157Z",
+/// ISO 8601 or RFC 2822.
+pub fn seen_secs(s: &str) -> Option<i64> {
+    let s = s.trim();
+    if s.is_empty() {
+        return None;
+    }
+    if s.bytes().all(|b| b.is_ascii_digit()) {
+        return s.parse::<i64>().ok().filter(|&n| n > 0);
+    }
+    let b = s.as_bytes();
+    let iso = if s.len() >= 15 && b[8] == b'T' && b[..8].iter().chain(&b[9..15]).all(u8::is_ascii_digit) {
+        format!("{}-{}-{}T{}:{}:{}Z", &s[..4], &s[4..6], &s[6..8], &s[9..11], &s[11..13], &s[13..15])
+    } else {
+        s.to_string()
+    };
+    crate::index::parse_date(&iso).filter(|&n| n > 0)
 }
 
 pub fn domain(url: &str) -> String {
@@ -1179,6 +1204,19 @@ mod tests {
         assert!(public_url("file:///etc/passwd").is_err());
         assert!(public_url("http://intranet/").is_err());
         assert!(public_url("https://www.reuters.com/world/").is_ok());
+    }
+
+    #[test]
+    fn seen_dates_in_every_form() {
+        let want = Some(1_797_321_717); // 2026-12-15T08:01:57Z
+        assert_eq!(seen_secs("20261215T080157Z"), want);
+        assert_eq!(seen_secs("2026-12-15T08:01:57Z"), want);
+        assert_eq!(seen_secs("2026-12-15T17:01:57+09:00"), want);
+        assert_eq!(seen_secs("Tue, 15 Dec 2026 08:01:57 GMT"), want);
+        assert_eq!(seen_secs("1797321717"), want);
+        for bad in ["", "  ", "yesterday", "0", "2026-13-40"] {
+            assert_eq!(seen_secs(bad), None, "{bad:?}");
+        }
     }
 
     #[test]

@@ -324,7 +324,9 @@ export class AlteraApi {
 
   /** Seconds since 1970 as an ISO date-time, or "". */
   static when(secs) {
-    return secs ? new Date(secs * 1000).toISOString().replace(".000Z", "Z") : "";
+    const n = typeof secs === "string" && /^\d+$/.test(secs.trim()) ? Number(secs) : secs;
+    if (typeof n !== "number" || !Number.isFinite(n) || n <= 0) return "";
+    return new Date(n * 1000).toISOString().replace(".000Z", "Z");
   }
 
   /** Drop the longest lists, in order, until the result fits. */

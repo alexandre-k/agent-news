@@ -1038,7 +1038,7 @@ pub(crate) async fn discuss_find(State(app): St, h: HeaderMap, Json(b): Json<Fin
         .into_iter()
         .filter(|h| seen.insert(h.url.clone()))
         .take(8)
-        .map(|h| json!({"title": h.title, "url": h.url, "site": h.domain(), "about": h.snippet, "country": h.country, "seen": h.seen}))
+        .map(|h| json!({"title": h.title, "url": h.url, "site": h.domain(), "about": h.snippet, "country": h.country, "seen": h.seen_at()}))
         .collect();
     // With nothing found, say why (a source that failed, or one that had no match),
     // so an empty list isn't mistaken for a site that doesn't search at all.

@@ -47,10 +47,25 @@ function money(micros) {
   if (micros === null || micros === undefined) return "—";
   return new Intl.NumberFormat(S.lang, { style: "currency", currency: "USD" }).format(micros / 1e6);
 }
+// Seconds since 1970 from what a source gave: a number, digits, a compact
+// "20261215T080157Z" or any date Date.parse reads. NaN when there is none.
+function toSecs(v) {
+  if (typeof v === "number") return v;
+  if (typeof v !== "string") return NaN;
+  const s = v.trim();
+  if (/^\d+$/.test(s)) return Number(s);
+  const m = /^(\d{4})(\d{2})(\d{2})T?(\d{2})(\d{2})(\d{2})Z?$/.exec(s);
+  if (m) return Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) / 1000;
+  return Date.parse(s) / 1000;
+}
+// A date to show, or "" when the value isn't one: a bad date from any source
+// must never stop the page.
 function date(secs, withTime) {
-  if (!secs) return "";
+  const n = toSecs(secs);
+  if (!Number.isFinite(n) || n <= 0) return "";
   const o = withTime ? { dateStyle: "medium", timeStyle: "short" } : { dateStyle: "medium" };
-  return new Intl.DateTimeFormat(S.lang, o).format(new Date(secs * 1000));
+  try { return new Intl.DateTimeFormat(S.lang, o).format(new Date(n * 1000)); }
+  catch (_) { return ""; }
 }
 function country(code) {
   if (!code) return "";
@@ -1091,8 +1106,7 @@ function myFeeds() {
 function saveFeeds(list) { try { localStorage.setItem(FEEDS_KEY, JSON.stringify(list.slice(0, 20))); } catch (_) {} }
 
 function pubDate(s) {
-  const d = new Date(s);
-  return isNaN(d) ? "" : d.toLocaleString(S.lang, { dateStyle: "medium", timeStyle: "short" });
+  return date(s, true);
 }
 
 function feedItem(it) {
