@@ -409,6 +409,27 @@ On the site itself, an administrator also gets:
 - **Draft with the site's model** for a complex page: the Research panel opens
   and shows the model's thinking, then the article as it is written (streamed),
   then opens the draft in the editor.
+- **The site's model**, in the Research settings: send every model call of the
+  site (analysis, planning, translation, rewrites) to the model chosen in the
+  assistant, for example when a free model's usage limit runs out. *Follow the
+  assistant* keeps the site on whatever model you pick there; *Back to the
+  configured models* returns to `MODEL_ANALYSIS`, `MODEL_FAST` and
+  `MODEL_TRANSLATE`. Calls still go through the site's gateway and key, so the
+  model must be one that gateway serves (`PUT`/`DELETE /api/admin/model`).
+- **Activity**, at the top of the admin page, refreshed every 3 seconds: model
+  slots in use, each model call in flight (waiting for a slot or running, which
+  attempt, its last error, for which job), running jobs and when each last
+  moved, story builds not finished with a **Resume** button, the last errors and
+  the last calls with how long they took (`GET /api/admin/activity`). Rows that
+  have not moved for two minutes are marked.
+
+Every story is built in stages saved as they finish: articles found and read,
+the rival countries' press, then the plan, weighing, debate and signals by the
+models. The progress shows each stage and what it is doing right now ("Reading
+article 4 of 7: lemonde.fr", "Asking (model) to weigh (9 sources)"). A build
+that failed or whose server went away resumes from the first stage not done,
+without searching again (`POST /api/builds/{id}/resume`); readers find their
+unfinished stories in the Research panel (`GET /api/builds`).
 
 To become the first administrator, sign in on the site, then on the server run:
 

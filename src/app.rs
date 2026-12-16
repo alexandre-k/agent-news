@@ -1549,9 +1549,9 @@ fn models_shown(app: &App) -> Value {
     let site = app.llm.site_model();
     let c = &app.cfg;
     if site.is_empty() {
-        json!({"analysis": c.model_analysis, "plan": c.model_fast, "translate": c.model_translate, "site": null})
+        json!({"analysis": c.model_analysis, "plan": c.model_fast, "translate": c.model_translate, "site": null, "follow": false})
     } else {
-        json!({"analysis": site, "plan": site, "translate": site, "site": site,
+        json!({"analysis": site, "plan": site, "translate": site, "site": site, "follow": app.llm.follows(),
                "configured": {"analysis": c.model_analysis, "plan": c.model_fast, "translate": c.model_translate}})
     }
 }
@@ -1559,6 +1559,9 @@ fn models_shown(app: &App) -> Value {
 #[derive(Deserialize)]
 struct ModelB {
     model: String,
+    /// Keep the site on whatever model the admin picks in the Research assistant.
+    #[serde(default)]
+    follow: bool,
 }
 
 /// Admins: send every model call of the site (analysis, plan, translation,
@@ -1571,8 +1574,9 @@ async fn admin_model(State(app): St, h: HeaderMap, Json(b): Json<ModelB>) -> R<J
     if m.is_empty() || m.len() > 120 || !m.chars().all(|c| c.is_ascii_alphanumeric() || "/._:-@".contains(c)) {
         return Err(err(StatusCode::BAD_REQUEST, "length", "a model name such as openrouter/free or provider/model-name"));
     }
-    app.db.kv_set("site_model", &json!({"model": m, "by": util::handle(&s.sub)}), crate::now()).await.map_err(dbe)?;
+    app.db.kv_set("site_model", &json!({"model": m, "follow": b.follow, "by": util::handle(&s.sub)}), crate::now()).await.map_err(dbe)?;
     app.llm.set_site_model(m);
+    app.llm.set_follow(b.follow);
     tracing::info!("admin {}: every model call of the site goes to {m}", util::handle(&s.sub));
     Ok(Json(json!({"models": models_shown(&app)})))
 }
@@ -1581,6 +1585,7 @@ async fn admin_model_reset(State(app): St, h: HeaderMap) -> R<Json<Value>> {
     let s = admin_of(&app, &h).await?;
     app.db.kv_del("site_model").await.map_err(dbe)?;
     app.llm.set_site_model("");
+    app.llm.set_follow(false);
     tracing::info!("admin {}: back to the configured models", util::handle(&s.sub));
     Ok(Json(json!({"models": models_shown(&app)})))
 }

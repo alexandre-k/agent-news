@@ -8,21 +8,19 @@
   source references, a sticky side summary, tables for the record and for where coverage diverges.
 - Selecting text: Verify, Refine, "Fake?" in the Research assistant; offer to publish what is worth it.
 - Admins: page complexity score and rewrite (drafted live by the site's model, streamed), refresh a story's
-  sources, fetch today's news for a section, the site's one model (`PUT /api/admin/model`), activity view
-  data (`GET /api/admin/activity`).
+  sources, fetch today's news for a section, the site's one model (`PUT /api/admin/model`, optionally
+  following the assistant's model), the Activity panel (`GET /api/admin/activity`).
 - Research assistant: streamed replies, Escape closes it, copy for debugging (a setting), queued guidance
   can be cancelled, the chat and the site's long jobs survive a reload.
 - Translations: optional, kept once per language when published; sources never translated by the site.
-- Story builds in saved stages (articles, rival articles, then plan, weigh, debate, signals), resumable.
+- Story builds in saved stages (articles, rival articles, then plan, weigh, debate, signals), shown stage by
+  stage with what each is doing, resumable from the progress card, the Research panel or the Activity panel.
 - Merged origin/master (#13: owner key, guest passes, `deploy/local`).
 
 ## Open
 
-- Page side of staged builds: show the six stages, `doing`, and a Resume button in the progress cards
-  (`GET /api/jobs/{id}` returns `build`), and list unfinished builds (`GET /api/builds`) in Research.
-- An Activity panel on the admin page reading `GET /api/admin/activity`.
-- README sections for staged builds, the activity view and the site's one model.
-- `master` is ahead of origin: not pushed. The 13 remote branches of merged pull requests are not deleted.
+- Nothing started is left half done. Ideas: show the live model call (from the activity view) inside a
+  reader's own progress card; let an admin cancel a running job.
 
 ## To know
 

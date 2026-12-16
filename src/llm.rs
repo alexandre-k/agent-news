@@ -81,6 +81,8 @@ pub struct Llm {
     /// One model for every call the site makes (analysis, plan, translation,
     /// rewrites), when an admin chose one: kv "site_model", reloaded each minute.
     site_model: Arc<std::sync::RwLock<String>>,
+    /// The site's model follows the one an admin picks in the Research assistant.
+    site_follow: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Llm {
@@ -97,6 +99,7 @@ impl Llm {
             gate: Arc::new(Semaphore::new(cfg.llm_concurrency.max(1))),
             slots: cfg.llm_concurrency.max(1),
             site_model: Arc::new(std::sync::RwLock::new(String::new())),
+            site_follow: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
 
@@ -120,8 +123,17 @@ impl Llm {
 
     /// Follow what an admin saved (kv "site_model"); run at start and each minute.
     pub async fn load_site_model(&self, db: &crate::db::Db) {
-        let m = db.kv_get("site_model").await.ok().flatten().and_then(|(v, _)| v["model"].as_str().map(str::to_string)).unwrap_or_default();
-        self.set_site_model(&m);
+        let v = db.kv_get("site_model").await.ok().flatten().map(|(v, _)| v).unwrap_or_default();
+        self.set_site_model(v["model"].as_str().unwrap_or(""));
+        self.set_follow(v["follow"].as_bool().unwrap_or(false));
+    }
+
+    pub fn follows(&self) -> bool {
+        self.site_follow.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub fn set_follow(&self, on: bool) {
+        self.site_follow.store(on, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The model a call goes to: the site's chosen one, else the one asked for.

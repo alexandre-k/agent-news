@@ -1085,9 +1085,11 @@ function trBar(id, r) {
   const site = r.translation === "done"
     ? opt(t("tr.ready", { lang: nativeName(S.lang) }), trBy(r.translatedBy),
         el("button", { class: "go", text: t("tr.show"), onclick: () => { S.trShown.add(id); storyPage(id); } }))
-    : opt(t("tr.site"), t("tr.siteNote"),
-        el("button", { class: "btn-t", text: r.translation === "pending" ? t("tr.wait") : t("tr.siteGo", { lang: nativeName(S.lang) }),
-          onclick: (ev) => siteTranslate(id, ev.target, status) }));
+    : r.translation === "pending"
+    ? opt(t("tr.site"), t("tr.siteNote"), el("button", { class: "btn-t", text: t("tr.wait"), onclick: (ev) => siteTranslate(id, ev.target, status) }))
+    : opt(t("tl.asst"), t("tl.asstNote"),
+        el("button", { class: "btn-t", "data-icon": "research", text: t("tr.siteGo", { lang: nativeName(S.lang) }),
+          onclick: (ev) => assistantTranslate(id, ev.target, status) }));
   const hasApi = "Translator" in self;
   const browser = opt(t("tr.browser"), hasApi ? t("tr.browserNote") : t("tr.browserNone", { lang: nativeName(written) }),
     hasApi ? el("button", { class: "btn-t", text: t("tr.browserGo"), onclick: () => browserTranslate(written, S.lang, status) }) : null);
@@ -1103,6 +1105,72 @@ function trBar(id, r) {
 }
 
 // The site's model, only on request; then the translation is shown.
+// The model set up in the Research assistant (the reader's own provider and key,
+// or the site's assistant model when none), called from this page: translations
+// are made on the reader's side, never by the site's configured models.
+async function assistantLlm() {
+  const { AssistantMount } = await import("/agent/site.js");
+  const engine = S.engine || await AssistantMount.start();
+  S.engine = engine;
+  const llm = engine && engine.top && engine.top.llm;
+  const model = ((engine && engine.modelOverride) || (engine && engine.callerModel && engine.callerModel()) || "").trim();
+  if (!llm || llm.mock || !model) throw new Error(t("tl.noModel"));
+  const ask = async (system, user) => String((await llm.chat({ model, messages: [{ role: "system", content: system }, { role: "user", content: user }] })).content || "");
+  return { model, ask };
+}
+
+// The last JSON value in a reply (a reasoning model may think aloud before it).
+function lastJson(text) {
+  const s = String(text).replace(/```(?:json)?/g, "");
+  for (let i = s.lastIndexOf("{"); i >= 0; i = s.lastIndexOf("{", i - 1)) {
+    try { return JSON.parse(s.slice(i, s.lastIndexOf("}") + 1)); } catch (_) {}
+    if (i === 0) break;
+  }
+  return null;
+}
+
+const TR_SYS = "You are a professional news translator. Translate each string faithfully and neutrally, keeping names of people, places and outlets recognisable, numbers unchanged, Markdown and {…} label attributes as they are (translate only the words), and [n] source numbers. Reply with JSON only, last: {\"t\": [one translated string per input string, same order, same count]}.";
+
+async function translateStrings(m, texts, lang, onStep) {
+  const out = [];
+  let chunk = [], chars = 0;
+  const chunks = [];
+  for (const s of texts) {
+    if (chunk.length && (chunk.length >= 30 || chars + s.length > 4000)) { chunks.push(chunk); chunk = []; chars = 0; }
+    chunk.push(s); chars += s.length;
+  }
+  if (chunk.length) chunks.push(chunk);
+  for (const [i, c] of chunks.entries()) {
+    onStep && onStep(i + 1, chunks.length);
+    let got = null;
+    for (let a = 0; a < 2 && !got; a++) {
+      const v = lastJson(await m.ask(TR_SYS, "Target language: " + nativeName(lang) + " (" + lang + ")\nStrings (" + c.length + "): " + JSON.stringify(c)));
+      const arr = v && (Array.isArray(v.t) ? v.t : null);
+      if (arr && arr.length === c.length) got = arr.map((x, j) => (typeof x === "string" && x.trim()) ? x : c[j]);
+    }
+    if (!got) throw new Error(t("tl.badReply"));
+    out.push(...got);
+  }
+  return out;
+}
+
+// A story, translated with the assistant's model, then published for every reader
+// of that language (kept once per language).
+async function assistantTranslate(id, btn, status) {
+  if (!S.me.signedIn) { status.textContent = t("tl.signin"); return; }
+  btn.disabled = true;
+  const lang = S.lang;
+  try {
+    const m = await assistantLlm();
+    status.textContent = t("tl.withModel", { m: m.model });
+    const src = await api("GET", "/api/stories/" + encodeURIComponent(id) + "/translation-source?lang=" + encodeURIComponent(lang));
+    const items = src.items || src.texts || [];
+    const tr = await translateStrings(m, items.map((x) => x.text), lang, (n, of) => { status.textContent = t("tl.part", { m: m.model, n, of }); });
+    await api("POST", "/api/stories/" + encodeURIComponent(id) + "/translations", { lang, sig: src.sig, model: m.model, items: items.map((x, i) => ({ path: x.path, text: tr[i] })) });
+    S.trShown.add(id); storyPage(id);
+  } catch (e) { btn.disabled = false; status.textContent = e.code ? why(e) : String(e.message || e); }
+}
+
 async function siteTranslate(id, btn, status) {
   btn.disabled = true;
   const lang = S.lang;
@@ -1953,10 +2021,11 @@ async function followJob({ title, sub, start, stepText, finish, keep, resume }) 
   for (let i = 0; i < 50 && !(msgs = $("ns-msgs")); i++) await new Promise((r) => setTimeout(r, 200));
   const phase = el("span", { class: "job-phase" }), clock = el("span", { class: "job-clock" });
   const steps = el("ol", { class: "job-steps" });
+  const stages = el("div", {});
   const actions = el("div", { class: "row tight wrap" });
   const box = el("div", { class: "ns-msg bot site-job", role: "status", "aria-live": "polite" },
     el("p", { class: "job-h" }, el("b", { text: title }), " ", el("span", { class: "note", text: sub || "" })),
-    el("p", { class: "job-row" }, el("i", { class: "job-spin", "aria-hidden": "true" }), phase, clock), steps, actions);
+    el("p", { class: "job-row" }, el("i", { class: "job-spin", "aria-hidden": "true" }), phase, clock), stages, steps, actions);
   if (msgs) { msgs.append(box); msgs.scrollTop = msgs.scrollHeight; }
   const t0 = resume ? resume.started : Date.now();
   const secs = () => Math.round((Date.now() - t0) / 1000);
@@ -1987,8 +2056,14 @@ async function followJob({ title, sub, start, stepText, finish, keep, resume }) 
       if (msgs) msgs.scrollTop = msgs.scrollHeight;
     }
     box.dataset.debug = JSON.stringify({ question: title, job: j });
+    if (j.build) { stages.replaceChildren(buildView(j.build) || ""); steps.hidden = !!j.build.stages; }
     if (j.status === "running" && Date.now() - t0 < 30 * 60 * 1000) return;
     stop();
+    if (j.build && j.build.resumable) {
+      end("failed", j.status === "stopped" ? t("bs.stopped") : t("rf.failed", { why: j.error || "" }), [el("button", { type: "button", class: "go", "data-icon": "refresh", text: t("bs.resume"),
+        onclick: () => { box.remove(); followJob({ title, sub, start: () => resumeBuild(job), stepText, finish, keep: Object.assign({}, keep, { key: (keep && keep.key) || "build:" + job }) }); } })]);
+      return;
+    }
     end(...finish(j));
   });
 }
@@ -2096,10 +2171,17 @@ function textLang(src, textEl, headEl) {
       return;
     }
     bar.append(
-      el("button", { type: "button", class: "ghost", "data-icon": "globe", text: t("tl.site"), onclick: async (ev) => {
+      el("button", { type: "button", class: "ghost", "data-icon": "research", text: t("tl.site"), onclick: async (ev) => {
+        if (!S.me.signedIn) { status.textContent = t("tl.signin"); return; }
         ev.target.disabled = true; status.textContent = t("tl.working");
-        try { const got = await api("POST", src.url, { lang: S.lang }); status.textContent = ""; src.translation = got; put(got); draw(got, true); }
-        catch (e) { status.textContent = e.code === "nohouse" ? t("tr.off") : why(e); ev.target.disabled = false; }
+        try {
+          const m = await assistantLlm();
+          status.textContent = t("tl.withModel", { m: m.model });
+          const parts = [src.title || "", src.dek || "", src.body];
+          const [title, dek, body] = await translateStrings(m, parts, S.lang);
+          const got = await api("POST", src.url, { lang: S.lang, title: src.title ? title : "", dek: src.dek ? dek : "", body, model: m.model });
+          status.textContent = ""; src.translation = got; put(got); draw(got, true);
+        } catch (e) { status.textContent = e.code ? why(e) : String(e.message || e); ev.target.disabled = false; }
       } }), " ",
       "Translator" in self ? el("button", { type: "button", class: "ghost", "data-icon": "globe", text: t("tl.device"), onclick: async (ev) => {
         ev.target.disabled = true; status.textContent = t("tl.working");
@@ -2116,7 +2198,7 @@ function textLang(src, textEl, headEl) {
             catch (e) { status.textContent = why(e); e2.target.disabled = false; }
           } }));
         } catch (_) { status.textContent = t("tl.failed"); ev.target.disabled = false; }
-      } }) : null, " ", status);
+      } }) : "", " ", status);
   };
   draw(src.translation || null, false);
   return bar;
@@ -2543,6 +2625,35 @@ async function findDiscuss(ev) {
   } catch (e) { $("discS").replaceChildren(why(e), " ", fundsLink(e) || ""); }
 }
 
+// A story build's stages (pipeline.rs STAGES): which are done, the one running,
+// what it is doing right now in plain words, and what was saved so far.
+const BSTAGES = ["articles", "rivals", "plan", "weigh", "debate", "signals"];
+function doingText(d) {
+  if (!d || !d.what) return "";
+  const list = (xs) => (xs || []).map((c) => country(c) || c).join(", ");
+  switch (d.what) {
+    case "search": return t("do.search", { q: d.q || "" });
+    case "read": return t("do.read", { n: d.n || 0, of: d.of || 0, site: d.site || "" });
+    case "rivals": return t("do.rivals", { c: list(d.countries) || "–" });
+    case "languages": return t("do.languages", { l: (d.langs || []).map(nativeName).join(", ") });
+    case "web": return t("do.web", { q: d.q || "" });
+    case "model": return t("do.model", { pass: t("bs." + d.pass), m: d.model || "?", n: d.sources || 0 });
+    case "signals": return t("do.signals");
+    default: return d.what;
+  }
+}
+function buildView(b) {
+  if (!b || !b.stages) return null;
+  const secs = b.doing && b.doing.at ? Math.max(0, Math.round(Date.now() / 1000 - b.doing.at)) : null;
+  return el("div", { class: "bstages" },
+    el("ol", {}, b.stages.map((s) => el("li", { class: "bs-" + s.state }, el("i", { "aria-hidden": "true" }), el("span", { text: t("bs." + s.key) })))),
+    b.status === "running" && doingText(b.doing) ? el("p", { class: "bs-doing" }, el("span", { text: doingText(b.doing) }),
+      secs !== null && secs > 20 ? el("span", { class: "note", text: " · " + t("bs.since", { n: secs }) }) : null) : null,
+    b.sources ? el("p", { class: "note", text: t("bs.saved", { n: b.sources, r: b.rivalSources || 0 }) }) : null,
+    b.error && b.status !== "running" ? el("p", { class: "warn", text: b.error }) : null);
+}
+async function resumeBuild(id) { return (await api("POST", "/api/builds/" + encodeURIComponent(id) + "/resume")).job; }
+
 const STEPS = { start: 5, search: 12, rivals: 25, languages: 30, web: 35, read: 45, plan: 55, weigh: 68, debate: 80, signals: 92 };
 
 // The logo plays its light once on arrival, and loops while an analysis runs.
@@ -2558,7 +2669,8 @@ async function startDiscuss(seed) {
   const m = clear($("discM"));
   const bar = el("i", {});
   const label = el("span", { text: t("step.start") });
-  m.append(el("div", { class: "prog" }, label, el("div", { class: "bar" }, bar)));
+  const stages = el("div", {});
+  m.append(el("div", { class: "prog" }, label, el("div", { class: "bar" }, bar)), stages);
   $("discS").textContent = "";
   try {
     // The story is written in the reader's site language.
@@ -2566,12 +2678,14 @@ async function startDiscuss(seed) {
     if (r.story) { $("discP").hidden = true; return go("/story/" + encodeURIComponent(r.story)); }
     $("discS").textContent = r.paidBy === "credit" ? t("disc.credit") : t("disc.allowance");
     // This poll survives page changes, so a reader can keep reading meanwhile.
+    const watch = (job) => {
     busy(true);
     const id = setInterval(async () => {
       try {
-        const j = await api("GET", "/api/jobs/" + encodeURIComponent(r.job));
+        const j = await api("GET", "/api/jobs/" + encodeURIComponent(job));
         bar.style.width = (STEPS[j.step] || 8) + "%";
         label.textContent = t("step." + (STEPS[j.step] ? j.step : "start"));
+        stages.replaceChildren(buildView(j.build) || "");
         if (j.status === "done" && j.story) {
           clearInterval(id); busy(false);
           bar.style.width = "100%";
@@ -2581,10 +2695,18 @@ async function startDiscuss(seed) {
           if (!location.pathname.startsWith("/story/")) { $("discP").hidden = true; go("/story/" + encodeURIComponent(j.story)); }
         } else if (j.status !== "running") {
           clearInterval(id); busy(false);
-          label.textContent = why({ code: j.error || "failed" });
+          label.textContent = j.status === "stopped" ? t("bs.stopped") : why({ code: j.error || "failed" });
+          // Resume from the first stage not yet done: what was found is not searched again.
+          if (j.build && j.build.resumable) stages.append(el("p", {}, el("button", { type: "button", class: "go", "data-icon": "refresh", text: t("bs.resume"),
+            onclick: async (ev) => {
+              ev.target.disabled = true;
+              try { watch(await resumeBuild(job)); } catch (e) { ev.target.disabled = false; $("discS").replaceChildren(why(e)); }
+            } })));
         }
       } catch (_) {}
     }, 3000);
+    };
+    watch(r.job);
   } catch (e) { clear(m); $("discS").replaceChildren(why(e), " ", fundsLink(e) || ""); }
 }
 
@@ -2696,10 +2818,6 @@ async function settingsPage() {
   const models = section(t("set.models"),
     el("p", { class: "note", text: t("set.modelsIntro") }),
     el("dl", { class: "kv" },
-      c.models.site ? row("set.m.site", c.models.site) : null,
-      row("set.m.analysis", c.models.analysis),
-      row("set.m.plan", c.models.plan),
-      row("set.m.translate", c.models.translate),
       row("set.m.house", c.house ? t("set.on") : t("set.off")),
       row("set.m.search", (c.search || []).join(", ") || "—"),
       row("set.m.trends", (c.trendSources || []).join(", ")),
@@ -2820,7 +2938,64 @@ async function adminPage() {
     el("p", { class: "note" }, t("ed.cmd"), " ", el("code", { text: "kubectl exec -n news deploy/news -- /usr/local/bin/altera-news edition" })));
   setMain(el("div", { class: "secthd" }, el("h2", { text: t("adm.title") })),
     el("p", { class: "note" }, t("adm.running"), " ", ...versionLine()),
-    edition, sources, d.newsdata && d.newsdata.settings ? newsdataBox(d.newsdata) : null, d.fetch ? fetchBox(d.fetch) : null, compareBox(), adminsBox(d));
+    activityBox(), edition, sources, d.newsdata && d.newsdata.settings ? newsdataBox(d.newsdata) : null, d.fetch ? fetchBox(d.fetch) : null, compareBox(), adminsBox(d));
+}
+
+// What the server is doing now and what went wrong lately (GET /api/admin/activity),
+// refreshed every 3 seconds while the admin page is open: model slots, each model
+// call in flight (waiting for a slot or running, which attempt, for which job),
+// running jobs, builds that failed or stopped (resumable), the last errors and calls.
+function activityBox() {
+  const body = el("div", { class: "act" }, el("p", { class: "note", text: t("loading") }));
+  const box = el("section", { class: "blk", id: "activity" }, el("h2", { text: t("act.title") }), el("p", { class: "note", text: t("act.intro") }), body);
+  const secs = (n) => n < 90 ? n + " s" : Math.round(n / 60) + " min";
+  const ago = (at) => secs(Math.max(0, Math.round(Date.now() / 1000 - at)));
+  const table = (heads, rows) => rows.length ? el("div", { class: "tbl-wrap" }, el("table", { class: "art-tbl act-tbl" },
+    el("thead", {}, el("tr", {}, heads.map((h) => el("th", { scope: "col", text: h })))),
+    el("tbody", {}, rows.map((r) => el("tr", { class: r.cls || null }, r.cells.map((c) => el("td", {}, c))))))) : el("p", { class: "note", text: t("act.none") });
+  const draw = (v) => {
+    const llm = v.llm || {};
+    const busyN = (llm.slots || 0) - (llm.free || 0);
+    const waiting = (v.live || []).filter((l) => /^waiting/.test(l.state)).length;
+    body.replaceChildren(
+      el("p", { class: "act-sum" + (waiting ? " warnc" : "") },
+        el("b", { text: t("act.slots", { busy: busyN, n: llm.slots || 0 }) }), " · ",
+        el("span", { text: t("act.waiting", { n: waiting }) }), " · ",
+        el("span", { class: "note", text: t("act.timeout", { n: llm.timeoutSecs || 0 }) }), " · ",
+        el("span", { class: "note", text: (llm.models && llm.models.site) ? t("sm.now", { m: llm.models.site }) : t("sm.configured", { a: (llm.models || {}).analysis, p: (llm.models || {}).plan, t: (llm.models || {}).translate }) })),
+      el("h3", { text: t("act.live") }),
+      table([t("act.what"), t("act.model"), t("act.state"), t("act.for")], (v.live || []).map((l) => ({
+        cls: l.secs > 120 ? "slow" : null,
+        cells: [l.label || "–", el("code", { text: l.what }), [l.state, l.attempt > 1 ? " · " + t("act.attempt", { n: l.attempt }) : "", l.lastError ? el("div", { class: "warn", text: l.lastError }) : null], secs(l.secs)] }))),
+      el("h3", { text: t("act.jobs") }),
+      table([t("act.job"), t("act.step"), t("act.for")], (v.jobs || []).map((j) => ({
+        cls: (Date.now() / 1000 - j.updated) > 120 ? "slow" : null,
+        cells: [[el("code", { text: j.id }), " ", j.kind], stepName(j.step || "start"), [ago(j.created), " · ", t("act.lastMove", { t: ago(j.updated) })]] }))),
+      el("h3", { text: t("act.builds") }),
+      table([t("act.build"), t("act.stage"), t("act.state")], (v.builds || []).map((b) => ({
+        cls: b.status === "running" ? null : "slow",
+        cells: [[el("b", { text: b.title || b.id }), el("div", { class: "note", text: t("bs.kind." + b.kind) + " · " + b.id })],
+          [buildView(b)],
+          [t("bs.st." + b.status), b.resumable ? el("div", {}, el("button", { type: "button", class: "ghost", "data-icon": "refresh", text: t("bs.resume"), onclick: async (ev) => {
+            ev.target.disabled = true;
+            try { await resumeBuild(b.id); ev.target.textContent = t("bs.resumedShort"); } catch (e) { ev.target.disabled = false; ev.target.textContent = why(e); }
+          } })) : null]] }))),
+      el("h3", { text: t("act.errors") }),
+      (v.errors || []).length ? el("ul", { class: "act-err" }, v.errors.slice(0, 20).map((e) => el("li", {},
+        el("span", { class: "note", text: ago(e.at) + " · " }), el("b", { text: e.label || "" }), el("div", { class: "warn", text: e.error })))) : el("p", { class: "note", text: t("act.none") }),
+      el("details", {}, el("summary", { text: t("act.recent", { n: (v.recent || []).length }) }),
+        table([t("act.what"), t("act.model"), t("act.state"), t("act.took")], (v.recent || []).map((r) => ({
+          cls: r.ok ? null : "slow",
+          cells: [r.label || "–", el("code", { text: r.what }), r.ok ? t("act.ok") : el("span", { class: "warn", text: r.error || t("act.failed") }), secs(Math.round(r.ms / 1000)) + (r.attempts > 1 ? " · " + t("act.attempt", { n: r.attempts }) : "")] })))));
+  };
+  const load = async () => {
+    if (!box.isConnected && load.started) return stop();
+    load.started = true;
+    try { draw(await api("GET", "/api/admin/activity")); } catch (e) { body.replaceChildren(el("p", { class: "warn", text: why(e) })); }
+  };
+  const stop = every(3000, load);
+  load();
+  return box;
 }
 
 // newsdata.io: which articles to read into the site's index. It reads once for
@@ -3387,7 +3562,10 @@ function siteModelCard() {
   box.hidden = false;
   const m = S.cfg.models || {};
   const field = document.getElementById("ns-model");
-  if (field && !field.dataset.siteModel) { field.dataset.siteModel = "1"; field.addEventListener("change", siteModelCard); }
+  if (field && !field.dataset.siteModel) {
+    field.dataset.siteModel = "1";
+    field.addEventListener("change", siteModelCard);
+  }
   const chosen = assistantModel();
   const status = el("span", { class: "note", "aria-live": "polite" });
   const save = async (method, body) => {
@@ -3399,12 +3577,20 @@ function siteModelCard() {
       siteModelCard();
     } catch (e) { status.textContent = why(e); }
   };
+  // Following: the site moves to the assistant's model as soon as it changes.
+  if (m.follow && chosen && chosen !== m.site && !siteModelCard.busy) {
+    siteModelCard.busy = true;
+    save("PUT", { model: chosen, follow: true }).finally(() => { siteModelCard.busy = false; });
+  }
+  const follow = el("input", { type: "checkbox", checked: m.follow ? "" : null, disabled: !chosen && !m.follow ? "" : null,
+    onchange: (e) => e.target.checked ? save("PUT", { model: chosen || m.site, follow: true }) : save("PUT", { model: m.site || chosen, follow: false }) });
   box.replaceChildren(
     el("p", {}, el("b", { text: t("sm.title") })),
     el("p", { class: "note", text: m.site ? t("sm.now", { m: m.site }) : t("sm.configured", { a: m.analysis || "?", p: m.plan || "?", t: m.translate || "?" }) }),
+    el("label", { class: "ask-check" }, follow, " ", el("span", { text: t("sm.follow") })),
     el("div", { class: "row tight wrap" },
-      chosen && chosen !== m.site ? el("button", { type: "button", class: "go", "data-icon": "check", text: t("sm.use", { m: chosen }), onclick: () => save("PUT", { model: chosen }) }) : null,
-      !chosen ? el("span", { class: "note", text: t("sm.pick") }) : null,
+      chosen && chosen !== m.site && !m.follow ? el("button", { type: "button", class: "go", "data-icon": "check", text: t("sm.use", { m: chosen }), onclick: () => save("PUT", { model: chosen, follow: false }) }) : null,
+      !chosen && !m.site ? el("span", { class: "note", text: t("sm.pick") }) : null,
       m.site ? el("button", { type: "button", class: "ghost", "data-icon": "undo", text: t("sm.reset"), onclick: () => save("DELETE") }) : null,
       status),
     el("p", { class: "note", text: t("sm.note") }));
@@ -3436,6 +3622,7 @@ function resumeJobs() {
     try { localStorage.setItem(JOBS_KEY, JSON.stringify(jobsSaved().filter((j) => j.state === "running"))); } catch (_) {}
     askBtnBusy();
   });
+  openBuilds();
   for (const j of jobsSaved()) {
     if (j.state !== "running") { $("ns-msgs").append(jobDoneCard(j)); continue; }
     if (Date.now() - j.started > 30 * 60000) { jobKeep(Object.assign(j, { state: "failed", text: t("job.lost") })); $("ns-msgs").append(jobDoneCard(j)); continue; }
@@ -3444,6 +3631,29 @@ function resumeJobs() {
     else if (j.kind === "topic") fetchSection(j.topic, () => { if (location.pathname === "/topic/" + j.topic) route(); }, j);
   }
 }
+// Story builds that failed or were cut off: the reader's own, or every one for
+// an admin, each resumable from its first unfinished stage.
+async function openBuilds() {
+  if (!S.me.signedIn && !S.me.admin) return;
+  let r;
+  try { r = await api("GET", "/api/builds"); } catch (_) { return; }
+  const followed = new Set(jobsSaved().map((j) => j.job).filter(Boolean));
+  const list = (r.open || []).filter((b) => !followed.has(b.id)).slice(0, 5);
+  if (!list.length || !$("ns-msgs")) return;
+  $("ns-msgs").append(el("div", { class: "ns-msg bot site-job failed" },
+    el("p", { class: "job-h" }, el("b", { text: t("bs.open", { n: list.length }) })),
+    list.map((b) => el("div", { class: "bs-open" },
+      el("p", {}, el("b", { text: b.title || b.id }), " ", el("span", { class: "note", text: t("bs.kind." + b.kind) + " · " + date(b.updated, true) })),
+      buildView(b),
+      el("button", { type: "button", class: "go", "data-icon": "refresh", text: t("bs.resume"), onclick: (ev) => {
+        ev.target.closest(".bs-open").remove();
+        followJob({ title: t("bs.resumed"), sub: b.title, start: () => resumeBuild(b.id), stepText: stepName, keep: { key: "build:" + b.id, kind: "build", id: b.story || "" },
+          finish: (j) => j.status === "done" && j.story
+            ? ["done", t("bs.done"), [el("button", { type: "button", class: "ghost", "data-icon": "eye", text: t("rf.show"), onclick: () => storyPage(j.story) })]]
+            : ["failed", t("rf.failed", { why: j.error || "" })] });
+      } })))));
+}
+
 function jobDoneCard(j) {
   const open = j.kind === "topic" ? "/topic/" + j.topic : "/story/" + j.id;
   return el("div", { class: "ns-msg bot site-job " + (j.state === "done" ? "done" : "failed"), "data-restored": "true" },

@@ -908,3 +908,31 @@ a.ref.refn.rival{color:var(--rival)}
 .art-tbl .c-claim{width:34%}
 .art-tbl .c-src{width:12%}
 .art-tbl td:nth-child(2){width:18%}
+
+/* A story build's stages (done, running, next) and what it is doing now. */
+.bstages{display:flex;flex-direction:column;gap:6px;margin:8px 0}
+.bstages ol{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.bstages li{display:inline-flex;align-items:center;gap:6px;font:600 12px/16px var(--sans);padding:3px 10px;border-radius:999px;border:1px solid var(--line);color:var(--mute)}
+.bstages li i{width:8px;height:8px;border-radius:50%;background:var(--s3);flex:none}
+.bstages li.bs-done{color:var(--ink)}
+.bstages li.bs-done i{background:var(--ok)}
+.bstages li.bs-now{color:var(--ink);border-color:var(--ask,#1e7b85)}
+.bstages li.bs-now i{background:var(--ask,#1e7b85);animation:bs-pulse 1.2s ease-in-out infinite}
+.bstages li.bs-next{border-style:dashed;color:var(--warn)}
+.bstages li.bs-next i{background:var(--warn)}
+.bstages p{margin:0}
+.bs-doing{font-size:13px;line-height:19px}
+@keyframes bs-pulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.bstages li.bs-now i{animation:none}}
+.bs-open{display:flex;flex-direction:column;gap:4px;padding:8px 0;border-top:1px solid var(--line)}
+.bs-open button{align-self:flex-start}
+
+/* Admin activity. */
+.act{display:flex;flex-direction:column;gap:10px}
+.act h3{font:700 14px/20px var(--sans);margin:8px 0 0}
+.act-sum{margin:0;font-size:14px}
+.act-sum.warnc b{color:var(--warn)}
+.act-tbl td{font-size:13px;line-height:19px}
+.act-tbl tr.slow td:first-child{box-shadow:inset 3px 0 0 var(--warn);padding-left:8px}
+.act-tbl code{font:12px/16px var(--mono)}
+.act-err{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;font-size:13px}
