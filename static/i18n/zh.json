@@ -131,8 +131,6 @@
 "archive.recover": "再保留一年",
 "archive.kept": "保存至 {when}。",
 "set.title": "设置",
-"set.lang": "语言",
-"set.langIntro": "整个网站会切换到这种语言。以该语言发布的来源保持原样，其余内容会被翻译。",
 "set.member": "会员",
 "set.price": "每月 {month}，或每年 {year}。",
 "set.inc.read": "阅读对所有人免费，无论是否是会员。",

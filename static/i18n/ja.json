@@ -131,8 +131,6 @@
 "archive.recover": "さらに1年残す",
 "archive.kept": "{when} まで保存されます。",
 "set.title": "設定",
-"set.lang": "言語",
-"set.langIntro": "サイト全体がこの言語に切り替わります。この言語で発表された情報源はそのまま表示し、それ以外は翻訳します。",
 "set.member": "会員",
 "set.price": "月額 {month}、または年額 {year}。",
 "set.inc.read": "閲覧は会員でなくても誰でも無料です。",

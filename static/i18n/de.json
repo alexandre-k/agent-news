@@ -131,8 +131,6 @@
 "archive.recover": "Ein weiteres Jahr behalten",
 "archive.kept": "Aufbewahrt bis {when}.",
 "set.title": "Einstellungen",
-"set.lang": "Sprache",
-"set.langIntro": "Die ganze Seite wechselt in diese Sprache. Quellen, die schon in ihr erschienen sind, bleiben unverändert; der Rest wird übersetzt.",
 "set.member": "Mitgliedschaft",
 "set.price": "{month} im Monat oder {year} im Jahr.",
 "set.inc.read": "Lesen ist für alle kostenlos, mit oder ohne Mitgliedschaft.",

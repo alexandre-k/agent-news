@@ -131,8 +131,6 @@
 "archive.recover": "Keep another year",
 "archive.kept": "Kept until {when}.",
 "set.title": "Settings",
-"set.lang": "Language",
-"set.langIntro": "The whole site switches to this language. Sources already published in it are shown as they are; the rest is translated.",
 "set.member": "Membership",
 "set.price": "{month} a month, or {year} a year.",
 "set.inc.read": "Reading is free for everyone, members or not.",

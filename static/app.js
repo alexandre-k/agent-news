@@ -3007,10 +3007,6 @@ async function settingsPage() {
     el("div", { class: "set-split" }, memberLeft(status), memberRight(status)),
     status);
 
-  const langBox = el("section", { class: "set-card" },
-    el("div", { class: "set-card-h" }, el("h2", { text: t("set.lang") }), langSelect()),
-    el("p", { class: "note", text: t("set.langIntro") }));
-
   const chips = (xs) => el("div", { class: "set-chips" }, (xs || []).map((x) => el("span", { class: "set-chip", text: x })));
   const cell = (k, v, on) => el("div", { class: "set-cell" }, el("span", { class: "set-k", text: t(k) }),
     el("span", { class: "set-v" + (on ? " on" : "") }, on ? el("i", { class: "set-dot", "aria-hidden": "true" }) : null, v));
@@ -3027,7 +3023,7 @@ async function settingsPage() {
     el("p", { class: "note", text: t("set.modelsIntro") }));
 
   const foot = el("footer", { class: "set-foot" }, el("p", { class: "note", text: t("set.method") }), el("span", { class: "mono note" }, ...versionLine()));
-  setMain(el("div", { class: "set-page" }, head, admin, member, langBox, site, foot));
+  setMain(el("div", { class: "set-page" }, head, admin, member, site, foot));
 }
 
 // Membership, left: who you are, your credit, this month's use, renewal; or sign in.

@@ -131,8 +131,6 @@
 "archive.recover": "Garder un an de plus",
 "archive.kept": "Conservé jusqu'au {when}.",
 "set.title": "Réglages",
-"set.lang": "Langue",
-"set.langIntro": "Tout le site passe dans cette langue. Les sources déjà publiées dans cette langue restent telles quelles ; le reste est traduit.",
 "set.member": "Adhésion",
 "set.price": "{month} par mois, ou {year} par an.",
 "set.inc.read": "La lecture est gratuite pour tous, membres ou non.",

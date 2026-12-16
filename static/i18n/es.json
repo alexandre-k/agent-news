@@ -131,8 +131,6 @@
 "archive.recover": "Conservar un año más",
 "archive.kept": "Se conserva hasta el {when}.",
 "set.title": "Ajustes",
-"set.lang": "Idioma",
-"set.langIntro": "Todo el sitio cambia a este idioma. Las fuentes ya publicadas en él se muestran tal cual; el resto se traduce.",
 "set.member": "Membresía",
 "set.price": "{month} al mes, o {year} al año.",
 "set.inc.read": "Leer es gratis para todos, miembros o no.",
