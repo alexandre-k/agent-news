@@ -133,6 +133,12 @@ pub struct Config {
     pub allowance_agent: i32,
     /// House-paid assistant calls per visitor IP per day without an account; 0 = off.
     pub agent_free_calls: u32,
+    /// All visitors' house-paid free calls together, per day; 0 = no overall limit.
+    pub agent_free_daily_cap: u32,
+
+    // ── sign-ins without billing (src/access.rs) ──
+    /// Signs in as the site's owner: always an admin and a member, paid by the house key.
+    pub owner_key: Option<String>,
 
     // ── retention ──
     pub retention_days: i64,
@@ -225,9 +231,14 @@ impl Config {
             agent_max_tokens: n("AGENT_MAX_TOKENS", 1_500),
             allowance_agent: n("ALLOWANCE_AGENT", 300),
             agent_free_calls: n("AGENT_FREE_CALLS", 0),
+            agent_free_daily_cap: n("AGENT_FREE_DAILY_CAP", 0),
+            owner_key: opt("OWNER_KEY"),
             retention_days: n("RETENTION_DAYS", 365),
             archive_grace_days: n("ARCHIVE_GRACE_DAYS", 30),
         };
+        if cfg.owner_key.as_ref().is_some_and(|k| k.len() < 24) {
+            return Err("OWNER_KEY must be at least 24 characters (try: openssl rand -hex 24)".into());
+        }
         if cfg.billing_url.is_some() && cfg.billing_token.len() < 24 {
             return Err("BILLING_SERVICE_TOKEN is required with BILLING_URL".into());
         }

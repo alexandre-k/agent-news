@@ -202,8 +202,35 @@ Without `NEWS_HOUSE_KEY` and `BILLING_URL` the site is read-only: no automatic
 edition, translations or memberships. Tests: `NEWS_TEST_DATABASE_URL=... cargo
 test` and `node --test tests/*.test.mjs`.
 
-After you edit `static/agent/altera_news.hocon` or
-`static/agent/agent-manifest.json`, rebuild the network file:
+### As the owner, with the k3s server's models
+
+`deploy/local/` runs the site on your own computer with you as its owner and administrator, and takes
+the models from llm-gateway on the k3s server over the LAN (`http://llm.home.arpa`). You need Docker
+(for PostgreSQL) and Rust, or Docker alone.
+
+```sh
+cd deploy/local
+./run.sh          # first time: writes .env with a new SESSION_KEY and OWNER_KEY
+$EDITOR .env      # put a gateway key in NEWS_HOUSE_KEY (the comment above it says where to find one)
+./run.sh check    # one short answer from the gateway, to check the key and the LAN
+./run.sh          # database in a container, app with cargo, at http://localhost:8080
+```
+
+`./run.sh docker` runs the app in a container instead, on the host's network so that `*.home.arpa`
+resolves as it does on your LAN. Open **Settings** and paste `OWNER_KEY` from `.env` to sign in: you are an
+administrator and a member, the house key pays for your model calls, and `/admin` is yours. Billing is only
+reachable inside the cluster, so there are no paid memberships locally; let others in with guest passes:
+
+```sh
+./run.sh cli pass new 7 "Sam"     # prints a code that signs in as a member for 7 days
+./run.sh cli pass list
+./run.sh cli pass revoke Sam
+```
+
+The edition is off in `env.example` so nothing spends model calls until `./run.sh check` passes; set
+`EDITION_ENABLED=true` in `.env` to build the front page. `./run.sh stop` stops the database and keeps its data.
+
+After you edit `static/agent/altera_news.hocon` or `static/agent/agent-manifest.json`, rebuild the network file:
 
 ```sh
 node tools/agentify/scripts/build_network.mjs static/agent/altera_news.hocon --manifest static/agent/agent-manifest.json
@@ -220,7 +247,8 @@ Settings come from the environment. The main ones:
 | `MODEL_ANALYSIS`, `MODEL_FAST`, `MODEL_TRANSLATE`, `AGENT_MODEL` | Models for analysis, quick tasks, translation and the page's assistant. |
 | `BILLING_URL`, `BILLING_SERVICE_TOKEN`, `BILLING_CA_FILE` | Memberships and members' credit. |
 | `ALLOWANCE_DISCUSS`, `ALLOWANCE_ASK`, `ALLOWANCE_AGENT` | House-paid uses per member per month, then their own credit. |
-| `AGENT_FREE_CALLS` | Assistant calls a day per visitor without an account, on the house key. `0` (the default) turns this off. |
+| `AGENT_FREE_CALLS`, `AGENT_FREE_DAILY_CAP` | Assistant calls a day per visitor without an account, on the house key, and a daily limit for all of them together. `0` (the default) turns each off. |
+| `OWNER_KEY` | A secret of at least 24 characters that signs in as the site's owner: an administrator and a member, paid by the house key, with no billing account. |
 | `FEEDS`, `FEED_MODE` | Feeds the front page starts from, and whether to mix in trends and topics. |
 | `SEARCH_BACKENDS`, `SEARCH_MODE` | Where coverage is searched, in order (see below). `first` (the default) stops at the first option that finds something; `merge` asks them all and mixes the results; `agree` asks them all and puts first the stories several options found. These are the starting values: an administrator can change them on the site (see *Administrators*). |
 | `SEARCH_LANGS` | Languages every story is also searched in, with the keywords written as that press would write them. Default `en,fr,ja,zh,pt,ar,hi,es`. |
@@ -393,11 +421,15 @@ invite codes for others on the admin page. `altera-news admin list` and
 `altera-news admin remove HANDLE` manage the list from the server; the last
 administrator can't be removed.
 
-The admin page also runs a comparison: one search through every source and
-language, with hits, outlets, speed and errors, the same as `altera-news
-compare`. Sources that are switched off are compared too, so you can see
-whether one has recovered. *Back to the server's settings* returns to
-`SEARCH_BACKENDS`, `SEARCH_MODE` and `SEARCH_LANGS`.
+With `OWNER_KEY` set, signing in with it makes you an administrator straight away.
+
+**Guest passes** let someone in as a member without a billing account, for example the judges of a
+challenge or a tester: `altera-news pass new DAYS LABEL` prints a code (shown once; only its hash is
+kept), valid up to 366 days. They paste it in the sign-in field under Settings, or send it as a bearer
+token to `/mcp`. Their model calls come from the house key, within the members' allowance.
+`altera-news pass list` shows them and `altera-news pass revoke LABEL` ends one at once.
+
+The admin page also runs a comparison: one search through every source and language, with hits, outlets, speed and errors, the same as `altera-news compare`. Sources that are switched off are compared too, so you can see whether one has recovered. *Back to the server's settings* returns to `SEARCH_BACKENDS`, `SEARCH_MODE` and `SEARCH_LANGS`.
 
 ## Deployment
 

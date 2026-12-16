@@ -25,3 +25,5 @@ rustc-ice-*.txt
 
 # Local secrets
 key.txt
+# Local run secrets (deploy/local/run.sh)
+deploy/local/.env

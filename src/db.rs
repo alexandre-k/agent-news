@@ -238,6 +238,22 @@ CREATE TABLE builds (
     updated   BIGINT NOT NULL
 );
 CREATE INDEX builds_open ON builds (status, updated);
+"#, r#"
+-- Guest passes: sign-ins that need no billing account, for judges, testers and
+-- a site run on its own. Each pass is a member until it expires; its holder's
+-- model calls come from the house key within the members' allowance. Only a
+-- hash of the code is stored.
+CREATE TABLE IF NOT EXISTS passes (
+    hash      TEXT PRIMARY KEY,
+    subject   TEXT NOT NULL UNIQUE,
+    label     TEXT NOT NULL DEFAULT '',
+    expires   BIGINT NOT NULL,
+    made_by   TEXT NOT NULL DEFAULT '',
+    created   BIGINT NOT NULL
+);
+-- The owner and guest passes are members with no paid plan behind them.
+ALTER TABLE members DROP CONSTRAINT IF EXISTS members_plan_check;
+ALTER TABLE members ADD CONSTRAINT members_plan_check CHECK (plan IN ('month', 'year', 'owner', 'pass'));
 "#];
 
 /// One kept answer in fetch_cache; `body` is gzipped.
@@ -645,6 +661,82 @@ impl Db {
             .await
             .map_err(e)?;
         Ok(r.map(|r| r.get(0)))
+    }
+
+    // ── guest passes and the site owner (src/access.rs) ───────────────────────────
+
+    pub async fn add_pass(&self, hash: &str, subject: &str, label: &str, expires: i64, by: &str, now: i64) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute(
+            "INSERT INTO passes (hash, subject, label, expires, made_by, created) VALUES ($1,$2,$3,$4,$5,$6)",
+            &[&hash, &subject, &label, &expires, &by, &now],
+        )
+        .await
+        .map_err(e)?;
+        Ok(())
+    }
+
+    /// The subject and end of a pass that has not expired.
+    pub async fn pass_by_hash(&self, hash: &str, now: i64) -> Result<Option<(String, i64)>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_opt("SELECT subject, expires FROM passes WHERE hash = $1 AND expires > $2", &[&hash, &now])
+            .await
+            .map_err(e)?;
+        Ok(r.map(|r| (r.get(0), r.get(1))))
+    }
+
+    /// Whether the pass behind `subject` is still live (not expired or revoked).
+    pub async fn pass_live(&self, subject: &str, now: i64) -> Result<bool> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_opt("SELECT 1 FROM passes WHERE subject = $1 AND expires > $2", &[&subject, &now])
+            .await
+            .map_err(e)?;
+        Ok(r.is_some())
+    }
+
+    /// Every pass, newest first: (subject, label, expires, made_by, created).
+    pub async fn passes(&self) -> Result<Vec<(String, String, i64, String, i64)>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let rows = c
+            .query("SELECT subject, label, expires, made_by, created FROM passes ORDER BY created DESC", &[])
+            .await
+            .map_err(e)?;
+        Ok(rows.iter().map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4))).collect())
+    }
+
+    pub async fn active_passes(&self, now: i64) -> Result<i64> {
+        let c = self.pool.get().await.map_err(e)?;
+        Ok(c.query_one("SELECT COUNT(*) FROM passes WHERE expires > $1", &[&now]).await.map_err(e)?.get(0))
+    }
+
+    /// End a pass now, and the membership that came with it.
+    pub async fn revoke_pass(&self, subject: &str, now: i64) -> Result<bool> {
+        let c = self.pool.get().await.map_err(e)?;
+        let n = c
+            .execute("UPDATE passes SET expires = LEAST(expires, $2) WHERE subject = $1", &[&subject, &now])
+            .await
+            .map_err(e)?;
+        c.execute("UPDATE members SET paid_until = LEAST(paid_until, $2), auto_renew = FALSE WHERE subject = $1", &[&subject, &now])
+            .await
+            .map_err(e)?;
+        Ok(n > 0)
+    }
+
+    /// A membership that needs no charge (the owner, a guest pass): it lasts at
+    /// least until `until`, and never renews itself.
+    pub async fn grant_member(&self, subject: &str, plan: &str, until: i64, now: i64) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute(
+            "INSERT INTO members (subject, plan, paid_until, auto_renew, created) VALUES ($1,$2,$3,FALSE,$4)
+             ON CONFLICT (subject) DO UPDATE SET plan = EXCLUDED.plan, auto_renew = FALSE,
+               paid_until = GREATEST(members.paid_until, EXCLUDED.paid_until)",
+            &[&subject, &plan, &until, &now],
+        )
+        .await
+        .map_err(e)?;
+        Ok(())
     }
 
     pub async fn kv_get(&self, k: &str) -> Result<Option<(Value, i64)>> {
@@ -1491,7 +1583,7 @@ pub(crate) mod pg_tests {
         let db = Db::connect(&url, 4).await.expect("connect");
         let c = db.pool.get().await.unwrap();
         c.batch_execute(
-            "DROP TABLE IF EXISTS builds, analyses, fetch_cache, admin_codes, admins, news_items, outlet_feeds, claim_votes, votes, comments, usage, members, kv, translations, editions, jobs, stories, schema_version CASCADE",
+            "DROP TABLE IF EXISTS passes, builds, analyses, fetch_cache, admin_codes, admins, news_items, outlet_feeds, claim_votes, votes, comments, usage, members, kv, translations, editions, jobs, stories, schema_version CASCADE",
         )
         .await
         .unwrap();
@@ -1672,5 +1764,25 @@ pub(crate) mod pg_tests {
         db.finish_translation("t", "ja", "s1", Some(&json!({"title": "x"})), 12).await.unwrap();
         assert!(!db.claim_translation("t", "ja", "s1", 13).await.unwrap(), "done");
         assert!(db.claim_translation("t", "ja", "s2", 14).await.unwrap(), "story changed");
+    }
+    #[tokio::test]
+    async fn passes_and_granted_members() {
+        let _serial = SERIAL.lock().await;
+        let Some(db) = db().await else { return };
+        db.add_pass("h", "pass:a", "judges", 1_000, "cli", 10).await.unwrap();
+        db.grant_member("pass:a", "pass", 1_000, 10).await.unwrap();
+        assert_eq!(db.pass_by_hash("h", 500).await.unwrap(), Some(("pass:a".into(), 1_000)));
+        assert_eq!(db.pass_by_hash("h", 1_000).await.unwrap(), None, "expired");
+        assert_eq!(db.active_passes(500).await.unwrap(), 1);
+        let m = db.member("pass:a").await.unwrap().unwrap();
+        assert_eq!((m.plan.as_str(), m.paid_until, m.auto_renew), ("pass", 1_000, false));
+        db.grant_member("pass:a", "pass", 900, 20).await.unwrap();
+        assert_eq!(db.member("pass:a").await.unwrap().unwrap().paid_until, 1_000, "never shortened by a grant");
+        assert!(db.pass_live("pass:a", 500).await.unwrap());
+        assert!(db.revoke_pass("pass:a", 600).await.unwrap());
+        assert!(!db.pass_live("pass:a", 650).await.unwrap(), "revoked");
+        assert_eq!(db.pass_by_hash("h", 650).await.unwrap(), None, "revoked");
+        assert_eq!(db.member("pass:a").await.unwrap().unwrap().paid_until, 600);
+        assert!(!db.revoke_pass("pass:none", 600).await.unwrap());
     }
 }

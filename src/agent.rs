@@ -235,7 +235,24 @@ pub async fn chat(State(app): St, h: HeaderMap, body: axum::body::Bytes) -> Resp
 
     // Who pays: a member (allowance, then their credit), else the free tier, else nobody.
     let mut refund: Option<String> = None;
-    let payer = match session_of(&app, &h).await {
+    let session = session_of(&app, &h).await;
+    // The owner and guest passes have no wallet (src/access.rs): the owner is
+    // always house-paid, a pass within the members' allowance of agent calls.
+    if let Some(s) = &session
+        && let Some(kind) = crate::access::local(s)
+    {
+        if !app.llm.house_configured() {
+            return plain(StatusCode::SERVICE_UNAVAILABLE, "The site's model is switched off. Add your own model key in the assistant's settings.".into());
+        }
+        if kind == crate::access::Local::Pass {
+            if !app.db.use_allowance(&s.sub, &period, "agent", app.cfg.allowance_agent).await.unwrap_or(false) {
+                return plain(StatusCode::PAYMENT_REQUIRED, "This guest pass has used this month's assistant calls. Add your own model key in the assistant's settings to go on.".into());
+            }
+            refund = Some(s.sub.clone());
+        }
+    }
+    let payer = match session {
+        Some(s) if crate::access::local(&s).is_some() => Payer::House,
         Some(s) => match app.db.member(&s.sub).await {
             Ok(Some(m)) if m.paid_until > crate::now() => {
                 if app.llm.house_configured()
@@ -254,6 +271,11 @@ pub async fn chat(State(app): St, h: HeaderMap, body: axum::body::Bytes) -> Resp
             && app.llm.house_configured()
             && app.allow(&format!("agentfree:{ip}"), app.cfg.agent_free_calls, 86_400) =>
         {
+            // An overall daily limit on top of each visitor's, so the house key's
+            // spending stays bounded however many visitors come.
+            if app.cfg.agent_free_daily_cap > 0 && !app.allow("agentfree:all", app.cfg.agent_free_daily_cap, 86_400) {
+                return plain(StatusCode::TOO_MANY_REQUESTS, "The free assistant has used today's calls. Add your own model key in the assistant's settings, or try again tomorrow.".into());
+            }
             Payer::House
         }
         None => {

@@ -52,7 +52,7 @@ published once per language with add_text_translation and kept; a story's `addit
 maps each number to an outlet, country and link. Quote the outlet and give the link when you rely on a point. \
 Summaries are written by a language model, so check the linked reporting before treating a point as fact. \
 Reading is free. add_analysis and improve_story need any reader's billing key as a bearer token and costs nothing; find_story, \
-discuss_story, ask_story and post_comment need a member's key.";
+discuss_story, ask_story and post_comment need a member's key (or a guest pass code) as a bearer token.";
 
 fn tools() -> Value {
     let lang = json!({"type": "string", "enum": ["en", "ja", "fr", "es", "pt", "de", "ru", "zh"],
