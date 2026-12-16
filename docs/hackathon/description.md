@@ -16,7 +16,7 @@ stories on request.
 
 The site is also an open agentic website. It publishes an agent network (`altera_news`, with a front desk
 agent and a skeptic that argues the other side from the story's own sources) that runs in the visitor's
-browser with the open runtime. The *Ask the assistant* button on every page opens it. It reads the page,
+browser with the open runtime. The *Research* button at the top of every page opens it. It reads the page,
 looks up stories, and, after the visitor confirms, acts on the site: weigh a link, ask the analyst,
 comment or vote. Each action that changes something has its own confirmation.
 

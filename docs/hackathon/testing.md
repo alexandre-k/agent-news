@@ -9,7 +9,7 @@ judging ends.
 
 1. **Sign in as a member (free):** open **Settings**, paste `CODE` in the sign-in field, and press
    **Sign in**. The pass lasts until judging ends, and the site pays for the model.
-2. **Use the agent network:** on any page, press **Ask the assistant**. Try "What is on the front page?",
+2. **Use the agent network:** on any page, press **Research** at the top of the page. Try "What is on the front page?",
    then open a story and ask "Argue the other side of this story." It runs in your browser with the
    site's model. You can also pick your own provider and key in the assistant's model settings.
 3. **See a site action with its confirmation:** ask the assistant to comment on the story or to vote on a

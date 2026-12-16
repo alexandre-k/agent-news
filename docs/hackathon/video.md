@@ -8,7 +8,7 @@ spoken words fit in 1:50.
 | --- | --- | --- |
 | 0:00 | The front page | "Most news tells you one country's version. Altera News checks each story against the media of the countries that see it differently." |
 | 0:15 | A story: its claims, verdicts and links | "Each claim gets a verdict and a link to the outlet that supports or disputes it, chosen from rival countries' press." |
-| 0:35 | Press *Ask the assistant* | "The site is an open agentic website. Its agent network runs here, in my browser, on the model I choose." |
+| 0:35 | Press *Research* | "The site is an open agentic website. Its agent network runs here, in my browser, on the model I choose." |
 | 0:50 | Ask it to argue the other side | "The skeptic agent argues the other side using only the story's own sources." |
 | 1:10 | Ask it to comment; the confirmation dialog | "It can act on the site, but anything that changes something asks me first." |
 | 1:25 | The model settings panel | "Visitors can use hosted Otari, any provider with their own key, or the site's model as a member." |

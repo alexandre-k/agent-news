@@ -157,7 +157,7 @@ Altera News is an [Open Agentic Web](https://github.com/cognizant-ai-labs/agenti
   `/agent/agent-manifest.json` and found through `/.well-known/nsdeploy.json`.
   It runs in the browser with the bundled runtime, so any agentic site or tool
   can load it.
-- **Assistant on the page:** the *Ask the assistant* button opens a chat that
+- **Assistant on the page:** the *Research* button opens a chat that
   can read the page, look up stories and, after you confirm, discuss a link,
   ask the analyst, comment, vote or publish an analysis it made with you. Members use the site's model. Anyone can
   choose their own model provider and key in its settings instead.
