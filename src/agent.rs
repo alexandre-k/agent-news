@@ -268,7 +268,7 @@ pub async fn chat(State(app): St, h: HeaderMap, body: axum::body::Bytes) -> Resp
                 LlmErr::Denied => plain(StatusCode::FORBIDDEN, "Your account key may not use the model. Sign in again, or add your own model key in the assistant's settings.".into()),
                 LlmErr::NoHouseKey => plain(StatusCode::SERVICE_UNAVAILABLE, "The site's model is switched off. Add your own model key in the assistant's settings.".into()),
                 LlmErr::Failed(m) => {
-                    eprintln!("agent llm: {m}");
+                    tracing::warn!("agent llm: {m}");
                     plain(StatusCode::BAD_GATEWAY, "The site's model is unavailable right now. Try again shortly, or add your own model key.".into())
                 }
             };

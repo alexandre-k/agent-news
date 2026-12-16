@@ -610,7 +610,7 @@ pub async fn build(app: &App, seed: &Seed, payer: &Payer, progress: Progress<'_>
     {
         Ok(v) => v,
         Err(e) => {
-            eprintln!("truth check failed: {e}");
+            tracing::warn!("truth check failed: {e}");
             Value::Null
         }
     };

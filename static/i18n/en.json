@@ -192,6 +192,7 @@
 "err.subscribe": "Join to take part.",
 "err.funds": "Not enough credit for this.",
 "err.house": "The monthly allowance is paused for now. Try again later.",
+"err.housekey": "The site's own model key was refused, so this couldn't run. Your account is fine; the administrator can see why in the server log.",
 "err.scope": "Your key is not allowed here. Connect your account again.",
 "err.busy": "Too many requests. Wait a few minutes.",
 "err.nosources": "No coverage was found for this story yet.",

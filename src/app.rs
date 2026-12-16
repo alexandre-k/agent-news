@@ -116,20 +116,23 @@ fn err(st: StatusCode, code: &str, msg: &str) -> ApiError {
     ApiError(st, json!({"error": code, "message": msg}))
 }
 fn dbe(e: String) -> ApiError {
-    eprintln!("db: {e}");
+    tracing::warn!("db: {e}");
     err(StatusCode::SERVICE_UNAVAILABLE, "db", "storage unavailable, try again shortly")
 }
 fn bill_err(app: &App, e: BillErr) -> ApiError {
     let topup = app.cfg.billing_public_url.clone();
     match e {
         BillErr::Unauthorized => err(StatusCode::UNAUTHORIZED, "unauthorized", "unknown account number or key"),
-        BillErr::Forbidden => err(StatusCode::FORBIDDEN, "scope", "this key is not allowed for news: connect again or create a key for news and llm"),
+        BillErr::Forbidden => {
+            tracing::warn!("billing: refused the member's own account key (HTTP 403: not scoped for news)");
+            err(StatusCode::FORBIDDEN, "scope", "this key is not allowed for news: connect again or create a key for news and llm")
+        }
         BillErr::Funds { balance_micros } => ApiError(
             StatusCode::PAYMENT_REQUIRED,
             json!({"error": "funds", "message": "not enough credit", "balance_micros": balance_micros, "topup_url": topup}),
         ),
         BillErr::Unavailable(m) => {
-            eprintln!("billing: {m}");
+            tracing::warn!("billing: {m}");
             err(StatusCode::SERVICE_UNAVAILABLE, "billing", "payments are unavailable right now")
         }
     }
@@ -143,7 +146,7 @@ fn build_err(app: &App, e: BuildErr) -> ApiError {
         BuildErr::Llm(LlmErr::Denied) => err(StatusCode::FORBIDDEN, "scope", "your key may not use inference: connect again with news and llm"),
         BuildErr::NoSources => err(StatusCode::NOT_FOUND, "nosources", "no coverage found for this story yet"),
         other => {
-            eprintln!("build: {other}");
+            tracing::warn!("build: {other}");
             err(StatusCode::BAD_GATEWAY, "failed", "the analysis failed, try again later")
         }
     }
@@ -406,6 +409,30 @@ async fn guard(req: Request<axum::body::Body>, next: Next) -> Response {
     r
 }
 
+/// One span per request answered, joined to the caller's trace when it sends one.
+/// Requests that fail, or are slow, are also logged.
+async fn trace_request(req: axum::extract::Request, next: middleware::Next) -> Response {
+    let path = req.uri().path().to_string();
+    let span = tracing::info_span!("http", method = %req.method(), path = %path, status = tracing::field::Empty, ms = tracing::field::Empty);
+    crate::telemetry::join_trace(&span, req.headers());
+    let method = req.method().clone();
+    let started = std::time::Instant::now();
+    let r = tracing::Instrument::instrument(next.run(req), span.clone()).await;
+    let ms = started.elapsed().as_millis() as u64;
+    let status = r.status().as_u16();
+    span.record("status", status);
+    span.record("ms", ms);
+    let _e = span.enter();
+    if status >= 500 {
+        tracing::warn!(%method, %path, status, ms, "answered {method} {path} with {status} in {ms} ms");
+    } else if ms > 5_000 || status == 429 {
+        tracing::info!(%method, %path, status, ms, "answered {method} {path} with {status} in {ms} ms");
+    } else {
+        tracing::debug!(%method, %path, status, ms, "answered {method} {path} with {status} in {ms} ms");
+    }
+    r
+}
+
 pub fn router(app: App) -> Router {
     Router::new()
         .route("/", get(index))
@@ -472,6 +499,7 @@ pub fn router(app: App) -> Router {
         .route("/md/{id}", get(crate::agent::md))
         .route("/mcp", post(crate::mcp::post).get(crate::mcp::get).options(crate::mcp::options))
         .layer(middleware::from_fn(guard))
+        .layer(middleware::from_fn(trace_request))
         .layer(axum::extract::DefaultBodyLimit::max(32 * 1024))
         .with_state(app)
 }
@@ -777,6 +805,9 @@ pub(crate) async fn ask(State(app): St, h: HeaderMap, Path(id): Path<String>, Js
                 if matches!(e, BuildErr::Llm(LlmErr::Funds)) {
                     return Err(err(StatusCode::SERVICE_UNAVAILABLE, "house", "the included allowance is paused right now; try again later"));
                 }
+                if matches!(e, BuildErr::Llm(LlmErr::Denied)) {
+                    return Err(err(StatusCode::SERVICE_UNAVAILABLE, "housekey", "the site's model key was refused; the server log says why"));
+                }
             }
             Err(build_err(&app, e))
         }
@@ -1064,7 +1095,7 @@ pub(crate) async fn discuss_find(State(app): St, h: HeaderMap, Json(b): Json<Fin
     // With nothing found, say why (a source that failed, or one that had no match),
     // so an empty list isn't mistaken for a site that doesn't search at all.
     if cands.is_empty() && !errors.is_empty() {
-        eprintln!("discuss find: nothing for {input:?}: {}", errors.join("; "));
+        tracing::warn!("discuss find: nothing for {input:?}: {}", errors.join("; "));
         return Ok(Json(json!({"candidates": cands, "query": input, "errors": errors})));
     }
     Ok(Json(json!({"candidates": cands, "query": input})))
@@ -1154,11 +1185,13 @@ pub(crate) async fn discuss(State(app): St, h: HeaderMap, Json(b): Json<DiscussB
                 let code = match &e {
                     BuildErr::Llm(LlmErr::Funds) if counted => "house",
                     BuildErr::Llm(LlmErr::Funds) => "funds",
+                    // The site's own key was refused, not the member's: say so.
+                    BuildErr::Llm(LlmErr::Denied) if counted => "housekey",
                     BuildErr::Llm(LlmErr::Denied) => "scope",
                     BuildErr::NoSources => "nosources",
                     _ => "failed",
                 };
-                eprintln!("discuss {jid}: {e}");
+                tracing::warn!("discuss {jid}: {e}");
                 let _ = a.db.job_end(&jid, None, Some(code), crate::now()).await;
             }
         }
@@ -1233,7 +1266,7 @@ async fn admin_fetch(State(app): St, h: HeaderMap, Json(b): Json<crate::polite::
         .kv_set("fetch_settings", &json!({"settings": clean, "by": util::handle(&s.sub)}), crate::now())
         .await
         .map_err(dbe)?;
-    eprintln!("admin {}: fetch {}", util::handle(&s.sub), crate::polite::Polite::describe(&clean));
+    tracing::info!("admin {}: fetch {}", util::handle(&s.sub), crate::polite::Polite::describe(&clean));
     app.search.polite.set_settings(clean.clone());
     Ok(Json(json!({"settings": clean})))
 }
@@ -1242,7 +1275,7 @@ async fn admin_fetch_reset(State(app): St, h: HeaderMap) -> R<Json<Value>> {
     let s = admin_of(&app, &h).await?;
     app.db.kv_set("fetch_settings", &json!({"settings": null, "by": util::handle(&s.sub)}), crate::now()).await.map_err(dbe)?;
     let d = crate::polite::FetchSettings::default();
-    eprintln!("admin {}: fetch back to defaults: {}", util::handle(&s.sub), crate::polite::Polite::describe(&d));
+    tracing::info!("admin {}: fetch back to defaults: {}", util::handle(&s.sub), crate::polite::Polite::describe(&d));
     app.search.polite.set_settings(d.clone());
     Ok(Json(json!({"settings": d})))
 }
@@ -1255,7 +1288,7 @@ async fn admin_search(State(app): St, h: HeaderMap, Json(b): Json<crate::search:
         .kv_set("search_settings", &json!({"settings": clean, "by": util::handle(&s.sub)}), now)
         .await
         .map_err(dbe)?;
-    eprintln!("admin {}: search {} ({}), languages {}", util::handle(&s.sub), clean.backends.join(","), clean.mode, clean.langs.join(","));
+    tracing::info!("admin {}: search {} ({}), languages {}", util::handle(&s.sub), clean.backends.join(","), clean.mode, clean.langs.join(","));
     app.search.set_settings(clean.clone());
     Ok(Json(json!({"settings": clean})))
 }
@@ -1295,14 +1328,14 @@ async fn admin_newsdata(State(app): St, h: HeaderMap, Json(b): Json<crate::newsd
         .kv_set("newsdata_settings", &json!({"settings": clean, "by": util::handle(&s.sub)}), crate::now())
         .await
         .map_err(dbe)?;
-    eprintln!("admin {}: newsdata {}", util::handle(&s.sub), json!(clean));
+    tracing::info!("admin {}: newsdata {}", util::handle(&s.sub), json!(clean));
     Ok(Json(newsdata_state(&app).await.map_err(dbe)?))
 }
 
 async fn admin_newsdata_reset(State(app): St, h: HeaderMap) -> R<Json<Value>> {
     let s = admin_of(&app, &h).await?;
     app.db.kv_set("newsdata_settings", &json!({"settings": null, "by": util::handle(&s.sub)}), crate::now()).await.map_err(dbe)?;
-    eprintln!("admin {}: newsdata back to defaults", util::handle(&s.sub));
+    tracing::info!("admin {}: newsdata back to defaults", util::handle(&s.sub));
     Ok(Json(newsdata_state(&app).await.map_err(dbe)?))
 }
 
@@ -1316,7 +1349,7 @@ async fn admin_newsdata_run(State(app): St, h: HeaderMap) -> R<Json<Value>> {
         return Err(err(StatusCode::TOO_MANY_REQUESTS, "slow", "six fetches an hour; wait a little"));
     }
     app.db.kv_set("newsdata_now", &json!({"at": crate::now(), "by": util::handle(&s.sub)}), crate::now()).await.map_err(dbe)?;
-    eprintln!("admin {}: newsdata fetch now", util::handle(&s.sub));
+    tracing::info!("admin {}: newsdata fetch now", util::handle(&s.sub));
     Ok(Json(newsdata_state(&app).await.map_err(dbe)?))
 }
 
@@ -1367,7 +1400,7 @@ async fn admin_claim(State(app): St, h: HeaderMap, Json(b): Json<ClaimB>) -> R<J
         return Err(err(StatusCode::BAD_REQUEST, "code", "that code isn't valid or has expired"));
     };
     app.db.add_admin(&s.sub, &by, now).await.map_err(dbe)?;
-    eprintln!("admin: {} is now an administrator", util::handle(&s.sub));
+    tracing::info!("admin: {} is now an administrator", util::handle(&s.sub));
     Ok(Json(json!({"admin": true, "handle": util::handle(&s.sub)})))
 }
 
@@ -1380,7 +1413,7 @@ async fn admin_remove(State(app): St, h: HeaderMap, Path(handle): Path<String>) 
     if !app.db.remove_admin(sub).await.map_err(dbe)? {
         return Err(err(StatusCode::CONFLICT, "last", "the last administrator can't be removed"));
     }
-    eprintln!("admin {}: removed {}", util::handle(&s.sub), util::handle(sub));
+    tracing::info!("admin {}: removed {}", util::handle(&s.sub), util::handle(sub));
     Ok(Json(json!({"removed": util::handle(sub)})))
 }
 

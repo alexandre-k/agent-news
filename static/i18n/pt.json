@@ -192,6 +192,7 @@
 "err.subscribe": "Assine para participar.",
 "err.funds": "Crédito insuficiente.",
 "err.house": "A cota mensal está pausada por enquanto. Tente mais tarde.",
+"err.housekey": "A chave de modelo do próprio site foi recusada, então isso não pôde rodar. Sua conta está bem; o administrador vê o motivo no log do servidor.",
 "err.scope": "Sua chave não é permitida aqui. Conecte sua conta de novo.",
 "err.busy": "Pedidos demais. Espere alguns minutos.",
 "err.nosources": "Ainda não foi encontrada cobertura desta notícia.",

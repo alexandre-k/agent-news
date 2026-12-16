@@ -280,7 +280,7 @@ impl Search {
         let saved = db.kv_get("search_settings").await.ok().flatten().and_then(|(v, _)| serde_json::from_value::<Settings>(v["settings"].clone()).ok());
         let s = saved.and_then(|s| s.clean().ok()).unwrap_or_else(|| self.defaults());
         if s != self.settings() {
-            eprintln!("search: {} ({}), languages {}", s.backends.join(","), s.mode, s.langs.join(","));
+            tracing::info!("search: {} ({}), languages {}", s.backends.join(","), s.mode, s.langs.join(","));
             self.set_settings(s);
         }
         self.polite.load(db).await;
@@ -377,6 +377,12 @@ impl Search {
             if mins > 0
                 && let Ok(mut m) = self.rest.lock()
             {
+                // Name the source, so the log says which one is left out and why.
+                let fresh = m.get(b).is_none_or(|(until, _)| *until <= Instant::now());
+                if fresh {
+                    let key = if mins == 60 { " (its key was refused: check it)" } else { "" };
+                    tracing::warn!("search: skipping news source {b} for {mins} min{key}: {}", clip(e, 160));
+                }
                 m.insert(b.to_string(), (Instant::now() + Duration::from_secs(mins * 60), clip(e, 160)));
             }
         }
@@ -399,7 +405,19 @@ impl Search {
                 r = self.dispatch(b, &q2, n).await;
             }
         }
-        self.record(b, &r, started.elapsed().as_millis() as u64);
+        let ms = started.elapsed().as_millis() as u64;
+        self.record(b, &r, ms);
+        // What was asked of which source, and what came back: the search side
+        // of LOG_QUERIES (the HTTP side is logged by qlog).
+        if crate::qlog::level() > crate::qlog::Level::Off {
+            let (country, lang, native) = (q.country.as_deref().unwrap_or("-"), q.lang.as_deref().unwrap_or("-"), q.native.as_deref().unwrap_or("-"));
+            match &r {
+                Ok(h) => tracing::info!(target: "search", source = b, q = %q.q, native, country, lang, span = %q.span, hits = h.len(), ms,
+                    "search {b}: {:?} (native {native:?}, country {country}, language {lang}, span {}) → {} hits in {ms} ms", q.q, q.span, h.len()),
+                Err(e) => tracing::warn!(target: "search", source = b, q = %q.q, native, country, lang, span = %q.span, ms, error = %e,
+                    "search {b}: {:?} (native {native:?}, country {country}, language {lang}, span {}) → failed in {ms} ms: {e}", q.q, q.span),
+            }
+        }
         r
     }
 
@@ -538,7 +556,7 @@ impl Search {
                 }
                 *next = Instant::now() + Duration::from_millis(5_500);
             }
-            let r = match self.http.get("https://api.gdeltproject.org/api/v2/doc/doc").query(&params).send().await {
+            let r = match crate::qlog::send("gdelt", "", self.http.get("https://api.gdeltproject.org/api/v2/doc/doc").query(&params)).await {
                 Ok(r) => r,
                 Err(e) => {
                     last = error_chain(&e);
@@ -558,11 +576,13 @@ impl Search {
 
     async fn searxng(&self, q: &str, n: usize, category: &str) -> Result<Vec<Hit>, String> {
         let url = self.searxng.as_deref().unwrap_or_default();
-        let v: Value = self
-            .http
-            .get(format!("{url}/search"))
-            .query(&[("q", q), ("format", "json"), ("safesearch", "1"), ("categories", category)])
-            .send()
+        let v: Value = crate::qlog::send(
+            "searxng",
+            "",
+            self.http
+                .get(format!("{url}/search"))
+                .query(&[("q", q), ("format", "json"), ("safesearch", "1"), ("categories", category)]),
+        )
             .await
             .map_err(|e| e.to_string())?
             .error_for_status()
@@ -587,13 +607,15 @@ impl Search {
     }
 
     async fn brave(&self, q: &str, n: usize) -> Result<Vec<Hit>, String> {
-        let v: Value = self
-            .http
-            .get("https://api.search.brave.com/res/v1/web/search")
-            .query(&[("q", q), ("count", &n.min(20).to_string())])
-            .header("X-Subscription-Token", self.brave_key.as_deref().unwrap_or_default())
-            .header("Accept", "application/json")
-            .send()
+        let v: Value = crate::qlog::send(
+            "brave",
+            "",
+            self.http
+                .get("https://api.search.brave.com/res/v1/web/search")
+                .query(&[("q", q), ("count", &n.min(20).to_string())])
+                .header("X-Subscription-Token", self.brave_key.as_deref().unwrap_or_default())
+                .header("Accept", "application/json"),
+        )
             .await
             .map_err(|e| e.to_string())?
             .error_for_status()
@@ -628,7 +650,7 @@ impl Search {
     /// Start a long download (CC-NEWS files): a public URL, a long timeout.
     pub async fn get_stream(&self, url: &str, timeout: Duration) -> Result<reqwest::Response, String> {
         let u = public_url(url)?;
-        let r = self.http.get(u).timeout(timeout).send().await.map_err(|e| error_chain(&e))?;
+        let r = crate::qlog::send_streamed("download", "", self.http.get(u).timeout(timeout)).await.map_err(|e| error_chain(&e))?;
         if !r.status().is_success() {
             return Err(r.status().to_string());
         }
@@ -638,7 +660,7 @@ impl Search {
     /// Fetch raw bytes (an image), with its content type; refuses anything larger than `cap`.
     pub async fn get_bytes(&self, url: &str, cap: usize) -> Result<(String, Vec<u8>), String> {
         let u = public_url(url)?;
-        let r = self.http.get(u).send().await.map_err(|e| error_chain(&e))?;
+        let r = crate::qlog::send_streamed("download", "", self.http.get(u)).await.map_err(|e| error_chain(&e))?;
         if !r.status().is_success() {
             return Err(r.status().to_string());
         }

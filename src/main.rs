@@ -26,9 +26,11 @@ mod mcp;
 mod newsdata;
 mod pipeline;
 mod polite;
+mod qlog;
 mod rivals;
 mod search;
 mod session;
+mod telemetry;
 mod tools;
 mod translate;
 mod trends;
@@ -43,12 +45,16 @@ pub fn now() -> i64 {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut telemetry = telemetry::init();
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
         .build()
         .expect("tokio runtime");
-    if let Err(e) = rt.block_on(run(args)) {
+    let r = rt.block_on(run(args));
+    // Send what is still buffered before leaving.
+    telemetry.shutdown();
+    if let Err(e) = r {
         eprintln!("error: {e}");
         std::process::exit(1);
     }
@@ -114,15 +120,15 @@ async fn serve(app: app::App) -> Result<(), String> {
         }
     });
     if !app.llm.house_configured() {
-        eprintln!("warning: NEWS_HOUSE_KEY is not set: no automatic edition, no translations, members pay all inference from their own credit");
+        tracing::warn!("warning: NEWS_HOUSE_KEY is not set: no automatic edition, no translations, members pay all inference from their own credit");
     }
     if app.billing.is_none() {
-        eprintln!("warning: BILLING_URL is not set: reading only, no memberships");
+        tracing::warn!("warning: BILLING_URL is not set: reading only, no memberships");
     }
     let listener = tokio::net::TcpListener::bind(&app.cfg.listen)
         .await
         .map_err(|e| format!("{}: {e}", app.cfg.listen))?;
-    eprintln!("altera-news {} listening on {}", util::version(), app.cfg.listen);
+    tracing::info!("altera-news {} listening on {}", util::version(), app.cfg.listen);
     axum::serve(listener, app::router(app))
         .with_graceful_shutdown(async {
             let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM handler");

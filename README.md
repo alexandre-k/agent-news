@@ -118,6 +118,10 @@ Settings come from the environment. The main ones:
 | `INDEX_ENABLED`, `INDEX_INTERVAL_MIN`, `INDEX_KEEP_DAYS` | The local index of outlets' feeds: on, read every 30 minutes, items kept 7 days. |
 | `CCNEWS_FILES_PER_DAY` | CC-NEWS files imported into the local index each day (about 1 GB each). `0` (the default) turns it off. |
 | `RELATIONS_FILE`, `OUTLETS_FILE` | Your own copy of the country rivalries or the outlet list, in place of the built-in ones. |
+| `LOG_FORMAT` | `text` (the default) or `json`: one JSON object per line with every field (level, module, the span it ran in), for Loki or any log shipper. |
+| `LOG_LEVEL` | Which lines: `info` (the default), `debug`, or a full filter such as `info,altera_news::search=debug`. `RUST_LOG` works too. |
+| `LOG_QUERIES` | Each request sent to another service: `on` (the default) logs one line per request, with the address (keys masked), status, time and what it was for, and one line per search with its words, country, language and span. `full` adds the request and answer bodies, such as model prompts and replies. `off` logs none. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` | Send traces and logs over OTLP/HTTP, for example to `http://otel-collector.monitoring.svc.cluster.local:4318` (Tempo and Loki behind it). Spans cover each request answered, each piece of work (a discuss, an edition story) and each request sent; the model gateway receives `traceparent`, so LiteLLM's spans join the trace. |
 | `RETENTION_DAYS`, `ARCHIVE_GRACE_DAYS` | Stories are kept a year, then archived and recoverable for 30 days. |
 
 ## Where coverage comes from

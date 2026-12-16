@@ -164,7 +164,7 @@ pub async fn story(app: App, id: String, lang: String, sig: String, data: Value)
             Some(v)
         }
         Err(e) => {
-            eprintln!("translate {id} → {lang}: {e}");
+            tracing::warn!("translate {id} → {lang}: {e}");
             None
         }
     };

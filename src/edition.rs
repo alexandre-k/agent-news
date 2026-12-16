@@ -119,14 +119,14 @@ impl Run {
             Value::Object(m) if !m.is_empty() => format!(" {detail}"),
             _ => String::new(),
         };
-        eprintln!("edition: {step}{d}");
+        tracing::info!("edition: {step}{d}");
         Self::save(app, &v).await;
     }
 
     /// Something that went wrong but didn't stop the build, such as a source
     /// that failed. Kept to the last 12.
     fn problem(&self, what: String) {
-        eprintln!("edition: {what}");
+        tracing::info!("edition: {what}");
         self.update(|v| {
             if let Some(a) = v["problems"].as_array_mut() {
                 a.push(json!(util::clip(&what, 240)));
@@ -317,7 +317,7 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
         }
         run.set(app, "building", json!({"n": i + 1, "of": picks.len(), "title": title})).await;
         let progress = |phase: &str| {
-            eprintln!("edition:   {phase}");
+            tracing::info!("edition:   {phase}");
             let v = run.update(|v| v["phase"] = json!(phase));
             let app = app.clone();
             tokio::spawn(async move { Run::save(&app, &v).await });
@@ -343,7 +343,7 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
                 Run::save(app, &v).await;
             }
             Err(e) => {
-                eprintln!("edition: '{title}' failed: {e}");
+                tracing::warn!("edition: '{title}' failed: {e}");
                 run.update(|v| {
                     if let Some(a) = v["failed"].as_array_mut() {
                         a.push(json!({"title": title, "error": util::clip(&e.to_string(), 240)}));
@@ -418,7 +418,7 @@ async fn feed_candidates(app: &App) -> Vec<Value> {
         let v = match crate::polite::why(format!("edition: feed {f}"), crate::feeds::fetch(app, f)).await {
             Ok(v) => v,
             Err(e) => {
-                eprintln!("feed {f}: {e}");
+                tracing::warn!("feed {f}: {e}");
                 continue;
             }
         };
@@ -461,14 +461,14 @@ pub fn describe(v: &Value) -> String {
 /// `altera-news edition` while another pod or the loop is building one:
 /// print its progress until it ends.
 pub async fn follow(app: &App) -> Result<Value, String> {
-    eprintln!("an edition is already being built; following it (Ctrl-C stops watching, not the build)");
+    tracing::info!("an edition is already being built; following it (Ctrl-C stops watching, not the build)");
     let mut last = String::new();
     let mut quiet = 0;
     loop {
         let v = app.db.kv_get("edition_status").await?.map(|(v, _)| v).unwrap_or(json!({}));
         let line = describe(&v);
         if line != last {
-            eprintln!("edition: {line}");
+            tracing::info!("edition: {line}");
             last = line;
             quiet = 0;
         } else {
@@ -495,9 +495,9 @@ pub async fn run_loop(app: App) {
             continue;
         }
         match run_once(&app).await {
-            Ok(v) => eprintln!("edition: {v}"),
+            Ok(v) => tracing::warn!("edition: {v}"),
             Err(e) => {
-                eprintln!("edition: {e}");
+                tracing::warn!("edition: {e}");
                 if let Ok(Some((mut v, _))) = app.db.kv_get("edition_status").await
                     && v["step"] == "failed"
                 {
@@ -519,9 +519,9 @@ pub async fn retention_loop(app: App) {
             .retention(now, app.cfg.archive_grace_days * 86_400, app.cfg.retention_days * 86_400)
             .await
         {
-            Ok((a, d)) if a + d > 0 => eprintln!("retention: archived {a}, deleted {d}"),
+            Ok((a, d)) if a + d > 0 => tracing::warn!("retention: archived {a}, deleted {d}"),
             Ok(_) => {}
-            Err(e) => eprintln!("retention: {e}"),
+            Err(e) => tracing::warn!("retention: {e}"),
         }
         app.search.polite.prune().await;
         tokio::time::sleep(Duration::from_secs(3_600)).await;

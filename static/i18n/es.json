@@ -192,6 +192,7 @@
 "err.subscribe": "Hágase miembro para participar.",
 "err.funds": "No hay crédito suficiente.",
 "err.house": "El cupo mensual está en pausa por ahora. Inténtelo más tarde.",
+"err.housekey": "Se rechazó la clave de modelo del propio sitio, así que no se pudo ejecutar. Su cuenta está bien; el administrador puede ver el motivo en el registro del servidor.",
 "err.scope": "Su clave no está permitida aquí. Vuelva a conectar su cuenta.",
 "err.busy": "Demasiadas solicitudes. Espere unos minutos.",
 "err.nosources": "Aún no se encontró cobertura de esta noticia.",

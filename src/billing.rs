@@ -74,12 +74,7 @@ impl Billing {
             if attempt > 0 {
                 tokio::time::sleep(Duration::from_millis(300)).await;
             }
-            let r = match self
-                .http
-                .post(format!("{}{path}", self.url))
-                .bearer_auth(&self.token)
-                .json(&body)
-                .send()
+            let r = match crate::qlog::send("billing", "", self.http.post(format!("{}{path}", self.url)).bearer_auth(&self.token).json(&body))
                 .await
             {
                 Ok(r) => r,

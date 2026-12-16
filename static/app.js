@@ -105,7 +105,7 @@ async function api(method, path, body) {
 }
 
 // Turn an API error into a sentence in the reader's language.
-const ERRS = ["signin", "subscribe", "funds", "house", "scope", "busy", "nosources", "failed", "billing",
+const ERRS = ["signin", "subscribe", "funds", "house", "housekey", "scope", "busy", "nosources", "failed", "billing",
   "unauthorized", "nohouse", "archived", "own", "fetch", "feed", "feedurl"];
 function why(e) {
   return ERRS.includes(e.code) ? t("err." + e.code) : (e.message || t("err.generic"));

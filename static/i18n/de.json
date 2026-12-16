@@ -192,6 +192,7 @@
 "err.subscribe": "Werden Sie Mitglied, um mitzumachen.",
 "err.funds": "Nicht genug Guthaben.",
 "err.house": "Das Monatskontingent ist gerade pausiert. Versuchen Sie es später.",
+"err.housekey": "Der Modellschlüssel der Seite wurde abgelehnt, daher lief es nicht. Ihr Konto ist in Ordnung; den Grund sieht der Administrator im Serverprotokoll.",
 "err.scope": "Ihr Schlüssel ist hier nicht erlaubt. Verbinden Sie Ihr Konto neu.",
 "err.busy": "Zu viele Anfragen. Warten Sie ein paar Minuten.",
 "err.nosources": "Zu dieser Meldung wurde noch keine Berichterstattung gefunden.",

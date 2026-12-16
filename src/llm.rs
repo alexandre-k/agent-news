@@ -43,6 +43,22 @@ pub enum Payer {
     Member(String),
 }
 
+impl Payer {
+    /// Which key pays, for the log; never the key itself.
+    pub fn who(&self) -> &'static str {
+        match self {
+            Payer::House => "the house key (NEWS_HOUSE_KEY)",
+            Payer::Member(_) => "the member's own account key",
+        }
+    }
+}
+
+/// Say in the log which key the gateway refused, for which model, and why.
+fn log_refused(who: &str, model: &str, status: u16, v: &Value) {
+    let why = v["error"]["message"].as_str().or(v["error"].as_str()).unwrap_or("no reason given");
+    tracing::warn!("llm {model}: llm-gateway refused {who} (HTTP {status}: {why})");
+}
+
 #[derive(Clone)]
 pub struct Llm {
     url: String,
@@ -96,7 +112,7 @@ impl Llm {
         let mut user = user.to_string();
         let mut nudged = false;
         for _ in 0..3 {
-            match self.chat(&key, model, &system, &user, max_tokens, json_mode).await {
+            match self.chat(&key, payer.who(), model, &system, &user, max_tokens, json_mode).await {
                 Ok((text, finish)) => match extract_json(&text).or_else(|| repair_json(&text)) {
                     Some(v) => return Ok(v),
                     None => {
@@ -109,7 +125,7 @@ impl Llm {
                             if finish.is_empty() { "unknown" } else { &finish },
                             if shown.is_empty() { String::new() } else { format!(": {shown}") }
                         );
-                        eprintln!("llm {model}: {last}");
+                        tracing::warn!("llm {model}: {last}");
                         if finish == "length" {
                             max_tokens = (max_tokens * 3).min(16_000);
                             if !nudged {
@@ -137,25 +153,27 @@ impl Llm {
             Payer::House => self.house.clone().ok_or(LlmErr::NoHouseKey)?,
             Payer::Member(c) => c.clone(),
         };
-        let r = self
-            .http
-            .post(format!("{}/v1/chat/completions", self.url))
-            .bearer_auth(key)
-            .json(body)
-            .send()
+        let detail = format!("assistant, model {}, paid by {}", body["model"].as_str().unwrap_or("?"), payer.who());
+        let r = crate::qlog::send_streamed("llm", &detail, self.http.post(format!("{}/v1/chat/completions", self.url)).bearer_auth(key).json(body))
             .await
             .map_err(|e| LlmErr::Failed(format!("llm-gateway unreachable: {e}")))?;
         match r.status().as_u16() {
             200 => Ok(r),
             402 => Err(LlmErr::Funds),
-            401 | 403 => Err(LlmErr::Denied),
+            s @ (401 | 403) => {
+                let v: Value = r.json().await.unwrap_or(Value::Null);
+                log_refused(payer.who(), body["model"].as_str().unwrap_or("?"), s, &v);
+                Err(LlmErr::Denied)
+            }
             s => Err(LlmErr::Failed(format!("llm {s}"))),
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn chat(
         &self,
         key: &str,
+        who: &str,
         model: &str,
         system: &str,
         user: &str,
@@ -172,12 +190,12 @@ impl Llm {
         if json_mode {
             body["response_format"] = json!({"type": "json_object"});
         }
-        let r = self
-            .http
-            .post(format!("{}/v1/chat/completions", self.url))
-            .bearer_auth(key)
-            .json(&body)
-            .send()
+        let detail = format!(
+            "model {model}, paid by {who}, max {max_tokens} tokens, instructions {} + request {} characters",
+            system.chars().count(),
+            user.chars().count()
+        );
+        let r = crate::qlog::send("llm", &detail, self.http.post(format!("{}/v1/chat/completions", self.url)).bearer_auth(key).json(&body))
             .await
             .map_err(|e| LlmErr::Failed(format!("llm-gateway unreachable: {e}")))?;
         let st = r.status().as_u16();
@@ -185,7 +203,10 @@ impl Llm {
         match st {
             200 => {}
             402 => return Err(LlmErr::Funds),
-            401 | 403 => return Err(LlmErr::Denied),
+            401 | 403 => {
+                log_refused(who, model, st, &v);
+                return Err(LlmErr::Denied);
+            }
             s => {
                 return Err(LlmErr::Failed(format!(
                     "llm {s}: {}",

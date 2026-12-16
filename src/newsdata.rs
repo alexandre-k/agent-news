@@ -234,14 +234,11 @@ async fn pass(app: &App, key: &str, s: &Settings) -> Result<Value, String> {
             // The free plan allows 30 requests in 15 minutes.
             tokio::time::sleep(Duration::from_secs(3)).await;
         }
-        let r = app
-            .search
-            .http
-            .get(API)
-            .query(&params)
-            .header("X-ACCESS-KEY", key)
-            .timeout(Duration::from_secs(30))
-            .send()
+        let r = crate::qlog::send(
+            "newsdata",
+            &format!("page {}", pages + 1),
+            app.search.http.get(API).query(&params).header("X-ACCESS-KEY", key).timeout(Duration::from_secs(30)),
+        )
             .await
             .map_err(|e| crate::search::error_chain(&e))?;
         let st = r.status();
@@ -309,9 +306,9 @@ pub async fn run_loop(app: App) {
     tokio::time::sleep(Duration::from_secs(30)).await;
     loop {
         match tick(&app).await {
-            Ok(Some(v)) => eprintln!("newsdata: {v}"),
+            Ok(Some(v)) => tracing::warn!("newsdata: {v}"),
             Ok(None) => {}
-            Err(e) => eprintln!("newsdata: {e}"),
+            Err(e) => tracing::warn!("newsdata: {e}"),
         }
         tokio::time::sleep(Duration::from_secs(60)).await;
     }

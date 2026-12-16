@@ -176,11 +176,12 @@ tokio::task_local! {
 /// any label already set: "edition · topic economy".
 pub async fn why<F: Future>(label: impl Into<String>, f: F) -> F::Output {
     let l = label.into();
-    let full = WHY.try_with(|w| format!("{w} · {l}")).unwrap_or(l);
-    WHY.scope(full, f).await
+    let full = WHY.try_with(|w| format!("{w} · {l}")).unwrap_or(l.clone());
+    let span = tracing::info_span!("work", what = %l);
+    WHY.scope(full, tracing::Instrument::instrument(f, span)).await
 }
 
-fn current_why() -> String {
+pub(crate) fn current_why() -> String {
     WHY.try_with(|w| w.clone()).unwrap_or_else(|_| "unlabelled".into())
 }
 
@@ -484,7 +485,7 @@ impl Polite {
             .and_then(|(v, _)| serde_json::from_value::<FetchSettings>(v["settings"].clone()).ok());
         let s = saved.unwrap_or_default().clean();
         if s != self.settings() {
-            eprintln!("fetch: settings {}", Self::describe(&s));
+            tracing::info!("fetch: settings {}", Self::describe(&s));
             self.set_settings(s);
         }
     }
@@ -531,8 +532,10 @@ impl Polite {
 
     fn log(&self, lane: &str, failure: bool, line: impl FnOnce() -> String) {
         let mode = self.settings().log;
-        if mode == "each" || failure {
-            eprintln!("fetch {lane}: {}", line());
+        if failure {
+            tracing::warn!(target: "fetch", lane, why = %current_why(), "fetch {lane}: {}", line());
+        } else if mode == "each" {
+            tracing::info!(target: "fetch", lane, why = %current_why(), "fetch {lane}: {}", line());
         }
     }
 
@@ -905,7 +908,7 @@ impl Polite {
             let Ok(body) = gz.finish() else { return };
             let row = crate::db::CachedFetch { final_url: e.url, content_type: e.content_type, etag: e.etag, modified: e.modified, body, fetched: e.fetched };
             if let Err(err) = db.fetch_cache_put(&key, &row, size).await {
-                eprintln!("fetch cache: could not keep {key}: {err}");
+                tracing::warn!("fetch cache: could not keep {key}: {err}");
             }
         });
     }
@@ -927,8 +930,8 @@ impl Polite {
         let Some(db) = self.db.get() else { return };
         match db.fetch_cache_prune(before).await {
             Ok(0) => {}
-            Ok(n) => eprintln!("fetch cache: deleted {n} answers fetched more than {} days ago", s.store_days),
-            Err(e) => eprintln!("fetch cache: {e}"),
+            Ok(n) => tracing::warn!("fetch cache: deleted {n} answers fetched more than {} days ago", s.store_days),
+            Err(e) => tracing::warn!("fetch cache: {e}"),
         }
     }
 
@@ -996,7 +999,7 @@ impl Polite {
             if req + reused == 0 || mode == "off" {
                 continue;
             }
-            eprintln!(
+            tracing::warn!(
                 "fetch {lane}: last 10 min: {req} requests ({:.1} a minute), {reused} answers reused, {unchanged} unchanged (304), {limited} asked to slow down, {failed} failed",
                 req as f64 / 10.0
             );

@@ -173,13 +173,13 @@ fn load(path: Option<&str>) -> (Relations, String, Option<std::time::SystemTime>
                 let r = Relations::parse(&t);
                 if !r.pairs.is_empty() {
                     for e in &r.problems {
-                        eprintln!("relations: {p}: {e}");
+                        tracing::warn!("relations: {p}: {e}");
                     }
                     return (r, p.to_string(), mtime);
                 }
-                eprintln!("relations: {p} has no readable pairs, using the built-in list");
+                tracing::warn!("relations: {p} has no readable pairs, using the built-in list");
             }
-            Err(e) => eprintln!("relations: {p}: {e}, using the built-in list"),
+            Err(e) => tracing::warn!("relations: {p}: {e}, using the built-in list"),
         }
         return (Relations::parse(DEFAULT_RELATIONS), "built-in".into(), mtime);
     }

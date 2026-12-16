@@ -307,7 +307,7 @@ impl Search {
         if !geo.is_empty() {
             params.push(("geo", geo));
         }
-        let r = self.http.get("https://newsmcp.io/v1/news/").query(&params).send().await.map_err(|e| crate::search::error_chain(&e))?;
+        let r = crate::qlog::send("newsmcp", "", self.http.get("https://newsmcp.io/v1/news/").query(&params)).await.map_err(|e| crate::search::error_chain(&e))?;
         let st = r.status();
         if !st.is_success() {
             return Err(format!("HTTP {}", st.as_u16()));
@@ -348,7 +348,8 @@ impl Search {
         if let Some(c) = &q.country {
             body["sourceLocationUri"] = json!(format!("http://en.wikipedia.org/wiki/{}", country_name(c).replace(' ', "_")));
         }
-        let r = self.http.post("https://eventregistry.org/api/v1/article/getArticles").json(&body).send().await.map_err(|e| crate::search::error_chain(&e))?;
+        let detail = format!("keywords {}", body["keyword"]);
+        let r = crate::qlog::send("eventregistry", &detail, self.http.post("https://eventregistry.org/api/v1/article/getArticles").json(&body)).await.map_err(|e| crate::search::error_chain(&e))?;
         let st = r.status();
         let v: Value = r.json().await.map_err(|e| format!("HTTP {}: {e}", st.as_u16()))?;
         if !st.is_success() || v["error"].is_string() {
@@ -394,12 +395,14 @@ impl Search {
         if !lang.is_empty() {
             params.push(("lang", lang.as_str()));
         }
-        let r = self
-            .http
-            .get("https://v3-api.newscatcherapi.com/api/search")
-            .query(&params)
-            .header("x-api-token", self.nc_key.as_deref().unwrap_or_default())
-            .send()
+        let r = crate::qlog::send(
+            "newscatcher",
+            "",
+            self.http
+                .get("https://v3-api.newscatcherapi.com/api/search")
+                .query(&params)
+                .header("x-api-token", self.nc_key.as_deref().unwrap_or_default()),
+        )
             .await
             .map_err(|e| crate::search::error_chain(&e))?;
         let st = r.status();
@@ -445,12 +448,14 @@ impl Search {
         if !lang.is_empty() {
             params.push(("languages", lang.as_str()));
         }
-        let r = self
-            .http
-            .get("https://gdeltcloud.com/api/v2/events")
-            .query(&params)
-            .bearer_auth(self.gc_key.as_deref().unwrap_or_default())
-            .send()
+        let r = crate::qlog::send(
+            "gdeltcloud",
+            "",
+            self.http
+                .get("https://gdeltcloud.com/api/v2/events")
+                .query(&params)
+                .bearer_auth(self.gc_key.as_deref().unwrap_or_default()),
+        )
             .await
             .map_err(|e| crate::search::error_chain(&e))?;
         let st = r.status();
@@ -490,7 +495,7 @@ impl Search {
         if !lang.is_empty() {
             params.push(("language", lang.as_str()));
         }
-        let r = self.http.get("https://api.perigon.io/v1/articles/all").query(&params).send().await.map_err(|e| crate::search::error_chain(&e))?;
+        let r = crate::qlog::send("perigon", "", self.http.get("https://api.perigon.io/v1/articles/all").query(&params)).await.map_err(|e| crate::search::error_chain(&e))?;
         let st = r.status();
         if !st.is_success() {
             let t = r.text().await.unwrap_or_default();

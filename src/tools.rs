@@ -75,7 +75,7 @@ pub async fn compare(app: &App, args: &[String]) -> Result<(), String> {
     }
     let v = compare_run(app, &q, country.as_deref()).await?;
     if let Some(e) = v["translationError"].as_str() {
-        eprintln!("translation failed ({e}): every language uses the English keywords");
+        tracing::warn!("translation failed ({e}): every language uses the English keywords");
     }
     if let Some(t) = v["translations"].as_object() {
         for (l, n) in t {

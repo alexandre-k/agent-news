@@ -85,13 +85,13 @@ pub fn outlets() -> Vec<Outlet> {
             Ok(t) => {
                 let (o, problems) = parse_outlets(&t);
                 for e in problems.iter().take(20) {
-                    eprintln!("index: {p}: {e}");
+                    tracing::warn!("index: {p}: {e}");
                 }
                 if !o.is_empty() {
                     return o;
                 }
             }
-            Err(e) => eprintln!("index: {p}: {e}, using the built-in list"),
+            Err(e) => tracing::warn!("index: {p}: {e}, using the built-in list"),
         }
     }
     parse_outlets(OUTLETS).0
@@ -585,7 +585,7 @@ async fn run_pass_locked(app: &App) -> Result<Value, String> {
             Ok((feed, f)) => {
                 let items = to_items(&o, &f, now, keep);
                 new += app.db.insert_items(&items).await.unwrap_or_else(|e| {
-                    eprintln!("index: {}: {e}", o.home);
+                    tracing::warn!("index: {}: {e}", o.home);
                     0
                 });
                 let _ = app.db.outlet_result(&o.home, Some(&feed), "", items.len() as i32, now, now + every + jitter(&o.home)).await;
@@ -607,10 +607,10 @@ pub async fn run_loop(app: App) {
     tokio::time::sleep(Duration::from_secs(45)).await;
     loop {
         match run_pass(&app).await {
-            Ok(v) if v["due"].as_u64().unwrap_or(0) > 0 => eprintln!("index: {v}"),
+            Ok(v) if v["due"].as_u64().unwrap_or(0) > 0 => tracing::info!("index: {v}"),
             Ok(_) => {}
             Err(e) if e.contains("another index pass") => {}
-            Err(e) => eprintln!("index: {e}"),
+            Err(e) => tracing::warn!("index: {e}"),
         }
         tokio::time::sleep(Duration::from_secs(300)).await;
     }
@@ -743,9 +743,9 @@ pub async fn ccnews_loop(app: App) {
     tokio::time::sleep(Duration::from_secs(600)).await;
     loop {
         match ccnews_pass(&app, app.cfg.ccnews_files).await {
-            Ok(v) => eprintln!("ccnews: {v}"),
+            Ok(v) => tracing::warn!("ccnews: {v}"),
             Err(e) if e.contains("another CC-NEWS") => {}
-            Err(e) => eprintln!("ccnews: {e}"),
+            Err(e) => tracing::warn!("ccnews: {e}"),
         }
         tokio::time::sleep(Duration::from_secs(86_400)).await;
     }

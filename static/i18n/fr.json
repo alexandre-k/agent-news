@@ -192,6 +192,7 @@
 "err.subscribe": "Adhérez pour participer.",
 "err.funds": "Crédit insuffisant.",
 "err.house": "Le forfait mensuel est suspendu pour l'instant. Réessayez plus tard.",
+"err.housekey": "La clé de modèle du site a été refusée, donc rien n’a pu être lancé. Votre compte n’est pas en cause ; l’administrateur voit pourquoi dans le journal du serveur.",
 "err.scope": "Votre clé n'est pas autorisée ici. Reconnectez votre compte.",
 "err.busy": "Trop de demandes. Attendez quelques minutes.",
 "err.nosources": "Aucune couverture trouvée pour ce sujet pour l'instant.",
