@@ -101,7 +101,11 @@ actions do not already cover, as `mcp_*`). Its instructions make it fetch what i
 text in their own language (`get_sources`, from the build's record), the texts of a translation still
 missing (`translation_source`, then `add_translation` in parts). On the page `/mcp` takes the reader's
 sign-in cookie, only when the browser marks the call `Sec-Fetch-Site: same-origin`; an MCP tool that is not
-read-only goes through the same confirmation dialog as a website action (runtime/runner.js).
+read-only goes through the same confirmation dialog as a website action (runtime/runner.js). The runner keeps
+each conversation inside the model's window (runtime/context-fit.js): over budget, older tool answers are
+cut first, then earlier turns, then the newest answers; a provider's "context exceeded" refusal teaches the
+model's budget (kept in localStorage `nsweb-ctx:<model>`) and the step is retried once. Tool answers are
+small to begin with: a story at most 16,000 characters (signals dropped first), `get_sources` about 9,000.
 
 ## The page (static/)
 

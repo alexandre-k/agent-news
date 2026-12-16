@@ -194,7 +194,7 @@ pub fn high_refs(v: &Value) -> Vec<u64> {
 /// with none is dropped, and `filtered` lists the sources left out.
 pub fn clean_likely(items: &Value, high: &[u64], n_refs: usize) -> Option<Value> {
     let mut lines = vec![];
-    for it in items.as_array().into_iter().flatten().take(8) {
+    for it in items.as_array().into_iter().flatten().take(10) {
         let text = it["text"].as_str().unwrap_or("").trim();
         let n = text.chars().count();
         if !(10..=500).contains(&n) {

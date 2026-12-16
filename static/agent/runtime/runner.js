@@ -17,6 +17,7 @@ import { parseAgentResponse, agentPresentationContext, normalizePresentation, co
 import { applyPendingSteering, runInterruptibleModelCall } from "./turn-control.js";
 import { assertModelForRouter, effectiveModel } from "./model.js";
 import { RemoteRegistry } from "./remote.js";
+import { budgetFor, contextLimitFrom, fitMessages, learnBudget } from "./context-fit.js";
 
 let invocationSequence = 0;
 
@@ -710,6 +711,7 @@ export async function runAgentManual(ctx, agentName, userText, parentSpan, chain
     if (spec.command) sysParts.push(spec.command.trim());
     const messages = [{ role: "system", content: sysParts.join("\n\n") || "You are a helpful agent." }];
     if (isTopFrontMan && ctx.history?.length) messages.push(...ctx.history);
+    const historyEnd = messages.length;
     messages.push({ role: "user", content: userText });
 
     const model = agentModel(ctx, spec);
@@ -718,13 +720,30 @@ export async function runAgentManual(ctx, agentName, userText, parentSpan, chain
     const maxSteps = Math.min(spec.max_steps || network.config.max_steps || 12, ctx.maxSteps || Infinity);
 
     let finalText = "";
+    let resized = false;
     for (let step = 0; step < maxSteps; step++) {
+      // Keep the conversation inside the model's window (context-fit.js).
+      if (fitMessages(messages, toolSchemas, budgetFor(model, network.config.context_tokens || 24000), historyEnd)) {
+        trace.note("context_fit", { parent: agentSpan, origin, budget: budgetFor(model, network.config.context_tokens || 24000) });
+      }
       if (isTopFrontMan) {
         applyPendingSteering(ctx.turnControl, (text) => messages.push({ role: "user", content: text }));
       }
       const onContentDelta = isTopFrontMan ? (t) => ctx.onAnswerDelta?.(t) : undefined;
-      const attempt = await runInterruptibleModelCall(isTopFrontMan ? ctx.turnControl : null, (signal) =>
-        llm.chat({ model, messages, tools: toolSchemas, origin, parentSpan: agentSpan, onContentDelta, signal }));
+      let attempt;
+      try {
+        attempt = await runInterruptibleModelCall(isTopFrontMan ? ctx.turnControl : null, (signal) =>
+          llm.chat({ model, messages, tools: toolSchemas, origin, parentSpan: agentSpan, onContentDelta, signal }));
+      } catch (err) {
+        // Refused for its size: learn the model's limit, shorten, and try once more.
+        const limit = !resized && contextLimitFrom(err);
+        if (!limit) throw err;
+        resized = true;
+        learnBudget(model, Math.min(limit, budgetFor(model, network.config.context_tokens || 24000)));
+        trace.note("context_learnt", { parent: agentSpan, origin, budget: limit });
+        step -= 1;
+        continue;
+      }
       if (attempt.interrupted) {
         step -= 1; // steering retries the same model step; it is not an agent step
         continue;

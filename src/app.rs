@@ -863,8 +863,10 @@ pub(crate) async fn story_sources(app: &App, id: &str, want: &[usize], from: usi
     let refs: Vec<Value> = r.data["refs"].as_array().cloned().unwrap_or_default();
     let kept: Vec<Value> = app.db.story_build(id).await.map_err(dbe)?.and_then(|b| b.state["srcs"].as_array().cloned()).unwrap_or_default();
     let by_url: HashMap<&str, &Value> = kept.iter().filter_map(|s| Some((s["hit"]["url"].as_str()?, s))).collect();
-    let ns: Vec<usize> = if want.is_empty() { (from.max(1)..=refs.len()).take(8).collect() } else { want.iter().copied().filter(|n| *n >= 1 && *n <= refs.len()).take(8).collect() };
-    let max_chars = max_chars.clamp(400, 8_000);
+    let ns: Vec<usize> = if want.is_empty() { (from.max(1)..=refs.len()).take(4).collect() } else { want.iter().copied().filter(|n| *n >= 1 && *n <= refs.len()).take(8).collect() };
+    // One answer stays small enough for a small model's context: about 9,000
+    // characters in all, shared among the sources asked for.
+    let max_chars = max_chars.clamp(400, 8_000).min((9_000 / ns.len().max(1)).max(400));
     let mut out = vec![];
     let mut fetched = 0;
     for n in &ns {
@@ -892,7 +894,7 @@ pub(crate) async fn story_sources(app: &App, id: &str, want: &[usize], from: usi
     let last = ns.last().copied().unwrap_or(0);
     Ok(json!({"id": id, "count": refs.len(), "sources": out,
         "next": if want.is_empty() && last < refs.len() { json!({"from": last + 1}) } else { Value::Null },
-        "note": "Texts in their own language, as read for the analysis. Ask only for the numbers you need (refs); a text cut at max_chars can be asked for again with a larger max_chars."}))
+        "note": "Texts in their own language, as read for the analysis. Ask only for the numbers you need (refs), a few at a time: one answer holds about 9,000 characters in all. A text that was cut can be asked for again alone, with a larger max_chars."}))
 }
 
 /// A JSON value read into a type, or its default.

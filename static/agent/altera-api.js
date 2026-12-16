@@ -19,7 +19,9 @@ export const TOPICS = ["world", "politics", "economy", "security", "tech", "scie
 export const VERDICTS = ["supported", "mixed", "unsupported", "false", "unverifiable"];
 
 /** Longest result in characters, kept under the runtime's 64 KB. */
-const MAX_RESULT = 48000;
+// One tool answer stays well inside a small model's window (about 5,000 tokens);
+// the runtime shortens older answers as a conversation grows (context-fit.js).
+const MAX_RESULT = 16000;
 
 export class AlteraApi {
   /**
@@ -171,7 +173,8 @@ export class AlteraApi {
       readingGuide: "happened and confirmed are what the sources report, confirmed meaning across sides. Each point has tone (its sentiment, -2 hostile to 2 approving) and kind (fact when it reads as a plain checkable statement, claim for one party's assertion, opinion). Each argument, rebuttal, claim and perspective also has appeal (reason, emotion or both) and, when emotional, the emotion it plays on. framing has one entry per article: its angle, its tone and its appeal. Tone, kind and appeal describe how something reads and persuades, never whether it is true: the site checks no claims. To test one, research it and, if the visitor wants, publish the result with website_add_analysis.",
       sources,
     };
-    return AlteraApi.fit(out, ["framing", "perspectives", "signals", "happened"]);
+    // Too long for one answer: the automated signals go first, the facts last.
+    return AlteraApi.fit(out, ["signals", "framing", "perspectives", "crossCheck", "blindSpots"]);
   }
 
   /**
