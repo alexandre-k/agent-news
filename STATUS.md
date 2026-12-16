@@ -26,6 +26,8 @@
 - Settings after `design/settings`: title row, admin card (admins only; the admin-code form is on /admin),
   two-column membership card, site and coverage; no MCP section (the Research panel lists the tools).
   The top bar's language picker shows a drawn flag.
+- Admin console after `design/admin_settings`: live switch, four status cards (model slots, jobs, edition,
+  article store), four tabs kept in the address (#sources, #reading, #team), source registry with switches.
 
 ## Open
 

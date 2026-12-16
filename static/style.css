@@ -1098,3 +1098,65 @@ button.set-plan[aria-checked="true"]{border-color:var(--ask,#1e7b85);background:
 .lang-flag select.lang{position:absolute;inset:0;width:100%;height:100%;min-height:0;padding:0;opacity:0;cursor:pointer;font-size:16px}
 .lang-face.code{font:700 12px/1 var(--mono);letter-spacing:.04em}
 .lang-face .flag{display:block;width:24px;height:16px;border-radius:3px;box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 18%,transparent)}
+
+/* Administrator console (design/admin_settings): a header with a live switch,
+   four status cards, numbered tabs, sections as cards, the source registry. */
+.adm-page{max-width:1024px;margin:0 auto;display:flex;flex-direction:column;gap:20px;padding-bottom:32px}
+.adm-page>*{margin:0}
+.adm-head{display:flex;flex-direction:column;gap:8px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.adm-head>*{margin:0}
+.adm-crumb{font-size:13px}
+.adm-title{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.adm-title h1{margin:0;font:700 30px/38px var(--serif)}
+button.adm-live{display:inline-flex;align-items:center;gap:8px;min-height:0;padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:var(--s1);color:var(--mute);font:600 12px/16px var(--sans)}
+.adm-live-dot{width:8px;height:8px;border-radius:50%;background:var(--mute)}
+.adm-live[aria-pressed="true"] .adm-live-dot{background:var(--memb);box-shadow:0 0 0 3px color-mix(in srgb,var(--memb) 25%,transparent)}
+.adm-strip{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media(min-width:900px){.adm-strip{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.adm-stat{display:flex;flex-direction:column;gap:4px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--s1);min-width:0}
+.adm-stat-h{display:flex;align-items:center;justify-content:space-between;gap:6px;color:var(--mute)}
+.adm-stat-h .ico{width:16px;height:16px}
+.adm-big{font:700 20px/26px var(--serif);font-variant-numeric:tabular-nums}
+.adm-stat .note{font-size:12px;line-height:17px;overflow:hidden;text-overflow:ellipsis}
+.adm-tabs{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.adm-tabs button{flex:none;display:inline-flex;align-items:center;gap:8px;min-height:0;padding:8px 16px;border-radius:999px;border:1px solid var(--line);background:var(--s1);color:var(--mute);font:600 13px/18px var(--sans)}
+.adm-tabs button[aria-selected="true"]{background:var(--ink);color:var(--s0,#fff);border-color:var(--ink)}
+.adm-tab-n{font:700 11px/16px var(--mono);opacity:.7}
+.adm-panel{display:flex;flex-direction:column;gap:20px}
+.adm-panel[hidden]{display:none}
+.adm-panel>.blk{margin:0;padding:20px 22px;border:1px solid var(--line);border-radius:12px;background:var(--s1)}
+.adm-panel>.blk>h2{margin-top:0;font:700 20px/26px var(--serif)}
+.blk-h{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px}
+.blk-h>div>*{margin:0}
+.blk-h p{margin-top:4px}
+.adm-panel .blk .set-k{margin-top:18px}
+.adm-cmd{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.adm-cmd code{padding:6px 10px;border-radius:6px;border:1px solid var(--line);background:var(--s0,transparent);font-size:12px;overflow-x:auto;max-width:100%}
+.reg{list-style:none;margin:8px 0 0;padding:0;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.reg-row{display:flex;align-items:center;gap:12px;padding:10px 14px;border-top:1px solid var(--line);background:var(--s0,transparent)}
+.reg-row:first-child{border-top:0}
+.reg-row.dim{opacity:.65}
+.reg-move{display:flex;flex-direction:column;gap:2px}
+.reg-move .ibtn{width:24px;height:20px;border-radius:5px}
+.reg-move .ibtn .ico{width:14px;height:14px}
+.reg-id{flex:1;min-width:0}
+.reg-id .note{font-size:12px;line-height:17px;margin-top:2px}
+.reg-pill{display:inline-block;padding:0 8px;border-radius:999px;font:700 10px/16px var(--sans);letter-spacing:.4px;text-transform:uppercase;vertical-align:1px;border:1px solid var(--line);color:var(--mute)}
+.reg-pill.ok{color:var(--memb);border-color:color-mix(in srgb,var(--memb) 45%,var(--line))}
+.reg-pill.rest{color:var(--t1,#d97706);border-color:currentColor}
+input.switch{appearance:none;-webkit-appearance:none;flex:none;width:38px;height:22px;margin:0;border-radius:999px;background:color-mix(in srgb,var(--ink) 18%,transparent);position:relative;cursor:pointer;transition:background .15s}
+input.switch::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s}
+input.switch:checked{background:var(--ask,#1e7b85)}
+input.switch:checked::after{transform:translateX(16px)}
+input.switch:disabled{cursor:not-allowed;opacity:.5}
+input.switch:focus-visible{outline:2px solid var(--ask,#1e7b85);outline-offset:2px}
+.adm-modes{display:grid;grid-template-columns:1fr;gap:10px;margin-top:8px}
+@media(min-width:720px){.adm-modes{grid-template-columns:repeat(3,1fr)}}
+.adm-modes .set-plan{gap:6px}
+.adm-modes .set-plan .note{font-size:13px;line-height:18px}
+.lang-chip{display:inline-flex;align-items:center;gap:4px;padding-right:4px;color:var(--ink);font-family:var(--mono)}
+button.chip-x{display:inline-grid;place-items:center;width:18px;height:18px;min-height:0;padding:0;border:0;border-radius:50%;background:none;color:var(--mute)}
+button.chip-x:hover{background:color-mix(in srgb,var(--ink) 12%,transparent);color:var(--ink)}
+button.chip-x .ico{width:12px;height:12px}
+.lang-add{display:inline-flex;align-items:center;gap:6px}
+.lang-add input{width:4.5em;min-height:0;padding:3px 8px;border-radius:999px;font:12px/18px var(--mono)}

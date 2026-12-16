@@ -1,0 +1,826 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Administrator Console — Altera News</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#E1261C',
+        'on-primary': '#FFFFFF',
+        'surface': '#121212',
+        'on-surface': '#F3F2EE',
+        'surface-container-low': '#181818',
+        'on-surface-container-low': '#F3F2EE',
+        'surface-container': '#1A1A1A',
+        'on-surface-container': '#F3F2EE',
+        'surface-container-high': '#242424',
+        'on-surface-container-high': '#F3F2EE',
+        'on-surface-variant': '#A8A6A1',
+        'outline': '#61615D',
+        'outline-variant': '#2A2A2A',
+        'inverse-surface': '#F3F2EE',
+        'inverse-on-surface': '#121212',
+        'paper': '#EFECE6',
+        'on-paper': '#161614',
+        'case-for': '#0F292D',
+        'on-case-for': '#E6F4F6',
+        'case-for-accent': '#4CC9F0',
+        'case-against': '#2B1E10',
+        'on-case-against': '#F5ECE2',
+        'case-against-accent': '#F4A261',
+        'rival-coral': '#E86D5F',
+        'member-green': '#4ADE80',
+        'rhetoric-fact': '#74D99F',
+        'rhetoric-reason': '#B8CCE4',
+        'rhetoric-emotion': '#F2A2C6',
+        'rhetoric-mixed': '#D4A5E6',
+        'tone-hostile': '#E07A5F',
+        'tone-skeptical': '#F4A261',
+        'tone-neutral': '#A8A6A1',
+        'tone-leaning': '#7FA8D4',
+        'tone-approving': '#4CC9F0',
+        'assistant-teal': '#1E7B85',
+        'on-assistant-teal': '#FFFFFF',
+        'drag-pill': '#5A5A5A',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Crimson Pro"', 'sans-serif'],
+        'headline': ['"Crimson Pro"', 'sans-serif'],
+        'title': ['"Lato"', 'sans-serif'],
+        'body': ['"Lato"', 'sans-serif'],
+        'label': ['"Lato"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['30px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['34px', { lineHeight: '40px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '700' }],
+        'body-lg': ['16px', { lineHeight: '25px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.6px', fontWeight: '700' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,400;0,600;0,700;1,400&amp;family=Lato:wght@400;600;700&amp;family=Spline+Sans+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Top Header Bar -->
+    <header class="border-b border-outline-variant bg-surface sticky top-0 z-20">
+      <div class="max-w-5xl mx-auto px-page-margin py-4 flex flex-wrap items-center justify-between gap-4">
+        <div class="flex flex-col gap-1">
+          <div class="flex items-center gap-3">
+            <a href="#front-page" class="inline-flex items-center gap-1 font-label text-label-md text-on-surface-variant hover:text-on-surface underline underline-offset-4">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">arrow_back</span>
+              <span data-design-text-token="label-md">Back to Site</span>
+            </a>
+            <span class="text-outline-variant" aria-hidden="true">·</span>
+            <span class="rounded-full border border-outline-variant bg-surface-container px-2.5 py-0.5 font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">v0.1.0 · a0adf4d</span>
+          </div>
+          <h1 class="font-headline text-headline-lg text-on-surface" data-design-text-token="headline-lg">
+            Administrator Console
+          </h1>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3">
+          <!-- Live Auto-Refresh Indicator -->
+          <button id="live-refresh-toggle" type="button" aria-pressed="true" class="inline-flex items-center gap-2 rounded-full border border-outline-variant bg-surface-container px-3.5 py-1.5 font-label text-label-md text-on-surface hover:border-outline transition-colors duration-state-change">
+            <span id="live-dot" class="w-2 h-2 rounded-full bg-member-green" aria-hidden="true"></span>
+            <span id="live-status-text" class="tabular-nums" data-design-text-token="label-md">Live · Updated 3s ago</span>
+            <span id="live-pause-icon" class="material-symbols-outlined text-body-md text-on-surface-variant" aria-hidden="true">pause</span>
+          </button>
+
+          <!-- Sticky Unsaved Changes Bar (Hidden until modified) -->
+          <div id="unsaved-bar" hidden class="inline-flex items-center gap-2 rounded-full border border-assistant-teal bg-case-for px-3 py-1">
+            <span class="font-label text-label-sm text-case-for-accent" data-design-text-token="label-sm">Unsaved changes</span>
+            <button type="button" id="discard-changes-btn" class="rounded-full px-2.5 py-1 font-label text-label-sm text-on-surface-variant hover:text-on-surface" data-design-text-token="label-sm">Discard</button>
+            <button type="button" id="save-all-btn" class="rounded-full bg-assistant-teal text-on-assistant-teal px-3 py-1 font-label text-label-sm hover:opacity-90" data-design-text-token="label-sm">Save for everyone</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Operator Dashboard -->
+    <main class="flex-1 max-w-5xl w-full mx-auto px-page-margin py-6 flex flex-col gap-6">
+
+      <!-- 4-Card Top Telemetry Strip (At-a-Glance Health) -->
+      <section aria-label="Live Server Health Telemetry" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-stretch">
+        <div class="rounded-md border border-outline-variant bg-surface-container-low p-4 flex flex-col justify-between gap-2 h-full">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">AI Model Slots</span>
+            <span class="material-symbols-outlined text-body-md text-case-for-accent" aria-hidden="true">memory</span>
+          </div>
+          <div class="flex flex-col gap-0.5">
+            <span class="font-headline text-headline-md text-on-surface tabular-nums" data-design-text-token="headline-md">0 / 3 active</span>
+            <span class="font-mono text-mono-sm text-on-surface-variant truncate" data-design-text-token="mono-sm">gemma3-4b-q4_k_m · 300s</span>
+          </div>
+        </div>
+
+        <div class="rounded-md border border-outline-variant bg-surface-container-low p-4 flex flex-col justify-between gap-2 h-full">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">Running Jobs</span>
+            <span class="rounded-full bg-case-against border border-tone-skeptical/40 px-2 py-0.5 font-label text-label-sm text-tone-skeptical whitespace-nowrap" data-design-text-token="label-sm">1 stalled &gt; 60m</span>
+          </div>
+          <div class="flex flex-col gap-0.5">
+            <span class="font-headline text-headline-md text-on-surface tabular-nums" data-design-text-token="headline-md">4 active</span>
+            <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">2 discuss · 1 topic · 1 refresh</span>
+          </div>
+        </div>
+
+        <div class="rounded-md border border-outline-variant bg-surface-container-low p-4 flex flex-col justify-between gap-2 h-full">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">Front Page Edition</span>
+            <span class="material-symbols-outlined text-body-md text-rhetoric-fact" aria-hidden="true">newspaper</span>
+          </div>
+          <div class="flex flex-col gap-0.5">
+            <span class="font-headline text-headline-md text-on-surface tabular-nums" data-design-text-token="headline-md">8 stories · Dec 15</span>
+            <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Auto-build: Off</span>
+          </div>
+        </div>
+
+        <div class="rounded-md border border-outline-variant bg-surface-container-low p-4 flex flex-col justify-between gap-2 h-full">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">Local Cache Store</span>
+            <span class="material-symbols-outlined text-body-md text-on-surface-variant" aria-hidden="true">database</span>
+          </div>
+          <div class="flex flex-col gap-0.5">
+            <span class="font-headline text-headline-md text-on-surface tabular-nums" data-design-text-token="headline-md">2,804 articles</span>
+            <span class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">871 MB · 150 MB zipped</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4 Clean Navigation Tabs -->
+      <nav aria-label="Admin Console Sections" class="border-b border-outline-variant">
+        <div role="tablist" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-3">
+          <button type="button" role="tab" id="tab-btn-1" aria-selected="true" aria-controls="tab-panel-1" data-tab-target="1" class="admin-tab-btn inline-flex items-center rounded-full bg-inverse-surface text-inverse-on-surface px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 transition-colors duration-state-change">
+            <span data-design-text-token="label-lg">1. Live Activity &amp; Builds</span>
+          </button>
+          <button type="button" role="tab" id="tab-btn-2" aria-selected="false" aria-controls="tab-panel-2" data-tab-target="2" class="admin-tab-btn inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface hover:border-outline px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 transition-colors duration-state-change">
+            <span data-design-text-token="label-lg">2. News Sources &amp; Search</span>
+          </button>
+          <button type="button" role="tab" id="tab-btn-3" aria-selected="false" aria-controls="tab-panel-3" data-tab-target="3" class="admin-tab-btn inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface hover:border-outline px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 transition-colors duration-state-change">
+            <span data-design-text-token="label-lg">3. Crawler &amp; Cache Tuning</span>
+          </button>
+          <button type="button" role="tab" id="tab-btn-4" aria-selected="false" aria-controls="tab-panel-4" data-tab-target="4" class="admin-tab-btn inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface hover:border-outline px-4 py-1.5 font-label text-label-lg whitespace-nowrap shrink-0 transition-colors duration-state-change">
+            <span data-design-text-token="label-lg">4. Team &amp; Diagnostics</span>
+          </button>
+        </div>
+      </nav>
+
+      <!-- TAB 1: Live Activity & Story Builds -->
+      <section id="tab-panel-1" role="tabpanel" aria-labelledby="tab-btn-1" class="admin-tab-panel flex flex-col gap-6">
+
+        <!-- Active & Stalled Jobs Card -->
+        <div class="rounded-lg border border-outline-variant bg-surface-container-low p-6 flex flex-col gap-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-col gap-0.5">
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Active &amp; Stalled Jobs</h2>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Workers idle for over 60 minutes are flagged so stalled tasks can be cleared.</p>
+            </div>
+            <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">4 jobs in queue</span>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-t border-b border-outline-variant">
+                  <th scope="col" class="py-2.5 pr-4 font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">Job</th>
+                  <th scope="col" class="py-2.5 px-3 font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">Current Step</th>
+                  <th scope="col" class="py-2.5 px-3 font-label text-label-sm uppercase tracking-wider text-on-surface-variant whitespace-nowrap" data-design-text-token="label-sm">Elapsed</th>
+                  <th scope="col" class="py-2.5 px-3 font-label text-label-sm uppercase tracking-wider text-on-surface-variant whitespace-nowrap" data-design-text-token="label-sm">Status</th>
+                  <th scope="col" class="py-2.5 pl-3 text-right font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">Action</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-outline-variant border-b border-outline-variant">
+                <tr>
+                  <td class="py-3.5 pr-4 whitespace-nowrap">
+                    <div class="flex items-center gap-2">
+                      <span class="font-mono text-mono-sm text-on-surface" data-design-text-token="mono-sm">j-ce8867</span>
+                      <span class="rounded-sm bg-surface-container-high px-2 py-0.5 font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">discuss</span>
+                    </div>
+                  </td>
+                  <td class="py-3.5 px-3 font-body text-body-md text-on-surface" data-design-text-token="body-md">
+                    Debate synthesis (waiting on model slot)
+                  </td>
+                  <td class="py-3.5 px-3 font-mono text-mono-sm text-tone-skeptical tabular-nums whitespace-nowrap" data-design-text-token="mono-sm">
+                    last moved 737 min ago
+                  </td>
+                  <td class="py-3.5 px-3 whitespace-nowrap">
+                    <span class="inline-flex items-center gap-1.5 rounded-full border border-tone-skeptical/40 bg-case-against px-2.5 py-0.5 font-label text-label-sm text-tone-skeptical" data-design-text-token="label-sm">
+                      <span class="w-1.5 h-1.5 rounded-full bg-tone-skeptical" aria-hidden="true"></span>
+                      <span>Stalled</span>
+                    </span>
+                  </td>
+                  <td class="py-3.5 pl-3 text-right whitespace-nowrap">
+                    <div class="inline-flex items-center gap-2">
+                      <button type="button" class="font-label text-label-md text-case-for-accent hover:underline" data-design-text-token="label-md">Inspect</button>
+                      <button type="button" class="font-label text-label-md text-rival-coral hover:underline" data-design-text-token="label-md">Cancel</button>
+                    </div>
+                  </td>
+                </tr>
+
+                <tr>
+                  <td class="py-3.5 pr-4 whitespace-nowrap">
+                    <div class="flex items-center gap-2">
+                      <span class="font-mono text-mono-sm text-on-surface" data-design-text-token="mono-sm">j-a419b2</span>
+                      <span class="rounded-sm bg-surface-container-high px-2 py-0.5 font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">topic</span>
+                    </div>
+                  </td>
+                  <td class="py-3.5 px-3 font-body text-body-md text-on-surface" data-design-text-token="body-md">
+                    Cross-checking rival press dispatches
+                  </td>
+                  <td class="py-3.5 px-3 font-mono text-mono-sm text-on-surface-variant tabular-nums whitespace-nowrap" data-design-text-token="mono-sm">
+                    4 min ago
+                  </td>
+                  <td class="py-3.5 px-3 whitespace-nowrap">
+                    <span class="inline-flex items-center gap-1.5 rounded-full border border-rhetoric-fact/40 bg-case-for px-2.5 py-0.5 font-label text-label-sm text-rhetoric-fact" data-design-text-token="label-sm">
+                      <span class="w-1.5 h-1.5 rounded-full bg-member-green" aria-hidden="true"></span>
+                      <span>Running</span>
+                    </span>
+                  </td>
+                  <td class="py-3.5 pl-3 text-right whitespace-nowrap">
+                    <button type="button" class="font-label text-label-md text-case-for-accent hover:underline" data-design-text-token="label-md">Inspect</button>
+                  </td>
+                </tr>
+
+                <tr>
+                  <td class="py-3.5 pr-4 whitespace-nowrap">
+                    <div class="flex items-center gap-2">
+                      <span class="font-mono text-mono-sm text-on-surface" data-design-text-token="mono-sm">j-910f3c</span>
+                      <span class="rounded-sm bg-surface-container-high px-2 py-0.5 font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">refresh</span>
+                    </div>
+                  </td>
+                  <td class="py-3.5 px-3 font-body text-body-md text-on-surface" data-design-text-token="body-md">
+                    Fetching GDELT Cloud &amp; Google News feeds
+                  </td>
+                  <td class="py-3.5 px-3 font-mono text-mono-sm text-on-surface-variant tabular-nums whitespace-nowrap" data-design-text-token="mono-sm">
+                    1 min ago
+                  </td>
+                  <td class="py-3.5 px-3 whitespace-nowrap">
+                    <span class="inline-flex items-center gap-1.5 rounded-full border border-rhetoric-fact/40 bg-case-for px-2.5 py-0.5 font-label text-label-sm text-rhetoric-fact" data-design-text-token="label-sm">
+                      <span class="w-1.5 h-1.5 rounded-full bg-member-green" aria-hidden="true"></span>
+                      <span>Running</span>
+                    </span>
+                  </td>
+                  <td class="py-3.5 pl-3 text-right whitespace-nowrap">
+                    <button type="button" class="font-label text-label-md text-case-for-accent hover:underline" data-design-text-token="label-md">Inspect</button>
+                  </td>
+                </tr>
+
+                <tr>
+                  <td class="py-3.5 pr-4 whitespace-nowrap">
+                    <div class="flex items-center gap-2">
+                      <span class="font-mono text-mono-sm text-on-surface" data-design-text-token="mono-sm">j-772e09</span>
+                      <span class="rounded-sm bg-surface-container-high px-2 py-0.5 font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">discuss</span>
+                    </div>
+                  </td>
+                  <td class="py-3.5 px-3 font-body text-body-md text-on-surface" data-design-text-token="body-md">
+                    Reading primary European regulatory PDFs
+                  </td>
+                  <td class="py-3.5 px-3 font-mono text-mono-sm text-on-surface-variant tabular-nums whitespace-nowrap" data-design-text-token="mono-sm">
+                    28s ago
+                  </td>
+                  <td class="py-3.5 px-3 whitespace-nowrap">
+                    <span class="inline-flex items-center gap-1.5 rounded-full border border-rhetoric-fact/40 bg-case-for px-2.5 py-0.5 font-label text-label-sm text-rhetoric-fact" data-design-text-token="label-sm">
+                      <span class="w-1.5 h-1.5 rounded-full bg-member-green" aria-hidden="true"></span>
+                      <span>Running</span>
+                    </span>
+                  </td>
+                  <td class="py-3.5 pl-3 text-right whitespace-nowrap">
+                    <button type="button" class="font-label text-label-md text-case-for-accent hover:underline" data-design-text-token="label-md">Inspect</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Unfinished Story Builds (Visual Pipeline Tracker) -->
+        <div class="rounded-lg border border-outline-variant bg-surface-container-low p-6 flex flex-col gap-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Unfinished Story Builds</h2>
+            <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">1 paused build</span>
+          </div>
+
+          <div class="rounded-md border border-outline-variant bg-surface-container p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div class="flex flex-col gap-3 min-w-0">
+              <div class="flex flex-wrap items-center gap-2.5">
+                <h3 class="font-headline text-headline-sm text-on-surface text-pretty" data-design-text-token="headline-sm">
+                  Western leaders confront Putin over Arctic shipping corridor
+                </h3>
+                <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">16 sources · 5 rival</span>
+              </div>
+
+              <!-- Compact Pipeline Stage Chips -->
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="inline-flex items-center gap-1 rounded-full bg-case-for border border-rhetoric-fact/30 px-2.5 py-0.5 font-label text-label-sm text-rhetoric-fact" data-design-text-token="label-sm">✓ Articles read</span>
+                <span class="inline-flex items-center gap-1 rounded-full bg-case-for border border-rhetoric-fact/30 px-2.5 py-0.5 font-label text-label-sm text-rhetoric-fact" data-design-text-token="label-sm">✓ Rival press</span>
+                <span class="inline-flex items-center gap-1 rounded-full bg-case-for border border-rhetoric-fact/30 px-2.5 py-0.5 font-label text-label-sm text-rhetoric-fact" data-design-text-token="label-sm">✓ Plan</span>
+                <span class="inline-flex items-center gap-1 rounded-full bg-case-for border border-rhetoric-fact/30 px-2.5 py-0.5 font-label text-label-sm text-rhetoric-fact" data-design-text-token="label-sm">✓ More sources</span>
+                <span class="inline-flex items-center gap-1 rounded-full bg-case-for border border-rhetoric-fact/30 px-2.5 py-0.5 font-label text-label-sm text-rhetoric-fact" data-design-text-token="label-sm">✓ Weigh</span>
+                <span class="inline-flex items-center gap-1 rounded-full bg-case-against border border-tone-skeptical/40 px-2.5 py-0.5 font-label text-label-sm text-tone-skeptical" data-design-text-token="label-sm">● Debate</span>
+                <span class="inline-flex items-center gap-1 rounded-full bg-surface-container-high border border-outline-variant px-2.5 py-0.5 font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">○ Signals</span>
+              </div>
+            </div>
+
+            <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-1.5 rounded-full bg-inverse-surface text-inverse-on-surface px-4 py-2 font-label text-label-md whitespace-nowrap shrink-0 hover:opacity-90">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">refresh</span>
+              <span data-design-text-token="label-md">Resume Build</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Front Page Edition Card -->
+        <div class="rounded-lg border border-outline-variant bg-surface-container-low p-6 flex flex-col gap-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="flex flex-col gap-1">
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Front Page Edition</h2>
+              <p class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">
+                Current edition: <strong class="text-on-surface">8 stories</strong> · Published Dec 15, 2026 · Auto-build is Off
+              </p>
+            </div>
+
+            <button type="button" class="inline-flex items-center justify-center gap-2 rounded-full bg-assistant-teal text-on-assistant-teal px-5 py-2.5 font-label text-label-lg whitespace-nowrap shrink-0 hover:opacity-90">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">bolt</span>
+              <span data-design-text-token="label-lg">Trigger Edition Build Now</span>
+            </button>
+          </div>
+
+          <!-- Collapsible Build Notices -->
+          <div class="border-t border-outline-variant pt-3 flex flex-col gap-2.5">
+            <button id="notices-toggle-btn" type="button" aria-expanded="false" aria-controls="build-notices-drawer" class="inline-flex items-center gap-1.5 self-start font-label text-label-md text-case-for-accent hover:underline">
+              <span data-design-text-token="label-md">12 build notices</span>
+              <span id="notices-chevron" class="material-symbols-outlined text-body-md" aria-hidden="true">chevron_right</span>
+            </button>
+
+            <div id="build-notices-drawer" hidden class="rounded-md border border-outline-variant bg-surface-container p-3.5 flex flex-col gap-1.5 font-mono text-mono-sm text-on-surface-variant">
+              <span>[22:14:02] GDELT Cloud returned 42 candidates (8 duplicate URLs skipped)</span>
+              <span>[22:14:19] Rival-bloc balance satisfied: 9 non-Western outlets indexed</span>
+              <span>[22:15:08] Edition #142 finalized with 8 cross-checked stories</span>
+            </div>
+
+            <!-- Copyable CLI Command -->
+            <div class="rounded-md border border-outline-variant bg-surface-container px-3.5 py-2 flex items-center justify-between gap-3">
+              <code class="font-mono text-mono-sm text-on-surface-variant truncate" data-design-text-token="mono-sm">kubectl exec deploy/altera-worker -- altera build-edition --force</code>
+              <button type="button" class="inline-flex items-center gap-1 font-label text-label-sm text-on-surface-variant hover:text-on-surface shrink-0">
+                <span class="material-symbols-outlined text-body-sm" aria-hidden="true">content_copy</span>
+                <span data-design-text-token="label-sm">Copy</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- TAB 2: News Sources & Search Strategy -->
+      <section id="tab-panel-2" role="tabpanel" aria-labelledby="tab-btn-2" hidden class="admin-tab-panel flex flex-col gap-6">
+
+        <!-- Interactive Source Registry -->
+        <div class="rounded-lg border border-outline-variant bg-surface-container-low p-6 flex flex-col gap-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-col gap-0.5">
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Source Registry</h2>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Drag to set priority order, toggle active feeds, or inspect latency and error rates.</p>
+            </div>
+            <button type="button" class="inline-flex items-center justify-center rounded-full bg-assistant-teal text-on-assistant-teal px-4 py-2 font-label text-label-md whitespace-nowrap hover:opacity-90">
+              <span data-design-text-token="label-md">Save Source Changes</span>
+            </button>
+          </div>
+
+          <!-- Active Sources -->
+          <div class="flex flex-col gap-2">
+            <span class="font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">Active Sources (6)</span>
+            <div class="border-t border-b border-outline-variant divide-y divide-outline-variant">
+              <div class="py-3 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                  <span class="material-symbols-outlined text-body-md text-on-surface-variant cursor-grab" aria-hidden="true">drag_indicator</span>
+                  <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Google News</span>
+                  <span class="rounded-full bg-case-for border border-rhetoric-fact/30 px-2 py-0.5 font-label text-label-sm text-rhetoric-fact" data-design-text-token="label-sm">Ready</span>
+                </div>
+                <div class="flex items-center gap-5">
+                  <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">412 calls · 1,840 found · 0 err · 240 ms</span>
+                  <input type="checkbox" checked aria-label="Enable Google News" class="h-4 w-4 rounded-sm border-outline bg-surface-container text-assistant-teal focus:ring-assistant-teal">
+                </div>
+              </div>
+
+              <div class="py-3 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                  <span class="material-symbols-outlined text-body-md text-on-surface-variant cursor-grab" aria-hidden="true">drag_indicator</span>
+                  <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">GDELT Cloud</span>
+                  <span class="rounded-full bg-case-for border border-rhetoric-fact/30 px-2 py-0.5 font-label text-label-sm text-rhetoric-fact" data-design-text-token="label-sm">Ready</span>
+                </div>
+                <div class="flex items-center gap-5">
+                  <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">389 calls · 2,110 found · 2 err · 510 ms</span>
+                  <input type="checkbox" checked aria-label="Enable GDELT Cloud" class="h-4 w-4 rounded-sm border-outline bg-surface-container text-assistant-teal focus:ring-assistant-teal">
+                </div>
+              </div>
+
+              <div class="py-3 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                  <span class="material-symbols-outlined text-body-md text-on-surface-variant cursor-grab" aria-hidden="true">drag_indicator</span>
+                  <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Currents</span>
+                  <span class="rounded-full bg-case-for border border-rhetoric-fact/30 px-2 py-0.5 font-label text-label-sm text-rhetoric-fact" data-design-text-token="label-sm">Ready</span>
+                </div>
+                <div class="flex items-center gap-5">
+                  <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">180 calls · 620 found · 1 err · 390 ms</span>
+                  <input type="checkbox" checked aria-label="Enable Currents" class="h-4 w-4 rounded-sm border-outline bg-surface-container text-assistant-teal focus:ring-assistant-teal">
+                </div>
+              </div>
+
+              <div class="py-3 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                  <span class="material-symbols-outlined text-body-md text-on-surface-variant cursor-grab" aria-hidden="true">drag_indicator</span>
+                  <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">NewsMCP</span>
+                  <span class="rounded-full bg-case-for border border-rhetoric-fact/30 px-2 py-0.5 font-label text-label-sm text-rhetoric-fact" data-design-text-token="label-sm">Ready</span>
+                </div>
+                <div class="flex items-center gap-5">
+                  <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">210 calls · 740 found · 0 err · 180 ms</span>
+                  <input type="checkbox" checked aria-label="Enable NewsMCP" class="h-4 w-4 rounded-sm border-outline bg-surface-container text-assistant-teal focus:ring-assistant-teal">
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Available / Needs API Key -->
+          <div class="flex flex-col gap-2">
+            <span class="font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">Available / Needs API Key</span>
+            <div class="flex flex-wrap items-center gap-2.5">
+              <span class="inline-flex items-center gap-2 rounded-full border border-outline-variant bg-surface-container px-3.5 py-1.5 font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">
+                <span>Event Registry</span>
+                <span class="rounded-full bg-case-against px-2 py-0.5 font-label text-label-sm text-tone-skeptical" data-design-text-token="label-sm">No Key</span>
+              </span>
+              <span class="inline-flex items-center gap-2 rounded-full border border-outline-variant bg-surface-container px-3.5 py-1.5 font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">
+                <span>Newscatcher</span>
+                <span class="rounded-full bg-case-against px-2 py-0.5 font-label text-label-sm text-tone-skeptical" data-design-text-token="label-sm">No Key</span>
+              </span>
+              <span class="inline-flex items-center gap-2 rounded-full border border-outline-variant bg-surface-container px-3.5 py-1.5 font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">
+                <span>Perigon</span>
+                <span class="rounded-full bg-case-against px-2 py-0.5 font-label text-label-sm text-tone-skeptical" data-design-text-token="label-sm">No Key</span>
+              </span>
+              <span class="inline-flex items-center gap-2 rounded-full border border-outline-variant bg-surface-container px-3.5 py-1.5 font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">
+                <span>SearXNG</span>
+                <span class="rounded-full bg-case-against px-2 py-0.5 font-label text-label-sm text-tone-skeptical" data-design-text-token="label-sm">No Key</span>
+              </span>
+              <span class="inline-flex items-center gap-2 rounded-full border border-outline-variant bg-surface-container px-3.5 py-1.5 font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">
+                <span>Brave Search</span>
+                <span class="rounded-full bg-case-against px-2 py-0.5 font-label text-label-sm text-tone-skeptical" data-design-text-token="label-sm">No Key</span>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Search Combination & Languages Card -->
+        <div class="rounded-lg border border-outline-variant bg-surface-container-low p-6 flex flex-col gap-5">
+          <div class="flex flex-col gap-3">
+            <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">How sources combine</h2>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <button type="button" class="rounded-md border border-assistant-teal bg-case-for p-4 text-left flex flex-col gap-1">
+                <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">First that works</span>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Fastest response; stops once a primary source returns enough matches.</span>
+              </button>
+              <button type="button" class="rounded-md border border-outline-variant bg-surface-container p-4 text-left flex flex-col gap-1 hover:border-outline">
+                <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">All of them (OR)</span>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Queries every enabled provider and merges all unique dispatches.</span>
+              </button>
+              <button type="button" class="rounded-md border border-outline-variant bg-surface-container p-4 text-left flex flex-col gap-1 hover:border-outline">
+                <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Agreement first</span>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Prioritizes stories corroborated by at least two independent engines.</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="border-t border-outline-variant pt-4 flex flex-col gap-2.5">
+            <span class="font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">Search languages</span>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="inline-flex items-center gap-1.5 rounded-full border border-outline-variant bg-surface-container-high px-3 py-1 font-mono text-mono-sm text-on-surface">EN <span class="material-symbols-outlined text-body-sm text-on-surface-variant" aria-hidden="true">close</span></span>
+              <span class="inline-flex items-center gap-1.5 rounded-full border border-outline-variant bg-surface-container-high px-3 py-1 font-mono text-mono-sm text-on-surface">FR <span class="material-symbols-outlined text-body-sm text-on-surface-variant" aria-hidden="true">close</span></span>
+              <span class="inline-flex items-center gap-1.5 rounded-full border border-outline-variant bg-surface-container-high px-3 py-1 font-mono text-mono-sm text-on-surface">JA <span class="material-symbols-outlined text-body-sm text-on-surface-variant" aria-hidden="true">close</span></span>
+              <span class="inline-flex items-center gap-1.5 rounded-full border border-outline-variant bg-surface-container-high px-3 py-1 font-mono text-mono-sm text-on-surface">ZH <span class="material-symbols-outlined text-body-sm text-on-surface-variant" aria-hidden="true">close</span></span>
+              <span class="inline-flex items-center gap-1.5 rounded-full border border-outline-variant bg-surface-container-high px-3 py-1 font-mono text-mono-sm text-on-surface">PT <span class="material-symbols-outlined text-body-sm text-on-surface-variant" aria-hidden="true">close</span></span>
+              <span class="inline-flex items-center gap-1.5 rounded-full border border-outline-variant bg-surface-container-high px-3 py-1 font-mono text-mono-sm text-on-surface">AR <span class="material-symbols-outlined text-body-sm text-on-surface-variant" aria-hidden="true">close</span></span>
+              <span class="inline-flex items-center gap-1.5 rounded-full border border-outline-variant bg-surface-container-high px-3 py-1 font-mono text-mono-sm text-on-surface">HI <span class="material-symbols-outlined text-body-sm text-on-surface-variant" aria-hidden="true">close</span></span>
+              <span class="inline-flex items-center gap-1.5 rounded-full border border-outline-variant bg-surface-container-high px-3 py-1 font-mono text-mono-sm text-on-surface">ES <span class="material-symbols-outlined text-body-sm text-on-surface-variant" aria-hidden="true">close</span></span>
+              <button type="button" class="inline-flex items-center gap-1 rounded-full border border-dashed border-outline px-3 py-1 font-label text-label-sm text-case-for-accent hover:border-case-for-accent" data-design-text-token="label-sm">+ Add language</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- NewsData.io & Topic Filters Card -->
+        <div class="rounded-lg border border-outline-variant bg-surface-container-low p-6 flex flex-col gap-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">NewsData.io &amp; Topic Filters</h2>
+              <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">3 / 5 categories selected</span>
+            </div>
+            <button type="button" class="inline-flex items-center gap-1.5 rounded-full bg-inverse-surface text-inverse-on-surface px-4 py-2 font-label text-label-md whitespace-nowrap hover:opacity-90">
+              <span data-design-text-token="label-md">Fetch Now</span>
+            </button>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="rounded-full bg-inverse-surface text-inverse-on-surface px-3.5 py-1 font-label text-label-md" data-design-text-token="label-md">Politics</span>
+            <span class="rounded-full bg-inverse-surface text-inverse-on-surface px-3.5 py-1 font-label text-label-md" data-design-text-token="label-md">Science</span>
+            <span class="rounded-full bg-inverse-surface text-inverse-on-surface px-3.5 py-1 font-label text-label-md" data-design-text-token="label-md">Technology</span>
+            <span class="rounded-full border border-outline-variant bg-surface-container px-3.5 py-1 font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">World</span>
+            <span class="rounded-full border border-outline-variant bg-surface-container px-3.5 py-1 font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Business</span>
+            <span class="rounded-full border border-outline-variant bg-surface-container px-3.5 py-1 font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Health</span>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- TAB 3: Polite Crawling & Cache Tuning -->
+      <section id="tab-panel-3" role="tabpanel" aria-labelledby="tab-btn-3" hidden class="admin-tab-panel flex flex-col gap-6">
+
+        <!-- Polite Reading Card -->
+        <div class="rounded-lg border border-outline-variant bg-surface-container-low p-6 flex flex-col gap-5">
+          <div class="flex flex-col gap-0.5">
+            <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Polite Reading</h2>
+            <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Essential crawl pacing and cache reuse per source class.</p>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-t border-b border-outline-variant">
+                  <th scope="col" class="py-2.5 pr-4 font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">Setting</th>
+                  <th scope="col" class="py-2.5 px-3 font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">Google News</th>
+                  <th scope="col" class="py-2.5 px-3 font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">Google Trends</th>
+                  <th scope="col" class="py-2.5 px-3 font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">Newspapers</th>
+                  <th scope="col" class="py-2.5 pl-3 font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">Other Trends</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-outline-variant border-b border-outline-variant font-mono text-mono-sm">
+                <tr>
+                  <td class="py-3 pr-4 font-body text-body-md text-on-surface">Enabled</td>
+                  <td class="py-3 px-3 text-rhetoric-fact">On</td>
+                  <td class="py-3 px-3 text-rhetoric-fact">On</td>
+                  <td class="py-3 px-3 text-rhetoric-fact">On</td>
+                  <td class="py-3 pl-3 text-rhetoric-fact">On</td>
+                </tr>
+                <tr>
+                  <td class="py-3 pr-4 font-body text-body-md text-on-surface">Request pace</td>
+                  <td class="py-3 px-3 text-on-surface-variant">3–8s</td>
+                  <td class="py-3 px-3 text-on-surface-variant">5–12s</td>
+                  <td class="py-3 px-3 text-on-surface-variant">2–5s</td>
+                  <td class="py-3 pl-3 text-on-surface-variant">3–8s</td>
+                </tr>
+                <tr>
+                  <td class="py-3 pr-4 font-body text-body-md text-on-surface">Concurrent sites</td>
+                  <td class="py-3 px-3 text-on-surface-variant">2</td>
+                  <td class="py-3 px-3 text-on-surface-variant">1</td>
+                  <td class="py-3 px-3 text-on-surface-variant">4</td>
+                  <td class="py-3 pl-3 text-on-surface-variant">2</td>
+                </tr>
+                <tr>
+                  <td class="py-3 pr-4 font-body text-body-md text-on-surface">Cache reuse (min)</td>
+                  <td class="py-3 px-3 text-on-surface-variant">30</td>
+                  <td class="py-3 px-3 text-on-surface-variant">60</td>
+                  <td class="py-3 px-3 text-on-surface-variant">180</td>
+                  <td class="py-3 pl-3 text-on-surface-variant">45</td>
+                </tr>
+                <tr>
+                  <td class="py-3 pr-4 font-body text-body-md text-on-surface">Respect robots.txt</td>
+                  <td class="py-3 px-3 text-on-surface">Yes</td>
+                  <td class="py-3 px-3 text-on-surface">Yes</td>
+                  <td class="py-3 px-3 text-on-surface">Yes</td>
+                  <td class="py-3 pl-3 text-on-surface">Yes</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Collapsible Retry & Backoff Timings -->
+          <div class="pt-1">
+            <button id="backoff-toggle-btn" type="button" aria-expanded="false" aria-controls="backoff-drawer" class="inline-flex items-center gap-1.5 font-label text-label-md text-case-for-accent hover:underline">
+              <span data-design-text-token="label-md">Retry &amp; Backoff Timings</span>
+              <span id="backoff-chevron" class="material-symbols-outlined text-body-md" aria-hidden="true">chevron_right</span>
+            </button>
+            <div id="backoff-drawer" hidden class="mt-3 rounded-md border border-outline-variant bg-surface-container p-4 grid grid-cols-2 sm:grid-cols-5 gap-3 font-body text-body-sm">
+              <div><span class="text-on-surface-variant block">ETag check</span><span class="font-mono text-on-surface">Enabled</span></div>
+              <div><span class="text-on-surface-variant block">Retries</span><span class="font-mono text-on-surface">3</span></div>
+              <div><span class="text-on-surface-variant block">First wait</span><span class="font-mono text-on-surface">2s</span></div>
+              <div><span class="text-on-surface-variant block">Longest wait</span><span class="font-mono text-on-surface">30s</span></div>
+              <div><span class="text-on-surface-variant block">Max wait</span><span class="font-mono text-on-surface">90s</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Storage & Pod Memory Card -->
+        <div class="rounded-lg border border-outline-variant bg-surface-container-low p-6 flex flex-col gap-4">
+          <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Storage &amp; Pod Memory</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div class="rounded-md border border-outline-variant bg-surface-container p-3.5 flex items-center justify-between gap-3">
+              <span class="font-body text-body-md text-on-surface" data-design-text-token="body-md">Keep articles</span>
+              <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">30 days</span>
+            </div>
+            <div class="rounded-md border border-outline-variant bg-surface-container p-3.5 flex items-center justify-between gap-3">
+              <span class="font-body text-body-md text-on-surface" data-design-text-token="body-md">Serve from store</span>
+              <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">30 days</span>
+            </div>
+            <div class="rounded-md border border-outline-variant bg-surface-container p-3.5 flex items-center justify-between gap-3">
+              <span class="font-body text-body-md text-on-surface" data-design-text-token="body-md">Topics per search</span>
+              <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">5</span>
+            </div>
+            <div class="rounded-md border border-outline-variant bg-surface-container p-3.5 flex items-center justify-between gap-3">
+              <span class="font-body text-body-md text-on-surface" data-design-text-token="body-md">Pod memory cache</span>
+              <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">64 MB</span>
+            </div>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- TAB 4: Team Access & Source Sandbox -->
+      <section id="tab-panel-4" role="tabpanel" aria-labelledby="tab-btn-4" hidden class="admin-tab-panel flex flex-col gap-6">
+
+        <!-- Compare Sources Sandbox -->
+        <div class="rounded-lg border border-outline-variant bg-surface-container-low p-6 flex flex-col gap-4">
+          <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Compare Sources Sandbox</h2>
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+            <input type="text" aria-label="Keywords" value="Bitcoin Taproot firmware" class="flex-1 rounded-full border border-outline-variant bg-surface-container px-4 py-2 font-body text-body-md text-on-surface focus:border-assistant-teal focus:outline-none focus-visible:ring-2 focus-visible:ring-assistant-teal">
+            <select aria-label="Country" class="rounded-full border border-outline-variant bg-surface-container px-4 py-2 pr-8 font-label text-label-md text-on-surface focus:border-assistant-teal focus:outline-none focus-visible:ring-2 focus-visible:ring-assistant-teal">
+              <option>All countries</option>
+              <option>France</option>
+              <option>China</option>
+              <option>Russia</option>
+            </select>
+            <button type="button" class="inline-flex items-center justify-center gap-1.5 rounded-full bg-assistant-teal text-on-assistant-teal px-5 py-2 font-label text-label-md whitespace-nowrap hover:opacity-90">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">play_arrow</span>
+              <span data-design-text-token="label-md">Test Across All Sources</span>
+            </button>
+          </div>
+          <div class="rounded-md border border-outline-variant bg-surface-container p-4 font-mono text-mono-sm text-on-surface-variant">
+            Ready to test query across 6 active providers.
+          </div>
+        </div>
+
+        <!-- Administrators & Invite Codes -->
+        <div class="rounded-lg border border-outline-variant bg-surface-container-low p-6 flex flex-col gap-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Administrators &amp; Invite Codes</h2>
+            <button id="generate-invite-btn" type="button" class="inline-flex items-center gap-1.5 rounded-full bg-inverse-surface text-inverse-on-surface px-4 py-2 font-label text-label-md whitespace-nowrap hover:opacity-90">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">key</span>
+              <span data-design-text-token="label-md">Generate Admin Invite Code</span>
+            </button>
+          </div>
+
+          <div class="flex items-center justify-between gap-3 rounded-md border border-outline-variant bg-surface-container p-4">
+            <div class="flex items-center gap-3">
+              <div class="w-9 h-9 rounded-md bg-surface-container-high border border-outline-variant flex items-center justify-center shrink-0" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                  <rect x="4" y="4" width="4" height="4" fill="#4ADE80"></rect>
+                  <rect x="16" y="4" width="4" height="4" fill="#4ADE80"></rect>
+                  <rect x="8" y="8" width="8" height="4" fill="#1E7B85"></rect>
+                  <rect x="4" y="12" width="4" height="4" fill="#1E7B85"></rect>
+                  <rect x="16" y="12" width="4" height="4" fill="#1E7B85"></rect>
+                  <rect x="8" y="16" width="8" height="4" fill="#4ADE80"></rect>
+                </svg>
+              </div>
+              <div class="flex flex-col">
+                <span class="font-mono text-body-md text-on-surface" data-design-text-token="body-md">ab9d1c (you)</span>
+                <span class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">Added Dec 15, 2026</span>
+              </div>
+            </div>
+            <span class="rounded-full bg-case-for border border-rhetoric-fact/30 px-2.5 py-0.5 font-label text-label-sm text-rhetoric-fact" data-design-text-token="label-sm">Operator</span>
+          </div>
+
+          <div id="invite-code-box" hidden class="rounded-md border border-assistant-teal bg-case-for p-3.5 flex items-center justify-between gap-3">
+            <code class="font-mono text-mono-sm text-on-surface" data-design-text-token="mono-sm">alt-adm-9f4e2a8c-24h</code>
+            <span class="font-label text-label-sm text-case-for-accent" data-design-text-token="label-sm">One-time · Expires in 24h</span>
+          </div>
+        </div>
+
+      </section>
+
+    </main>
+  </div>
+  <script>
+    (function () {
+      const tabBtns = document.querySelectorAll('.admin-tab-btn');
+      const tabPanels = document.querySelectorAll('.admin-tab-panel');
+      tabBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const target = btn.getAttribute('data-tab-target');
+          tabBtns.forEach(function (other) {
+            const active = other === btn;
+            other.setAttribute('aria-selected', String(active));
+            other.classList.toggle('bg-inverse-surface', active);
+            other.classList.toggle('text-inverse-on-surface', active);
+            other.classList.toggle('border', !active);
+            other.classList.toggle('border-outline-variant', !active);
+            other.classList.toggle('bg-surface-container', !active);
+            other.classList.toggle('text-on-surface-variant', !active);
+          });
+          tabPanels.forEach(function (panel) {
+            panel.hidden = panel.id !== 'tab-panel-' + target;
+          });
+        });
+      });
+
+      const liveBtn = document.getElementById('live-refresh-toggle');
+      const liveText = document.getElementById('live-status-text');
+      const liveIcon = document.getElementById('live-pause-icon');
+      const liveDot = document.getElementById('live-dot');
+      if (liveBtn) {
+        liveBtn.addEventListener('click', function () {
+          const active = liveBtn.getAttribute('aria-pressed') === 'true';
+          const next = !active;
+          liveBtn.setAttribute('aria-pressed', String(next));
+          if (liveText) liveText.textContent = next ? 'Live · Updated 3s ago' : 'Paused';
+          if (liveIcon) liveIcon.textContent = next ? 'pause' : 'play_arrow';
+          if (liveDot) {
+            liveDot.classList.toggle('bg-member-green', next);
+            liveDot.classList.toggle('bg-on-surface-variant', !next);
+          }
+        });
+      }
+
+      const noticesBtn = document.getElementById('notices-toggle-btn');
+      const noticesDrawer = document.getElementById('build-notices-drawer');
+      const noticesChevron = document.getElementById('notices-chevron');
+      if (noticesBtn && noticesDrawer) {
+        noticesBtn.addEventListener('click', function () {
+          const open = noticesDrawer.hidden;
+          noticesDrawer.hidden = !open;
+          noticesBtn.setAttribute('aria-expanded', String(open));
+          if (noticesChevron) noticesChevron.textContent = open ? 'expand_more' : 'chevron_right';
+        });
+      }
+
+      const backoffBtn = document.getElementById('backoff-toggle-btn');
+      const backoffDrawer = document.getElementById('backoff-drawer');
+      const backoffChevron = document.getElementById('backoff-chevron');
+      if (backoffBtn && backoffDrawer) {
+        backoffBtn.addEventListener('click', function () {
+          const open = backoffDrawer.hidden;
+          backoffDrawer.hidden = !open;
+          backoffBtn.setAttribute('aria-expanded', String(open));
+          if (backoffChevron) backoffChevron.textContent = open ? 'expand_more' : 'chevron_right';
+        });
+      }
+
+      const inviteBtn = document.getElementById('generate-invite-btn');
+      const inviteBox = document.getElementById('invite-code-box');
+      if (inviteBtn && inviteBox) {
+        inviteBtn.addEventListener('click', function () {
+          inviteBox.hidden = false;
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>

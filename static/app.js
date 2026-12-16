@@ -3119,8 +3119,11 @@ function adminBox() {
     } }, input, el("button", { text: t("adm.claim") })), status);
 }
 
-// ── administration: news sources for everyone ─────────────────────────────────
+// ── administration ─────────────────────────────────────────────────────────────
 
+// The administrator console (design/admin_settings): a live status strip, then
+// four tabs: activity and builds, news sources, polite reading and cache, team
+// and diagnostics. The tab is kept in the address (#sources…), so a reload stays.
 async function adminPage() {
   renderTopics("");
   setMain(el("p", { class: "empty", text: t("loading") }));
@@ -3132,88 +3135,178 @@ async function adminPage() {
       el("p", { class: "note" }, t(d.signedIn ? "adm.notAdmin" : "member.signin"), " ", nav("/settings", t("adm.toSettings"))),
       d.signedIn ? adminBox() : null);
   }
+  // Live: the activity refreshes every 3 seconds unless paused here.
+  const ago = el("span", { text: "" });
+  const live = el("button", { type: "button", class: "adm-live", "data-noicon": "", "aria-pressed": String(!S.adminPaused), onclick: () => {
+    S.adminPaused = !S.adminPaused;
+    live.setAttribute("aria-pressed", String(!S.adminPaused));
+    liveText();
+  } }, el("i", { class: "adm-live-dot", "aria-hidden": "true" }), ago);
+  const liveText = () => { ago.textContent = S.adminPaused ? t("adm.paused") : S.adminSeen ? t("adm.liveAgo", { n: Math.max(0, Math.round((Date.now() - S.adminSeen) / 1000)) }) : t("adm.live"); };
+  every(1000, () => { if (live.isConnected) liveText(); });
+  liveText();
+
+  const head = el("header", { class: "adm-head" },
+    el("p", { class: "adm-crumb" }, nav("/", ico("back"), t("adm.backSite")), el("span", { class: "note" }, " · ", ...versionLine())),
+    el("div", { class: "adm-title" }, el("h1", { text: t("adm.console") }), live));
+
+  const strip = adminStrip(d);
+  const tabs = [
+    ["activity", t("adm.tab.activity"), () => [activityBox(strip.update), editionCard()]],
+    ["sources", t("adm.tab.sources"), () => [sourcesCard(d), d.newsdata && d.newsdata.settings ? newsdataBox(d.newsdata) : null]],
+    ["reading", t("adm.tab.reading"), () => [d.fetch ? fetchBox(d.fetch) : el("p", { class: "note", text: t("act.none") })]],
+    ["team", t("adm.tab.team"), () => [compareBox(), adminsBox(d)]],
+  ];
+  const want = (location.hash || "").slice(1);
+  let cur = tabs.some((x) => x[0] === want) ? want : "activity";
+  const panels = {};
+  const bar = el("nav", { class: "adm-tabs", role: "tablist", "aria-label": t("adm.console") });
+  const show = (k) => {
+    cur = k;
+    history.replaceState(null, "", "/admin" + (k === "activity" ? "" : "#" + k));
+    for (const b of bar.children) b.setAttribute("aria-selected", String(b.dataset.k === k));
+    for (const [key, p] of Object.entries(panels)) p.hidden = key !== k;
+    if (!panels[k].firstChild) panels[k].append(...tabs.find((x) => x[0] === k)[2]().flat().filter(Boolean));
+  };
+  tabs.forEach(([k, label], i) => {
+    bar.append(el("button", { type: "button", role: "tab", "data-k": k, "data-noicon": "", "aria-controls": "admp-" + k, onclick: () => show(k) },
+      el("span", { class: "adm-tab-n", text: String(i + 1) }), label));
+    panels[k] = el("section", { class: "adm-panel", id: "admp-" + k, role: "tabpanel", hidden: true });
+  });
+  setMain(el("div", { class: "adm-page" }, head, strip.el, bar, ...Object.values(panels)));
+  show(cur);
+  // The status strip needs the activity even when another tab is open.
+  if (cur !== "activity") { const load = async () => { if (!strip.el.isConnected) return; if (!S.adminPaused) try { strip.update(await api("GET", "/api/admin/activity")); } catch (_) {} };
+    load(); every(5000, () => { if (!panels.activity.firstChild) load(); }); }
+}
+
+// Four cards at a glance: model slots, jobs, the front page edition, the article store.
+function adminStrip(d) {
+  const card = (icon, label) => {
+    const big = el("b", { class: "adm-big", text: "–" }), sub = el("span", { class: "note", text: "" });
+    return { big, sub, el: el("div", { class: "adm-stat" }, el("div", { class: "adm-stat-h" }, el("span", { class: "set-k", text: label }), ico(icon)), big, sub) };
+  };
+  const slots = card("agent", t("adm.st.slots")), jobs = card("play", t("adm.st.jobs")), ed = card("chat", t("adm.st.edition")), store = card("download", t("adm.st.store"));
+  const f = d.fetch && d.fetch.stored;
+  if (f) { store.big.textContent = t("adm.st.articles", { n: (f.answers || 0).toLocaleString() }); store.sub.textContent = t("adm.st.mb", { mb: Math.round(f.kb / 1024), disk: Math.round(f.storedKb / 1024) }); }
+  api("GET", "/api/edition/status").then((st) => {
+    const n = (st.detail || {}).stories;
+    ed.big.textContent = st.running ? t("ed.building") : n ? t("adm.st.stories", { n, when: date(st.at) }) : "–";
+    ed.sub.textContent = st.enabled ? t("adm.st.autoOn") : t("adm.st.autoOff");
+  }).catch(() => {});
+  const update = (v) => {
+    S.adminSeen = Date.now();
+    const llm = v.llm || {};
+    slots.big.textContent = t("adm.st.slotsN", { busy: (llm.slots || 0) - (llm.free || 0), n: llm.slots || 0 });
+    const m = (llm.models && (llm.models.site || llm.models.analysis)) || "";
+    slots.sub.textContent = [m, llm.timeoutSecs ? llm.timeoutSecs + " s" : ""].filter(Boolean).join(" · ");
+    const js = v.jobs || [];
+    const stalled = js.filter((j) => Date.now() / 1000 - j.updated > 3600).length;
+    jobs.big.textContent = t("adm.st.active", { n: js.length });
+    const kinds = {};
+    for (const j of js) kinds[j.kind] = (kinds[j.kind] || 0) + 1;
+    jobs.sub.replaceChildren(stalled ? el("span", { class: "warnc", text: t("adm.st.stalled", { n: stalled }) + " · " }) : "",
+      Object.entries(kinds).map(([k, n]) => n + " " + k).join(" · "));
+  };
+  return { el: el("section", { class: "adm-strip", "aria-label": t("adm.st.label") }, slots.el, jobs.el, ed.el, store.el), update };
+}
+
+// The front page edition: what is published, its build state, the command to build one.
+function editionCard() {
+  const cmd = "kubectl exec -n news deploy/news -- /usr/local/bin/altera-news edition";
+  const status = el("span", { class: "note", "aria-live": "polite" });
+  return el("section", { class: "blk" }, el("h2", { text: t("ed.title") }), editionProgress(true, null),
+    el("p", { class: "note", text: t("ed.cmd") }),
+    el("div", { class: "adm-cmd" }, el("code", { text: cmd }),
+      el("button", { type: "button", class: "mini", "data-icon": "copy", text: t("adm.copy"), onclick: () => copy(cmd, status, t("adm.copied")) }), status));
+}
+
+// The news sources as the design's registry: active sources in their order (move
+// them up or down), each with its state and counts and a switch; the others below,
+// those that need an API key marked. Then how they combine, and the languages.
+function sourcesCard(d) {
   const status = el("p", { class: "note", "aria-live": "polite" });
   const cur = d.settings;
-  // Chosen sources first, in their order, then the others.
   let order = cur.backends.concat(d.known.filter((b) => !cur.backends.includes(b)));
   const on = new Set(cur.backends);
-  const tbody = el("tbody");
-  const drawRows = () => {
-    clear(tbody);
-    order.forEach((b, i) => {
-      const st = d.stats[b] || {};
-      const cb = el("input", { type: "checkbox", "aria-label": b, checked: on.has(b) ? true : null,
-        onchange: (ev) => { if (ev.target.checked) on.add(b); else on.delete(b); } });
-      const move = (k) => () => { const j = i + k; if (j < 0 || j >= order.length) return; [order[i], order[j]] = [order[j], order[i]]; drawRows(); };
-      const state = !st.configured ? t("adm.noKey")
-        : st.restingSecs ? t("adm.resting", { n: Math.ceil(st.restingSecs / 60) }) : t("adm.ready");
-      tbody.append(el("tr", { class: st.configured ? null : "dim" },
-        el("td", {}, cb),
-        el("td", {}, el("strong", { text: b }), el("div", { class: "note", text: t("adm.b." + b) })),
-        el("td", { text: state, title: st.restingAfter || st.lastError || null }),
-        el("td", { class: "num", text: String(st.calls || 0) }),
-        el("td", { class: "num", text: String(st.found || 0) }),
-        el("td", { class: "num", text: String(st.errors || 0), title: st.lastError || null }),
-        el("td", { class: "num", text: st.calls ? String(st.avgMs) : "—" }),
-        el("td", { class: "nowrap" },
-          el("button", { class: "ghost", "aria-label": t("adm.up"), text: "↑", disabled: i === 0 ? true : null, onclick: move(-1) }),
-          el("button", { class: "ghost", "aria-label": t("adm.down"), text: "↓", disabled: i === order.length - 1 ? true : null, onclick: move(1) }))));
-    });
+  let mode = cur.mode;
+  let langs = [...cur.langs];
+  const dirty = () => { save.disabled = false; save.classList.add("go"); };
+  const activeList = el("ul", { class: "reg" }), restList = el("ul", { class: "reg" });
+  const activeH = el("h3", { class: "set-k" }), restH = el("h3", { class: "set-k", text: t("adm.reg.rest") });
+  const row = (b) => {
+    const st = d.stats[b] || {};
+    const isOn = on.has(b);
+    const state = !st.configured ? ["nokey", t("adm.noKey")] : st.restingSecs ? ["rest", t("adm.resting", { n: Math.ceil(st.restingSecs / 60) })] : ["ok", t("adm.ready")];
+    const sw = el("input", { type: "checkbox", class: "switch", role: "switch", "aria-label": b, checked: isOn ? true : null, disabled: st.configured ? null : true,
+      onchange: (ev) => { if (ev.target.checked) on.add(b); else on.delete(b); dirty(); draw(); } });
+    const move = (k) => () => {
+      const act = order.filter((x) => on.has(x));
+      const j = act.indexOf(b) + k;
+      if (j < 0 || j >= act.length) return;
+      const other = act[j], a = order.indexOf(b), o = order.indexOf(other);
+      [order[a], order[o]] = [order[o], order[a]];
+      dirty(); draw();
+    };
+    return el("li", { class: "reg-row" + (isOn ? " on" : "") + (st.configured ? "" : " dim") },
+      isOn ? el("span", { class: "reg-move" },
+        el("button", { type: "button", class: "ibtn", "aria-label": t("adm.up"), title: t("adm.up"), onclick: move(-1) }, ico("up")),
+        el("button", { type: "button", class: "ibtn", "aria-label": t("adm.down"), title: t("adm.down"), onclick: move(1) }, ico("down"))) : null,
+      el("div", { class: "reg-id" },
+        el("div", {}, el("b", { text: b }), " ", el("span", { class: "reg-pill " + state[0], text: state[1], title: st.restingAfter || st.lastError || null })),
+        el("div", { class: "note", text: st.calls ? t("adm.reg.stats", { calls: st.calls || 0, found: st.found || 0, err: st.errors || 0, ms: st.avgMs || 0 }) : t("adm.b." + b) })),
+      sw);
   };
-  drawRows();
-  const th = (k) => el("th", { text: t(k) });
-  const table = el("div", { class: "scroll" }, el("table", { class: "tbl" },
-    el("thead", {}, el("tr", {}, th("adm.on"), th("adm.source"), th("adm.state"), th("adm.calls"), th("adm.found"), th("adm.errors"), th("adm.ms"), th("adm.order"))), tbody));
-
-  const modes = ["first", "merge", "agree"].map((m) => el("label", { class: "opt" },
-    el("input", { type: "radio", name: "mode", value: m, checked: cur.mode === m ? true : null }), " ",
-    el("strong", { text: t("adm.mode." + m) }), el("span", { class: "note", text: " " + t("adm.modeHow." + m) })));
-  const langs = el("input", { type: "text", value: cur.langs.join(", "), "aria-label": t("adm.langs"), maxlength: "60" });
-  const saved = d.saved && d.saved.by ? el("p", { class: "note", text: t("adm.saved", { who: d.saved.by, when: date(d.saved.at, true) }) })
-    : el("p", { class: "note", text: t("adm.fromServer") });
-
-  const save = el("button", { class: "go", text: t("adm.save"), onclick: async () => {
-    const mode = (modes.map((l) => l.querySelector("input")).find((x) => x.checked) || {}).value || "first";
-    const body = { backends: order.filter((b) => on.has(b)), mode, langs: langs.value.split(/[\s,]+/).filter(Boolean) };
+  const draw = () => {
+    const act = order.filter((b) => on.has(b)), rest = order.filter((b) => !on.has(b));
+    activeH.textContent = t("adm.reg.active", { n: act.length });
+    activeList.replaceChildren(...act.map(row));
+    restList.replaceChildren(...rest.map(row));
+    restH.hidden = !rest.length;
+  };
+  draw();
+  const modeBtns = ["first", "merge", "agree"].map((m) => el("button", { type: "button", role: "radio", class: "set-plan mode", "data-noicon": "", "aria-checked": String(m === mode), onclick: () => {
+    mode = m; dirty();
+    for (const b of modeBtns) b.setAttribute("aria-checked", String(b === modeBtns[["first", "merge", "agree"].indexOf(m)]));
+  } }, el("b", { text: t("adm.mode." + m) }), el("span", { class: "note", text: t("adm.modeHow." + m) })));
+  const chips = el("div", { class: "set-chips" });
+  const addIn = el("input", { type: "text", maxlength: "3", size: "4", placeholder: "ar", "aria-label": t("adm.addLang") });
+  const drawLangs = () => chips.replaceChildren(...langs.map((l) => el("span", { class: "set-chip lang-chip" }, l.toUpperCase(),
+    el("button", { type: "button", class: "chip-x", "aria-label": t("adm.removeLang", { l }), onclick: () => { langs = langs.filter((x) => x !== l); dirty(); drawLangs(); } }, ico("x")))),
+    el("form", { class: "lang-add", onsubmit: (ev) => {
+      ev.preventDefault();
+      const v = addIn.value.trim().toLowerCase();
+      if (/^[a-z]{2,3}$/.test(v) && !langs.includes(v)) { langs.push(v); dirty(); }
+      addIn.value = "";
+      drawLangs();
+      addIn.focus();
+    } }, addIn, el("button", { type: "submit", class: "mini", "data-icon": "plus", text: t("adm.addLang") })));
+  drawLangs();
+  const save = el("button", { type: "button", text: t("adm.save"), disabled: true, onclick: async () => {
     save.disabled = true;
-    try { await api("PUT", "/api/admin/search", body); status.textContent = t("adm.done"); await adminPage(); }
+    try { await api("PUT", "/api/admin/search", { backends: order.filter((b) => on.has(b)), mode, langs }); status.textContent = t("adm.done"); await adminPage(); }
     catch (e) { status.textContent = why(e); save.disabled = false; }
   } });
-  const reset = el("button", { class: "ghost", text: t("adm.reset"), onclick: async () => {
+  const reset = el("button", { type: "button", class: "ghost", text: t("adm.reset"), onclick: async () => {
     if (!confirm(t("adm.resetConfirm", { list: d.defaults.backends.join(", ") }))) return;
     try { await api("DELETE", "/api/admin/search"); await adminPage(); } catch (e) { status.textContent = why(e); }
   } });
-
-  // Sources that need nothing set up and are not chosen yet: suggested, one click to add.
-  const missing = (d.suggested || []).filter((b) => d.known.includes(b) && !cur.backends.includes(b));
-  const suggest = missing.length ? el("div", { class: "box suggest" },
-    el("p", {}, el("strong", { text: t("adm.suggest") }), " ", t("adm.suggestWhy")),
-    el("ul", { class: "points" }, missing.map((b) => el("li", {}, el("strong", { text: b }), " ", el("span", { class: "note", text: t("adm.b." + b) })))),
-    el("button", { class: "go", text: t("adm.suggestAdd", { list: missing.join(", ") }), onclick: async (ev) => {
-      ev.target.disabled = true;
-      const body = { backends: cur.backends.concat(missing), mode: cur.mode, langs: cur.langs };
-      try { await api("PUT", "/api/admin/search", body); status.textContent = t("adm.done"); await adminPage(); }
-      catch (e) { status.textContent = why(e); ev.target.disabled = false; }
-    } })) : null;
-
-  const sources = section(t("adm.sources"),
-    el("p", { class: "note", text: t("adm.sourcesIntro") }), suggest, table,
-    el("h3", { class: "sub", text: t("adm.combine") }), el("div", { class: "opts" }, modes),
-    el("h3", { class: "sub", text: t("adm.langs") }), el("p", { class: "note", text: t("adm.langsIntro") }), langs,
-    el("div", { class: "row" }, save, reset), saved, status);
-
-  const edition = section(t("ed.title"), editionProgress(true, null),
-    el("p", { class: "note" }, t("ed.cmd"), " ", el("code", { text: "kubectl exec -n news deploy/news -- /usr/local/bin/altera-news edition" })));
-  setMain(el("div", { class: "secthd" }, el("h2", { text: t("adm.title") })),
-    el("p", { class: "note" }, t("adm.running"), " ", ...versionLine()),
-    activityBox(), edition, sources, d.newsdata && d.newsdata.settings ? newsdataBox(d.newsdata) : null, d.fetch ? fetchBox(d.fetch) : null, compareBox(), adminsBox(d));
+  const saved = d.saved && d.saved.by ? t("adm.saved", { who: d.saved.by, when: date(d.saved.at, true) }) : t("adm.fromServer");
+  return [
+    el("section", { class: "blk" },
+      el("div", { class: "blk-h" }, el("div", {}, el("h2", { text: t("adm.reg.title") }), el("p", { class: "note", text: t("adm.sourcesIntro") })), save),
+      activeH, activeList, restH, restList,
+      el("div", { class: "row" }, reset, el("span", { class: "note", text: saved })), status),
+    el("section", { class: "blk" }, el("h2", { text: t("adm.combine") }),
+      el("div", { class: "adm-modes", role: "radiogroup", "aria-label": t("adm.combine") }, modeBtns),
+      el("h3", { class: "set-k", text: t("adm.langs") }), el("p", { class: "note", text: t("adm.langsHow") }), chips)];
 }
 
 // What the server is doing now and what went wrong lately (GET /api/admin/activity),
 // refreshed every 3 seconds while the admin page is open: model slots, each model
 // call in flight (waiting for a slot or running, which attempt, for which job),
 // running jobs, builds that failed or stopped (resumable), the last errors and calls.
-function activityBox() {
+function activityBox(onData) {
   const body = el("div", { class: "act" }, el("p", { class: "note", text: t("loading") }));
   const box = el("section", { class: "blk", id: "activity" }, el("h2", { text: t("act.title") }), el("p", { class: "note", text: t("act.intro") }), body);
   const secs = (n) => n < 90 ? n + " s" : Math.round(n / 60) + " min";
@@ -3259,7 +3352,9 @@ function activityBox() {
   const load = async () => {
     if (!box.isConnected && load.started) return stop();
     load.started = true;
-    try { draw(await api("GET", "/api/admin/activity")); } catch (e) { body.replaceChildren(el("p", { class: "warn", text: why(e) })); }
+    if (S.adminPaused && load.started > 1) return;
+    load.started = 2;
+    try { const v = await api("GET", "/api/admin/activity"); draw(v); onData && onData(v); } catch (e) { body.replaceChildren(el("p", { class: "warn", text: why(e) })); }
   };
   const stop = every(3000, load);
   load();
