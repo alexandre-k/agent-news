@@ -30,3 +30,30 @@ test("old tool results are cut first, then history, then the newest results", ()
   const small = [{ role: "system", content: "s" }, { role: "user", content: "hi" }];
   expect(fitMessages(small, [], 4000, 1)).toBe(false);
 });
+
+test("llama.cpp's refusal without numbers lowers the budget a step", () => {
+  expect(contextLimitFrom({ status: 500, message: "x", body: "Context size has been exceeded." }, 16000)).toBe(11200);
+});
+
+test("tool descriptions are shortened only when they take much of the budget", () => {
+  const { fitTools } = require("../static/agent/runtime/context-fit.js");
+  const tools = Array.from({ length: 30 }, (_, i) => ({ type: "function", function: { name: "t" + i,
+    description: "Reads one story with its sources. " + "More words about it. ".repeat(30),
+    parameters: { type: "object", properties: { id: { type: "string", description: "The id. ".repeat(20) } } } } }));
+  expect(fitTools(tools, 100000)).toBe(tools);
+  const lean = fitTools(tools, 8000);
+  expect(lean[0].function.description).toBe("Reads one story with its sources.");
+  expect(lean[0].function.parameters.properties.id.description).toBeUndefined();
+  expect(lean[0].function.name).toBe("t0");
+});
+
+test("a learnt budget is kept, then forgotten after 12 hours", () => {
+  const { budgetFor, learnBudget } = require("../static/agent/runtime/context-fit.js");
+  const mem = new Map();
+  globalThis.localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+  learnBudget("m", 9000);
+  expect(budgetFor("m")).toBe(9000);
+  mem.set("nsweb-ctx:m", "9000@" + (Date.now() - 13 * 3600 * 1000));
+  expect(budgetFor("m")).toBe(16000);
+  delete globalThis.localStorage;
+});

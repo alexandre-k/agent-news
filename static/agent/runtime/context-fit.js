@@ -15,18 +15,21 @@ const CUT_NOTE = "\n[…cut to save room in the model's context; call the tool a
 
 const STORE = "nsweb-ctx:";
 
+/** How long a learnt budget holds: a server given a bigger window is tried again after it. */
+const KEEP_MS = 12 * 3600 * 1000;
+
 /** The request budget (tokens) known for a model, or the default. */
-export function budgetFor(model, fallback = 24000) {
+export function budgetFor(model, fallback = 16000) {
   try {
-    const v = Number(globalThis.localStorage?.getItem(STORE + model));
-    if (v > 1000) return v;
+    const [v, at] = String(globalThis.localStorage?.getItem(STORE + model) || "").split("@").map(Number);
+    if (v > 1000 && (!at || Date.now() - at < KEEP_MS)) return v;
   } catch {}
   return fallback;
 }
 
-/** Remember a model's budget, learnt from a refusal. */
+/** Remember a model's budget, learnt from a refusal, for 12 hours. */
 export function learnBudget(model, tokens) {
-  try { globalThis.localStorage?.setItem(STORE + model, String(Math.round(tokens))); } catch {}
+  try { globalThis.localStorage?.setItem(STORE + model, Math.round(tokens) + "@" + Date.now()); } catch {}
 }
 
 /**
@@ -35,7 +38,7 @@ export function learnBudget(model, tokens) {
  *
  * :return: null, or the number of tokens a request may use.
  */
-export function contextLimitFrom(err) {
+export function contextLimitFrom(err, current = 16000) {
   const text = String((err && (err.body || "")) + " " + (err && err.message || ""));
   if (!/context|too long|maximum.*tokens|tokens.*exceed/i.test(text) || !/exceed|too long|maximum|ContextWindow/i.test(text)) return null;
   const sent = Number((text.match(/\((\d{3,7}) tokens\)/) || text.match(/request.{0,20}?(\d{3,7}) tokens/i) || [])[1]) || 0;
@@ -43,7 +46,8 @@ export function contextLimitFrom(err) {
   // Leave room for the answer: the window named is often the whole of it.
   if (avail && (!sent || avail < sent)) return Math.max(2000, Math.floor(avail * 0.7));
   if (sent) return Math.max(2000, Math.floor(sent * 0.6));
-  return 8000;
+  // No numbers (llama.cpp: "Context size has been exceeded"): a step smaller.
+  return Math.max(3000, Math.floor(current * 0.7));
 }
 
 function size(m) {
@@ -83,4 +87,29 @@ export function fitMessages(messages, tools, budget, historyEnd = 1) {
     }
   }
   return true;
+}
+
+/**
+ * The tool schemas, shortened when they would take much of the budget: each
+ * description cut to its first sentence, parameter descriptions dropped. A small
+ * model's window then still holds the conversation.
+ *
+ * :return: The schemas as they are, or shortened copies.
+ */
+export function fitTools(tools, budget) {
+  const chars = JSON.stringify(tools || []).length;
+  if (!tools || !tools.length || chars <= budget * CHARS_PER_TOKEN * 0.4) return tools;
+  const first = (d) => {
+    const t = String(d || "");
+    const m = t.match(/^[\s\S]{20,220}?[.!?](\s|$)/);
+    return (m ? m[0] : t.slice(0, 200)).trim();
+  };
+  const strip = (schema) => {
+    if (!schema || typeof schema !== "object") return schema;
+    if (Array.isArray(schema)) return schema.map(strip);
+    const out = {};
+    for (const [k, v] of Object.entries(schema)) if (k !== "description" && k !== "examples" && k !== "title") out[k] = strip(v);
+    return out;
+  };
+  return tools.map((t) => t && t.function ? { ...t, function: { ...t.function, description: first(t.function.description), parameters: strip(t.function.parameters) } } : t);
 }

@@ -103,8 +103,10 @@ missing (`translation_source`, then `add_translation` in parts). On the page `/m
 sign-in cookie, only when the browser marks the call `Sec-Fetch-Site: same-origin`; an MCP tool that is not
 read-only goes through the same confirmation dialog as a website action (runtime/runner.js). The runner keeps
 each conversation inside the model's window (runtime/context-fit.js): over budget, older tool answers are
-cut first, then earlier turns, then the newest answers; a provider's "context exceeded" refusal teaches the
-model's budget (kept in localStorage `nsweb-ctx:<model>`) and the step is retried once. Tool answers are
+cut first, then earlier turns, then the newest answers; tool descriptions are sent cut to their first
+sentence when they would take over 40% of the budget. The budget starts at 16,000 tokens; a provider's
+"context exceeded" refusal lowers it (to what the error names, else a step of 30%), it is kept in
+localStorage `nsweb-ctx:<model>` for 12 hours, and the step is retried, up to three times. Tool answers are
 small to begin with: a story at most 16,000 characters (signals dropped first), `get_sources` about 9,000.
 
 ## The page (static/)

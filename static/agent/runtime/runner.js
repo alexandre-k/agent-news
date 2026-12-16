@@ -17,7 +17,7 @@ import { parseAgentResponse, agentPresentationContext, normalizePresentation, co
 import { applyPendingSteering, runInterruptibleModelCall } from "./turn-control.js";
 import { assertModelForRouter, effectiveModel } from "./model.js";
 import { RemoteRegistry } from "./remote.js";
-import { budgetFor, contextLimitFrom, fitMessages, learnBudget } from "./context-fit.js";
+import { budgetFor, contextLimitFrom, fitMessages, fitTools, learnBudget } from "./context-fit.js";
 
 let invocationSequence = 0;
 
@@ -720,11 +720,14 @@ export async function runAgentManual(ctx, agentName, userText, parentSpan, chain
     const maxSteps = Math.min(spec.max_steps || network.config.max_steps || 12, ctx.maxSteps || Infinity);
 
     let finalText = "";
-    let resized = false;
+    let resized = 0;
     for (let step = 0; step < maxSteps; step++) {
-      // Keep the conversation inside the model's window (context-fit.js).
-      if (fitMessages(messages, toolSchemas, budgetFor(model, network.config.context_tokens || 24000), historyEnd)) {
-        trace.note("context_fit", { parent: agentSpan, origin, budget: budgetFor(model, network.config.context_tokens || 24000) });
+      // Keep the request inside the model's window (context-fit.js): shorter tool
+      // descriptions when they would take much of it, then a shorter conversation.
+      const budget = budgetFor(model, network.config.context_tokens || 16000);
+      const tools = fitTools(toolSchemas, budget);
+      if (fitMessages(messages, tools, budget, historyEnd) || tools !== toolSchemas) {
+        trace.note("context_fit", { parent: agentSpan, origin, budget, leanTools: tools !== toolSchemas });
       }
       if (isTopFrontMan) {
         applyPendingSteering(ctx.turnControl, (text) => messages.push({ role: "user", content: text }));
@@ -733,13 +736,13 @@ export async function runAgentManual(ctx, agentName, userText, parentSpan, chain
       let attempt;
       try {
         attempt = await runInterruptibleModelCall(isTopFrontMan ? ctx.turnControl : null, (signal) =>
-          llm.chat({ model, messages, tools: toolSchemas, origin, parentSpan: agentSpan, onContentDelta, signal }));
+          llm.chat({ model, messages, tools, origin, parentSpan: agentSpan, onContentDelta, signal }));
       } catch (err) {
         // Refused for its size: learn the model's limit, shorten, and try once more.
-        const limit = !resized && contextLimitFrom(err);
+        const limit = resized < 3 && contextLimitFrom(err, budget);
         if (!limit) throw err;
-        resized = true;
-        learnBudget(model, Math.min(limit, budgetFor(model, network.config.context_tokens || 24000)));
+        resized += 1;
+        learnBudget(model, Math.min(limit, budget));
         trace.note("context_learnt", { parent: agentSpan, origin, budget: limit });
         step -= 1;
         continue;
