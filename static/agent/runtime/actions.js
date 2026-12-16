@@ -31,6 +31,36 @@ export function checkSchema(schema, depth = 0) {
   }
   if (schema.type === "array") checkSchema(schema.items, depth + 1);
 }
+// Small models often send an empty or null optional field, a number as text, a
+// choice in another case, a language name for its code, or a field the action does
+// not take. Tidy those top-level slips before the strict check below, which still
+// refuses anything else.
+function enumMatch(options, value) {
+  const v = value.trim().toLowerCase();
+  const hit = options.find(o => typeof o === "string" && o.toLowerCase() === v);
+  if (hit !== undefined) return hit;
+  try {
+    const names = new Intl.DisplayNames(["en"], { type: "language" });
+    return options.find(o => typeof o === "string" && /^[a-z]{2,3}$/.test(o) && names.of(o)?.toLowerCase() === v);
+  } catch { return undefined; }
+}
+export function tidyArgs(schema, args) {
+  if (schema?.type !== "object" || !plain(args)) return args;
+  const out = {};
+  const required = new Set(schema.required || []);
+  for (const [key, value] of Object.entries(args)) {
+    const prop = schema.properties?.[key];
+    if (!prop || badKeys.has(key)) continue;
+    if (value === null || value === undefined) continue;
+    if (value === "" && !required.has(key)) continue;
+    let v = value;
+    if ((prop.type === "integer" || prop.type === "number") && typeof v === "string" && /^\s*-?\d+(\.\d+)?\s*$/.test(v)) v = Number(v);
+    if (prop.type === "boolean" && (v === "true" || v === "false")) v = v === "true";
+    if (prop.type === "string" && typeof v === "string" && Array.isArray(prop.enum) && !prop.enum.includes(v)) v = enumMatch(prop.enum, v) ?? v;
+    out[key] = v;
+  }
+  return out;
+}
 export function validateData(schema, value, path = "arguments") {
   const fail = () => { throw new Error(`Invalid ${path}.`); };
   if (schema.type === "object") {

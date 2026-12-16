@@ -5,5 +5,5 @@
   "available": true,
   "url": "/mcp",
   "transport": "streamable-http",
-  "reason": "Altera News also serves its stories, truth checks and member actions as MCP tools at /mcp."
+  "reason": "Altera News also serves its stories, readers' analyses and reader actions as MCP tools at /mcp, so readers can weigh a story with their own model and publish what they find."
 }

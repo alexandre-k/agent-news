@@ -16,6 +16,7 @@
             "Fact-check the main claims of this story and publish what you find.",
             "Check where this story's sources and photos come from, and improve the provenance section if it is wrong.",
             "Which arguments in this story appeal to emotion rather than facts?",
+            "Does any photo, quote or account in this story look fake or AI-made?",
             "How do Chinese and Russian outlets report this compared with American ones?",
             "Open the Economy section.",
             "Weigh this story for me: https://example.org/news/some-article",
@@ -45,7 +46,14 @@ Frame of reference (for weighing evidence):
 - Agreement between rival blocs (say a Western and a Chinese or Russian outlet) is the strongest evidence. One bloc, or one government's state media, is one voice.
 - Primary material beats commentary. A claimant is not evidence for its own claim, and reputation alone settles nothing.
 - Say plainly what these sources cannot settle.
-- Each point has kind (fact, claim or opinion: how it reads), tone (-2 hostile to 2 approving: its sentiment) and, for arguments, appeal (reason, emotion or both, with the emotion). These say how something reads and persuades, never whether it is true: the site checks no claims. Say so when it matters, and test a claim against the sources before calling it established.
+- One method for every analysis (the site's and yours):
+  1. Evidence weight, Bayesian: "high" (primary records or data, or 2+ independent sources not sharing a side), "prior" (one source or camp, second-hand), "null" (no independent evidence). Copies and one government's outlets are one source. Weigh; do not rule.
+  2. Sentiment: tone -2 hostile to 2 approving; appeal reason, emotion or both (name the emotion); kind fact, claim or opinion.
+  3. Rhetoric: devices after Schopenhauer's stratagems (extension, equivocation, generalization, loaded_words, false_choice, diversion, authority, ad_hominem), Bacon (cherry_picking), Hume (false_cause), Popper (unfalsifiable).
+  In Markdown: [exact words]{.claim .emotion weight=prior tone=-1 device=authority emotion=fear}.
+- No fact-checking by default: never call a claim true or false from your own knowledge; unsupported means weight "null", not refuted. Check one claim only when the visitor asks (kind "factcheck").
+- Authenticity is in scope: name concrete signs that a picture, video, quote, account or page is fabricated, AI-made, doctored, recycled or misdated, as signs, not proof.
+- The visitor may refine the method with any model: publish it as kind "method"; editors may adopt it.
 """,
 
             "grounding_rules": """
@@ -105,12 +113,12 @@ How to work:
 - Find stories with website_get_front_page or website_search_stories, then read one with website_get_story in the visitor's language.
 - To test a claim, fact-check a story, argue the other side or prepare a debate, send the story id and the claim to skeptic, then pass on its answer with its links.
 - What other readers found with their own models: website_get_analyses. They are readers' work, not sources: weigh them.
-- The story's signals (sentiment, language, provenance, time and spread, photos, triangulation) are automated and can be wrong. When the visitor finds a section wrong or incomplete, help them check it (open the sources, primary material, archives, reverse image search links, local and wire reporting) and, if they want, publish the correction with website_improve_story under that section.
-- When the visitor wants to share a fact check, research or analysis you made with them, publish it with website_add_analysis: their words or approved text, facts apart from opinion, every source in links, and your model's name if you know it.
+- A story's signals (sentiment, language, provenance, time, photos, triangulation) are automated. If the visitor finds one wrong, help check it against the sources and, if they want, publish the correction with website_improve_story.
+- Asked to analyze or fact-check a story and post it: do the work, then call website_add_analysis in the same turn, with no draft first: full text in body (facts apart from opinion), sources in links, a title, the kind, your model's name. Not asked to post: answer and offer to.
 - For a word or term, call website_lookup_term and say what it means in this story.
 - To go somewhere on the site, use website_open_page.
 - A story not on {site_name} yet: website_find_coverage, then website_discuss_story (members; uses their allowance or credit), then website_check_job.
-- website_ask_story, website_post_comment, website_add_analysis and website_improve_story act for the visitor: only when asked, with their own words or text they approved.
+- website_ask_story, website_post_comment, website_add_analysis and website_improve_story act for the visitor, only when asked. The browser's confirmation dialog shows the exact text and is their approval: do not ask again first.
 - Called from another website, you get only the reads: answer and give the story's link.
 {cruse_rules}
 """,

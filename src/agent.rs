@@ -128,7 +128,9 @@ pub async fn file(State(app): St, Path(rel): Path<String>) -> Response {
     let Some(body) = file_of(&rel) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let cache = if rel.starts_with("runtime/") { "public, max-age=3600" } else { "no-cache" };
+    // Every agent file is checked again on each load: a runtime fix must reach open
+    // browsers at once, not an hour later (the addresses carry no version).
+    let cache = "no-cache";
     let r = ([(header::CONTENT_TYPE, content_type(&rel)), (header::CACHE_CONTROL, cache)], body).into_response();
     with_cors(r, public_file(&rel))
 }
@@ -407,6 +409,25 @@ fn signals_md(o: &mut String, sg: &Value, refs: &[Value]) {
 }
 
 /// How a point reads: " [reads as fact; tone -1]". Says nothing about truth.
+/// A point's words with its labels kept as a span: `[words]{.claim .emotion tone=-1}`
+/// (rhetoric.rs), so an agent reading the Markdown sees what the page colours.
+fn labelled(v: &Value, key: &str) -> String {
+    crate::rhetoric::span(&md_escape(v[key].as_str().unwrap_or("")), v)
+}
+
+/// The sources' own words for a point, as printed (not translated).
+fn quotes_md(v: &Value, refs: &[Value], indent: &str) -> String {
+    let mut o = String::new();
+    for q in v["quotes"].as_array().into_iter().flatten() {
+        let r = q["ref"].as_u64().unwrap_or(0) as usize;
+        let outlet = refs.get(r.wrapping_sub(1)).and_then(|x| x["outlet"].as_str()).unwrap_or("");
+        let lang = refs.get(r.wrapping_sub(1)).and_then(|x| x["lang"].as_str()).filter(|l| !l.is_empty()).map(|l| format!(", {l}")).unwrap_or_default();
+        o.push_str(&format!("{indent}> “{}” ({}{lang}, [{r}])\n", md_escape(q["text"].as_str().unwrap_or("")), md_escape(outlet)));
+    }
+    o
+}
+
+#[allow(dead_code)]
 fn label_note(v: &Value) -> String {
     let kind = match v["kind"].as_str() {
         Some("fact") => Some("reads as fact"),
@@ -421,6 +442,7 @@ fn label_note(v: &Value) -> String {
     }
 }
 
+#[allow(dead_code)]
 fn appeal_note(v: &Value) -> String {
     match (v["appeal"].as_str(), v["emotion"].as_str().filter(|e| !e.is_empty())) {
         (Some("emotion"), Some(e)) => format!(" [appeals to emotion: {e}]"),
@@ -440,6 +462,18 @@ pub fn story_md(story: &Value, public: &str) -> String {
     if let Some(id) = story["id"].as_str() {
         o.push_str(&format!("Read on Altera News: {public}/story/{id}\n\n"));
     }
+    // An editor's rewrite of the whole page comes first: it is the page now.
+    if let Some(body) = story["rewrite"]["body"].as_str().filter(|b| !b.trim().is_empty()) {
+        let rw = &story["rewrite"];
+        let model = rw["model"].as_str().filter(|m| !m.is_empty()).map(|m| format!(", with {m}")).unwrap_or_default();
+        o.push_str(&format!("## Edited synthesis\n\n*Rewritten by editor {}{model}; the full analysis follows.*\n\n", md_escape(rw["by"].as_str().unwrap_or(""))));
+        for line in body.lines() {
+            if line.trim_start().starts_with('#') { o.push_str("##"); }
+            o.push_str(line);
+            o.push('\n');
+        }
+        o.push('\n');
+    }
     let debate = story["caseAgainst"].as_array().is_some_and(|a| !a.is_empty());
     if debate && !s("question").is_empty() {
         o.push_str(&format!("**The question:** {}\n\n", s("question")));
@@ -451,7 +485,7 @@ pub fn story_md(story: &Value, public: &str) -> String {
         }
         o.push_str(&format!("## {title}\n\n"));
         for it in items {
-            o.push_str(&format!("- {}{}{}\n", md_escape(it["text"].as_str().unwrap_or("")), label_note(&it), cite(&refs, &it["refs"])));
+            o.push_str(&format!("- {}{}\n{}", labelled(&it, "text"), cite(&refs, &it["refs"]), quotes_md(&it, &refs, "  ")));
         }
         o.push('\n');
     };
@@ -460,15 +494,14 @@ pub fn story_md(story: &Value, public: &str) -> String {
     if let Some(d) = story["disputed"].as_array().filter(|a| !a.is_empty()) {
         o.push_str("## Disputed\n\n");
         for it in d {
-            o.push_str(&format!("- {}\n", md_escape(it["text"].as_str().unwrap_or(""))));
+            o.push_str(&format!("- {}\n", labelled(it, "text")));
             for c in it["claims"].as_array().into_iter().flatten() {
                 o.push_str(&format!(
-                    "  - {}: {}{}{}{}\n",
+                    "  - {}: {}{}\n{}",
                     md_escape(c["by"].as_str().unwrap_or("")),
-                    md_escape(c["says"].as_str().unwrap_or("")),
-                    appeal_note(c),
-                    label_note(c),
-                    cite(&refs, &c["refs"])
+                    labelled(c, "says"),
+                    cite(&refs, &c["refs"]),
+                    quotes_md(c, &refs, "    ")
                 ));
             }
         }
@@ -483,23 +516,21 @@ pub fn story_md(story: &Value, public: &str) -> String {
         for it in items {
             let by = md_escape(it["by"].as_str().unwrap_or(""));
             o.push_str(&format!(
-                "- {}{}{}{}{}\n",
-                md_escape(it["text"].as_str().unwrap_or("")),
+                "- {}{}{}\n{}",
+                labelled(&it, "text"),
                 if by.is_empty() { String::new() } else { format!(" ({by})") },
-                appeal_note(&it),
-                label_note(&it),
-                cite(&refs, &it["refs"])
+                cite(&refs, &it["refs"]),
+                quotes_md(&it, &refs, "  ")
             ));
             let rb = &it["rebuttal"];
             if rb["text"].as_str().is_some_and(|t| !t.is_empty()) {
                 let rby = md_escape(rb["by"].as_str().unwrap_or(""));
                 o.push_str(&format!(
-                    "  - Reply{}: {}{}{}{}\n",
+                    "  - Reply{}: {}{}\n{}",
                     if rby.is_empty() { String::new() } else { format!(", {rby}") },
-                    md_escape(rb["text"].as_str().unwrap_or("")),
-                    appeal_note(rb),
-                    label_note(rb),
-                    cite(&refs, &rb["refs"])
+                    labelled(rb, "text"),
+                    cite(&refs, &rb["refs"]),
+                    quotes_md(rb, &refs, "    ")
                 ));
             }
         }
@@ -523,11 +554,43 @@ pub fn story_md(story: &Value, public: &str) -> String {
         o.push_str(&format!("## What a careful reader can take from this\n\n{}\n\n", s("insight")));
     }
     signals_md(&mut o, &story["signals"], &refs);
+    // Readers' analyses that are part of the story: already Markdown, so their
+    // headings are moved below this section's.
+    let adds: Vec<Value> = story["additions"].as_array().cloned().unwrap_or_default().into_iter().filter(|a| a["merged"] != true).collect();
+    if !adds.is_empty() {
+        o.push_str("## Added by readers
+
+");
+        for a in &adds {
+            let by = if a["incorporatedBy"] == "author" { "the story's author" } else { "an editor" };
+            let model = a["model"].as_str().filter(|m| !m.is_empty()).map(|m| format!(", with {m}")).unwrap_or_default();
+            o.push_str(&format!("### {}
+
+*By {}{model}; added to the story by {by}.*
+
+", md_escape(a["title"].as_str().unwrap_or("")), md_escape(a["author"].as_str().unwrap_or(""))));
+            let body = a["body"].as_str().unwrap_or("");
+            for line in body.lines() {
+                if line.trim_start().starts_with('#') { o.push_str("###"); }
+                o.push_str(line);
+                o.push('\n');
+            }
+            o.push('\n');
+            for l in a["links"].as_array().into_iter().flatten() {
+                if let Some(u) = l["url"].as_str() {
+                    let t = l["title"].as_str().filter(|t| !t.is_empty()).unwrap_or(u);
+                    o.push_str(&format!("- [{}]({u})\n", md_escape(t)));
+                }
+            }
+            o.push('\n');
+        }
+    }
     if !refs.is_empty() {
         o.push_str("## Sources\n\n");
         for (i, r) in refs.iter().enumerate() {
             let url = r["url"].as_str().filter(|u| u.starts_with("http")).unwrap_or("");
-            let title = r["titleTr"].as_str().or(r["titleEn"].as_str()).filter(|t| !t.is_empty()).or(r["title"].as_str()).unwrap_or("");
+            // As published, in the source's own language.
+            let title = r["title"].as_str().unwrap_or("");
             o.push_str(&format!(
                 "{}. [{}]({url}), {}{}\n",
                 i + 1,
@@ -601,7 +664,7 @@ mod tests {
         let st = json!({"id": "s1", "title": "T [x]", "dek": "D", "question": "Q?",
             "refs": [{"outlet": "A", "url": "https://a.example/1", "title": "a", "country": "US"},
                      {"outlet": "B", "url": "javascript:alert(1)", "title": "b"}],
-            "happened": [{"text": "It happened", "refs": [1, 2]}],
+            "happened": [{"text": "It happened", "refs": [1, 2], "quotes": [{"ref": 1, "text": "Es ist passiert"}]}],
             "caseFor": [{"text": "Because", "by": "X", "refs": [1], "appeal": "emotion", "emotion": "fear", "rebuttal": {"text": "No", "by": "Y", "refs": []}}],
             "caseAgainst": [{"text": "Not so", "refs": [2]}],
             "framing": [{"ref": 1, "angle": "alarmed", "tone": -2}],
@@ -612,8 +675,9 @@ mod tests {
         assert!(md.starts_with("# T (x)"));
         assert!(md.contains("It happened ([A](https://a.example/1))"));
         assert!(!md.contains("javascript:"));
-        assert!(md.contains("[appeals to emotion: fear]"));
+        assert!(md.contains("[Because]{.emotion emotion=fear} (X)"), "labels stay as a span");
         assert!(md.contains("tone -2"));
+        assert!(md.contains("  > “Es ist passiert” (A, [1])"), "the source's own words");
         assert!(md.contains("https://n.example/story/s1"));
         assert!(md.contains("**The question:** Q?") && md.contains("## The case against"));
         assert!(md.contains("**Central claim:** C") && md.contains("- **Provenance:** First-hand: A."));

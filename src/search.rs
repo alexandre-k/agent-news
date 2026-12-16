@@ -14,6 +14,9 @@
 //! * brave: the Brave Search API (needs BRAVE_API_KEY).
 //! * local, googlenews, newsmcp, eventregistry, newscatcher, perigon: see
 //!   backends.rs. The first three need no key.
+//! * bluesky, mastodon: public posts, for what people on the ground, officials,
+//!   reporters and outlets say first (backends.rs). No key; Mastodon searches
+//!   hashtags unless MASTODON_TOKEN allows full-text search.
 //!
 //! SEARCH_MODE=first asks the backends in order and keeps the first that finds
 //! something; SEARCH_MODE=merge asks them all at once and interleaves the results.
@@ -121,7 +124,8 @@ pub struct Page {
 }
 
 /// Facts a page states about itself, for the provenance and timing checks.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct PageMeta {
     pub published: String,
     pub modified: String,
@@ -164,7 +168,10 @@ pub struct Stat {
 }
 
 /// Every search option this build knows.
-pub const KNOWN: &[&str] = &["gdeltcloud", "currents", "gdelt", "local", "googlenews", "newsmcp", "eventregistry", "newscatcher", "perigon", "searxng", "brave"];
+pub const KNOWN: &[&str] = &["gdeltcloud", "currents", "gdelt", "local", "googlenews", "newsmcp", "eventregistry", "newscatcher", "perigon", "searxng", "brave", "bluesky", "mastodon"];
+
+/// Sources that need nothing set up, which the admin page suggests adding.
+pub const SUGGESTED: &[&str] = &["bluesky", "mastodon"];
 
 /// What an admin can change while the site runs: which options, in which
 /// order, how they combine, and the languages every story is searched in.
@@ -218,6 +225,8 @@ pub struct Search {
     pub(crate) pg_key: Option<String>,
     pub(crate) gc_key: Option<String>,
     pub(crate) cur_key: Option<String>,
+    pub(crate) masto_url: String,
+    pub(crate) masto_token: Option<String>,
     pub(crate) db: Option<crate::db::Db>,
     pub(crate) http: reqwest::Client,
     gdelt_next: Arc<Mutex<Instant>>,
@@ -251,6 +260,8 @@ impl Search {
             pg_key: cfg.perigon_key.clone(),
             gc_key: cfg.gdeltcloud_key.clone(),
             cur_key: cfg.currents_key.clone(),
+            masto_url: cfg.mastodon_url.clone(),
+            masto_token: cfg.mastodon_token.clone(),
             db: None,
             http: reqwest::Client::builder()
                 .timeout(Duration::from_secs(20))
@@ -318,7 +329,7 @@ impl Search {
 
     pub fn available(&self, b: &str) -> bool {
         match b {
-            "gdelt" | "googlenews" | "newsmcp" => true,
+            "gdelt" | "googlenews" | "newsmcp" | "bluesky" | "mastodon" => true,
             "local" => self.db.is_some(),
             "searxng" => self.searxng.is_some(),
             "brave" => self.brave_key.is_some(),
@@ -419,7 +430,7 @@ impl Search {
         }
         let started = Instant::now();
         let mut r = self.dispatch(b, q, n).await;
-        if matches!(&r, Ok(h) if h.is_empty()) && matches!(b, "local" | "googlenews" | "gdeltcloud" | "currents" | "eventregistry" | "newscatcher" | "perigon") {
+        if matches!(&r, Ok(h) if h.is_empty()) && matches!(b, "local" | "googlenews" | "gdeltcloud" | "currents" | "eventregistry" | "newscatcher" | "perigon" | "bluesky" | "mastodon") {
             let text = q.native.clone().unwrap_or_else(|| q.q.clone());
             let groups = crate::index::parse_query(&text);
             if groups.len() > 2 {
@@ -456,6 +467,8 @@ impl Search {
             "gdelt" => self.gdelt(q, n).await,
             "gdeltcloud" => self.gdeltcloud(q, n).await,
             "currents" => self.currents(q, n).await,
+            "bluesky" => self.bluesky(q, n).await,
+            "mastodon" => self.mastodon(q, n).await,
             "local" => self.local(q, n).await,
             "googlenews" => self.googlenews(q, n).await,
             "newsmcp" => self.newsmcp(q, n).await,
@@ -716,7 +729,9 @@ pub fn parse_page(url: &str, html: &str, max_chars: usize) -> Page {
     let title = meta(html, "og:title")
         .or_else(|| tag_text(html, "title"))
         .unwrap_or_default();
-    let mut text = html_to_text(html);
+    // The article as Markdown, like everything else the site keeps and hands on;
+    // the signals read plain text (meta.full).
+    let mut text = html_to_markdown(html, url);
     if text.len() > max_chars {
         let mut cut = max_chars;
         while !text.is_char_boundary(cut) {
@@ -1237,8 +1252,336 @@ pub fn html_to_text(html: &str) -> String {
         .join(" ")
 }
 
+/// HTML → Markdown, for what the site keeps and hands on from a news page or a
+/// feed: headings, paragraphs, lists, quotes, tables, emphasis and links
+/// (absolute, http(s) only) survive; scripts, styles, menus, footers, forms and
+/// pictures do not. The article (or main part) is taken when the page marks one.
+/// `base` resolves relative links; "" keeps only absolute ones.
+pub fn html_to_markdown(html: &str, base: &str) -> String {
+    let lower = html.to_ascii_lowercase();
+    let region = |open: &str, close: &str| -> Option<&str> {
+        let a = find_tag(&lower, open, 0)?;
+        let b = lower.rfind(close)?;
+        (b > a).then(|| &html[a..b + close.len()])
+    };
+    let whole = md_convert(html, base);
+    for (open, close) in [("article", "</article>"), ("main", "</main>")] {
+        if let Some(part) = region(open, close) {
+            let m = md_convert(part, base);
+            // A teaser <article> is not the article: keep the part only when it holds most of the text.
+            if m.chars().count() >= 200 && m.chars().count() * 3 >= whole.chars().count() {
+                return m;
+            }
+        }
+    }
+    whole
+}
+
+/// Where `<tag` (followed by a space, `>` or `/`) first appears at or after `from`.
+fn find_tag(lower: &str, tag: &str, mut from: usize) -> Option<usize> {
+    let open = format!("<{tag}");
+    while let Some(p) = lower[from..].find(&open) {
+        let at = from + p;
+        if lower.as_bytes().get(at + open.len()).is_some_and(|c| matches!(c, b' ' | b'>' | b'/' | b'\n' | b'\t' | b'\r')) {
+            return Some(at);
+        }
+        from = at + open.len();
+    }
+    None
+}
+
+struct MdFrame {
+    tag: &'static str,
+    buf: String,
+    href: String,
+    rows: Vec<Vec<String>>,
+    row: Vec<String>,
+}
+
+fn md_frame(tag: &'static str) -> MdFrame {
+    MdFrame { tag, buf: String::new(), href: String::new(), rows: vec![], row: vec![] }
+}
+
+/// End the current line, or the paragraph (`n` = 2), unless at the start already.
+fn md_break(buf: &mut String, n: usize) {
+    while buf.ends_with(' ') {
+        buf.pop();
+    }
+    if buf.is_empty() {
+        return;
+    }
+    let have = buf.len() - buf.trim_end_matches('\n').len();
+    for _ in have..n {
+        buf.push('\n');
+    }
+}
+
+fn md_text(buf: &mut String, text: &str, pre: bool) {
+    if pre {
+        buf.push_str(text);
+        return;
+    }
+    let at_start = buf.is_empty() || buf.ends_with('\n');
+    let mut last_space = at_start || buf.ends_with(' ');
+    for ch in text.chars() {
+        if ch.is_whitespace() {
+            if !last_space {
+                buf.push(' ');
+                last_space = true;
+            }
+        } else {
+            // Characters that would start Markdown by accident are escaped.
+            if matches!(ch, '*' | '_' | '`' | '[' | ']' | '\\') {
+                buf.push('\\');
+            }
+            buf.push(ch);
+            last_space = false;
+        }
+    }
+}
+
+fn md_convert(html: &str, base: &str) -> String {
+    const SKIP: &[&str] = &["script", "style", "noscript", "svg", "nav", "footer", "head", "aside", "form", "button", "select", "template", "iframe", "object"];
+    let base = reqwest::Url::parse(base).ok();
+    let lower = html.to_ascii_lowercase();
+    let mut st: Vec<MdFrame> = vec![md_frame("")];
+    let mut lists: Vec<(bool, usize)> = vec![];
+    let mut pre = 0usize;
+    let mut i = 0;
+    let bytes = html.as_bytes();
+    while i < bytes.len() {
+        if bytes[i] != b'<' {
+            let next = html[i..].find('<').map(|p| i + p).unwrap_or(html.len());
+            let text = decode_entities(&html[i..next]);
+            let top = st.last_mut().expect("root frame");
+            md_text(&mut top.buf, &text, pre > 0);
+            i = next;
+            continue;
+        }
+        if lower[i..].starts_with("<!--") {
+            i = lower[i..].find("-->").map(|p| i + p + 3).unwrap_or(bytes.len());
+            continue;
+        }
+        let end = match html[i..].find('>') {
+            Some(p) => i + p,
+            None => break,
+        };
+        let raw = &html[i + 1..end];
+        let closing = raw.starts_with('/');
+        let name: String = raw.trim_start_matches('/').chars().take_while(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
+        i = end + 1;
+        if !closing && let Some(skip) = SKIP.iter().find(|s| **s == name) {
+            let close = format!("</{skip}>");
+            i = lower[i..].find(&close).map(|p| i + p + close.len()).unwrap_or(bytes.len());
+            continue;
+        }
+        let top = st.last_mut().expect("root frame");
+        match (name.as_str(), closing) {
+            ("br", _) => {
+                if pre > 0 { top.buf.push('\n') } else { md_break(&mut top.buf, 1) }
+            }
+            ("hr", false) => {
+                md_break(&mut top.buf, 2);
+                top.buf.push_str("---\n\n");
+            }
+            ("p" | "div" | "section" | "article" | "main" | "header" | "figure" | "figcaption" | "dl" | "dt" | "dd" | "address" | "details" | "summary", _) => md_break(&mut top.buf, 2),
+            (h @ ("h1" | "h2" | "h3" | "h4" | "h5" | "h6"), false) => {
+                md_break(&mut top.buf, 2);
+                let n = h[1..].parse::<usize>().unwrap_or(2);
+                top.buf.push_str(&"#".repeat(n));
+                top.buf.push(' ');
+            }
+            ("h1" | "h2" | "h3" | "h4" | "h5" | "h6", true) => md_break(&mut top.buf, 2),
+            (l @ ("ul" | "ol"), false) => {
+                md_break(&mut top.buf, if lists.is_empty() { 2 } else { 1 });
+                lists.push((l == "ol", 0));
+            }
+            ("ul" | "ol", true) => {
+                lists.pop();
+                md_break(&mut top.buf, if lists.is_empty() { 2 } else { 1 });
+            }
+            ("li", false) => {
+                md_break(&mut top.buf, 1);
+                let depth = lists.len().max(1);
+                top.buf.push_str(&"  ".repeat(depth - 1));
+                match lists.last_mut() {
+                    Some((true, k)) => {
+                        *k += 1;
+                        top.buf.push_str(&format!("{k}. "));
+                    }
+                    _ => top.buf.push_str("- "),
+                }
+            }
+            ("li", true) => md_break(&mut top.buf, 1),
+            ("blockquote", false) => st.push(md_frame("blockquote")),
+            ("pre", false) => {
+                pre += 1;
+                st.push(md_frame("pre"));
+            }
+            ("strong" | "b", false) => st.push(md_frame("strong")),
+            ("em" | "i", false) => st.push(md_frame("em")),
+            ("code", false) if pre == 0 => st.push(md_frame("code")),
+            ("a", false) => {
+                let href = attr(raw, "href").unwrap_or_default();
+                let href = decode_entities(href.trim());
+                let joined = match &base {
+                    Some(b) => b.join(&href).ok(),
+                    None => reqwest::Url::parse(&href).ok(),
+                };
+                let mut f = md_frame("a");
+                f.href = joined.filter(|u| matches!(u.scheme(), "http" | "https")).map(|u| u.to_string()).unwrap_or_default();
+                st.push(f);
+            }
+            ("table", false) => st.push(md_frame("table")),
+            ("td" | "th", false) => st.push(md_frame("cell")),
+            ("tr", true) => {
+                // A row ends: cells still open are closed first.
+                while st.last().is_some_and(|f| f.tag == "cell") {
+                    close_frame(&mut st);
+                }
+                if let Some(t) = st.iter_mut().rev().find(|f| f.tag == "table") {
+                    let row = std::mem::take(&mut t.row);
+                    if !row.is_empty() {
+                        t.rows.push(row);
+                    }
+                }
+            }
+            (n @ ("blockquote" | "pre" | "strong" | "b" | "em" | "i" | "code" | "a" | "table" | "td" | "th"), true) => {
+                let want = match n {
+                    "b" => "strong",
+                    "i" => "em",
+                    "td" | "th" => "cell",
+                    other => other,
+                };
+                // Close up to the matching frame; a stray closing tag is ignored.
+                if st.iter().skip(1).any(|f| f.tag == want) {
+                    while let Some(f) = st.last() {
+                        let done = f.tag == want;
+                        if f.tag == "pre" {
+                            pre = pre.saturating_sub(1);
+                        }
+                        close_frame(&mut st);
+                        if done {
+                            break;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    while st.len() > 1 {
+        close_frame(&mut st);
+    }
+    let out = st.pop().map(|f| f.buf).unwrap_or_default();
+    // Tidy: no trailing spaces, at most one blank line in a row.
+    let mut tidy = String::with_capacity(out.len());
+    let mut blank = 0;
+    for line in out.lines() {
+        let line = line.trim_end();
+        if line.trim().is_empty() {
+            blank += 1;
+            continue;
+        }
+        if !tidy.is_empty() {
+            tidy.push_str(if blank > 0 { "\n\n" } else { "\n" });
+        }
+        blank = 0;
+        tidy.push_str(line);
+    }
+    tidy
+}
+
+/// Close the innermost frame, writing what it holds into the one around it.
+fn close_frame(st: &mut Vec<MdFrame>) {
+    let Some(f) = st.pop() else { return };
+    let Some(parent) = st.last_mut() else { return };
+    let inner = f.buf.trim().to_string();
+    let one_line = || inner.split_whitespace().collect::<Vec<_>>().join(" ");
+    match f.tag {
+        "strong" | "em" | "code" if inner.is_empty() => {}
+        "strong" => md_inline(&mut parent.buf, &format!("**{}**", one_line())),
+        "em" => md_inline(&mut parent.buf, &format!("*{}*", one_line())),
+        "code" => md_inline(&mut parent.buf, &format!("`{}`", one_line().replace("\\`", "'").replace('`', "'"))),
+        "a" => {
+            let text = one_line();
+            if text.is_empty() {
+            } else if f.href.is_empty() {
+                md_inline(&mut parent.buf, &text);
+            } else {
+                md_inline(&mut parent.buf, &format!("[{text}]({})", f.href.replace(' ', "%20").replace(')', "%29")));
+            }
+        }
+        "blockquote" if !inner.is_empty() => {
+            md_break(&mut parent.buf, 2);
+            for line in inner.lines() {
+                parent.buf.push_str(if line.trim().is_empty() { ">" } else { "> " });
+                parent.buf.push_str(line.trim_end());
+                parent.buf.push('\n');
+            }
+            parent.buf.push('\n');
+        }
+        "pre" if !f.buf.trim().is_empty() => {
+            md_break(&mut parent.buf, 2);
+            parent.buf.push_str("```\n");
+            parent.buf.push_str(f.buf.trim_matches('\n'));
+            parent.buf.push_str("\n```\n\n");
+        }
+        "cell" => {
+            if let Some(t) = st.iter_mut().rev().find(|x| x.tag == "table") {
+                t.row.push(one_line().replace('|', "\\|"));
+            }
+        }
+        "table" => {
+            let mut rows = f.rows;
+            if !f.row.is_empty() {
+                rows.push(f.row);
+            }
+            let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
+            if cols == 0 {
+                md_inline(&mut parent.buf, &inner);
+                return;
+            }
+            md_break(&mut parent.buf, 2);
+            for (k, r) in rows.iter().enumerate() {
+                let cells: Vec<&str> = (0..cols).map(|c| r.get(c).map(String::as_str).unwrap_or("")).collect();
+                parent.buf.push_str(&format!("| {} |\n", cells.join(" | ")));
+                if k == 0 {
+                    parent.buf.push_str(&format!("|{}\n", " --- |".repeat(cols)));
+                }
+            }
+            parent.buf.push('\n');
+        }
+        _ => md_inline(&mut parent.buf, &inner),
+    }
+}
+
+/// An inline piece, written as is: the spaces around it are the HTML's own.
+fn md_inline(buf: &mut String, s: &str) {
+    buf.push_str(s);
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn article_html_becomes_markdown() {
+        let html = r#"<html><head><title>T</title><style>p{}</style></head><body><nav><a href="/">Home</a></nav>
+<article><h1>Ledger confirms a flaw</h1><p>Ledger said on <b>Tuesday</b> that older apps are
+affected, see <a href="/advisory?id=1">the advisory</a> and <a href="javascript:x()">this</a>.</p>
+<ul><li>Update to <code>2.6.0</code></li><li>Move funds<ul><li>if exposed</li></ul></li></ul>
+<ol><li>One</li><li>Two</li></ol>
+<blockquote><p>We fixed it weeks ago.</p></blockquote>
+<table><tr><th>Bloc</th><th>Outlet</th></tr><tr><td>Russia</td><td>Kakeru | x</td></tr></table>
+<p>snake_case and 2*3 stay text.<br>New line.</p><script>bad()</script></article>
+<footer>© Example</footer></body></html>"#;
+        let md = html_to_markdown(html, "https://news.example/2026/a.html");
+        let want = "# Ledger confirms a flaw\n\nLedger said on **Tuesday** that older apps are affected, see [the advisory](https://news.example/advisory?id=1) and this.\n\n- Update to `2.6.0`\n- Move funds\n  - if exposed\n\n1. One\n2. Two\n\n> We fixed it weeks ago.\n\n| Bloc | Outlet |\n| --- | --- |\n| Russia | Kakeru \\| x |\n\nsnake\\_case and 2\\*3 stay text.\nNew line.";
+        assert_eq!(md, want);
+        assert!(!md.contains("Home") && !md.contains("Example") && !md.contains("bad"));
+        // Without an article element, the whole body; a relative link with no base is dropped.
+        assert_eq!(html_to_markdown("<p>A <a href=\"/x\">b</a> <i>c</i></p><p>d</p>", ""), "A b *c*\n\nd");
+    }
+
     #[test]
     fn too_many_requests_backs_off() {
         assert_eq!([1, 2, 3, 4, 5, 9].map(super::rest_mins), [2, 4, 8, 16, 30, 30]);

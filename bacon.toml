@@ -1,0 +1,16 @@
+# bacon's jobs (bacon reads this file; Cargo.toml's [jobs] tables were ignored).
+# `bacon run-long` builds, runs the server and restarts it on changes; the
+# server's logs show below the build output.
+
+[jobs.serve]
+command = ["systemfd", "--no-pid", "-s", "http::3000", "--", "cargo", "run"]
+background = false
+on_change_strategy = "kill_then_restart"
+kill = ["pkill", "-TERM", "-P"]
+
+[jobs.run-long]
+command = ["cargo", "run", "--color", "always"]
+need_stdout = true
+allow_warnings = true
+background = false
+on_change_strategy = "kill_then_restart"

@@ -30,6 +30,7 @@
 //!   POST /api/stories/{id}/comments {body, lang} · DELETE /api/comments/{id}
 //!   POST /api/comments/{id}/vote {v}  1 like, -1 dislike, 0 withdraw
 //!   POST /api/stories/{id}/analyses {kind,section,title,body,links,model,lang} · DELETE /api/analyses/{id}
+//!   POST|DELETE /api/analyses/{id}/incorporate   admins: make a reader's analysis part of the story, or undo
 //!                                     any signed-in reader: written with their own model, free for the site
 //!   POST /api/stories/{id}/translations {lang,sig,items,model}  a reader's own translation, credited
 //!   POST /api/stories/{id}/recover    keep an archived story another year
@@ -40,7 +41,7 @@
 
 use crate::billing::{BillErr, Billing};
 use crate::config::Config;
-use crate::db::{Db, Member, NewStory};
+use crate::db::{Db, Member};
 use crate::llm::{Llm, LlmErr, Payer};
 use crate::pipeline::{self, BuildErr, Seed, TOPICS};
 use crate::search::Search;
@@ -459,6 +460,7 @@ pub fn router(app: App) -> Router {
         .route("/api/version", get(version))
         .route("/readyz", get(readyz))
         .route("/api/config", get(config))
+        .route("/api/method", get(method))
         .route("/api/edition", get(edition))
         .route("/api/edition/status", get(edition_status))
         .route("/api/stories", get(stories))
@@ -470,6 +472,12 @@ pub fn router(app: App) -> Router {
         .route("/api/stories/{id}/translation-source", get(translation_source))
         .route("/api/stories/{id}/translations", post(add_translation))
         .route("/api/analyses/{id}", delete(delete_analysis))
+        .route("/api/analyses/{id}/incorporate", post(incorporate).delete(unincorporate))
+        .route("/api/analyses/{id}/translations", post(translate_analysis))
+        .route("/api/stories/{id}/rewrite", get(rewrite_draft).post(rewrite_start).put(rewrite_publish).delete(rewrite_undo))
+        .route("/api/stories/{id}/rewrite/translations", post(translate_rewrite))
+        .route("/api/stories/{id}/refresh", post(refresh_sources).delete(refresh_undo))
+        .route("/api/topics/{topic}/fetch", post(fetch_topic))
         .route("/api/stories/{id}/recover", post(recover))
         .route("/api/comments/{id}", delete(delete_comment))
         .route("/api/comments/{id}/vote", post(vote))
@@ -478,6 +486,9 @@ pub fn router(app: App) -> Router {
         .route("/api/feeds", get(feeds))
         .route("/api/feed", get(feed))
         .route("/api/jobs/{id}", get(job))
+        .route("/api/builds", get(open_builds))
+        .route("/api/builds/{id}/resume", post(resume_build))
+        .route("/api/admin/activity", get(admin_activity))
         .route("/api/lookup", get(lookup))
         .route("/api/lookup/img", get(lookup_img))
         .route("/api/login", post(login))
@@ -676,6 +687,37 @@ pub(crate) async fn story(State(app): St, Path(id): Path<String>, Query(q): Quer
     }
     data["id"] = json!(r.id);
     data["lang"] = json!(shown);
+    // Readers' analyses made part of the story (by its author or an admin), as
+    // written, in Markdown.
+    let additions = app.db.story_additions(&id).await.map_err(dbe)?;
+    // The admin's rewrite of the whole page, if there is one, with its kept
+    // translation into the reader's language; additions it merged are marked.
+    let mut rewrite = app.db.kv_get(&format!("rewrite:{id}")).await.map_err(dbe)?.map(|(v, _)| v);
+    data["complexity"] = crate::synth::complexity(&r.data, &additions, rewrite.as_ref());
+    if let Some(rw) = rewrite.as_mut() {
+        let v = rw["v"].as_i64().unwrap_or(1);
+        if lang != rw["lang"].as_str().unwrap_or("") {
+            rw["translation"] = app.db.kv_get(&format!("tr:rw:{id}:{v}:{lang}")).await.map_err(dbe)?.map(|(t, _)| t).unwrap_or(Value::Null);
+        }
+    }
+    let merged: Vec<i64> = rewrite.as_ref().map(|r| r["merged"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect()).unwrap_or_default();
+    if let Some(rw) = rewrite {
+        data["rewrite"] = rw;
+    }
+    if !additions.is_empty() {
+        let mut out = vec![];
+        for a in &additions {
+            let mut a = a.clone();
+            if let Some(o) = a.as_object_mut() { o.remove("yours"); }
+            let aid = a["id"].as_i64().unwrap_or(0);
+            a["merged"] = json!(merged.contains(&aid));
+            if lang != a["lang"].as_str().unwrap_or("") {
+                a["translation"] = app.db.kv_get(&format!("tr:an:{aid}:{lang}")).await.map_err(dbe)?.map(|(t, _)| t).unwrap_or(Value::Null);
+            }
+            out.push(a);
+        }
+        data["additions"] = json!(out);
+    }
     Ok(Json(json!({
         "story": data,
         "written": written,
@@ -858,14 +900,25 @@ async fn vote(State(app): St, h: HeaderMap, Path(id): Path<i64>, Json(b): Json<V
 // their own key, or by hand) and published under their handle. The site runs no
 // model for them, so any signed-in reader may add one, within limits.
 
-pub const ANALYSIS_KINDS: &[&str] = &["analysis", "research", "sentiment", "factcheck", "correction"];
+/// "method" proposes a refinement of the site's one analysis method (rhetoric.rs);
+/// editors adopt it by adding it to its story, and then it applies everywhere.
+pub const ANALYSIS_KINDS: &[&str] = &["analysis", "research", "sentiment", "factcheck", "correction", "method"];
 
 /// The parts of a story a reader's work can improve ("" = the story as a whole).
 pub const SECTIONS: &[&str] = &["sentiment", "language", "provenance", "temporal", "media", "triangulation", "debate", "facts"];
 
-pub(crate) async fn analyses(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R<Json<Value>> {
+pub(crate) async fn analyses(State(app): St, h: HeaderMap, Path(id): Path<String>, Query(q): Query<LangQ>) -> R<Json<Value>> {
     let viewer = session_of(&app, &h).await.map(|s| s.sub);
-    let list = app.db.analyses(&id, viewer.as_deref()).await.map_err(dbe)?;
+    let mut list = app.db.analyses(&id, viewer.as_deref()).await.map_err(dbe)?;
+    // A kept translation into the reader's language, when there is one.
+    if let Some(lang) = q.lang.as_ref().map(|l| lang_of(Some(l))) {
+        for a in list.iter_mut() {
+            if a["lang"].as_str().is_some_and(|l| !l.is_empty() && l != lang) {
+                let aid = a["id"].as_i64().unwrap_or(0);
+                a["translation"] = app.db.kv_get(&format!("tr:an:{aid}:{lang}")).await.map_err(dbe)?.map(|(t, _)| t).unwrap_or(Value::Null);
+            }
+        }
+    }
     Ok(Json(json!({"analyses": list})))
 }
 
@@ -907,13 +960,15 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
     let kind = b.kind.trim().to_ascii_lowercase();
     let kind = if kind.is_empty() { "analysis".to_string() } else { kind };
     if !ANALYSIS_KINDS.contains(&kind.as_str()) {
-        return Err(err(StatusCode::BAD_REQUEST, "kind", "kind is analysis, research, sentiment, factcheck or correction"));
+        return Err(err(StatusCode::BAD_REQUEST, "kind", "kind is analysis, research, sentiment, factcheck, correction or method"));
     }
     let section = b.section.trim().to_ascii_lowercase();
     if !section.is_empty() && !SECTIONS.contains(&section.as_str()) {
         return Err(err(StatusCode::BAD_REQUEST, "section", "section is sentiment, language, provenance, temporal, media, triangulation, debate or facts"));
     }
-    let (title, body) = (b.title.trim(), b.body.trim());
+    // Labels in the text are kept in the method's own terms (rhetoric.rs).
+    let body = crate::rhetoric::normalize_spans(b.body.trim());
+    let (title, body) = (b.title.trim(), body.trim());
     if title.is_empty() || title.chars().count() > 200 || body.is_empty() || body.chars().count() > 12_000 {
         return Err(err(StatusCode::BAD_REQUEST, "length", "a title of 1 to 200 characters and a text of 1 to 12,000"));
     }
@@ -933,7 +988,301 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
         .await
         .map_err(dbe)?;
     tracing::info!(story = %id, kind = %kind, section = %section, model = %model, "analysis {aid} added to {id} by {} ({kind} {section}, model {model:?})", util::handle(&s.sub));
-    Ok(Json(json!({"id": aid, "link": format!("{}/story/{}#analyses", app.cfg.public_url, id)})))
+    // The story's own author, or an admin, adds to the story itself, not beside it.
+    let author = app.db.story_author(&id).await.map_err(dbe)?.is_some_and(|by| by == s.sub);
+    let admin = !author && app.db.is_admin(&s.sub).await.map_err(dbe)?;
+    let own = author || admin;
+    if own {
+        app.db.incorporate(aid, Some(if author { "author" } else { &s.sub }), now).await.map_err(dbe)?;
+        if kind != "method" {
+            crate::rhetoric::label_later(&app, aid);
+        }
+        tracing::info!(story = %id, "analysis {aid} is part of story {id}: written by its {}", if author { "author" } else { "admin" });
+    }
+    let anchor = if own { "additions" } else { "analyses" };
+    Ok(Json(json!({"id": aid, "incorporated": own, "link": format!("{}/story/{}#{anchor}", app.cfg.public_url, id)})))
+}
+
+async fn incorporate(State(app): St, h: HeaderMap, Path(id): Path<i64>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    let story = app.db.incorporate(id, Some(&s.sub), crate::now()).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such analysis"))?;
+    crate::rhetoric::label_later(&app, id);
+    tracing::info!(story = %story, "analysis {id} made part of story {story} by admin {}", util::handle(&s.sub));
+    Ok(Json(json!({"incorporated": true, "story": story})))
+}
+
+async fn unincorporate(State(app): St, h: HeaderMap, Path(id): Path<i64>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    let story = app.db.incorporate(id, None, crate::now()).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such analysis"))?;
+    tracing::info!(story = %story, "analysis {id} taken out of story {story} by admin {}", util::handle(&s.sub));
+    Ok(Json(json!({"incorporated": false, "story": story})))
+}
+
+// ── fetching today's news for one section (admins) ────────────────────────────
+
+/// Build up to three of today's stories for a section that is empty or stale.
+/// Follow it with GET /api/jobs/{job}; its step is "search", "picking" or
+/// "{i}/{n} {phase}".
+async fn fetch_topic(State(app): St, h: HeaderMap, Path(topic): Path<String>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    if !TOPICS.contains(&topic.as_str()) {
+        return Err(err(StatusCode::NOT_FOUND, "notfound", "no such section"));
+    }
+    if !app.llm.house_configured() {
+        return Err(err(StatusCode::SERVICE_UNAVAILABLE, "nohouse", "the site has no model to build with"));
+    }
+    if !app.allow(&format!("topicfetch:{topic}"), 1, 300) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "this section is already being fetched"));
+    }
+    let now = crate::now();
+    let job = format!("j-{}", &util::hash(&format!("topic{topic}{now}"))[..16]);
+    app.db.job_start(&job, "topic", Some(&s.sub), now).await.map_err(dbe)?;
+    tracing::info!("section {topic}: today's news fetched for admin {}", util::handle(&s.sub));
+    let (a, jid) = (app.clone(), job.clone());
+    tokio::spawn(async move {
+        let db = a.db.clone();
+        let j2 = jid.clone();
+        let step = move |st: &str| {
+            let (db, j, st) = (db.clone(), j2.clone(), st.to_string());
+            tokio::spawn(async move {
+                let _ = db.job_step(&j, &st, crate::now()).await;
+            });
+        };
+        let r = crate::edition::fetch_topic(&a, &topic, 3, &step).await;
+        let _ = match r {
+            Ok(ids) => a.db.job_end(&jid, ids.last().map(String::as_str), None, crate::now()).await,
+            Err(e) => a.db.job_end(&jid, None, Some(&e), crate::now()).await,
+        };
+    });
+    Ok(Json(json!({"job": job})))
+}
+
+// ── refreshing a story's sources (admins) ─────────────────────────────────────
+
+/// Search again for a story that came out thin (one source, none from rival
+/// countries), and rebuild its analysis from the same seed, on the site's key.
+/// The new build replaces the old only if it has more sources or more from
+/// rival countries; the old one is kept (kv `story_prev:{id}`) to go back to.
+/// Follow it with GET /api/jobs/{job}.
+async fn refresh_sources(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    if !app.llm.house_configured() {
+        return Err(err(StatusCode::SERVICE_UNAVAILABLE, "nohouse", "the site has no model to rebuild with"));
+    }
+    let r = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
+    let now = crate::now();
+    if !app.allow(&format!("refresh:{id}"), 1, 300) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "this story is already being refreshed"));
+    }
+    let job = format!("j-{}", &util::hash(&format!("refresh{}{}", id, now))[..16]);
+    app.db.job_start(&job, "refresh", Some(&s.sub), now).await.map_err(dbe)?;
+    let (a, jid, sub) = (app.clone(), job.clone(), s.sub.clone());
+    tokio::spawn(async move {
+        let d = &r.data;
+        let count = |v: &Value| (v["refs"].as_array().map(Vec::len).unwrap_or(0), v["refs"].as_array().map(|x| x.iter().filter(|r| r["rival"] == true).count()).unwrap_or(0));
+        let (n0, rv0) = count(d);
+        let title = d["seed"]["title"].as_str().filter(|t| !t.is_empty()).or(d["title"].as_str()).unwrap_or("").to_string();
+        let seed = Seed {
+            title: title.clone(),
+            url: d["seed"]["url"].as_str().filter(|u| !u.is_empty()).map(str::to_string),
+            query: String::new(),
+            topic: r.topic.clone(),
+            trend: r.trend.clone(),
+            context: d["dek"].as_str().unwrap_or("").to_string(),
+            lang: story_lang(d),
+        };
+        let db = a.db.clone();
+        let j2 = jid.clone();
+        let progress = move |step: &str| {
+            let (db, j, step) = (db.clone(), j2.clone(), step.to_string());
+            tokio::spawn(async move {
+                let _ = db.job_step(&j, &step, crate::now()).await;
+            });
+        };
+        tracing::info!(story = %id, "refreshing the sources of {id} for admin {} ({n0} sources, {rv0} from rival countries)", util::handle(&sub));
+        let row = crate::builds::new_row(&jid, "refresh", Some(&sub), &seed, json!({"story": id, "by": util::handle(&sub)}));
+        let r = crate::polite::why(format!("job {jid} · refresh \"{}\"", util::clip(&title, 60)), crate::builds::run(&a, &row, &Payer::House, &progress)).await;
+        let _ = match r {
+            Ok(crate::builds::Ended::Story(id)) => a.db.job_end(&jid, Some(&id), None, crate::now()).await,
+            Ok(crate::builds::Ended::Kept(id, msg)) => a.db.job_end(&jid, Some(&id), Some(&msg), crate::now()).await,
+            Err(e) => {
+                tracing::warn!(story = %id, "refresh of {id} failed: {e}");
+                a.db.job_end(&jid, None, Some(&e.to_string()), crate::now()).await
+            }
+        };
+    });
+    Ok(Json(json!({"job": job})))
+}
+
+/// Go back to the story as it was before the last refresh.
+async fn refresh_undo(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    let (prev, _) = app.db.kv_get(&format!("story_prev:{id}")).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no earlier version"))?;
+    let t = prev["title"].as_str().unwrap_or("").to_string();
+    let topic = prev["topic"].as_str().unwrap_or("world").to_string();
+    app.db.replace_story_data(&id, &t, &topic, &prev).await.map_err(dbe)?;
+    app.db.kv_del(&format!("story_prev:{id}")).await.map_err(dbe)?;
+    tracing::info!(story = %id, "refresh of {id} undone by admin {}", util::handle(&s.sub));
+    Ok(Json(json!({"undone": true})))
+}
+
+// ── rewriting a page that grew complex (synth.rs) ─────────────────────────────
+
+async fn rewrite_draft(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R<Json<Value>> {
+    admin_of(&app, &h).await?;
+    let d = app.db.kv_get(&format!("rewrite_draft:{id}")).await.map_err(dbe)?.map(|(v, _)| v).unwrap_or(json!({"status": "none"}));
+    Ok(Json(d))
+}
+
+/// Ask the site's model for a draft rewrite; the admin edits it, then publishes.
+async fn rewrite_start(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    if !app.llm.house_configured() {
+        return Err(err(StatusCode::SERVICE_UNAVAILABLE, "nohouse", "the site has no model: write the rewrite yourself"));
+    }
+    app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
+    let key = format!("rewrite_draft:{id}");
+    if let Some((d, at)) = app.db.kv_get(&key).await.map_err(dbe)?
+        && d["status"] == "pending"
+        && crate::now() - at < 600
+    {
+        return Ok(Json(d));
+    }
+    let d = json!({"status": "pending", "by": s.sub, "at": crate::now()});
+    app.db.kv_set(&key, &d, crate::now()).await.map_err(dbe)?;
+    crate::synth::draft_later(&app, id.clone(), s.sub.clone());
+    tracing::info!(story = %id, "rewrite of {id} asked by admin {}", util::handle(&s.sub));
+    Ok(Json(d))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct RewriteB {
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    dek: String,
+    body: String,
+    #[serde(default)]
+    model: String,
+}
+
+/// Publish a rewrite (the model's draft as edited, or the admin's own text).
+/// It merges every addition made part of the story so far.
+pub(crate) async fn rewrite_publish(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<RewriteB>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    let r = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
+    let body = crate::rhetoric::normalize_spans(b.body.trim());
+    if body.chars().count() < 40 || body.chars().count() > 16_000 || b.title.chars().count() > 200 || b.dek.chars().count() > 400 {
+        return Err(err(StatusCode::BAD_REQUEST, "length", "a text of 40 to 16,000 characters"));
+    }
+    let now = crate::now();
+    let key = format!("rewrite:{id}");
+    let prev = app.db.kv_get(&key).await.map_err(dbe)?.map(|(v, _)| v);
+    let v = prev.as_ref().and_then(|p| p["v"].as_i64()).unwrap_or(0) + 1;
+    let merged: Vec<i64> = app.db.story_additions(&id).await.map_err(dbe)?.iter().filter_map(|a| a["id"].as_i64()).collect();
+    let rw = json!({
+        "v": v, "title": b.title.trim(), "dek": b.dek.trim(), "body": body, "lang": story_lang(&r.data),
+        "model": util::clip(b.model.trim(), 80), "by": util::handle(&s.sub), "at": now, "merged": merged,
+    });
+    if let Some(p) = prev {
+        app.db.kv_set(&format!("rewrite_prev:{id}"), &p, now).await.map_err(dbe)?;
+    }
+    app.db.kv_set(&key, &rw, now).await.map_err(dbe)?;
+    let _ = app.db.kv_del(&format!("rewrite_draft:{id}")).await;
+    tracing::info!(story = %id, "story {id} rewritten by admin {} (version {v}, merges {} additions)", util::handle(&s.sub), merged.len());
+    Ok(Json(rw))
+}
+
+/// Go back to the previous rewrite, or to the page as built.
+async fn rewrite_undo(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    let now = crate::now();
+    match app.db.kv_get(&format!("rewrite_prev:{id}")).await.map_err(dbe)? {
+        Some((p, _)) => {
+            app.db.kv_set(&format!("rewrite:{id}"), &p, now).await.map_err(dbe)?;
+            app.db.kv_del(&format!("rewrite_prev:{id}")).await.map_err(dbe)?;
+        }
+        None => app.db.kv_del(&format!("rewrite:{id}")).await.map_err(dbe)?,
+    }
+    tracing::info!(story = %id, "rewrite of {id} undone by admin {}", util::handle(&s.sub));
+    Ok(Json(json!({"undone": true})))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct TextTrB {
+    lang: String,
+    /// A reader's own translation; without it the site's model translates.
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    dek: Option<String>,
+    #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    model: String,
+}
+
+/// Translate a text into `lang` once and keep it for every reader: a reader's
+/// own translation when given, else the site's model's.
+async fn keep_translation(app: &App, h: &HeaderMap, key: &str, src: (&str, &str, &str), from: &str, b: &TextTrB) -> R<Json<Value>> {
+    let lang = lang_of(Some(&b.lang));
+    if lang == from {
+        return Err(err(StatusCode::BAD_REQUEST, "same", "it is already written in that language"));
+    }
+    if let Some((t, _)) = app.db.kv_get(key).await.map_err(dbe)? {
+        return Ok(Json(t));
+    }
+    let now = crate::now();
+    let t = match &b.body {
+        Some(body) => {
+            let s = session_of(app, h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
+            let (a, n) = (src.2.chars().count() as f64, body.chars().count() as f64);
+            if n < a * 0.3 || n > a * 3.0 + 200.0 {
+                return Err(err(StatusCode::BAD_REQUEST, "length", "a translation is about as long as its text"));
+            }
+            json!({"lang": lang, "title": util::clip(b.title.as_deref().unwrap_or("").trim(), 200), "dek": util::clip(b.dek.as_deref().unwrap_or("").trim(), 400),
+                "body": crate::rhetoric::normalize_spans(body.trim()), "by": {"kind": "reader", "handle": util::handle(&s.sub), "model": util::clip(b.model.trim(), 80)}, "at": now})
+        }
+        None => {
+            if !app.llm.house_configured() {
+                return Err(err(StatusCode::SERVICE_UNAVAILABLE, "nohouse", "translation is switched off"));
+            }
+            if !app.allow(&format!("trtext:{}", client_ip(app, h)), 30, 3_600) {
+                return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "too many translation requests, try later"));
+            }
+            let mut v = crate::synth::translate_md(app, src.0, src.1, src.2, &lang).await.map_err(|e| err(StatusCode::BAD_GATEWAY, "failed", &e))?;
+            v["lang"] = json!(lang);
+            v["by"] = json!({"kind": "site", "model": app.cfg.model_translate});
+            v["at"] = json!(now);
+            v
+        }
+    };
+    if !app.db.kv_add(key, &t, now).await.map_err(dbe)? {
+        // Someone published one meanwhile: theirs is kept.
+        return Ok(Json(app.db.kv_get(key).await.map_err(dbe)?.map(|(t, _)| t).unwrap_or(t)));
+    }
+    tracing::info!("translation kept: {key}");
+    Ok(Json(t))
+}
+
+pub(crate) async fn translate_rewrite(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<TextTrB>) -> R<Json<Value>> {
+    let rw = app.db.kv_get(&format!("rewrite:{id}")).await.map_err(dbe)?.map(|(v, _)| v).ok_or(err(StatusCode::NOT_FOUND, "notfound", "this story has no rewrite"))?;
+    let key = format!("tr:rw:{id}:{}:{}", rw["v"].as_i64().unwrap_or(1), lang_of(Some(&b.lang)));
+    let s = |k: &str| rw[k].as_str().unwrap_or("").to_string();
+    keep_translation(&app, &h, &key, (&s("title"), &s("dek"), &s("body")), &s("lang"), &b).await
+}
+
+pub(crate) async fn translate_analysis(State(app): St, h: HeaderMap, Path(id): Path<i64>, Json(b): Json<TextTrB>) -> R<Json<Value>> {
+    let (_, title, body, from) = app.db.analysis_text(id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such analysis"))?;
+    let key = format!("tr:an:{id}:{}", lang_of(Some(&b.lang)));
+    keep_translation(&app, &h, &key, (&title, "", &body), &from, &b).await
+}
+
+/// The analysis method every analysis on the site follows, with the refinements
+/// editors adopted: for readers' own models and tools.
+pub(crate) async fn method(State(app): St) -> R<Json<Value>> {
+    let refinements = app.db.method_refinements().await.map_err(dbe)?;
+    Ok(Json(crate::rhetoric::method_json(&refinements)))
 }
 
 async fn delete_analysis(State(app): St, h: HeaderMap, Path(id): Path<i64>) -> R<Json<Value>> {
@@ -1078,8 +1427,107 @@ async fn archive(State(app): St, Query(q): Query<LangQ>) -> R<Json<Value>> {
 }
 
 pub(crate) async fn job(State(app): St, Path(id): Path<String>) -> R<Json<Value>> {
-    let j = app.db.job(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such job"))?;
+    let mut j = app.db.job(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such job"))?;
+    // A story build: its stages, what it is doing, and whether it was cut off.
+    if let Some(b) = app.db.build(&id).await.map_err(dbe)? {
+        let v = crate::builds::view(&b);
+        if v["status"] == "stopped" && j["status"] == "running" {
+            j["status"] = json!("stopped");
+            j["error"] = json!("stopped: the server running it went away; resume it");
+        }
+        j["build"] = v;
+    }
     Ok(Json(j))
+}
+
+/// Builds not finished: the reader's own, or every one for an admin.
+async fn open_builds(State(app): St, h: HeaderMap) -> R<Json<Value>> {
+    let list = match admin_of(&app, &h).await {
+        Ok(_) => app.db.open_builds(None, 30).await.map_err(dbe)?,
+        Err(_) => {
+            let (s, _) = member(&app, &h).await?;
+            app.db.open_builds(Some(&s.sub), 10).await.map_err(dbe)?
+        }
+    };
+    let views: Vec<Value> = list.iter().map(crate::builds::view).filter(|v| v["status"] != "running").collect();
+    let running: Vec<Value> = list.iter().map(crate::builds::view).filter(|v| v["status"] == "running").collect();
+    Ok(Json(json!({"open": views, "running": running})))
+}
+
+/// Resume a build that failed or was cut off, from its first unfinished stage.
+/// A reader resumes their own (paid as when they started it); an admin any.
+async fn resume_build(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R<Json<Value>> {
+    let admin = admin_of(&app, &h).await.ok();
+    let s = match &admin {
+        Some(s) => s.clone(),
+        None => member(&app, &h).await?.0,
+    };
+    let b = app.db.build(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such build"))?;
+    let mine = b.subject.as_deref() == Some(s.sub.as_str());
+    if !mine && admin.is_none() {
+        return Err(err(StatusCode::FORBIDDEN, "forbidden", "not your build"));
+    }
+    let v = crate::builds::view(&b);
+    if v["resumable"] != true {
+        return Err(err(StatusCode::CONFLICT, "busy", "this build is still running, or it is done"));
+    }
+    if !app.allow(&format!("resume:{id}"), 1, 30) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "it was just resumed"));
+    }
+    // A reader's own story is paid as before; the site's builds by the house key.
+    let (pay, counted) = if b.kind == "discuss" && mine && admin.is_none() {
+        payer(&app, &s, "discuss", app.cfg.allowance_discuss).await?
+    } else {
+        if !app.llm.house_configured() {
+            return Err(err(StatusCode::SERVICE_UNAVAILABLE, "nohouse", "the site has no model to build with"));
+        }
+        (Payer::House, false)
+    };
+    let now = crate::now();
+    app.db.job_restart(&id, now).await.map_err(dbe)?;
+    tracing::info!("build {id} ({}) resumed by {} after stage '{}'", b.kind, util::handle(&s.sub), b.stage);
+    let a = app.clone();
+    let sub = s.sub.clone();
+    tokio::spawn(async move {
+        let db = a.db.clone();
+        let j2 = b.id.clone();
+        let progress = move |step: &str| {
+            let (db, j, step) = (db.clone(), j2.clone(), step.to_string());
+            tokio::spawn(async move {
+                let _ = db.job_step(&j, &step, crate::now()).await;
+            });
+        };
+        let label = format!("job {} · resume {} \"{}\"", b.id, b.kind, util::clip(&b.title, 60));
+        let r = crate::polite::why(label, crate::builds::run(&a, &b, &pay, &progress)).await;
+        if b.kind == "discuss" {
+            end_build_job(&a, &b.id, &sub, counted, now, r).await;
+        } else {
+            let _ = match r {
+                Ok(crate::builds::Ended::Story(id)) => a.db.job_end(&b.id, Some(&id), None, crate::now()).await,
+                Ok(crate::builds::Ended::Kept(id, msg)) => a.db.job_end(&b.id, Some(&id), Some(&msg), crate::now()).await,
+                Err(e) => a.db.job_end(&b.id, None, Some(&e.to_string()), crate::now()).await,
+            };
+        }
+    });
+    Ok(Json(json!({"job": id})))
+}
+
+/// For admins: what this server is doing right now and what went wrong lately.
+/// Model calls in flight (waiting for a slot or running, which attempt, for
+/// which job), jobs and builds running or stuck, the last calls and errors.
+async fn admin_activity(State(app): St, h: HeaderMap) -> R<Response> {
+    admin_of(&app, &h).await?;
+    let (slots, free) = app.llm.slots();
+    let jobs = app.db.running_jobs_list().await.map_err(dbe)?;
+    let builds: Vec<Value> = app.db.open_builds(None, 30).await.map_err(dbe)?.iter().map(crate::builds::view).collect();
+    let mut v = crate::activity::snapshot();
+    v["now"] = json!(crate::now());
+    v["llm"] = json!({"slots": slots, "free": free, "timeoutSecs": app.cfg.llm_timeout_secs, "models": {"fast": app.cfg.model_fast, "analysis": app.cfg.model_analysis}});
+    v["jobs"] = json!(jobs);
+    v["builds"] = json!(builds);
+    let mut r = Json(v).into_response();
+    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(r)
 }
 
 // ── word lookup ────────────────────────────────────────────────────────────────
@@ -1327,46 +1775,36 @@ pub(crate) async fn discuss(State(app): St, h: HeaderMap, Json(b): Json<DiscussB
                 let _ = db.job_step(&j, &step, crate::now()).await;
             });
         };
-        match crate::polite::why(format!("discuss: \"{}\"", util::clip(&title, 60)), pipeline::build(&a, &seed, &pay, &progress)).await {
-            Ok(mut story) => {
-                let t = story["title"].as_str().unwrap_or(&title).to_string();
-                let id = format!("d-{}-{}", util::day(now), &util::hash(&skey)[..8]);
-                story["id"] = json!(id);
-                story["kind"] = json!("discussed");
-                let topic = story["topic"].as_str().unwrap_or("world").to_string();
-                let trend = story["trend"].as_str().unwrap_or("").to_string();
-                let r = a
-                    .db
-                    .insert_story(
-                        NewStory { id: &id, kind: "discussed", topic: &topic, trend: &trend, skey: &skey, title: &t, data: &story, by: Some(&sub) },
-                        now,
-                        a.cfg.retention_days * 86_400,
-                    )
-                    .await;
-                let _ = match r {
-                    Ok(()) => a.db.job_end(&jid, Some(&id), None, crate::now()).await,
-                    Err(e) => a.db.job_end(&jid, None, Some(&e), crate::now()).await,
-                };
-            }
-            Err(e) => {
-                if counted {
-                    let _ = a.db.refund_allowance(&sub, &util::period(now), "discuss").await;
-                }
-                let code = match &e {
-                    BuildErr::Llm(LlmErr::Funds) if counted => "house",
-                    BuildErr::Llm(LlmErr::Funds) => "funds",
-                    // The site's own key was refused, not the member's: say so.
-                    BuildErr::Llm(LlmErr::Denied) if counted => "housekey",
-                    BuildErr::Llm(LlmErr::Denied) => "scope",
-                    BuildErr::NoSources => "nosources",
-                    _ => "failed",
-                };
-                tracing::warn!("discuss {jid}: {e}");
-                let _ = a.db.job_end(&jid, None, Some(code), crate::now()).await;
-            }
-        }
+        let id = format!("d-{}-{}", util::day(now), &util::hash(&skey)[..8]);
+        let row = crate::builds::new_row(&jid, "discuss", Some(&sub), &seed, json!({"id": id, "skey": skey}));
+        let r = crate::polite::why(format!("job {jid} · discuss \"{}\"", util::clip(&title, 60)), crate::builds::run(&a, &row, &pay, &progress)).await;
+        end_build_job(&a, &jid, &sub, counted, now, r).await;
     });
     Ok(Json(json!({"job": job, "paidBy": if counted { "allowance" } else { "credit" }})))
+}
+
+/// End a reader's build job: the story, or a code the page explains (and the
+/// allowance back when the build failed).
+async fn end_build_job(a: &App, jid: &str, sub: &str, counted: bool, started: i64, r: Result<crate::builds::Ended, BuildErr>) {
+    let _ = match r {
+        Ok(crate::builds::Ended::Story(id)) | Ok(crate::builds::Ended::Kept(id, _)) => a.db.job_end(jid, Some(&id), None, crate::now()).await,
+        Err(e) => {
+            if counted {
+                let _ = a.db.refund_allowance(sub, &util::period(started), "discuss").await;
+            }
+            let code = match &e {
+                BuildErr::Llm(LlmErr::Funds) if counted => "house",
+                BuildErr::Llm(LlmErr::Funds) => "funds",
+                // The site's own key was refused, not the member's: say so.
+                BuildErr::Llm(LlmErr::Denied) if counted => "housekey",
+                BuildErr::Llm(LlmErr::Denied) => "scope",
+                BuildErr::NoSources => "nosources",
+                _ => "failed",
+            };
+            tracing::warn!("discuss {jid}: {e}");
+            a.db.job_end(jid, None, Some(code), crate::now()).await
+        }
+    };
 }
 
 // ── administrators ─────────────────────────────────────────────────────────────
@@ -1409,6 +1847,7 @@ async fn admin_get(State(app): St, h: HeaderMap) -> R<Json<Value>> {
         "defaults": app.search.defaults(),
         "saved": saved.map(|(v, at)| json!({"by": v["by"], "at": at})),
         "known": crate::search::KNOWN,
+        "suggested": crate::search::SUGGESTED,
         "stats": app.search.stats(),
         "index": app.db.index_stats(crate::now()).await.ok(),
         "relations": crate::rivals::summary(),

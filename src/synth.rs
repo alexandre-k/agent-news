@@ -1,0 +1,320 @@
+//! When a story page grows too complex, an admin rewrites it into one text.
+//!
+//! A page gets more complex as readers' analyses are added to it: more pieces,
+//! more words, longer sentences. `complexity` measures that, from the text alone,
+//! with no model: a score from 0 to 100. Over `THRESHOLD`, with at least
+//! `MIN_EDITS` additions since the last rewrite, admins are offered a rewrite.
+//!
+//! A rewrite is one synthesized article in Markdown, written by the site's model
+//! (or by the admin by hand, or both: the model drafts, the admin edits). It
+//! follows the site's one analysis method (rhetoric.rs `METHOD`), keeps label
+//! spans and source numbers, credits the readers whose additions it merges, adds
+//! no facts and checks none. It is written in the story's own language: nothing is
+//! translated, and quotes stay in the language they were said in.
+//!
+//! The rewrite is kept beside the story (kv `rewrite:{id}`), never in its saved
+//! data, so the story's translations stay valid. Translations of a rewrite or of a
+//! reader's analysis, by the site's model or a reader's own, are kept too
+//! (kv `tr:rw:{id}:{v}:{lang}`, `tr:an:{aid}:{lang}`), once per language.
+
+use crate::app::App;
+use crate::llm::Payer;
+use crate::util;
+use serde_json::{Value, json};
+
+pub const THRESHOLD: i64 = 60;
+/// The line after which a model's answer is the article (before it: its thinking).
+pub const MARK: &str = "=== ARTICLE ===";
+pub const MIN_EDITS: i64 = 2;
+
+/// Words in a text; CJK characters count as half a word each.
+fn words(s: &str) -> f64 {
+    let cjk = s.chars().filter(|c| matches!(*c as u32, 0x3040..=0x30ff | 0x3400..=0x4dbf | 0x4e00..=0x9fff | 0xac00..=0xd7af)).count();
+    s.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric)).count() as f64 + cjk as f64 / 2.0
+}
+
+fn sentences(s: &str) -> usize {
+    s.split(['.', '!', '?', '。', '！', '？', '\n']).filter(|x| words(x) >= 2.0).count()
+}
+
+/// Every text the story's analysis shows, as plain words.
+fn texts(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::Object(m) => {
+            for (k, x) in m {
+                match (k.as_str(), x) {
+                    ("text" | "says" | "view" | "crossVerdict" | "omits" | "angle" | "dek", Value::String(t)) if !t.trim().is_empty() => out.push(crate::rhetoric::plain(t)),
+                    ("refs" | "signals" | "framing" | "notes" | "models" | "seed" | "rewrite" | "additions", _) => {}
+                    _ => texts(x, out),
+                }
+            }
+        }
+        Value::Array(a) => a.iter().for_each(|x| texts(x, out)),
+        _ => {}
+    }
+}
+
+/// How complex a story page has become, and why; `suggest` when admins should be
+/// offered a rewrite. `additions` are those made part of the story.
+pub fn complexity(story: &Value, additions: &[Value], rewrite: Option<&Value>) -> Value {
+    let since = rewrite.and_then(|r| r["at"].as_i64()).unwrap_or(0);
+    let merged: Vec<i64> = rewrite.map(|r| r["merged"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect()).unwrap_or_default();
+    let shown: Vec<&Value> = additions.iter().filter(|a| !merged.contains(&a["id"].as_i64().unwrap_or(-1))).collect();
+    let edits = shown.iter().filter(|a| a["incorporated"].as_i64().unwrap_or(0) > since).count() as i64;
+    let mut all = vec![];
+    if let Some(r) = rewrite {
+        all.push(crate::rhetoric::plain(r["body"].as_str().unwrap_or("")));
+    } else {
+        texts(story, &mut all);
+    }
+    let points = all.len();
+    for a in &shown {
+        all.push(crate::rhetoric::plain(a["body"].as_str().unwrap_or("")));
+    }
+    let w: f64 = all.iter().map(|t| words(t)).sum();
+    let n: usize = all.iter().map(|t| sentences(t).max(1)).sum();
+    let asl = if n == 0 { 0.0 } else { w / n as f64 };
+    let pieces = points + shown.len();
+    let length = (w / 120.0).min(25.0);
+    let long = ((asl - 14.0) / 14.0).clamp(0.0, 1.0) * 25.0;
+    let edited = (edits as f64 * 10.0).min(30.0);
+    let scattered = ((pieces as f64 - 30.0).max(0.0) / 2.0).min(20.0);
+    let score = (length + long + edited + scattered).round() as i64;
+    let mut reasons = vec![];
+    if edits > 0 {
+        reasons.push(json!({"code": "edits", "n": edits}));
+    }
+    if long >= 8.0 {
+        reasons.push(json!({"code": "sentences", "n": asl.round() as i64}));
+    }
+    if length >= 15.0 {
+        reasons.push(json!({"code": "length", "n": w.round() as i64}));
+    }
+    if scattered >= 6.0 {
+        reasons.push(json!({"code": "pieces", "n": pieces}));
+    }
+    json!({
+        "score": score.min(100), "threshold": THRESHOLD, "edits": edits, "words": w.round() as i64,
+        "sentenceWords": (asl * 10.0).round() / 10.0, "pieces": pieces, "reasons": reasons,
+        "suggest": score >= THRESHOLD && edits >= MIN_EDITS,
+    })
+}
+
+fn rewrite_sys(lang: &str, method: &str) -> String {
+    let name = crate::translate::lang_name(lang).unwrap_or("English");
+    format!(
+        "You are the editor of a balanced news site. Rewrite a story page that grew complex into one clear, well-formatted article in Markdown: \
+a short lead, then sections with ## headings, short sentences, lists only where they help. Synthesize: merge what repeats, keep every distinct point, \
+the case for and against with the replies, what is disputed and what is unknown. Merge readers' additions into the text and credit each where you use it \
+(\"as reader be11a5 noted\"). Add nothing that is not in the page, and cite sources as [n] with the page's numbers. \
+Write in {name}, the story's language. Do not translate: any quote or passage in another language stays in its own language, word for word. \
+Label passages that matter with spans as the method says: [exact words]{{.claim .emotion weight=prior tone=-1 device=authority}}. \
+Think briefly if you must, then write the line {MARK} alone, then the article: first line `# ` and the title, second line `> ` and a one-sentence summary, \
+then the body. Nothing after the article.\n\n{method}"
+    )
+}
+
+/// The article in a model's answer, as (title, dek, body): what follows the
+/// last marker line (or, with none, from the first `# ` heading on).
+pub fn split_article(answer: &str) -> Option<(String, String, String)> {
+    let after = match answer.rfind(MARK) {
+        Some(i) => &answer[i + MARK.len()..],
+        None => {
+            let i = answer.find("\n# ").map(|i| i + 1).or_else(|| answer.starts_with("# ").then_some(0))?;
+            &answer[i..]
+        }
+    };
+    let mut lines = after.trim_start_matches(['\n', '\r', ' ']).lines().peekable();
+    let mut title = String::new();
+    let mut dek = String::new();
+    if let Some(l) = lines.peek().filter(|l| l.starts_with("# ")) {
+        title = l[2..].trim().to_string();
+        lines.next();
+    }
+    while lines.peek().is_some_and(|l| l.trim().is_empty()) {
+        lines.next();
+    }
+    if let Some(l) = lines.peek().filter(|l| l.starts_with('>')) {
+        dek = l.trim_start_matches('>').trim().to_string();
+        lines.next();
+    }
+    let body = lines.collect::<Vec<_>>().join("\n").trim().trim_end_matches("```").trim().to_string();
+    (body.chars().count() >= 200).then_some((title, dek, body))
+}
+
+/// Where a draft is, for the admin watching it in the Research panel.
+fn progress_of(text: &str, thinking: &str) -> Value {
+    match text.rfind(MARK) {
+        Some(i) => {
+            let article = &text[i + MARK.len()..];
+            json!({"phase": "writing", "chars": article.chars().count(), "text": tail(article, 6_000)})
+        }
+        None => {
+            // Before the marker, the answer is the model's thinking out loud.
+            let think = if text.trim().is_empty() { thinking } else { text };
+            json!({"phase": if think.trim().is_empty() { "waiting" } else { "thinking" }, "chars": 0, "thinking": tail(think, 1_200)})
+        }
+    }
+}
+
+fn tail(s: &str, n: usize) -> String {
+    let count = s.chars().count();
+    if count <= n { s.to_string() } else { format!("…{}", s.chars().skip(count - n).collect::<String>()) }
+}
+
+/// Draft a rewrite with the site's model, in the background; the draft waits in
+/// kv `rewrite_draft:{id}` for the admin to edit and publish.
+pub fn draft_later(app: &App, id: String, by: String) {
+    let app = app.clone();
+    tokio::spawn(async move {
+        let now = crate::now();
+        let key = format!("rewrite_draft:{id}");
+        let fail = |why: String| json!({"status": "failed", "why": why, "by": by, "at": now});
+        let Ok(Some(r)) = app.db.story(&id).await else { return };
+        let mut data = r.data.clone();
+        data["id"] = json!(id);
+        let additions = app.db.story_additions(&id).await.unwrap_or_default();
+        let lang = crate::app::story_lang(&data);
+        let prev = app.db.kv_get(&format!("rewrite:{id}")).await.ok().flatten().map(|(v, _)| v);
+        if let Some(p) = &prev {
+            data["rewrite"] = p.clone();
+        }
+        data["additions"] = json!(additions);
+        let page = crate::agent::story_md(&data, &app.cfg.public_url);
+        let method = crate::rhetoric::with_refinements(&app.db.method_refinements().await.unwrap_or_default());
+        let user = format!("The page, as Markdown (readers' additions at the end, each with its handle):\n\n{}", util::clip(&page, 24_000));
+        let sys = rewrite_sys(&lang, &method);
+        // What the model has written so far, saved for the admin watching it.
+        let live = std::sync::Arc::new(std::sync::Mutex::new(json!({"phase": "waiting"})));
+        let started = now;
+        let watch = {
+            let (app, key, live, by) = (app.clone(), key.clone(), live.clone(), by.clone());
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_millis(1_200)).await;
+                    let mut d = live.lock().map(|g| g.clone()).unwrap_or(Value::Null);
+                    d["status"] = json!("pending");
+                    d["by"] = json!(by);
+                    d["started"] = json!(started);
+                    d["model"] = json!(app.cfg.model_analysis);
+                    let _ = app.db.kv_set(&key, &d, crate::now()).await;
+                }
+            })
+        };
+        let progress = {
+            let live = live.clone();
+            move |text: &str, thinking: &str| {
+                if let Ok(mut g) = live.lock() {
+                    let attempt = g["attempt"].clone();
+                    *g = progress_of(text, thinking);
+                    g["attempt"] = attempt;
+                }
+            }
+        };
+        // Free reasoning models may think at length: with no article, try again
+        // once with much more room.
+        let mut got = None;
+        let mut why = String::new();
+        for (attempt, max) in [(1, 8_000u32), (2, 16_000)] {
+            if let Ok(mut g) = live.lock() {
+                g["attempt"] = json!(attempt);
+            }
+            match app.llm.text_streamed(&Payer::House, &app.cfg.model_analysis, &sys, &user, max, &progress).await {
+                Ok((text, finish)) => match split_article(&text) {
+                    Some(a) => {
+                        got = Some(a);
+                        break;
+                    }
+                    None => {
+                        why = format!("no article in the answer ({} characters, finish {})", text.chars().count(), if finish.is_empty() { "unknown" } else { &finish });
+                        tracing::warn!("rewrite {id}: {why}");
+                    }
+                },
+                Err(e) => {
+                    why = e.to_string();
+                    break;
+                }
+            }
+        }
+        watch.abort();
+        let Some((title, dek, body)) = got else {
+            tracing::warn!("rewrite {id}: the model failed: {why}");
+            let _ = app.db.kv_set(&key, &fail(why), crate::now()).await;
+            return;
+        };
+        let body = crate::rhetoric::normalize_spans(&body);
+        let v = json!({"title": title, "dek": dek});
+        let draft = json!({
+            "status": "done", "title": util::clip(v["title"].as_str().unwrap_or("").trim(), 200),
+            "dek": util::clip(v["dek"].as_str().unwrap_or("").trim(), 400), "body": util::clip(&body, 16_000),
+            "lang": lang, "model": app.cfg.model_analysis, "by": by, "at": now,
+            "merged": additions.iter().filter_map(|a| a["id"].as_i64()).collect::<Vec<_>>(),
+        });
+        let _ = app.db.kv_set(&key, &draft, now).await;
+        tracing::info!(story = %id, "rewrite draft of {id} ready ({} characters)", body.len());
+    });
+}
+
+const TR_MD_SYS: &str = "You are a professional news translator. Translate the Markdown text faithfully and neutrally into the target language. \
+Keep the Markdown exactly: headings, lists, links (translate the words, never the address), [n] source numbers, and every label span \
+[words]{.claim tone=-1 ...}: translate the words inside the brackets, never the braces. Quotes in quotation marks stay as written. \
+Return JSON only: {\"title\": \"\", \"dek\": \"\", \"body\": \"\"}.";
+
+/// Translate a title, summary and Markdown text with the site's model.
+pub async fn translate_md(app: &App, title: &str, dek: &str, body: &str, lang: &str) -> Result<Value, String> {
+    let name = crate::translate::lang_name(lang).ok_or("no such language")?;
+    let user = format!("Target language: {name}\n\n{}", json!({"title": title, "dek": dek, "body": util::clip(body, 14_000)}));
+    let v = app.llm.json(&Payer::House, &app.cfg.model_translate, TR_MD_SYS, &user, 3_800).await.map_err(|e| e.to_string())?;
+    let out_body = crate::rhetoric::normalize_spans(v["body"].as_str().unwrap_or("").trim());
+    // A translation is about as long as its text.
+    let (a, b) = (body.chars().count() as f64, out_body.chars().count() as f64);
+    if b < a * 0.3 || b > a * 3.0 + 200.0 {
+        return Err("the translation does not match the text's length".into());
+    }
+    Ok(json!({"title": util::clip(v["title"].as_str().unwrap_or("").trim(), 200), "dek": util::clip(v["dek"].as_str().unwrap_or("").trim(), 400), "body": out_body}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn complexity_grows_with_edits_and_long_text() {
+        let story = json!({"happened": [{"text": "Short and clear.", "refs": [1]}], "dek": "One line."});
+        let c = complexity(&story, &[], None);
+        assert!(c["score"].as_i64().unwrap() < 10 && c["suggest"] == false);
+        let long = "This sentence keeps going with many clauses, which pile up and up, and then some more words follow, and still more come along after them ".repeat(30);
+        let adds: Vec<Value> = (1..=4).map(|i| json!({"id": i, "incorporated": 100 + i, "body": long})).collect();
+        let c = complexity(&story, &adds, None);
+        assert!(c["score"].as_i64().unwrap() >= THRESHOLD, "{c}");
+        assert_eq!(c["suggest"], true);
+        assert_eq!(c["edits"], 4);
+        // After a rewrite that merged them, nothing is left to suggest.
+        let rw = json!({"at": 200, "merged": [1, 2, 3, 4], "body": "A clean synthesis. It reads well."});
+        let c = complexity(&story, &adds, Some(&rw));
+        assert_eq!(c["edits"], 0);
+        assert_eq!(c["suggest"], false);
+        assert!(words("日本語の文章") >= 3.0);
+    }
+
+    #[test]
+    fn the_article_follows_the_marker() {
+        let body = "## What was agreed\n\n".to_string() + &"The administration agreed to settle. ".repeat(8);
+        let answer = format!("The user wants me to rewrite... I mention {MARK} later.\nLet me write.\n{MARK}\n# Workers get a hiring edge\n> A court must still approve it.\n\n{body}");
+        let (t, d, b) = split_article(&answer).unwrap();
+        assert_eq!((t.as_str(), d.as_str()), ("Workers get a hiring edge", "A court must still approve it."));
+        assert!(b.starts_with("## What was agreed"));
+        // No marker: from the first title on; thinking alone is no article.
+        assert!(split_article(&format!("thinking\n# T\n\n{body}")).is_some());
+        assert!(split_article(&"I think and think. ".repeat(60)).is_none());
+        let p = progress_of("Let me think about the sources", "");
+        assert_eq!(p["phase"], "thinking");
+        assert_eq!(progress_of(&format!("x\n{MARK}\n# T\nabc"), "")["phase"], "writing");
+    }
+
+    #[test]
+    fn rewrite_keeps_the_language() {
+        let s = rewrite_sys("ja", "METHOD");
+        assert!(s.contains("Write in Japanese") && s.contains("Do not translate") && s.ends_with("METHOD"));
+    }
+}

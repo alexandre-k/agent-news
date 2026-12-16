@@ -3,6 +3,22 @@
 // so nothing a source or a commenter wrote can run as markup.
 "use strict";
 
+// Browsers offer crypto.randomUUID only on https or localhost pages. Opened over
+// plain http (say http://192.168.x.x:8080), the assistant's runtime would fail on
+// every tool, even from an older copy still in the browser's cache, so give it a
+// random version-4 id from getRandomValues, which every page has.
+if (globalThis.crypto && typeof globalThis.crypto.randomUUID !== "function" && typeof globalThis.crypto.getRandomValues === "function") {
+  try {
+    globalThis.crypto.randomUUID = function randomUUID() {
+      const b = globalThis.crypto.getRandomValues(new Uint8Array(16));
+      b[6] = (b[6] & 0x0f) | 0x40;
+      b[8] = (b[8] & 0x3f) | 0x80;
+      const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+      return h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20);
+    };
+  } catch (_) {}
+}
+
 const S = {
   cfg: null,
   // Stories whose translation the reader chose to see (this visit only).
@@ -243,11 +259,23 @@ function renderAccount() {
 // ── shared pieces ──────────────────────────────────────────────────────────────
 
 // Links for a list of source numbers: every point leads to the reporting it rests on.
+// In the article body the sources are cited as numbers, [1], as in print; the
+// outlet shows on hover and in the source card. Elsewhere, by name.
+let compactRefs = false;
+function compact(fn) { const was = compactRefs; compactRefs = true; try { return fn(); } finally { compactRefs = was; } }
 function refChips(story, nums) {
   const refs = story.refs || [];
-  const list = (nums || []).map((n) => refs[n - 1]).filter(Boolean);
-  if (!list.length) return el("span", { class: "src gen", text: t("story.general") });
-  return el("span", { class: "refs" }, list.map((r) => {
+  const list = (nums || []).map((n) => [n, refs[n - 1]]).filter((x) => x[1]);
+  if (!list.length) return compactRefs ? null : el("span", { class: "src gen", text: t("story.general") });
+  if (compactRefs) return el("span", { class: "refs refn" }, list.map(([n, r]) => {
+    const a = ext(r.url, "[" + n + "]");
+    a.classList.add("ref", "refn");
+    if (r.rival) a.classList.add("rival");
+    a.title = refTitle(r);
+    a.setAttribute("aria-label", t("art.source", { n, who: r.outlet || r.site }));
+    return a;
+  }));
+  return el("span", { class: "refs" }, list.map(([, r]) => {
     const a = ext(r.url, r.outlet || r.site);
     a.classList.add("ref");
     if (r.rival) a.classList.add("rival");
@@ -259,11 +287,36 @@ function refTitle(r) { return [r.outlet, country(r.country), shownTitle(r).main]
 
 // A source title in the reader's language when it was published in it, else
 // the original with a translation under it.
+// Sources are shown as published, in their own language, always. A translation
+// is the reader's choice and is made on their side (srcTitles): never the site's.
 function shownTitle(r) {
-  // Source titles stay as published unless the reader chose a translation.
-  if (!S.trActive || (r.lang && r.lang === S.lang)) return { main: r.title, sub: "" };
-  const tr = S.lang === "en" ? (r.titleEn || "") : (r.titleTr || "");
-  return { main: r.title, sub: tr && tr !== r.title ? tr : "" };
+  const mine = S.srcTr && S.srcTr[r.url];
+  return { main: r.title, sub: mine && mine !== r.title ? mine : "" };
+}
+
+// Translate the sources' titles for this reader only: with the browser's own
+// translator, or with Research on the reader's own model. Nothing is kept.
+function srcTitles(st, list) {
+  const foreign = (st.refs || []).filter((r) => r.title && r.lang && r.lang !== S.lang);
+  if (!foreign.length) return null;
+  const status = el("span", { class: "note", "aria-live": "polite" });
+  return el("p", { class: "tl-bar" }, el("span", { text: t("srcs.foreign", { n: foreign.length }) + " " }),
+    "Translator" in self ? el("button", { type: "button", class: "ghost", "data-icon": "globe", text: t("tl.device"), onclick: async (ev) => {
+      ev.target.disabled = true; status.textContent = t("tl.working");
+      S.srcTr = S.srcTr || {};
+      const by = {};
+      try {
+        for (const r of foreign) {
+          by[r.lang] = by[r.lang] || await Translator.create({ sourceLanguage: r.lang, targetLanguage: S.lang });
+          S.srcTr[r.url] = await by[r.lang].translate(r.title);
+        }
+        status.textContent = "";
+        list.replaceWith(sourcesBlock(st));
+      } catch (_) { status.textContent = t("tl.failed"); ev.target.disabled = false; }
+    } }) : null, " ",
+    el("button", { type: "button", class: "ghost", "data-icon": "research", text: t("src.trAi"), onclick: () =>
+      openAssistant(t("srcs.trStarter") + "\n" + foreign.map((r) => "[" + r.n + "] " + (r.outlet || r.site) + ": " + r.title).join("\n")) }),
+    " ", status);
 }
 
 // ── who is who: pictures for members, people and outlets ──────────────────────
@@ -322,7 +375,113 @@ const ICONS = {
   more: "M6 9l6 6 6-6",
   info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 7.5v.5",
   agent: "M5 9h14v10H5zM12 5v4M9 13v1M15 13v1M2 13v3M22 13v3",
+  // Research: sparkles, the usual sign that AI tools are at work.
+  research: "M11 3l1.8 4.7L17.5 9.5l-4.7 1.8L11 16l-1.8-4.7L4.5 9.5l4.7-1.8zM18.5 14l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z",
+  x: "M6 6l12 12M18 6L6 18",
+  trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6",
+  copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+  check: "M5 12.5l4.5 4.5L19 7",
+  send: "M4 12l16-8-6 16-3-7zM11 13l9-9",
+  globe: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.6 2.8 2.6 15.2 0 18M12 3c-2.6 2.8-2.6 15.2 0 18",
+  search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4",
+  user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6",
+  up: "M7 11l5-5 5 5M12 6v13",
+  down: "M7 13l5 5 5-5M12 18V5",
+  plus: "M12 5v14M5 12h14",
+  minus: "M5 12h14",
+  refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7",
+  undo: "M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3",
+  download: "M12 4v11M7 10l5 5 5-5M5 20h14",
+  key: "M15 9a4 4 0 1 1-3 3.9L4 21H2v-3l1-1h2v-2h2l2.1-2.1A4 4 0 0 1 15 9zM16 8h.01",
+  gear: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1",
+  chat: "M4 5h16v11H9l-5 4z",
+  edit: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4",
+  link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
+  eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+  dock: "M3 5h18v14H3zM15 5v14",
+  play: "M7 4l13 8-13 8z",
+  ext: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
 };
+
+// Every button gets an icon, chosen from what it does: its text's key in the
+// language files (or data-icon), so buttons drawn later (and the assistant's own,
+// whose labels are English) get one too.
+const ICON_RULES = [
+  [/unincorporate|takeout|take out/i, "minus"],
+  [/research|assist|ask\.q\.|thisPart|imp\.with|agent\.ask|withOurs|^ask the/i, "research"],
+  [/close|cancel|deny|reject|^x$/i, "x"],
+  [/delete|remove/i, "trash"],
+  [/copy/i, "copy"],
+  [/incorporate|suggestAdd|\.add$|addCredit|topup|top up|new chat|create/i, "plus"],
+  [/save|done|apply|confirm|approve|allow|^ok$/i, "check"],
+  [/send|post|publish|steer|fromChat|submit/i, "send"],
+  [/translat|tr\.site|tr\.browser/i, "globe"],
+  [/search|find|lookup/i, "search"],
+  [/signin|signout|login|logout|sign in|sign out|account/i, "user"],
+  [/dislike|disagree|\.down$/i, "down"],
+  [/like|agree|\.up$/i, "up"],
+  [/recover|restore|undo/i, "undo"],
+  [/reset|reload|retry|refresh/i, "refresh"],
+  [/fetch|export|download|load/i, "download"],
+  [/claim|code|key/i, "key"],
+  [/setting|developer|model/i, "gear"],
+  [/connect|mcp|own ?ai|ownAi|agent/i, "link"],
+  [/comment|discuss|chat|reply/i, "chat"],
+  [/edit|write/i, "edit"],
+  [/dock|beside/i, "dock"],
+  [/build|start|run|edition|go$/i, "play"],
+  [/show|see|view|example|how|open|more|read/i, "eye"],
+];
+let iconTexts = null, iconLang = "";
+function iconForText(text) {
+  const key = text.trim().toLowerCase();
+  if (!key) return "";
+  if (!iconTexts || iconLang !== S.lang) {
+    iconTexts = new Map();
+    iconLang = S.lang;
+    for (const [k, v] of Object.entries(S.dict || {})) {
+      if (typeof v !== "string" || v.length > 80) continue;
+      const icon = ICON_RULES.find(([re]) => re.test(k));
+      if (!icon) continue;
+      if (v.includes("{")) iconTexts.set(new RegExp("^" + v.toLowerCase().replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\\?\{\w+\\?\}/g, ".+") + "$"), icon[1]);
+      else if (!iconTexts.has(v.toLowerCase())) iconTexts.set(v.toLowerCase(), icon[1]);
+    }
+  }
+  if (iconTexts.has(key)) return iconTexts.get(key);
+  for (const [k, v] of iconTexts) if (k instanceof RegExp && k.test(key)) return v;
+  const byText = ICON_RULES.find(([re]) => re.test(key));
+  return byText ? byText[1] : "next";
+}
+function iconize(root) {
+  const list = root.matches && root.matches("button") ? [root] : root.querySelectorAll ? root.querySelectorAll("button") : [];
+  for (const b of list) {
+    if (b.querySelector("svg") || b.dataset.noicon !== undefined) continue;
+    const text = (b.textContent || "").replace(/^[⚙✕×]\s*/, "").trim();
+    if (text.length <= 2) continue;
+    const name = b.dataset.icon || iconForText(text);
+    if (!ICONS[name]) continue;
+    // A leading ⚙ or ✕ in the text is the icon already: drop it.
+    const first = b.firstChild;
+    if (first && first.nodeType === 3 && /^[⚙✕×]\s*/.test(first.data)) first.data = first.data.replace(/^[⚙✕×]\s*/, "");
+    const i = ico(name);
+    i.classList.add("bico");
+    b.prepend(i);
+  }
+}
+function iconizing() {
+  iconize(document.body);
+  let queued = new Set();
+  new MutationObserver((list) => {
+    for (const r of list) {
+      const n = r.target.nodeType === 1 ? r.target : r.target.parentElement;
+      if (n) queued.add(n.closest("button") || n);
+      for (const a of r.addedNodes) if (a.nodeType === 1) queued.add(a);
+    }
+    const todo = queued;
+    queued = new Set();
+    for (const n of todo) if (n.isConnected) iconize(n);
+  }).observe(document.body, { childList: true, subtree: true, characterData: true });
+}
 function ico(name) {
   return svg("svg", { viewBox: "0 0 24 24", class: "ico", "aria-hidden": "true" }, svg("path", { d: ICONS[name] }));
 }
@@ -359,11 +518,238 @@ const KINDS = ["fact", "claim", "opinion"];
 function kindOf(x) { return x && KINDS.includes(x.kind) ? x.kind : ""; }
 function toneOf(x) { return x && TONES.includes(x.tone) ? x.tone : null; }
 function hl(x, text) {
-  const k = kindOf(x);
-  const v = toneOf(x);
-  if (!text || (!k && v === null)) return text || "";
-  const tip = [k ? t("hl." + k) : "", v !== null ? t("hl.toneIs", { tone: t("tone." + (v + 2)) }) : ""].filter(Boolean).join(" · ");
-  return el("span", { class: ["hl", k ? "k-" + k : "", v !== null ? "s" + (v + 2) : ""].filter(Boolean).join(" "), title: tip }, text);
+  // Source text is Markdown, so a point may carry inline Markdown (bold, a link).
+  if (!text) return "";
+  return labelled(x, mdInline(String(text)));
+}
+
+// Words with their labels: kind (underline), tone (background), appeal (Aristotle's
+// logos and pathos: a mark under the words), the rhetorical device (a small flag),
+// and, when the words rest on sources, the sources' own words on hover or tap.
+// Story points and Markdown spans ([words]{.claim tone=-1 device=authority}) both
+// come here.
+function labelled(x, kids) {
+  const k = kindOf(x), v = toneOf(x), ap = apKind(x), d = deviceOf(x), w = weightOf(x), c = catOf(x);
+  const hasSrc = !!(S.story && ((x && x.quotes && x.quotes.length) || (x && x.refs && x.refs.length)));
+  if (!k && v === null && !ap && !d && !w && !hasSrc) return el("span", {}, ...kids);
+  const inspect = hasSrc || !!d;
+  const n = el("span", { class: ["hl", w ? "w-" + w : k ? "k-" + k : "", v !== null ? "s" + (v + 2) : "", inspect ? "has-src" : ""].filter(Boolean).join(" "),
+    title: inspect ? null : labelTip(x) || null, tabindex: inspect ? "0" : null }, ...kids);
+  if (inspect) sourceHover(n, x);
+  // The dialectical category, as the design's coloured dot after the words; the
+  // tactic's name shows when the passage is inspected.
+  return c ? el("span", { class: "lab" }, n, el("i", { class: "cat c-" + c, role: "img", "aria-label": catName(x) })) : n;
+}
+
+// One method for every analysis (rhetoric.rs METHOD): evidence weight, Bayesian
+// (how far a point should move the odds, from what it cites), sentiment, and the
+// rhetorical device, grouped in four dialectical categories.
+const WEIGHTS = ["high", "prior", "null"];
+function weightOf(x) {
+  if (!x) return "";
+  if (WEIGHTS.includes(x.weight)) return x.weight;
+  // Stories built before weights: the same rules from what a point cites.
+  if (!kindOf(x) && !Array.isArray(x.refs)) return "";
+  const n = Array.isArray(x.refs) ? x.refs.length : 0;
+  return !n ? (Array.isArray(x.refs) ? "null" : "") : n >= 2 && x.kind === "fact" ? "high" : "prior";
+}
+const CATS = { logic: [], distortion: ["extension", "equivocation", "generalization", "false_choice", "cherry_picking", "false_cause"],
+  authority: ["authority", "ad_hominem"], diversion: ["diversion", "loaded_words", "unfalsifiable"] };
+function catOf(x) {
+  const d = deviceOf(x);
+  if (d) return Object.keys(CATS).find((c) => CATS[c].includes(d));
+  const ap = apKind(x);
+  return ap === "reason" ? "logic" : ap ? "authority" : "";
+}
+const STRATAGEM = { extension: 1, equivocation: 2, generalization: 3, loaded_words: 12, false_choice: 13, diversion: 29, authority: 30, ad_hominem: 38 };
+function tacticName(d) { return STRATAGEM[d] ? t("dv.strat", { n: STRATAGEM[d], name: t("dv." + d) }) : t("dv." + d); }
+function catName(x) {
+  const c = catOf(x), d = deviceOf(x);
+  if (!c) return "";
+  const emo = !d && x.emotion && apKind(x) !== "reason" ? emoName(x.emotion) : "";
+  return [t("c." + c), d ? tacticName(d) : emo].filter(Boolean).join(" · ");
+}
+function labelTip(x) {
+  const w = weightOf(x), v = toneOf(x);
+  return [w ? t("w." + w) : "", catName(x), v !== null ? t("hl.toneIs", { tone: t("tone." + (v + 2)) }) : ""].filter(Boolean).join(" · ");
+}
+// The design's badges: evidence weight, then the dialectical category.
+function pill(cls, text, title) { return el("span", { class: "pill " + cls, title: title || null }, el("i", { "aria-hidden": "true" }), el("span", { text })); }
+function pills(x) {
+  const w = weightOf(x), c = catOf(x), d = deviceOf(x);
+  const out = [w ? pill("p-w-" + w, t("w." + w + "Long"), t("w." + w + ".what")) : null,
+    c ? pill("p-c-" + c, catName(x), d ? t("dv." + d + ".what") + " " + t("dv." + d + ".src") + "." : t("c." + c + ".what")) : null].filter(Boolean);
+  return out.length ? el("span", { class: "pills" }, out) : null;
+}
+
+// Rhetorical devices, after Schopenhauer's The Art of Being Right and other
+// classics of critical thinking (rhetoric.rs has the same list).
+const DEVICES = ["extension", "equivocation", "generalization", "loaded_words", "false_choice", "diversion", "authority", "ad_hominem", "cherry_picking", "false_cause", "unfalsifiable"];
+function deviceOf(x) { return x && DEVICES.includes(x.device) ? x.device : ""; }
+
+// [words]{.claim .emotion tone=-1 device=authority emotion=fear} → the labels.
+function mdAttrs(s) {
+  const x = {};
+  for (const tok of s.trim().split(/\s+/)) {
+    if (tok.startsWith(".")) {
+      const c = tok.slice(1);
+      if (KINDS.includes(c)) x.kind = c;
+      else if (APPEALS.includes(c)) x.appeal = c;
+      else if (DEVICES.includes(c)) x.device = c;
+      else if (WEIGHTS.includes(c)) x.weight = c;
+    } else {
+      const [key, val] = tok.split("=");
+      if (key === "tone" && TONES.includes(Number(val))) x.tone = Number(val);
+      else if (key === "device" && DEVICES.includes(val)) x.device = val;
+      else if (key === "weight" && WEIGHTS.includes(val)) x.weight = val;
+      else if (key === "emotion" && /^[\p{L}]{2,24}$/u.test(val || "")) x.emotion = val;
+      else if (key === "ref" && /^\d{1,3}$/.test(val || "")) x.refs = [Number(val)];
+    }
+  }
+  return x;
+}
+
+// The sources' own words for a point, untranslated, on hover (mouse) or tap (touch).
+let srcPopEl = null, srcTimer = 0, srcFor = null;
+function sourceHover(n, x) {
+  const show = () => { clearTimeout(srcTimer); srcTimer = setTimeout(() => openSourcePop(n, x), 220); };
+  const hide = () => { clearTimeout(srcTimer); srcTimer = setTimeout(closeSourcePop, 300); };
+  n.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") show(); });
+  n.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") hide(); });
+  n.addEventListener("focus", show);
+  n.addEventListener("blur", hide);
+  n.addEventListener("click", (e) => {
+    if (e.target.closest("a,button")) return;
+    // Selecting words is for verifying them (selectionBar), not for this card.
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed) return;
+    if (srcFor === n && srcPopEl && !srcPopEl.hidden) closeSourcePop(); else openSourcePop(n, x);
+  });
+  n.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSourcePop(); });
+}
+function closeSourcePop() { if (srcPopEl) srcPopEl.hidden = true; srcFor = null; }
+function openSourcePop(anchor, x) {
+  const st = S.story;
+  if (!st) return;
+  if (!srcPopEl) {
+    srcPopEl = el("div", { id: "srcPop", class: "src-pop", role: "dialog", "aria-label": t("src.title"), hidden: true });
+    srcPopEl.addEventListener("pointerenter", () => clearTimeout(srcTimer));
+    srcPopEl.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") srcTimer = setTimeout(closeSourcePop, 300); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSourcePop(); });
+    document.addEventListener("pointerdown", (e) => { if (srcPopEl && !srcPopEl.hidden && !srcPopEl.contains(e.target) && !(srcFor && srcFor.contains(e.target))) closeSourcePop(); });
+    document.body.append(srcPopEl);
+  }
+  const refs = st.refs || [];
+  const quotes = (x.quotes || []).filter((q) => refs[q.ref - 1]);
+  const items = quotes.length ? quotes.map((q) => ({ r: refs[q.ref - 1], text: q.text, quote: true }))
+    : (x.refs || []).map((n) => refs[n - 1]).filter(Boolean).map((r) => ({ r, text: r.title, quote: false }));
+  const d = deviceOf(x), v = toneOf(x);
+  // How the passage argues: weight, category and tactic, with the question to ask.
+  const how = el("div", { class: "ins-how" },
+    pills(x),
+    d ? el("p", {}, el("b", { text: tacticName(d) + ". " }), t("dv." + d + ".what"), " ", el("span", { class: "note", text: t("dv." + d + ".src") + "." })) : null,
+    d ? el("p", { class: "ins-q", text: t("dv.askIt", { q: t("dv." + d + ".ask") }) }) : null,
+    weightOf(x) ? el("p", { class: "note", text: t("w." + weightOf(x) + ".what") }) : null,
+    v !== null ? el("p", { class: "note" }, toneTag(v)) : null);
+  const status = el("p", { class: "note", "aria-live": "polite" });
+  const foreign = items.filter((it) => it.r.lang && it.r.lang !== S.lang);
+  const blocks = items.map((it) => {
+    const words = el(it.quote ? "blockquote" : "p", { class: it.quote ? "src-q" : "src-h", lang: it.r.lang || null, text: it.text });
+    return el("div", { class: "src-item" },
+      el("div", { class: "src-who" }, namePic(it.r.outlet || it.r.site, "outlet", 20), " ", el("b", { text: it.r.outlet || it.r.site }),
+        el("span", { class: "note", text: " · " + [country(it.r.country), it.r.lang ? nativeName(it.r.lang) : ""].filter(Boolean).join(" · ") })),
+      it.quote ? null : el("p", { class: "note", text: t("src.noQuote") }),
+      words,
+      el("p", {}, ext(it.r.url, t("src.open"), " ↗")));
+  });
+  const trRow = foreign.length ? el("div", { class: "row tight wrap" },
+    "Translator" in self ? el("button", { type: "button", class: "ghost", "data-icon": "globe", text: t("src.trDevice"), onclick: async (ev) => {
+      ev.target.disabled = true;
+      try {
+        for (const [k, it] of items.entries()) {
+          if (!it.r.lang || it.r.lang === S.lang) continue;
+          const tr = await Translator.create({ sourceLanguage: it.r.lang, targetLanguage: S.lang });
+          const out = await tr.translate(it.text);
+          blocks[k].querySelector(".src-q,.src-h").after(el("p", { class: "src-tr", lang: S.lang, text: out }));
+        }
+      } catch (_) { status.textContent = t("src.trFailed"); ev.target.disabled = false; }
+    } }) : null,
+    el("button", { type: "button", class: "ghost", "data-icon": "research", text: t("src.trAi"), onclick: () => {
+      closeSourcePop();
+      const it = foreign[0];
+      openAssistant(t("src.trStarter", { outlet: it.r.outlet || it.r.site, text: it.text }));
+    } })) : null;
+  clear(srcPopEl).append(...[el("p", { class: "src-h1", text: t("ins.title") }), how,
+    items.length ? el("p", { class: "src-h1", text: t(quotes.length ? "src.title" : "src.titleHead") }) : null, ...blocks, trRow, status].filter(Boolean));
+  srcPopEl.hidden = false;
+  srcFor = anchor;
+  // Below the words when there is room, else above; a sheet at the bottom on a phone.
+  if (window.matchMedia("(max-width:720px)").matches) { srcPopEl.style.left = srcPopEl.style.top = ""; srcPopEl.classList.add("sheet"); return; }
+  srcPopEl.classList.remove("sheet");
+  const r = anchor.getBoundingClientRect(), w = Math.min(440, window.innerWidth - 24);
+  srcPopEl.style.width = w + "px";
+  const h = srcPopEl.offsetHeight;
+  const left = Math.max(12, Math.min(r.left, window.innerWidth - w - 12));
+  const top = r.bottom + 8 + h < window.innerHeight ? r.bottom + 8 : Math.max(12, r.top - h - 8);
+  srcPopEl.style.left = left + "px";
+  srcPopEl.style.top = top + "px";
+}
+
+// Select words in a story (or an analysis of it) to verify them or refine how
+// they are labelled, with Research: checking one claim is the reader's own choice,
+// so the site's analysis never does it for everything.
+let selBarEl = null;
+function selectionBar() {
+  selBarEl = el("div", { id: "selBar", class: "sel-bar", role: "toolbar", "aria-label": t("sel.label"), hidden: true });
+  document.body.append(selBarEl);
+  const picked = () => {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+    const text = sel.toString().replace(/\s+/g, " ").trim();
+    const r = sel.getRangeAt(0);
+    const node = r.commonAncestorContainer.nodeType === 1 ? r.commonAncestorContainer : r.commonAncestorContainer.parentElement;
+    if (text.length < 4 || text.length > 1200 || !node || !node.closest("#story") || node.closest("input,textarea,#srcPop,#assistant")) return null;
+    return { text, rect: r.getBoundingClientRect() };
+  };
+  const ask = (key) => {
+    const p = picked() || selBarEl._last;
+    selBarEl.hidden = true;
+    window.getSelection().removeAllRanges();
+    if (!p) return;
+    openAssistant(t(key, { text: p.text.slice(0, 600), title: (S.current && S.current.title) || "", id: (S.current && S.current.id) || "" }) + " " + t("sel.publish"));
+  };
+  // The chosen words stay marked while Research works on them, even once the
+  // browser's own selection is gone (CSS Custom Highlight API where there is one).
+  const mark = (range) => {
+    if (!(window.CSS && CSS.highlights && window.Highlight)) return;
+    if (range) CSS.highlights.set("picked", new Highlight(range.cloneRange())); else CSS.highlights.delete("picked");
+  };
+  const count = el("span", { class: "sel-what", "aria-live": "polite" });
+  const btn = (key, icon, starter) => el("button", { type: "button", "data-icon": icon, text: t(key),
+    onpointerdown: (e) => e.preventDefault(), onclick: () => ask(starter) });
+  selBarEl.append(count, btn("sel.verify", "search", "sel.verifyStarter"), btn("sel.refine", "research", "sel.refineStarter"), btn("sel.fake", "eye", "sel.fakeStarter"));
+  let timer = 0;
+  const update = () => {
+    const p = picked();
+    if (!p) { selBarEl.hidden = true; if (!$("assistant") || $("assistant").hidden) mark(null); return; }
+    selBarEl._last = p;
+    closeSourcePop();
+    clearTimeout(srcTimer);
+    mark(window.getSelection().getRangeAt(0));
+    count.textContent = t("sel.chosen", { n: p.text.split(" ").length });
+    selBarEl.hidden = false;
+    const narrow = window.matchMedia("(max-width:720px)").matches;
+    selBarEl.classList.toggle("sheet", narrow);
+    if (narrow) { selBarEl.style.left = selBarEl.style.top = ""; return; }
+    const w = selBarEl.offsetWidth, h = selBarEl.offsetHeight;
+    const left = Math.max(8, Math.min(p.rect.left + p.rect.width / 2 - w / 2, window.innerWidth - w - 8));
+    const top = p.rect.top - h - 10 > 8 ? p.rect.top - h - 10 : p.rect.bottom + 10;
+    selBarEl.style.left = left + "px";
+    selBarEl.style.top = top + "px";
+  };
+  document.addEventListener("selectionchange", () => { clearTimeout(timer); timer = setTimeout(update, 250); });
+  window.addEventListener("scroll", () => { if (!selBarEl.hidden) update(); }, { passive: true });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") selBarEl.hidden = true; });
 }
 
 const HL_KEY = "highlight";
@@ -374,18 +760,53 @@ function setHighlight(on) {
   if (s) s.classList.toggle("hl-on", on);
 }
 
-function legend() {
-  const sw = (cls, key) => el("span", { class: "lg" }, el("i", { class: "sw " + cls }), t(key));
-  const mk = (k) => el("span", { class: "lg" }, el("span", { class: "hl k-" + k, text: t("hl." + k) }));
-  const box = el("input", { type: "checkbox", checked: highlightOn() ? "" : null, onchange: (ev) => setHighlight(ev.target.checked) });
-  return el("div", { class: "legend", role: "note" },
-    el("label", { class: "lg-toggle" }, box, t("hl.toggle")),
-    el("div", { class: "lg-group" }, el("span", { class: "lg-h", text: t("hl.reads") }), mk("fact"), mk("claim"), mk("opinion")),
-    el("span", { class: "lg" }, el("span", { class: "tone-cells", "aria-hidden": "true" }, TONES.map((x) => el("i", { class: "t" + (x + 2) }))),
-      t("lg.tone")),
-    el("div", { class: "lg-group" }, el("span", { class: "lg-h", text: t("lg.appeal") }),
-      sw("sw-reason", "ap.reason"), sw("sw-emotion", "ap.emotion"), sw("sw-both", "ap.both")),
-    el("p", { class: "note lg-note", text: t("hl.note") }));
+// The evidence and argument toolbar (design/color_code): a switch, a quick key,
+// and a guide to the one method, folded away until asked for.
+function legend(st) {
+  const box = el("input", { type: "checkbox", id: "hlToggle", checked: highlightOn() ? "" : null, onchange: (ev) => setHighlight(ev.target.checked) });
+  const wk = (w, key) => el("span", { class: "qk-w w-" + w, text: t(key) });
+  const dot = (c, key) => el("span", { class: "qk-c" }, el("i", { class: "cat c-" + c, "aria-hidden": "true" }), el("span", { text: t(key) }));
+  const guide = el("div", { id: "hlGuide", class: "tb-guide", hidden: true });
+  const toggle = el("button", { type: "button", class: "tb-guide-btn", "data-icon": "info", "aria-expanded": "false", "aria-controls": "hlGuide", text: t("tb.guide"),
+    onclick: () => { const open = guide.hidden; guide.hidden = !open; toggle.setAttribute("aria-expanded", String(open)); if (open && !guide.firstChild) guide.append(...guideCols(st)); } });
+  return el("section", { class: "toolbar", "aria-label": t("tb.label") },
+    el("div", { class: "tb-row" },
+      el("label", { class: "tb-toggle" }, box, t("hl.toggle")),
+      el("div", { class: "tb-key", "aria-label": t("tb.key") },
+        wk("high", "w.high"), wk("prior", "w.prior"), wk("null", "w.null"),
+        el("span", { class: "tb-sep", "aria-hidden": "true" }),
+        dot("logic", "c.logic"), dot("distortion", "c.distortion"), dot("authority", "c.authority"), dot("diversion", "c.diversion")),
+      toggle),
+    guide);
+}
+
+function guideCols(st) {
+  const close = el("button", { type: "button", class: "ghost", "data-icon": "x", text: t("assist.close"), onclick: () => { $("hlGuide").hidden = true; } });
+  const w = (k) => el("div", { class: "g-item" }, el("span", { class: "qk-w w-" + k, text: t("w." + k + "Long") }), el("span", { class: "note", text: t("w." + k + ".what") }));
+  const c = (k) => el("div", { class: "g-item" },
+    el("span", { class: "qk-c strong c-" + k }, el("i", { class: "cat c-" + k, "aria-hidden": "true" }), el("span", { text: t("c." + k + "Long") })),
+    el("span", { class: "note", text: t("c." + k + ".what") }),
+    CATS[k].length ? el("span", { class: "g-tactics" }, CATS[k].map((d) => el("span", { class: "g-tactic", tabindex: "0",
+      title: t("dv." + d + ".what") + " " + t("dv." + d + ".src") + ". " + t("dv.askIt", { q: t("dv." + d + ".ask") }), text: tacticName(d) }))) : null);
+  // The story's own overall tone, on the spectrum.
+  const sg = ((st && st.signals) || {}).sentiment || {};
+  const tones = ((st && st.refs) || []).map((r) => r.tone).filter((x) => TONES.includes(x));
+  const overall = TONES.includes(sg.overall) ? sg.overall : tones.length ? tones.reduce((a, b) => a + b, 0) / tones.length : null;
+  const spectrum = el("div", { class: "g-tone" },
+    el("span", { class: "g-h", text: t("tb.tone") }),
+    el("div", { class: "g-bar" }, overall !== null ? el("i", { class: "g-mark", style: "left:" + ((overall + 2) / 4 * 100) + "%", role: "img",
+      "aria-label": t("tb.toneNow", { tone: t("tone." + (Math.round(overall) + 2)) }) }) : null),
+    el("div", { class: "g-ends" }, el("span", { class: "t0c", text: t("tb.hostile") }), el("span", { text: t("tb.measured") }), el("span", { class: "t4c", text: t("tb.approving") })),
+    overall !== null ? el("p", { class: "row tight" }, toneTag(Math.round(overall))) : null);
+  return [
+    el("div", { class: "g-head" }, el("span", { class: "g-title", text: t("tb.guideTitle") }), close),
+    el("div", { class: "g-cols" },
+      el("div", { class: "g-col" }, el("span", { class: "g-h", text: t("w.title") }), w("high"), w("prior"), w("null")),
+      el("div", { class: "g-col" }, el("span", { class: "g-h", text: t("c.title") }), c("logic"), c("distortion"), c("authority"), c("diversion")),
+      el("div", { class: "g-col" }, spectrum, el("p", { class: "note", text: t("tb.note") }))),
+    el("p", { class: "g-method", text: t("tb.method") }),
+    el("p", { class: "note", text: t("src.hint") }),
+  ];
 }
 
 function kicker(s) {
@@ -425,6 +846,8 @@ function pointList(items, render, cls) {
 function setMain(...kids) {
   clear($("main")).append(...kids.filter(Boolean));
   window.scrollTo(0, 0);
+  // The assistant's starter questions follow the page (a story, or the rest).
+  if ($("ns-msgs")) queueMicrotask(() => { askStarters(); askStatus(); });
 }
 
 // ── front page ─────────────────────────────────────────────────────────────────
@@ -529,8 +952,8 @@ async function discussedBlock() {
 // The motion, the best case on each side, and the strongest reply to each point.
 // One argument: how it persuades, what it says, who says it and where.
 function argument(st, a, reply) {
-  const tags = [reply ? el("b", { class: "reply-l", text: t("story.reply") }) : null, apTag(a)].filter(Boolean);
-  return el("div", { class: "argb ap-" + (apKind(a) || "none") + (reply ? " reb" : "") },
+  const tags = [reply ? el("b", { class: "reply-l", text: t("story.reply") }) : null, pills(a)].filter(Boolean);
+  return el("div", { class: "argb c-" + (catOf(a) || "none") + (reply ? " reb" : "") },
     tags.length ? el("div", { class: "tags" }, tags) : null,
     el("p", { class: "arg" }, hl(a, a.text)),
     el("div", { class: "byline" }, a.by ? el("span", { class: "by" }, namePic(a.by, "person", 24), a.by) : null, refChips(st, a.refs)));
@@ -561,6 +984,16 @@ async function listPage(active, heading, intro, query) {
     try {
       const r = await api("GET", "/api/stories?" + query + "&lang=" + S.lang + (before ? "&before=" + before : ""));
       const xs = r.stories || [];
+      // Admins: a section with nothing, or nothing from today, can fetch today's news.
+      if (!before && S.me.admin && active.startsWith("topic:")) {
+        const topic = active.slice(6);
+        const newest = xs.length ? xs[0].created : 0;
+        const stale = !xs.length || (newest > 0 && Date.now() / 1000 - newest > 86400);
+        box.append(el("div", { class: "sec-fetch" + (stale ? " stale" : "") },
+          el("span", { class: "note", text: !xs.length ? t("sec.none") : !newest ? "" : stale ? t("sec.stale", { when: date(newest) }) : t("sec.fresh", { when: date(newest, true) }) }),
+          el("button", { type: "button", class: stale ? "go" : "ghost", "data-icon": "refresh", text: t("sec.fetch"),
+            onclick: () => fetchSection(topic, () => listPage(active, heading, intro, query)) })));
+      }
       if (!before && !xs.length) box.append(el("p", { class: "empty", text: t("list.empty") }));
       else if (xs.length) box.append(grid(xs));
       before = xs.length ? xs[xs.length - 1].created : before;
@@ -719,54 +1152,232 @@ async function browserTranslate(from, to, status) {
   }
 }
 
+// ── the article body, after design/article_body ───────────────────────────────
+// A reading column (the lead in prose, the central question, what the record
+// establishes, where coverage diverges, what remains unsettled) beside a rail
+// that sums it up (evidence weight, overall tone, coverage by country,
+// provenance). The detailed signals fold under "How it was checked".
+
+function storyHead(st, r) {
+  const refs = st.refs || [];
+  const countries = new Set(refs.map((x) => x.country).filter(Boolean)).size;
+  const rivals = refs.filter((x) => x.rival).length;
+  const origin = st.origin && st.origin.country;
+  const meta = [origin ? t("story.origin", { c: country(origin) }) : "",
+    refs.length ? (countries > 1 ? t("art.across", { n: refs.length, c: countries }) : t("story.sources", { n: refs.length })) : ""].filter(Boolean).join(" · ");
+  return el("header", { class: "art-head" },
+    el("div", { class: "art-kick" },
+      el("span", { class: "art-topic", text: [t("topic." + (st.topic || "world")), refs.length > 1 ? t("art.checked") : ""].filter(Boolean).join(" · ") }),
+      meta ? el("span", { class: "art-meta", text: meta }) : null,
+      rivals ? el("span", { class: "rd", text: t("story.rivalSources", { n: rivals }) }) : null,
+      r.kind === "discussed" ? el("span", { class: "art-meta", text: t("story.discussed") }) : null,
+      st.built ? el("time", { class: "art-date", dateTime: new Date(st.built * 1000).toISOString(), text: date(st.built) }) : null),
+    el("h1", { text: st.title }),
+    st.dek ? el("p", { class: "dek", text: st.dek }) : null);
+}
+
+// What happened, as prose: a few sentences to a paragraph, the first with a drop cap.
+function leadBlock(st) {
+  const xs = (st.happened || []).filter((x) => x && x.text);
+  if (!xs.length) return null;
+  const paras = [];
+  for (let i = 0; i < xs.length; i += 3) paras.push(xs.slice(i, i + 3));
+  return el("section", { class: "art-lead", "aria-label": t("story.happened") },
+    paras.map((group) => el("p", {}, group.map((x, i) => [i ? " " : "", hl(x, x.text), " ", refChips(st, x.refs)]))));
+}
+
+// The case for and against, two columns under the question.
+function questionBlock(st) {
+  if (!st.question || !(st.caseFor || []).length || !(st.caseAgainst || []).length) return null;
+  const head = (cls, title, list) => {
+    const a = list[0] || {};
+    const w = weightOf(a), c = catName(a);
+    return el("div", { class: "aq-h" }, el("span", { class: "aq-t " + cls, text: title }),
+      w || c ? el("span", { class: "aq-l" + (w ? " p-w-" + w : ""), text: [w ? t("w." + w) : "", c].filter(Boolean).join(" · ") }) : null);
+  };
+  const side = (cls, title, list) => el("div", { class: "aq-side " + cls }, head(cls, title, list),
+    list.map((a) => el("div", { class: "aq-arg" }, argument(st, a, false), a.rebuttal && a.rebuttal.text ? argument(st, a.rebuttal, true) : null)));
+  return el("section", { class: "art-q" },
+    el("p", { class: "art-eyebrow", text: t("art.question") }),
+    el("h2", { text: st.question }),
+    el("div", { class: "aq-cols" }, side("a", t("story.for"), st.caseFor), side("b", t("story.against"), st.caseAgainst)));
+}
+
+function weightPill(w) { return w ? el("span", { class: "wpill p-w-" + w, title: t("w." + w + ".what"), text: t("w." + w) }) : null; }
+
+// Confirmed facts and disputed claims, one row each.
+function recordBlock(st) {
+  const rows = [];
+  for (const x of st.confirmed || []) if (x && x.text) rows.push({ x, text: hl(x, x.text), w: weightOf(x), refs: x.refs,
+    assess: (x.refs || []).length > 1 ? t("art.confirmedBy", { n: x.refs.length }) : t("w." + (weightOf(x) || "prior") + ".what") });
+  for (const d of st.disputed || []) {
+    if (!d || !d.text) continue;
+    const refs = [...new Set((d.claims || []).flatMap((c) => c.refs || []))];
+    const by = (d.claims || []).map((c) => c.by).filter(Boolean);
+    const ws = (d.claims || []).map(weightOf).filter(Boolean);
+    const w = ws.includes("high") ? "high" : ws.includes("prior") ? "prior" : ws.length ? "null" : weightOf(d);
+    rows.push({ x: d, text: hl(d, d.text), w, refs, disputed: true,
+      assess: [t("art.disputedBy", { who: by.join(", ") || "?" }), ...(d.claims || []).map((c) => (c.by ? c.by + ": " : "") + (c.says || ""))] });
+  }
+  if (!rows.length) return null;
+  return el("section", { class: "art-sec" },
+    el("h2", { text: t("art.record") }),
+    el("p", { class: "note", text: t("art.recordIntro") }),
+    el("div", { class: "tbl-wrap" }, el("table", { class: "art-tbl rec" },
+      el("thead", {}, el("tr", {}, [t("art.claim"), t("art.weight"), t("art.sources"), t("art.assess")].map((h) => el("th", { scope: "col", text: h })))),
+      el("tbody", {}, rows.map((row) => el("tr", { class: row.disputed ? "disp" : null },
+        el("td", { class: "c-claim" }, row.text),
+        el("td", {}, weightPill(row.w), row.disputed ? el("span", { class: "wpill disp", text: t("story.disputed") }) : null),
+        el("td", { class: "c-src" }, refChips(st, row.refs)),
+        el("td", { class: "c-as" }, Array.isArray(row.assess)
+          ? [el("b", { text: row.assess[0] }), ...row.assess.slice(1).map((l) => el("div", { text: l }))]
+          : row.assess)))))),
+    additionsFor(st, ["facts"]));
+}
+
+function toneDots(v) {
+  if (!TONES.includes(v)) return el("span", { class: "note", text: "–" });
+  return el("span", { class: "tdots t" + (v + 2), title: t("tone." + (v + 2)) },
+    TONES.map((x) => el("i", { class: x === v ? "on" : null, "aria-hidden": "true" })), el("span", { text: t("tone." + (v + 2)) }));
+}
+
+// Who frames it how: each party's view, the appeal or tactic it relies on, its tone.
+function divergeBlock(st) {
+  const rows = [];
+  for (const p of st.perspectives || []) if (p && p.view) rows.push({ who: p.who, x: p, text: p.view });
+  for (const d of st.disputed || []) for (const c of d.claims || []) if (c && c.says) rows.push({ who: c.by, x: c, text: c.says });
+  if (!rows.length) return null;
+  return el("section", { class: "art-sec" },
+    el("h2", { text: t("art.diverge") }),
+    el("p", { class: "note", text: t("art.divergeIntro") }),
+    el("div", { class: "tbl-wrap" }, el("table", { class: "art-tbl dvg" },
+      el("thead", {}, el("tr", {}, [t("art.frame"), t("art.tactic"), t("art.tone")].map((h) => el("th", { scope: "col", text: h })))),
+      el("tbody", {}, rows.map(({ who: by, x, text }) => el("tr", {},
+        el("td", {}, by ? el("b", { class: "dvg-who", text: by }) : null, hl(x, text), " ", refChips(st, x.refs)),
+        el("td", { class: "c-tac" + (catOf(x) ? " p-c-" + catOf(x) : "") }, catName(x) || el("span", { class: "note", text: "–" })),
+        el("td", {}, toneDots(toneOf(x)))))))));
+}
+
+function unsettledBlock(st) {
+  const xs = (st.unknowns || []).filter((x) => x && x.text);
+  const why = st.why && st.why.text;
+  if (!xs.length && !why) return null;
+  return el("section", { class: "art-sec art-prose" },
+    xs.length ? el("h2", { text: t("art.unsettled") }) : null,
+    xs.length ? el("p", {}, xs.map((x, i) => [i ? " " : "", hl(x, x.text), " ", refChips(st, x.refs)])) : null,
+    why ? el("h3", { text: t("story.why") }) : null,
+    why ? el("p", {}, st.why.text, " ", refChips(st, st.why.refs)) : null,
+    (st.blindSpots || []).length ? el("h3", { text: t("story.blind") }) : null,
+    pointList(st.blindSpots, (b) => [el("b", { text: b.side + ": " }), b.omits, " ", refChips(st, b.refs)]));
+}
+
+// The rail: the story at a glance.
+function storyRail(st, r) {
+  const refs = st.refs || [];
+  const blocks = [];
+  // Evidence weight of the key points: disputed ones first, then confirmed.
+  const pts = [];
+  for (const d of st.disputed || []) if (d && d.text) {
+    const ws = (d.claims || []).map(weightOf).filter(Boolean);
+    pts.push({ text: d.text, w: ws.includes("high") ? "high" : ws.includes("prior") ? "prior" : ws.length ? "null" : weightOf(d) });
+  }
+  for (const x of (st.confirmed || []).concat(st.happened || [])) if (x && x.text) pts.push({ text: x.text, w: weightOf(x) });
+  const shown = pts.filter((p) => p.w).slice(0, 4);
+  if (shown.length) blocks.push(el("div", { class: "rail-b" }, el("h3", { text: t("art.railWeight") }),
+    shown.map((p) => el("div", { class: "meter" },
+      el("div", { class: "meter-h" }, el("span", { class: "meter-t", text: p.text.length > 70 ? p.text.slice(0, 68) + "…" : p.text, title: p.text }),
+        el("span", { class: "p-w-" + p.w, text: t("w." + p.w) })),
+      el("div", { class: "meter-bar w-" + p.w, role: "img", "aria-label": t("w." + p.w) }, ["high", "prior", "null"].map((k, i) =>
+        el("i", { class: i < ({ high: 3, prior: 2, null: 1 })[p.w] ? "on" : null })))))));
+  // Overall tone: the model's reading, else the mean of the coverage.
+  const sg = (st.signals || {}).sentiment || {};
+  const toned = refs.map((x) => x.tone).filter((v) => TONES.includes(v));
+  const overall = TONES.includes(sg.overall) ? sg.overall : toned.length ? Math.round(toned.reduce((a, b) => a + b, 0) / toned.length) : null;
+  if (overall !== null) blocks.push(el("div", { class: "rail-b" },
+    el("div", { class: "meter-h" }, el("h3", { text: t("art.railTone") }), el("b", { class: "tone t" + (overall + 2), text: t("tone." + (overall + 2)) })),
+    el("div", { class: "tone-scale", role: "img", "aria-label": t("tone." + (overall + 2)) }, TONES.map((v) => el("i", { class: "t" + (v + 2) + (v === overall ? " on" : "") }))),
+    el("div", { class: "meter-h note" }, el("span", { text: t("tone.0") }), el("span", { text: t("tone.4") }))));
+  // Coverage by country: outlets, and the angle the first of them took.
+  const by = new Map();
+  for (const x of refs) {
+    const k = x.country || "";
+    if (!k) continue;
+    if (!by.has(k)) by.set(k, { c: k, n: 0, rival: false, angle: "" });
+    const g = by.get(k);
+    g.n++; g.rival = g.rival || !!x.rival;
+  }
+  for (const f of st.framing || []) {
+    const x = refs[f.ref - 1];
+    if (x && by.has(x.country) && !by.get(x.country).angle && f.angle) by.get(x.country).angle = f.angle;
+  }
+  const groups = [...by.values()].sort((a, b) => b.n - a.n).slice(0, 6);
+  if (groups.length > 1) blocks.push(el("div", { class: "rail-b" }, el("h3", { text: t("art.railCountries") }),
+    groups.map((g) => el("div", { class: "cgroup" },
+      el("div", { class: "meter-h" }, el("b", { class: g.rival ? "rd" : null, text: country(g.c) + (st.origin && st.origin.country === g.c ? " · " + t("src.origin") : "") }),
+        el("span", { class: "mono note", text: t("art.outlets", { n: g.n }) })),
+      g.angle ? el("p", { class: "note", text: g.angle }) : null))));
+  // Provenance: who started it, which model weighed it, refreshes and rewrites.
+  const prov = [];
+  if (r.kind === "discussed") prov.push(t("story.discussed"));
+  if (st.models && st.models.analysis) prov.push(t("story.models", { m: st.models.analysis }));
+  if (st.refreshed) prov.push(t("rf.done", { by: st.refreshed.by, when: date(st.refreshed.at, true), n: (st.refreshed.before || {}).sources || 0, r: (st.refreshed.before || {}).rivals || 0 }));
+  if ((st.additions || []).length) prov.push(t("art.additions", { n: st.additions.length }));
+  blocks.push(el("div", { class: "rail-b" }, el("h3", { text: t("art.railProv") }),
+    prov.map((x) => el("p", { class: "note", text: x })),
+    el("a", { class: "rail-link", href: "#checked", onclick: (e) => { e.preventDefault(); const d = $("checked"); if (d) { d.open = true; d.scrollIntoView({ behavior: "smooth", block: "start" }); } } },
+      el("span", { text: t("art.howChecked") }), ico("next"))));
+  return el("aside", { class: "art-rail", "aria-label": t("art.railLabel") }, blocks);
+}
+
+// The measured signals and the rest of the analysis, folded.
+function checkedBlock(id, st) {
+  const parts = [sentimentBlock(id, st), languageBlock(id, st), crossBlock(st), triangulationBlock(id, st), provenanceBlock(id, st),
+    temporalBlock(id, st), mediaBlock(id, st), coverageBlock(st)].filter(Boolean);
+  if (!parts.length) return null;
+  return el("details", { class: "art-checked", id: "checked" },
+    el("summary", {}, el("span", { text: t("art.howChecked") }), el("span", { class: "note", text: t("art.checkedNote") })), ...parts);
+}
+
 function renderStory(id, r) {
   const st = r.story;
   S.trActive = !!(r.shown && r.written && r.shown !== r.written);
   S.current = { id, title: st.title || "", dek: st.dek || "" };
+  S.story = st;
+  S.written = r.written || st.lang || "en";
   const archived = !!r.archived;
   const recStatus = el("span", { class: "note", "aria-live": "polite" });
-  const happened = pointList(st.happened, (x) => [hl(x, x.text), " ", refChips(st, x.refs)], "fact");
-  const confirmed = pointList(st.confirmed, (x) => [hl(x, x.text), " ", refChips(st, x.refs)], "fact");
   const scroll = window.scrollY;
 
-  const body = el("article", { id: "story", class: highlightOn() ? "hl-on" : null, lang: st.lang || r.written || null },
+  const debated = st.question && (st.caseAgainst || []).length;
+  const analysis = [
+    compact(() => leadBlock(st)),
+    additionsFor(st, debated ? [""] : ["", "debate"]),
+    compact(() => questionBlock(st)),
+    debated ? additionsFor(st, ["debate"]) : null,
+    compact(() => recordBlock(st)),
+    compact(() => divergeBlock(st)),
+    compact(() => unsettledBlock(st)),
+    checkedBlock(id, st),
+  ].filter(Boolean);
+  const column = el("div", { class: "art-main" },
+    st.rewrite ? compact(() => rewriteBlock(id, st)) : null,
+    st.rewrite ? el("details", { class: "full-analysis" }, el("summary", {}, el("span", { text: t("rw.full") }), el("span", { class: "note", text: t("rw.fullNote") })), ...analysis) : null,
+    ...(st.rewrite ? [] : analysis));
+  const body = el("article", { id: "story", class: "art" + (highlightOn() ? " hl-on" : ""), lang: st.lang || r.written || null },
     el("p", { class: "back" }, nav("/", ico("back"), t("nav.front"))),
-    kicker(Object.assign({}, st, { kind: r.kind })),
-    el("h1", { text: st.title }),
-    st.dek ? el("p", { class: "dek", text: st.dek }) : null,
+    storyHead(st, r),
     trBar(id, r),
     archived ? el("p", { class: "warn" }, t("story.archived"), " ", recoverButton(id, recStatus), " ", recStatus) : null,
     st.notes && st.notes.thin ? el("p", { class: "warn", text: t("story.thin") }) : null,
-    agentBox(id, st),
-    legend(),
-    improveBanner(id, st, archived),
-    sentimentBlock(id, st),
-    st.question && (st.caseAgainst || []).length ? scale(st) : null,
-    happened || confirmed ? el("div", { class: "two" },
-      happened ? el("div", { class: "box fact" }, el("h3", {}, factTag(), " ", t("story.happened")), happened) : null,
-      confirmed ? el("div", { class: "box fact" }, el("h3", {}, factTag(), " ", t("story.confirmed")), confirmed) : null) : null,
-    (st.disputed || []).length ? section(t("story.disputed"), st.disputed.map((d) =>
-      el("div", { class: "dispute" }, el("p", { class: "claim" }, hl(d, d.text)),
-        el("ul", {}, (d.claims || []).map((c) => el("li", { class: apClass(c) || null }, who(c.by), " ", apTag(c), " ", hl(c, c.says), " ", refChips(st, c.refs))))))) : null,
-    (st.perspectives || []).length ? section(t("story.perspectives"), el("div", { class: "persp" }, st.perspectives.map((p) =>
-      el("div", { class: apClass(p) || null }, who(p.who), el("span", {}, apTag(p), " ", hl(p, p.view), " ", refChips(st, p.refs)))))) : null,
-    languageBlock(id, st),
-    crossBlock(st),
-    triangulationBlock(id, st),
-    provenanceBlock(id, st),
-    temporalBlock(id, st),
-    mediaBlock(id, st),
-    (st.blindSpots || []).length ? section(t("story.blind"), pointList(st.blindSpots, (b) =>
-      [el("b", { text: b.side + ": " }), b.omits, " ", refChips(st, b.refs)])) : null,
-    coverageBlock(st),
-    (st.unknowns || []).length ? section(t("story.unknowns"), pointList(st.unknowns, (u) => [hl(u, u.text), " ", refChips(st, u.refs)])) : null,
-    st.why && st.why.text ? section(t("story.why"), el("p", {}, st.why.text, " ", refChips(st, st.why.refs))) : null,
+    legend(st),
+    complexityBox(id, st),
+    el("div", { class: "art-grid" }, column, storyRail(st, r)),
     sourcesBlock(st),
-    askBlock(id, st),
-    analysesBlock(id, archived),
-    commentsBlock(id, archived),
-    el("p", { class: "note" }, r.keptUntil ? t("story.kept", { when: date(r.keptUntil) }) : "", " ",
-      st.models ? t("story.models", { m: st.models.analysis }) : ""));
+    el("div", { class: "art-after" },
+      askBlock(id, st),
+      analysesBlock(id, archived),
+      commentsBlock(id, archived),
+      el("p", { class: "note" }, r.keptUntil ? t("story.kept", { when: date(r.keptUntil) }) : "")));
   const same = $("story") && $("story").dataset.id === id;
   body.dataset.id = id;
   setMain(body);
@@ -778,7 +1389,7 @@ function renderStory(id, r) {
 // Every labelled point of a story, wherever it sits.
 function labelledPoints(st) {
   const out = [];
-  const add = (x) => { if (x && (kindOf(x) || toneOf(x) !== null)) out.push(x); };
+  const add = (x) => { if (x && (kindOf(x) || weightOf(x) || toneOf(x) !== null)) out.push(x); };
   for (const k of ["happened", "confirmed", "unknowns", "perspectives"]) (st[k] || []).forEach(add);
   for (const d of st.disputed || []) { add(d); (d.claims || []).forEach(add); }
   for (const k of ["caseFor", "caseAgainst"]) for (const a of st[k] || []) { add(a); add(a.rebuttal); }
@@ -806,8 +1417,8 @@ function sentimentBlock(id, st) {
   const refs = (st.refs || []).filter((r) => TONES.includes(r.tone));
   const sg = (st.signals || {}).sentiment || {};
   if (!pts.length && !refs.length && !sg.note) return null;
-  const kinds = Object.fromEntries(KINDS.map((k) => [k, pts.filter((x) => x.kind === k).length]));
-  const cell = (k) => el("div", { class: "kcell" }, el("b", { class: "hl k-" + k, text: String(kinds[k]) }), el("span", { class: "note", text: t("hl." + k + "s") }));
+  const weights = Object.fromEntries(WEIGHTS.map((k) => [k, pts.filter((x) => weightOf(x) === k).length]));
+  const cell = (k) => el("div", { class: "kcell" }, el("b", { class: "hl w-" + k, text: String(weights[k]) }), el("span", { class: "note", text: t("w." + k + "Long") }));
   const origin = st.origin && st.origin.country;
   const home = meanTone(refs.filter((r) => origin && r.country === origin).map((r) => r.tone));
   const rival = meanTone(refs.filter((r) => r.rival).map((r) => r.tone));
@@ -820,7 +1431,7 @@ function sentimentBlock(id, st) {
   return section(t("sent.title"),
     el("p", { class: "note", text: t("sent.intro") }),
     TONES.includes(sg.overall) ? el("p", { class: "row tight" }, el("b", { text: t("sent.overall") }), toneTag(sg.overall)) : null,
-    pts.length ? el("div", { class: "kcells" }, KINDS.map(cell)) : null,
+    pts.length ? el("div", { class: "kcells" }, WEIGHTS.map(cell)) : null,
     toneBar(pts.map(toneOf).filter((v) => v !== null), t("sent.points")),
     toneBar(refs.map((r) => r.tone), t("sent.coverage")),
     home || rival || other ? el("div", { class: "sent-rows" },
@@ -990,6 +1601,8 @@ function mediaBlock(id, st) {
   });
   const vids = (m.videos || []).map((v) => el("li", {}, ext(v.url, t("md.video")), " ", refChips(st, [v.ref])));
   return signalSection(id, "media", t("sec.media"), t("sec.mediaIntro"),
+    (m.authenticity || []).length ? el("div", { class: "sig-sub auth" }, el("h3", { text: t("auth.title") }), el("p", { class: "note", text: t("auth.note") }),
+      el("ul", { class: "sig-list" }, m.authenticity.map((a) => el("li", {}, el("span", { class: "tag tag-emotion", text: t("auth." + a.what) }), " ", a.sign, " ", a.ref ? refChips(st, [a.ref]) : null)))) : null,
     imgs.length ? el("ul", { class: "sig-list" }, imgs) : el("p", { class: "note", text: t("md.none") }),
     vids.length ? el("div", { class: "sig-sub" }, el("h3", { text: t("md.videos") }), el("p", { class: "note", text: t("md.videoHow") }), el("ul", { class: "sig-list plain" }, vids)) : null,
     reading(m.note),
@@ -1031,50 +1644,29 @@ const AN_CACHE = { id: "", p: null };
 function storyAnalyses(id, fresh) {
   if (fresh || AN_CACHE.id !== id || !AN_CACHE.p) {
     AN_CACHE.id = id;
-    AN_CACHE.p = api("GET", "/api/stories/" + encodeURIComponent(id) + "/analyses").then((r) => r.analyses || []).catch(() => []);
+    AN_CACHE.p = api("GET", "/api/stories/" + encodeURIComponent(id) + "/analyses?lang=" + S.lang).then((r) => r.analyses || []).catch(() => []);
   }
   return AN_CACHE.p;
 }
 
-function improveBanner(id, st, archived) {
-  if (archived) return null;
-  const status = el("span", { class: "note", "aria-live": "polite" });
-  return el("section", { class: "improve", id: "improve" },
-    el("h2", {}, ico("agent"), " ", t("imp.title")),
-    el("p", { text: t("imp.text") }),
-    el("ol", { class: "imp-steps" },
-      el("li", {}, t("imp.step1"), " ", el("code", { text: mcpUrl() }), " ",
-        el("button", { class: "ghost", text: t("agent.copyMcp"), onclick: () => copy(mcpUrl(), status, t("agent.mcpCopied")) })),
-      el("li", {}, t("imp.step2"), " ", el("q", { text: improvePrompt(id, "provenance") }), " ",
-        el("button", { class: "ghost", text: t("imp.copyPrompt"), onclick: () => copy(improvePrompt(id, "provenance"), status, t("agent.copied")) })),
-      el("li", {}, t("imp.step3"), " ", el("code", { text: "improve_story" }))),
-    el("div", { class: "row" },
-      el("button", { class: "go", text: t("imp.example"), onclick: () => openAssistant("", { example: true }) }),
-      el("button", { class: "btn-t", text: t("imp.withOurs"), onclick: () => openAssistant(t("imp.oursStarter", { title: st.title })) }),
-      status),
-    ((st.signals || {}).limits || []).includes("noModel") ? el("p", { class: "note", text: t("lim.noModel") }) : null);
-}
-
 function improveFoot(id, section) {
-  const status = el("span", { class: "note", "aria-live": "polite" });
   const list = el("div", { class: "imp-list" });
   storyAnalyses(id).then((all) => {
-    const mine = all.filter((a) => a.section === section);
+    const mine = all.filter((a) => a.section === section && !a.incorporated);
     if (!mine.length) return;
     list.append(el("details", { class: "imp-readers", open: mine.length <= 2 ? true : null },
       el("summary", { text: t("imp.readers", { n: mine.length }) }), mine.map((a) => analysis(a, () => storyAnalyses(id, true)))));
   });
   return el("div", { class: "imp-foot" },
+    additionsFor(S.story, [section]),
     list,
-    el("p", {}, el("b", { text: t("imp.foot") }), " ", t("imp.footHow"), " ",
-      el("code", { text: "improve_story · section: " + section }), " ",
-      el("button", { class: "ghost", text: t("imp.copyPrompt"), onclick: () => copy(improvePrompt(id, section), status, t("agent.copied")) }),
-      " ", el("button", { class: "ghost", text: t("imp.how"), onclick: () => openAssistant("", { example: true }) }), status));
+    el("p", {}, el("button", { class: "ghost", "data-icon": "research", text: t("imp.thisPart"),
+      onclick: () => openAssistant(t("imp.partStarter", { part: t("sec." + section), title: (S.current && S.current.title) || "" })) })));
 }
 
 // ── readers' analyses, made with their own AI models ───────────────────────────
 
-const AN_KINDS = ["factcheck", "research", "sentiment", "analysis", "correction"];
+const AN_KINDS = ["factcheck", "research", "sentiment", "analysis", "correction", "method"];
 
 function analysesBlock(id, archived) {
   const box = el("div", { class: "analyses" });
@@ -1092,20 +1684,449 @@ function analysesBlock(id, archived) {
   const load = async () => {
     let list = [];
     let failed = null;
-    try { list = (await api("GET", "/api/stories/" + encodeURIComponent(id) + "/analyses")).analyses || []; AN_CACHE.id = id; AN_CACHE.p = Promise.resolve(list); }
+    try { list = (await api("GET", "/api/stories/" + encodeURIComponent(id) + "/analyses?lang=" + S.lang)).analyses || []; AN_CACHE.id = id; AN_CACHE.p = Promise.resolve(list); }
     catch (e) { failed = why(e); }
     clear(box);
     if (failed) box.append(el("p", { class: "note", text: failed }));
-    if (!list.length && !failed) box.append(el("p", { class: "note", text: t("an.none") }));
-    for (const a of list) box.append(analysis(a, load));
+    const beside = list.filter((a) => !a.incorporated);
+    if (!beside.length && !failed) box.append(el("p", { class: "note", text: t(list.length ? "an.allIn" : "an.none") }));
+    for (const a of beside) box.append(analysis(a, load, id));
     if (!archived) box.append(S.me.signedIn ? analysisForm(id, load) : el("p", {}, el("span", { class: "note" }, t("an.signin"), " ", nav("/settings", t("member.how")))));
   };
   load();
   return sec;
 }
 
-function analysis(a, reload) {
+// ── Markdown, as readers' models write it ──────────────────────────────────────
+// Analyses are stored exactly as written (Markdown, from MCP tools, the assistant
+// or the form) and drawn here as elements: never parsed as HTML, so nothing in them
+// can run as markup. Links keep only http(s) addresses.
+
+function mdInline(text) {
+  const out = [];
+  let buf = "";
+  const flush = () => { if (buf) { out.push(buf); buf = ""; } };
+  let i = 0;
+  while (i < text.length) {
+    const rest = text.slice(i);
+    let m;
+    if (rest[0] === "\\" && /^\\[\\`*_~\[\]()#>|!.-]/.test(rest)) { buf += rest[1]; i += 2; continue; }
+    if ((m = /^`([^`]+)`/.exec(rest))) { flush(); out.push(el("code", { text: m[1] })); i += m[0].length; continue; }
+    // [3]: source 3 of the story on this page, as its chip.
+    if ((m = /^\[(\d{1,2})\](?![({])/.exec(rest)) && S.story && (S.story.refs || [])[Number(m[1]) - 1]) { flush(); out.push(refChips(S.story, [Number(m[1])])); i += m[0].length; continue; }
+    if ((m = /^\[([^\]\n]+)\]\{([^}\n]*)\}/.exec(rest))) { flush(); out.push(labelled(mdAttrs(m[2]), mdInline(m[1]))); i += m[0].length; continue; }
+    if ((m = /^\[([^\]]+)\]\(\s*(https?:\/\/[^\s)]+)(?:\s+"[^"]*")?\s*\)/.exec(rest))) { flush(); out.push(ext(m[2], ...mdInline(m[1]))); i += m[0].length; continue; }
+    if ((m = /^(\*\*|__)(?=\S)([\s\S]*?\S)\1/.exec(rest))) { flush(); out.push(el("strong", {}, ...mdInline(m[2]))); i += m[0].length; continue; }
+    if ((m = /^~~(?=\S)([\s\S]*?\S)~~/.exec(rest))) { flush(); out.push(el("del", {}, ...mdInline(m[1]))); i += m[0].length; continue; }
+    // A lone * or _ is emphasis only around a word, not inside one (snake_case, 2*3).
+    if ((m = /^([*_])(?=\S)([\s\S]*?\S)\1(?![*_\w])/.exec(rest)) && !(m[1] === "_" && /\w$/.test(text.slice(0, i)))) {
+      flush(); out.push(el("em", {}, ...mdInline(m[2]))); i += m[0].length; continue;
+    }
+    if ((m = /^https?:\/\/[^\s<>()\[\]"']+/.exec(rest)) && !/\w$/.test(text.slice(0, i))) {
+      const url = m[0].replace(/[.,;:!?]+$/, "");
+      flush(); out.push(ext(url, url)); i += url.length; continue;
+    }
+    buf += rest[0]; i++;
+  }
+  flush();
+  return out;
+}
+
+function mdTableRow(line) {
+  return line.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
+}
+
+function md(text) {
+  const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+  const blocks = [];
+  let i = 0;
+  const isBlank = (l) => !l || !l.trim();
+  const listRe = /^(\s*)([-*+]|\d{1,3}[.)])\s+(.*)$/;
+  const startsBlock = (l, next) => /^\s*(#{1,6}\s|```|~~~|>|(\*\s*){3,}$|(-\s*){3,}$|(_\s*){3,}$)/.test(l) || listRe.test(l)
+    || (/\|/.test(l) && next !== undefined && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(next));
+  while (i < lines.length) {
+    const line = lines[i];
+    if (isBlank(line)) { i++; continue; }
+    let m;
+    if ((m = /^\s*(```|~~~)\s*([\w+-]*)\s*$/.exec(line))) {
+      const fence = m[1]; const code = []; i++;
+      while (i < lines.length && !lines[i].trim().startsWith(fence)) code.push(lines[i++]);
+      i++;
+      blocks.push(el("pre", {}, el("code", { text: code.join("\n") })));
+      continue;
+    }
+    if ((m = /^\s*(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line))) {
+      // Inside an analysis, its own headings sit below the analysis title (h3).
+      blocks.push(el("h" + Math.min(6, m[1].length + 3), {}, ...mdInline(m[2])));
+      i++; continue;
+    }
+    if (/^\s*((\*\s*){3,}|(-\s*){3,}|(_\s*){3,})$/.test(line)) { blocks.push(el("hr", {})); i++; continue; }
+    if (/^\s*>/.test(line)) {
+      const q = [];
+      while (i < lines.length && /^\s*>/.test(lines[i])) q.push(lines[i++].replace(/^\s*>\s?/, ""));
+      blocks.push(el("blockquote", {}, ...md(q.join("\n"))));
+      continue;
+    }
+    if (/\|/.test(line) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1])) {
+      const head = mdTableRow(line);
+      const aligns = mdTableRow(lines[i + 1]).map((c) => (/^:-+:$/.test(c) ? "center" : /-:$/.test(c) ? "right" : null));
+      i += 2;
+      const rows = [];
+      while (i < lines.length && !isBlank(lines[i]) && /\|/.test(lines[i])) rows.push(mdTableRow(lines[i++]));
+      const cell = (tag, c, k) => el(tag, { style: aligns[k] ? "text-align:" + aligns[k] : null }, ...mdInline(c));
+      blocks.push(el("div", { class: "md-table" }, el("table", {},
+        el("thead", {}, el("tr", {}, head.map((c, k) => cell("th", c, k)))),
+        el("tbody", {}, rows.map((r) => el("tr", {}, head.map((_, k) => cell("td", r[k] || "", k))))))));
+      continue;
+    }
+    if (listRe.test(line)) {
+      // One list, with items one level deeper nested under the item above them.
+      const first = listRe.exec(line);
+      const base = first[1].length;
+      const ordered = /\d/.test(first[2]);
+      const list = el(ordered ? "ol" : "ul", ordered && parseInt(first[2], 10) !== 1 ? { start: String(parseInt(first[2], 10)) } : {});
+      let item = null, sub = null, subText = [];
+      const closeSub = () => { if (sub && item) item.append(sub); sub = null; };
+      while (i < lines.length) {
+        const l = lines[i];
+        const sameKind = (x) => x && /\d/.test(x[2]) === ordered;
+        if (isBlank(l)) {
+          const nx = i + 1 < lines.length ? listRe.exec(lines[i + 1]) : null;
+          if (nx && (nx[1].length > base + 1 || sameKind(nx))) { i++; continue; }
+          break;
+        }
+        const lm = listRe.exec(l);
+        // Bullets followed by numbers (or the reverse) start a new list.
+        if (lm && lm[1].length <= base + 1 && !sameKind(lm)) break;
+        if (lm && lm[1].length <= base + 1) {
+          closeSub();
+          item = el("li", {}, ...mdInline(lm[3]));
+          list.append(item); i++; continue;
+        }
+        if (lm && item) {
+          if (!sub) sub = el(/\d/.test(lm[2]) ? "ol" : "ul", {});
+          sub.append(el("li", {}, ...mdInline(lm[3]))); i++; continue;
+        }
+        if (item && !startsBlock(l, lines[i + 1])) { item.append(" ", ...mdInline(l.trim())); i++; continue; }
+        break;
+      }
+      closeSub();
+      blocks.push(list);
+      continue;
+    }
+    const para = [];
+    while (i < lines.length && !isBlank(lines[i]) && (para.length === 0 || !startsBlock(lines[i], lines[i + 1]))) para.push(lines[i++]);
+    const kids = [];
+    para.forEach((raw, k) => {
+      // Two trailing spaces or a backslash end a line inside a paragraph.
+      const hard = /( {2,}|\\)$/.test(raw);
+      kids.push(...mdInline(raw.trim().replace(/\\$/, "")));
+      if (k < para.length - 1) kids.push(hard ? el("br", {}) : " ");
+    });
+    blocks.push(el("p", {}, ...kids));
+  }
+  return blocks;
+}
+
+// A title written in Markdown ("## **Ledger**: …") shown as plain words.
+function mdPlain(s) {
+  return String(s || "").replace(/^\s*#{1,6}\s+/, "").replace(/\*\*|__|~~|`/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/\[([^\]]+)\]\{[^}]*\}/g, "$1").trim();
+}
+
+// Admins make a reader's analysis part of the story (or take it out again); the
+// story page is drawn again, since its article changes.
+function incorporateButton(a, storyId, status) {
+  if (!S.me.admin || !storyId) return null;
+  const into = !a.incorporated;
+  return el("button", { class: into ? "btn-t" : "ghost", text: t(into ? "an.incorporate" : "an.unincorporate"), onclick: async (ev) => {
+    if (!into && !confirm(t("an.unincorporateConfirm"))) return;
+    ev.target.disabled = true;
+    try {
+      await api(into ? "POST" : "DELETE", "/api/analyses/" + a.id + "/incorporate");
+      AN_CACHE.id = null;
+      await storyPage(storyId);
+      const target = $(into ? "add-" + a.id : "analyses");
+      if (target) target.scrollIntoView({ block: "center" });
+    } catch (e) { status.textContent = why(e); ev.target.disabled = false; }
+  } });
+}
+
+// Readers' analyses that are part of the story (written by its author or an admin,
+// or added by an admin) are woven into the article where they belong: under the
+// part they improve, or with the facts when they are about the whole story. Each
+// says who wrote it, when, and with which model.
+function additionsFor(st, sections) {
+  // Additions a rewrite merged are in its text now (credited there).
+  const adds = ((st && st.additions) || []).filter((a) => a && a.body && !a.merged && sections.includes(a.section || ""));
+  if (!adds.length) return null;
+  return el("div", { class: "inline-adds" }, adds.map((a) => {
+    const status = el("span", { class: "note", "aria-live": "polite" });
+    const links = (a.links || []).filter((l) => l && l.url);
+    const kind = AN_KINDS.includes(a.kind) ? a.kind : "analysis";
+    const text = el("div", { class: "md" }, ...md(a.body));
+    return el("div", { class: "inline-add", id: "add-" + a.id, lang: a.lang || null },
+      textLang({ lang: a.lang, translation: a.translation, url: "/api/analyses/" + a.id + "/translations", title: a.title, body: a.body }, text),
+      text,
+      el("p", { class: "byline" }, memberPic(a.author, 18), " ",
+        t("add.byline", { kind: t("an.kind." + kind).toLowerCase(), handle: a.author, when: date(a.created, true) }),
+        a.model ? " · " + t("an.model", { m: a.model }) : "",
+        " · ", t(a.incorporatedBy === "author" ? "add.byAuthor" : "add.byEditor"),
+        links.length ? [" · ", ...links.flatMap((l, k) => [k ? ", " : "", ext(l.url, l.title || domainOf(l.url))])] : null,
+        S.me.admin ? [" ", incorporateButton(a, st.id, status), status] : null));
+  }));
+}
+// ── a page that grew complex: the admin's rewrite (synth.rs) ──────────────────
+
+function rewriteBlock(id, st) {
+  const rw = st.rewrite;
   const status = el("span", { class: "note", "aria-live": "polite" });
+  const merged = ((st.additions || []).filter((a) => a.merged));
+  const who = [...new Set(merged.map((a) => a.author))];
+  const text = el("div", { class: "md" }, ...md(rw.body));
+  const head = el("div", {}, rw.title ? el("h2", { text: mdPlain(rw.title) }) : el("h2", { text: t("rw.title") }), rw.dek ? el("p", { class: "dek", text: rw.dek }) : null);
+  return el("section", { class: "rewrite", id: "rewrite", lang: rw.lang || null },
+    el("p", { class: "rw-kick", text: t("rw.title") }),
+    textLang({ lang: rw.lang, translation: rw.translation, url: "/api/stories/" + encodeURIComponent(id) + "/rewrite/translations", title: rw.title, dek: rw.dek, body: rw.body }, text, head),
+    head, text,
+    el("p", { class: "byline" }, memberPic(rw.by, 18), " ", t("rw.byline", { by: rw.by, when: date(rw.at, true) }),
+      rw.model ? " · " + t("an.model", { m: rw.model }) : "",
+      who.length ? " · " + t("rw.merges", { n: merged.length, who: who.join(", ") }) : "",
+      S.me.admin ? [" ", el("button", { type: "button", class: "ghost", "data-icon": "edit", text: t("rw.edit"), onclick: () => rewriteEditor(id, st, rw) }),
+        " ", el("button", { type: "button", class: "ghost", "data-icon": "undo", text: t("rw.undo"), onclick: async (ev) => {
+          if (!confirm(t("rw.undoConfirm"))) return;
+          ev.target.disabled = true;
+          try { await api("DELETE", "/api/stories/" + encodeURIComponent(id) + "/rewrite"); storyPage(id); }
+          catch (e) { status.textContent = why(e); ev.target.disabled = false; }
+        } }), " ", status] : null));
+}
+
+// Admins see how complex the page has become; over the threshold, with edits
+// piling up, a rewrite is suggested.
+function complexityBox(id, st) {
+  const c = st.complexity;
+  if (!S.me.admin || !c) return null;
+  const reasons = (c.reasons || []).map((r) => t("cx.r." + r.code, { n: r.n })).join(" · ");
+  const status = el("p", { class: "note", "aria-live": "polite" });
+  const lang = nativeName(S.written || st.lang || "en");
+  const meter = el("div", { class: "cx-meter", role: "meter", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(c.score), "aria-label": t("cx.title") },
+    el("i", { style: "width:" + c.score + "%" }), el("b", { style: "left:" + c.threshold + "%", "aria-hidden": "true" }));
+  // The draft is followed in the Research panel, as it is written.
+  const start = () => { status.textContent = t("cx.drafting"); siteJobInPanel(id, st); };
+  return el("div", { class: "cx-box" + (c.suggest ? " suggest" : ""), id: "complexity" },
+    sourcesTool(id, st),
+    el("div", { class: "cx-head" }, el("b", { text: t("cx.title") }), el("span", { class: "note", text: t("cx.score", { score: c.score, threshold: c.threshold }) })),
+    meter,
+    reasons ? el("p", { class: "note", text: reasons }) : null,
+    c.suggest ? el("p", { text: t("cx.suggest", { lang }) }) : null,
+    el("div", { class: "row tight wrap" },
+      el("button", { type: "button", class: c.suggest ? "go" : "ghost", "data-icon": "research", text: t("cx.site"), onclick: start }),
+      el("button", { type: "button", class: "ghost", "data-icon": "edit", text: t("cx.self"), onclick: () => rewriteEditor(id, st, st.rewrite || null) })),
+    status);
+}
+
+// Admins: how many sources a story rests on, and a button to search again when
+// it came out thin (few sources, none from rival countries).
+function sourcesTool(id, st) {
+  const refs = st.refs || [];
+  const rivals = refs.filter((r) => r.rival).length;
+  const thin = refs.length < 4 || !rivals;
+  const status = el("span", { class: "note", "aria-live": "polite" });
+  return el("div", { class: "cx-src" + (thin ? " thin" : "") },
+    el("p", {}, el("b", { text: t("rf.count", { n: refs.length, r: rivals }) }), " ", thin ? el("span", { class: "note", text: t("rf.thin") }) : null),
+    el("div", { class: "row tight wrap" },
+      el("button", { type: "button", class: thin ? "go" : "ghost", "data-icon": "refresh", text: t("rf.go"), onclick: () => refreshInPanel(id, st) }),
+      st.refreshed ? el("button", { type: "button", class: "ghost", "data-icon": "undo", text: t("rf.undo"), onclick: async (ev) => {
+        if (!confirm(t("rf.undoConfirm"))) return;
+        ev.target.disabled = true;
+        try { await api("DELETE", "/api/stories/" + encodeURIComponent(id) + "/refresh"); storyPage(id); }
+        catch (e) { status.textContent = why(e); ev.target.disabled = false; }
+      } }) : null, status),
+    st.refreshed ? el("p", { class: "note", text: t("rf.done", { by: st.refreshed.by, when: date(st.refreshed.at, true), n: (st.refreshed.before || {}).sources || 0, r: (st.refreshed.before || {}).rivals || 0 }) }) : null);
+}
+
+// A long job of the site's (a source refresh, a section fetch), followed in the
+// Research panel step by step. `start` returns the job id; `stepText` names a
+// step; `finish(job)` returns [class, text, actions] for the end.
+async function followJob({ title, sub, start, stepText, finish, keep, resume }) {
+  await openAssistant("");
+  let msgs = null;
+  for (let i = 0; i < 50 && !(msgs = $("ns-msgs")); i++) await new Promise((r) => setTimeout(r, 200));
+  const phase = el("span", { class: "job-phase" }), clock = el("span", { class: "job-clock" });
+  const steps = el("ol", { class: "job-steps" });
+  const actions = el("div", { class: "row tight wrap" });
+  const box = el("div", { class: "ns-msg bot site-job", role: "status", "aria-live": "polite" },
+    el("p", { class: "job-h" }, el("b", { text: title }), " ", el("span", { class: "note", text: sub || "" })),
+    el("p", { class: "job-row" }, el("i", { class: "job-spin", "aria-hidden": "true" }), phase, clock), steps, actions);
+  if (msgs) { msgs.append(box); msgs.scrollTop = msgs.scrollHeight; }
+  const t0 = resume ? resume.started : Date.now();
+  const secs = () => Math.round((Date.now() - t0) / 1000);
+  const tick = setInterval(() => { clock.textContent = " · " + secs() + " s"; }, 1000);
+  let saved = null;
+  const end = (cls, text, more) => {
+    clearInterval(tick); box.classList.add(cls); phase.textContent = text; if (more) actions.replaceChildren(...more);
+    if (saved) jobKeep(Object.assign(saved, { state: cls === "done" ? "done" : "failed", text }));
+  };
+  phase.textContent = t("step.start");
+  let job = resume && resume.job;
+  if (!job) {
+    try { job = await start(); }
+    catch (e) { end("failed", e.code === "nohouse" ? t("cx.noModel") : why(e)); return; }
+  }
+  saved = Object.assign({ head: title, title: sub || "", started: t0, state: "running", job }, keep);
+  jobKeep(saved);
+  let seen = "";
+  const stop = every(1500, async () => {
+    let j;
+    try { j = await api("GET", "/api/jobs/" + encodeURIComponent(job)); } catch (_) { return; }
+    if (j.step && j.step !== seen) {
+      seen = j.step;
+      const label = stepText(j.step);
+      steps.append(el("li", { text: label + " (" + secs() + " s)" }));
+      if (steps.children.length > 30) steps.firstChild.remove();
+      phase.textContent = label;
+      if (msgs) msgs.scrollTop = msgs.scrollHeight;
+    }
+    box.dataset.debug = JSON.stringify({ question: title, job: j });
+    if (j.status === "running" && Date.now() - t0 < 30 * 60 * 1000) return;
+    stop();
+    end(...finish(j));
+  });
+}
+
+// A pipeline step key ("rivals") as words, or as given.
+function stepName(k) { const v = t("step." + k); return v === "step." + k ? k : v; }
+
+// The refresh of one story's sources.
+function refreshInPanel(id, st, resume) {
+  return followJob({
+    title: t("rf.title"), sub: st.title, resume, keep: { key: "refresh:" + id, kind: "refresh", id },
+    start: async () => (await api("POST", "/api/stories/" + encodeURIComponent(id) + "/refresh")).job,
+    stepText: stepName,
+    finish: (j) => {
+      if (j.status === "done" && !j.error) {
+        if ($("story") && $("story").dataset.id === id) storyPage(id);
+        return ["done", t("rf.ok"), [el("button", { type: "button", class: "ghost", "data-icon": "eye", text: t("rf.show"), onclick: () => storyPage(id) })]];
+      }
+      if (j.error && /^nothing new/.test(j.error)) return ["done", t("rf.nothing", { why: j.error })];
+      return ["failed", t("rf.failed", { why: j.error || "" })];
+    },
+  });
+}
+
+// Today's news for one section: up to three stories, built one after another.
+function fetchSection(topic, reload, resume) {
+  return followJob({
+    title: t("sec.fetchTitle", { topic: t("topic." + topic) }), sub: date((resume ? resume.started : Date.now()) / 1000), resume,
+    keep: { key: "topic:" + topic, kind: "topic", topic },
+    start: async () => (await api("POST", "/api/topics/" + encodeURIComponent(topic) + "/fetch")).job,
+    stepText: (k) => {
+      if (k === "search") return t("sec.search");
+      if (k === "picking") return t("sec.picking");
+      const m = k.match(/^(\d+)\/(\d+) (\w+)$/);
+      return m ? t("sec.story", { n: m[1], of: m[2] }) + ": " + stepName(m[3]) : k;
+    },
+    finish: (j) => {
+      if (j.status !== "done") return ["failed", t("sec.failed", { why: j.error || "" })];
+      if (location.pathname === "/topic/" + topic) reload();
+      return ["done", t("sec.done"), j.story ? [el("button", { type: "button", class: "ghost", "data-icon": "eye", text: t("rf.show"), onclick: () => storyPage(j.story) })] : null];
+    },
+  });
+}
+
+// The admin's editor: the model's draft (or their own text), previewed as it
+// will read, then published.
+function rewriteEditor(id, st, draft) {
+  const old = $("rwEditor");
+  if (old) old.remove();
+  const d = draft || {};
+  const status = el("p", { class: "note", "aria-live": "polite" });
+  const title = el("input", { name: "title", maxlength: "200", value: d.title || "", "aria-label": t("rwe.titleL") });
+  const dek = el("input", { name: "dek", maxlength: "400", value: d.dek || "", "aria-label": t("rwe.dekL") });
+  const body = el("textarea", { name: "body", rows: "18", maxlength: "16000", "aria-label": t("rwe.bodyL") });
+  body.value = d.body || "";
+  const preview = el("div", { class: "md rwe-preview" });
+  const show = () => preview.replaceChildren(...md(body.value));
+  body.addEventListener("input", show);
+  show();
+  const box = el("section", { class: "rwe", id: "rwEditor", "aria-labelledby": "rweH" },
+    el("h2", { id: "rweH", text: t("rwe.h") }),
+    el("p", { class: "note", text: t("rwe.note", { lang: nativeName(S.written || st.lang || "en") }) }),
+    d.model ? el("p", { class: "note", text: t("an.model", { m: d.model }) }) : null,
+    el("label", {}, t("rwe.titleL"), title),
+    el("label", {}, t("rwe.dekL"), dek),
+    el("div", { class: "rwe-cols" }, el("label", {}, t("rwe.bodyL"), body), el("div", {}, el("span", { class: "g-h", text: t("rwe.preview") }), preview)),
+    el("div", { class: "row tight wrap" },
+      el("button", { type: "button", class: "go", "data-icon": "send", text: t("rwe.publish"), onclick: async (ev) => {
+        ev.target.disabled = true;
+        try {
+          await api("PUT", "/api/stories/" + encodeURIComponent(id) + "/rewrite", { title: title.value, dek: dek.value, body: body.value, model: d.status === "done" ? d.model || "" : "" });
+          status.textContent = t("rwe.done");
+          await storyPage(id);
+          const r = $("rewrite"); if (r) r.scrollIntoView({ block: "start" });
+        } catch (e) { status.textContent = why(e); ev.target.disabled = false; }
+      } }),
+      el("button", { type: "button", class: "ghost", "data-icon": "x", text: t("rwe.discard"), onclick: () => box.remove() })),
+    status);
+  ($("complexity") || $("story")).after(box);
+  box.scrollIntoView({ block: "start" });
+}
+
+// A text written in another language than the site's: say so, show a kept
+// translation when there is one, or offer one (kept for everyone once made).
+function textLang(src, textEl, headEl) {
+  const from = src.lang;
+  if (!from || from === S.lang || !src.body) return null;
+  const status = el("span", { class: "note", "aria-live": "polite" });
+  const bar = el("p", { class: "tl-bar" });
+  const put = (tr) => {
+    textEl.replaceChildren(...md(tr ? tr.body : src.body));
+    textEl.lang = tr ? S.lang : from;
+    if (headEl) {
+      const h = headEl.querySelector("h2"), p = headEl.querySelector(".dek");
+      if (h && (tr ? tr.title : src.title)) h.textContent = mdPlain(tr ? tr.title : src.title);
+      if (p) p.textContent = tr ? tr.dek || src.dek || "" : src.dek || "";
+    }
+  };
+  const by = (tr) => tr.by && tr.by.kind === "reader" ? t("tl.byReader", { handle: tr.by.handle, model: tr.by.model || t("an.noModel") }) : t("tl.bySite");
+  const draw = (tr, showing) => {
+    clear(bar).append(el("span", { text: t("tl.written", { lang: nativeName(from) }) + " " }));
+    if (tr) {
+      bar.append(el("button", { type: "button", class: "ghost", "data-icon": "globe", text: showing ? t("tl.orig", { lang: nativeName(from) }) : t("tl.show", { lang: nativeName(S.lang) }),
+        onclick: () => { put(showing ? null : tr); draw(tr, !showing); } }), " ", el("span", { class: "note", text: by(tr) }));
+      return;
+    }
+    bar.append(
+      el("button", { type: "button", class: "ghost", "data-icon": "globe", text: t("tl.site"), onclick: async (ev) => {
+        ev.target.disabled = true; status.textContent = t("tl.working");
+        try { const got = await api("POST", src.url, { lang: S.lang }); status.textContent = ""; src.translation = got; put(got); draw(got, true); }
+        catch (e) { status.textContent = e.code === "nohouse" ? t("tr.off") : why(e); ev.target.disabled = false; }
+      } }), " ",
+      "Translator" in self ? el("button", { type: "button", class: "ghost", "data-icon": "globe", text: t("tl.device"), onclick: async (ev) => {
+        ev.target.disabled = true; status.textContent = t("tl.working");
+        try {
+          const tr = await Translator.create({ sourceLanguage: from, targetLanguage: S.lang });
+          const mine = { title: src.title ? await tr.translate(src.title) : "", dek: src.dek ? await tr.translate(src.dek) : "", body: await tr.translate(src.body) };
+          put(mine);
+          status.textContent = "";
+          // Made on this device: shared with everyone only if the reader says so.
+          bar.append(" ", el("button", { type: "button", class: "ghost", "data-icon": "send", text: t("tl.share"), onclick: async (e2) => {
+            if (!S.me.signedIn) { status.textContent = t("tl.signin"); return; }
+            e2.target.disabled = true;
+            try { const got = await api("POST", src.url, { lang: S.lang, title: mine.title, dek: mine.dek, body: mine.body, model: "browser translator" }); src.translation = got; draw(got, true); }
+            catch (e) { status.textContent = why(e); e2.target.disabled = false; }
+          } }));
+        } catch (_) { status.textContent = t("tl.failed"); ev.target.disabled = false; }
+      } }) : null, " ", status);
+  };
+  draw(src.translation || null, false);
+  return bar;
+}
+
+function domainOf(u) { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (_) { return u; } }
+
+function analysis(a, reload, storyId) {
+  const status = el("span", { class: "note", "aria-live": "polite" });
+  let anText;
   const kind = AN_KINDS.includes(a.kind) ? a.kind : "analysis";
   const links = (a.links || []).filter((l) => l && l.url);
   return el("article", { class: "an an-" + kind },
@@ -1115,35 +2136,43 @@ function analysis(a, reload) {
       memberPic(a.author, 24), el("b", { text: t("an.by", { handle: a.author }) }),
       el("span", { class: "note", text: [date(a.created, true), a.model ? t("an.model", { m: a.model }) : t("an.noModel"),
         a.lang && a.lang !== S.lang ? nativeName(a.lang) : ""].filter(Boolean).join(" · ") })),
-    el("h3", { lang: a.lang || null, text: a.title }),
-    el("div", { class: "an-body", lang: a.lang || null }, a.body.split(/\n{2,}/).map((p) => el("p", { text: p }))),
+    el("h3", { lang: a.lang || null, text: mdPlain(a.title) }),
+    textLang({ lang: a.lang, translation: a.translation, url: "/api/analyses/" + a.id + "/translations", title: a.title, body: a.body }, anText = el("div", { class: "an-body md", lang: a.lang || null }, ...md(a.body))),
+    anText,
     links.length ? el("ol", { class: "an-links" }, links.map((l) => el("li", {}, ext(l.url, l.title || l.url)))) : null,
-    a.yours ? el("div", { class: "row" }, el("button", { class: "ghost", text: t("cm.delete"), onclick: async () => {
-      if (!confirm(t("an.confirmDelete"))) return;
-      try { await api("DELETE", "/api/analyses/" + a.id); await reload(); } catch (e) { status.textContent = why(e); }
-    } }), status) : null);
+    a.yours || S.me.admin ? el("div", { class: "row" },
+      incorporateButton(a, storyId, status),
+      a.yours ? el("button", { class: "ghost", text: t("cm.delete"), onclick: async () => {
+        if (!confirm(t("an.confirmDelete"))) return;
+        try { await api("DELETE", "/api/analyses/" + a.id); await reload(); } catch (e) { status.textContent = why(e); }
+      } }) : null, status) : null);
 }
 
 function analysisForm(id, reload) {
-  const kind = el("select", { "aria-label": t("an.kindL") }, AN_KINDS.map((k) => el("option", { value: k, text: t("an.kind." + k) })));
+  const kind = el("select", { name: "kind", "aria-label": t("an.kindL") }, AN_KINDS.map((k) => el("option", { value: k, text: t("an.kind." + k) })));
   const sect = el("select", { "aria-label": t("an.sectionL") }, el("option", { value: "", text: t("an.wholeStory") }),
     SECTION_KEYS.map((k) => el("option", { value: k, text: t("sec." + k) })));
-  const title = el("input", { type: "text", maxlength: "200", placeholder: t("an.titleL"), "aria-label": t("an.titleL") });
-  const body = el("textarea", { maxlength: "12000", rows: "6", placeholder: t("an.bodyL"), "aria-label": t("an.bodyL") });
-  const links = el("textarea", { rows: "2", placeholder: t("an.linksL"), "aria-label": t("an.linksL") });
-  const model = el("input", { type: "text", maxlength: "80", placeholder: t("an.modelL"), "aria-label": t("an.modelL") });
+  const title = el("input", { type: "text", name: "title", maxlength: "200", placeholder: t("an.titleL"), "aria-label": t("an.titleL") });
+  const body = el("textarea", { name: "body", maxlength: "12000", rows: "6", placeholder: t("an.bodyL"), "aria-label": t("an.bodyL") });
+  const links = el("textarea", { name: "links", rows: "2", placeholder: t("an.linksL"), "aria-label": t("an.linksL") });
+  const model = el("input", { type: "text", name: "model", maxlength: "80", placeholder: t("an.modelL"), "aria-label": t("an.modelL") });
   const status = el("span", { class: "note", "aria-live": "polite" });
   const btn = el("button", { class: "btn-t", text: t("an.post") });
-  return el("details", { class: "an-write" }, el("summary", { text: t("an.write") }),
+  return el("details", { class: "an-write", id: "anWrite", "data-story": id }, el("summary", { text: t("an.write") }),
     el("form", { class: "cform", onsubmit: async (ev) => {
       ev.preventDefault();
       if (!title.value.trim() || !body.value.trim()) { status.textContent = t("an.need"); return; }
       btn.disabled = true;
       const ls = links.value.split(/\s+/).map((u) => u.trim()).filter((u) => /^https?:\/\//.test(u)).map((url) => ({ url }));
       try {
-        await api("POST", "/api/stories/" + encodeURIComponent(id) + "/analyses",
+        const res = await api("POST", "/api/stories/" + encodeURIComponent(id) + "/analyses",
           { kind: kind.value, section: sect.value, title: title.value.trim(), body: body.value.trim(), links: ls, model: model.value.trim(), lang: S.lang });
-        await reload();
+        AN_CACHE.id = null;
+        if (res && res.incorporated) {
+          await storyPage(id);
+          const target = $("add-" + res.id);
+          if (target) target.scrollIntoView({ block: "center" });
+        } else await reload();
       } catch (e) { status.textContent = why(e); btn.disabled = false; }
     } }, el("div", { class: "row" }, kind, sect, model), title, body, links, el("div", { class: "row end" }, status, btn)));
 }
@@ -1199,7 +2228,13 @@ function coverageBlock(st) {
 function sourcesBlock(st) {
   const refs = st.refs || [];
   if (!refs.length) return null;
-  return section(t("story.sourcesTitle"), el("ol", { class: "srcs" }, refs.map((r) => {
+  const box = section(t("story.sourcesTitle"));
+  box.classList.add("art-srcs");
+  const countries = new Set(refs.map((x) => x.country).filter(Boolean)).size;
+  const rivals = refs.filter((x) => x.rival).length;
+  box.firstChild.replaceWith(el("div", { class: "srcs-h" }, el("h2", { text: t("story.sourcesTitle") }),
+    el("span", { class: "note", text: [countries > 1 ? t("art.across", { n: refs.length, c: countries }) : t("story.sources", { n: refs.length }), rivals ? t("story.rivalSources", { n: rivals }) : ""].filter(Boolean).join(" · ") })));
+  box.append(srcTitles(st, box) || "", el("ol", { class: "srcs" }, refs.map((r) => {
     const tt = shownTitle(r);
     const tags = [country(r.country), t("type." + (r.type || "news")),
       r.state ? t("src.state") : "", r.origin ? t("src.origin") : "",
@@ -1208,8 +2243,9 @@ function sourcesBlock(st) {
       el("div", { class: "src-h" }, namePic(r.outlet || r.site, "outlet", 20), el("b", { text: r.outlet || r.site }),
         el("span", { class: "note", text: tags.join(" · ") }), r.rival ? el("span", { class: "rd", text: t("src.rival") }) : null, toneTag(r.tone)),
       el("div", { lang: r.lang || null }, ext(r.url, tt.main)),
-      tt.sub ? el("div", { class: "note", text: tt.sub }) : null);
+      tt.sub ? el("div", { class: "note", lang: S.lang, text: tt.sub }) : null);
   })));
+  return box;
 }
 
 function askBlock(id, st) {
@@ -1252,35 +2288,28 @@ function plainLink(id) { return location.origin + "/md/" + encodeURIComponent(id
 function agentPrompt(id, st) {
   return t("agent.prompt", { title: st.title, url: storyLink(id), text: plainLink(id) });
 }
+// The clipboard API needs a secure page (https or localhost); on plain http, as
+// on a home server, copy through a hidden text box, and failing that show the
+// text selected for Ctrl+C.
 async function copy(text, status, done) {
-  try { await navigator.clipboard.writeText(text); status.textContent = done; }
-  catch (_) { status.textContent = t("agent.copyFailed"); }
+  try { await navigator.clipboard.writeText(text); status.textContent = done; return; } catch (_) {}
+  const ta = el("textarea", { readonly: "", class: "copy-fallback", "aria-label": t("ask.copyDebug") });
+  ta.value = text;
+  document.body.append(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (_) {}
+  ta.remove();
+  if (ok) { status.textContent = done; return; }
+  const box = el("textarea", { readonly: "", rows: "8", class: "copy-shown", onfocus: (e) => e.target.select() });
+  box.value = text;
+  status.replaceChildren(el("span", { text: t("agent.copyFailed") + " " }), box);
+  box.focus();
 }
 
 // Every story can be taken to the reader's own assistant: the share sheet (Apple
 // Intelligence, Gemini, any app), a ready prompt, a plain-text version any tool
 // can read, the MCP address, or the site's own assistant.
-function agentBox(id, st) {
-  const status = el("span", { class: "note", "aria-live": "polite" });
-  const share = navigator.share
-    ? el("button", { class: "btn-t", text: t("agent.share"), onclick: async () => {
-        try { await navigator.share({ title: st.title, text: agentPrompt(id, st), url: storyLink(id) }); } catch (_) {}
-      } })
-    : null;
-  return el("details", { class: "agentbox" },
-    el("summary", {}, ico("agent"), el("span", { class: "sum-t", text: t("agent.title") }),
-      el("span", { class: "sum-h" }, t("agent.hint"), ico("more"))),
-    el("p", { class: "note", text: t("agent.intro") }),
-    el("div", { class: "row" },
-      share,
-      el("button", { class: "btn-t", text: t("agent.copyPrompt"), onclick: () => copy(agentPrompt(id, st), status, t("agent.copied")) }),
-      el("a", { class: "btnlink btn-t", href: plainLink(id), target: "_blank", rel: "noopener" }, t("agent.plain")),
-      el("button", { class: "btn-t", text: t("agent.copyMcp"), onclick: () => copy(S.cfg.mcp || location.origin + "/mcp", status, t("agent.mcpCopied")) }),
-      el("button", { class: "go", text: t("agent.ask"), onclick: () => openAssistant(t("agent.starter", { title: st.title })) }),
-      status),
-    el("p", { class: "note", text: t("agent.network", { url: location.origin + "/agent/altera_news" }) }));
-}
-
 // ── look up a highlighted word ─────────────────────────────────────────────────
 
 const LK = { btn: null, pop: null, term: "", timer: 0 };
@@ -1576,7 +2605,7 @@ function feedItem(it) {
   return el("li", { class: "feeditem" },
     el("div", {}, ext(it.url, el("b", { text: it.title })), " ",
       it.published ? el("span", { class: "note", text: pubDate(it.published) }) : null),
-    it.summary ? el("p", { class: "note", text: it.summary }) : null,
+    it.summary ? el("p", { class: "note" }, ...mdInline(it.summary)) : null,
     el("div", { class: "row" }, it.story
       ? nav("/story/" + encodeURIComponent(it.story), t("feed.analysed"))
       : el("button", { class: "go", text: t("feed.weigh"), onclick: () => openDiscuss({ title: it.title, url: it.url, query: "" }) })));
@@ -1768,8 +2797,20 @@ async function adminPage() {
     try { await api("DELETE", "/api/admin/search"); await adminPage(); } catch (e) { status.textContent = why(e); }
   } });
 
+  // Sources that need nothing set up and are not chosen yet: suggested, one click to add.
+  const missing = (d.suggested || []).filter((b) => d.known.includes(b) && !cur.backends.includes(b));
+  const suggest = missing.length ? el("div", { class: "box suggest" },
+    el("p", {}, el("strong", { text: t("adm.suggest") }), " ", t("adm.suggestWhy")),
+    el("ul", { class: "points" }, missing.map((b) => el("li", {}, el("strong", { text: b }), " ", el("span", { class: "note", text: t("adm.b." + b) })))),
+    el("button", { class: "go", text: t("adm.suggestAdd", { list: missing.join(", ") }), onclick: async (ev) => {
+      ev.target.disabled = true;
+      const body = { backends: cur.backends.concat(missing), mode: cur.mode, langs: cur.langs };
+      try { await api("PUT", "/api/admin/search", body); status.textContent = t("adm.done"); await adminPage(); }
+      catch (e) { status.textContent = why(e); ev.target.disabled = false; }
+    } })) : null;
+
   const sources = section(t("adm.sources"),
-    el("p", { class: "note", text: t("adm.sourcesIntro") }), table,
+    el("p", { class: "note", text: t("adm.sourcesIntro") }), suggest, table,
     el("h3", { class: "sub", text: t("adm.combine") }), el("div", { class: "opts" }, modes),
     el("h3", { class: "sub", text: t("adm.langs") }), el("p", { class: "note", text: t("adm.langsIntro") }), langs,
     el("div", { class: "row" }, save, reset), saved, status);
@@ -2066,6 +3107,7 @@ function go(path) { history.pushState(null, "", path); route(); }
 function route() {
   stopTimers();
   S.current = null;
+  S.story = null;
   let p = location.pathname;
   try { p = decodeURIComponent(p); } catch (_) {}
   let m;
@@ -2115,8 +3157,372 @@ function setAssistant(open) {
   d.hidden = !open;
   b.setAttribute("aria-expanded", String(open));
   document.body.classList.toggle("drawer", open);
+  drawerLayout();
   if (!open) b.focus();
 }
+
+// The drawer's width (dragged on its left edge, or arrow keys there) and whether it
+// sits beside the page instead of over it. Both are kept in this browser.
+// On a phone the drawer is a bottom sheet instead, dragged up or down on its top edge.
+const DRAWER_MIN = 320, DRAWER_MAX = 720;
+const SHEET_MIN = 35, SHEET_MAX = 92;
+function drawerMax() { return Math.max(DRAWER_MIN, Math.min(DRAWER_MAX, window.innerWidth - 240)); }
+function narrowScreen() { return window.matchMedia("(max-width:720px)").matches; }
+function sheetHeight() { const h = parseFloat(localStorage.getItem("assistH") || ""); return Number.isFinite(h) ? h : null; }
+function setSheetHeight(vh) {
+  localStorage.setItem("assistH", String(Math.round(Math.min(Math.max(vh, SHEET_MIN), SHEET_MAX))));
+  drawerLayout();
+}
+function drawerWidth() { const w = parseInt(localStorage.getItem("assistW") || "", 10); return Number.isFinite(w) ? w : null; }
+function drawerDocked() { return localStorage.getItem("assistDock") === "1"; }
+function drawerLayout() {
+  const d = $("assistant");
+  const w = drawerWidth();
+  if (w) d.style.setProperty("--drawer-w", Math.min(Math.max(w, DRAWER_MIN), drawerMax()) + "px");
+  else d.style.removeProperty("--drawer-w");
+  const h = sheetHeight();
+  if (h) d.style.setProperty("--sheet-h", h + "vh");
+  else d.style.removeProperty("--sheet-h");
+  const docked = drawerDocked() && !narrowScreen();
+  document.body.classList.toggle("drawer-docked", docked && !d.hidden);
+  document.documentElement.style.setProperty("--drawer-room", docked && !d.hidden ? d.getBoundingClientRect().width + "px" : "0px");
+  const btn = $("assistantDock");
+  if (btn) btn.setAttribute("aria-pressed", String(docked));
+  const grip = $("drawerGrip");
+  if (grip) {
+    grip.setAttribute("aria-label", t("assist.resize"));
+    grip.setAttribute("aria-valuenow", String(Math.round(d.getBoundingClientRect().width)));
+    grip.setAttribute("aria-valuemin", String(DRAWER_MIN));
+    grip.setAttribute("aria-valuemax", String(drawerMax()));
+  }
+  const sg = $("sheetGrip");
+  if (sg) {
+    sg.setAttribute("aria-label", t("ask.resizeV"));
+    sg.setAttribute("aria-valuenow", String(Math.round(d.getBoundingClientRect().height / window.innerHeight * 100)));
+    sg.setAttribute("aria-valuemin", String(SHEET_MIN));
+    sg.setAttribute("aria-valuemax", String(SHEET_MAX));
+  }
+}
+function setDrawerWidth(px) {
+  localStorage.setItem("assistW", String(Math.round(Math.min(Math.max(px, DRAWER_MIN), drawerMax()))));
+  drawerLayout();
+}
+function drawerResizing() {
+  const grip = $("drawerGrip"), d = $("assistant");
+  let drag = false;
+  grip.addEventListener("pointerdown", (e) => { drag = true; grip.setPointerCapture(e.pointerId); document.body.classList.add("drawer-resizing"); e.preventDefault(); });
+  grip.addEventListener("pointermove", (e) => { if (drag) setDrawerWidth(window.innerWidth - e.clientX); });
+  const end = () => { drag = false; document.body.classList.remove("drawer-resizing"); };
+  grip.addEventListener("pointerup", end);
+  grip.addEventListener("pointercancel", end);
+  grip.addEventListener("dblclick", () => { localStorage.removeItem("assistW"); drawerLayout(); });
+  grip.addEventListener("keydown", (e) => {
+    const w = d.getBoundingClientRect().width;
+    if (e.key === "ArrowLeft") setDrawerWidth(w + 40);
+    else if (e.key === "ArrowRight") setDrawerWidth(w - 40);
+    else if (e.key === "Home") setDrawerWidth(drawerMax());
+    else if (e.key === "End") setDrawerWidth(DRAWER_MIN);
+    else return;
+    e.preventDefault();
+  });
+  // The bottom sheet's top edge (phones).
+  const sg = $("sheetGrip");
+  let vdrag = false;
+  sg.addEventListener("pointerdown", (e) => { vdrag = true; sg.setPointerCapture(e.pointerId); document.body.classList.add("drawer-resizing", "sheet-resizing"); e.preventDefault(); });
+  sg.addEventListener("pointermove", (e) => { if (vdrag) setSheetHeight((window.innerHeight - e.clientY) / window.innerHeight * 100); });
+  const vend = () => { vdrag = false; document.body.classList.remove("drawer-resizing", "sheet-resizing"); };
+  sg.addEventListener("pointerup", vend);
+  sg.addEventListener("pointercancel", vend);
+  sg.addEventListener("dblclick", () => { localStorage.removeItem("assistH"); drawerLayout(); });
+  sg.addEventListener("keydown", (e) => {
+    const vh = d.getBoundingClientRect().height / window.innerHeight * 100;
+    if (e.key === "ArrowUp") setSheetHeight(vh + 5);
+    else if (e.key === "ArrowDown") setSheetHeight(vh - 5);
+    else if (e.key === "Home") setSheetHeight(SHEET_MAX);
+    else if (e.key === "End") setSheetHeight(SHEET_MIN);
+    else return;
+    e.preventDefault();
+  });
+  for (const g of document.querySelectorAll("[data-ask-gear]")) {
+    g.title = t("ask.settings");
+    g.addEventListener("click", () => askSheet($("askSheet").hidden));
+  }
+  $("askDone").addEventListener("click", () => askSheet(false));
+  d.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("askSheet").hidden) { e.stopPropagation(); askSheet(false); } });
+  $("assistantDock").addEventListener("click", () => {
+    localStorage.setItem("assistDock", drawerDocked() ? "0" : "1");
+    drawerLayout();
+  });
+  window.addEventListener("resize", () => { if (!d.hidden) drawerLayout(); });
+  // Developer mode widens the drawer by itself; keep the page's room in step.
+  new ResizeObserver(() => { if (!d.hidden && drawerDocked()) drawerLayout(); }).observe(d);
+}
+
+// The settings sheet over the chat: the AI model, the worked example, Developer.
+function askSheet(open, focusIn) {
+  const sh = $("askSheet");
+  sh.hidden = !open;
+  for (const g of document.querySelectorAll("[data-ask-gear]")) g.setAttribute("aria-expanded", String(open));
+  if (open) (focusIn || $("askDone")).focus();
+  else {
+    const g = [...document.querySelectorAll("[data-ask-gear]")].find((x) => x.offsetParent);
+    if (g) g.focus();
+  }
+}
+
+// One quiet line on what the assistant is doing, read from the runtime's own state.
+function askStatus() {
+  const app = $("agent-app"), line = $("assistant-status");
+  if (!app || !line) return;
+  const box = line.parentElement;
+  const badge = app.querySelector(".ns-llmbadge");
+  const busy = app.querySelector('.ns-inputbar[data-turn-active="true"]');
+  let state = "ok", text;
+  if (!app.querySelector("#ns-msgs")) return;
+  if (busy) { state = "busy"; text = t("ask.working"); }
+  else if (badge && badge.classList.contains("error")) {
+    state = "warn";
+    text = /required/i.test(badge.textContent) ? t("ask.needModel") : t("ask.modelErr");
+  } else text = S.current && $("story") ? t("ask.readyStory") : t("ask.ready");
+  box.dataset.state = state;
+  if (line.textContent !== text) line.textContent = text;
+  app.classList.toggle("ask-needs-model", state === "warn");
+}
+
+// The welcome card and three one-tap questions, at the top of the chat. They stay
+// through "New chat" (the runtime keeps welcome items) and hide once you ask.
+function askStarters() {
+  const msgs = $("ns-msgs");
+  if (!msgs) return;
+  const onStory = !!(S.current && $("story"));
+  // The story page's "improve this analysis" and "use your own agent" boxes live
+  // here now, as suggestions like the others.
+  const title = (S.current && S.current.title) || "";
+  const qs = (onStory ? ["ask.q.summary", "ask.q.confirmed", "ask.q.rivals", "ask.q.fake", "ask.q.improve"] : ["ask.q.today", "ask.q.differ", "ask.q.how"]).concat(["ask.q.ownAi"]);
+  const prompts = { "ask.q.improve": () => t("imp.oursStarter", { title }) };
+  const ask = (q) => {
+    if (q === "ask.q.ownAi") { ownAiExample(true); askSheet(true, $("ownAi").querySelector("summary")); return; }
+    if ($("agent-app").classList.contains("ask-needs-model")) { askSheet(true, $("ns-key") || null); return; }
+    const input = $("ns-input"), send = $("ns-send");
+    if (!input || !send) return;
+    input.value = prompts[q] ? prompts[q]() : t(q);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    send.click();
+  };
+  const card = el("div", { class: "ask-start", "data-welcome": "true" },
+    el("div", { class: "ask-welcome" }, el("p", { text: t(onStory ? "ask.welcomeStory" : "ask.welcome") })),
+    el("div", { class: "ask-starters" }, qs.map((q) => el("button", { type: "button", class: "ask-starter", "data-icon": q === "ask.q.ownAi" ? "link" : "research", text: t(q), onclick: () => ask(q) }))));
+  const old = msgs.querySelector(".ask-start");
+  if (old) old.replaceWith(card);
+  else msgs.prepend(card);
+  // The runtime's own first message names the agent network: the card says it plainly.
+  const intro = [...msgs.children].find((m) => m.classList.contains("ns-msg") && m.classList.contains("bot"));
+  if (intro && !intro.classList.contains("ns-turn-status")) intro.classList.add("ask-intro");
+  // "17 website actions connected" belongs with the settings, not above the chat.
+  const acts = $("agent-app").querySelector(".ns-chat > .ns-action-status");
+  if (acts) { acts.style.maxHeight = "none"; acts.style.padding = "0"; $("askActions").append(acts); }
+  const bar = $("agent-app").querySelector(".ns-inputbar");
+  if (bar && !bar.querySelector(".ask-hint")) bar.append(el("span", { class: "ask-hint", text: t("ask.dragH") }));
+  const input = $("ns-input");
+  if (input) { input.placeholder = t("ask.placeholder"); input.setAttribute("aria-label", t("ask.placeholder")); }
+}
+let askWatching = false;
+function askWatch() {
+  if (askWatching || !$("ns-msgs")) return;
+  askWatching = true;
+  let queued = false;
+  new MutationObserver(() => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; askStatus(); debugCopies(); if (!$("ns-msgs").querySelector(".ask-start")) askStarters(); });
+  }).observe($("agent-app"), { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "data-turn-active"] });
+}
+
+// With "copy for debugging" on (assistant settings), each reply gets a button
+// that copies what is needed for a bug report: the question, the steps with their
+// times, the reply as shown and the model's raw answer. Nothing leaves the page.
+function debugCopies() {
+  const msgs = $("ns-msgs");
+  if (!msgs) return;
+  const on = localStorage.getItem("askCopy") === "1";
+  for (const b of msgs.querySelectorAll(".dbg-copy")) if (!on) b.remove();
+  if (!on) return;
+  for (const m of msgs.querySelectorAll(".ns-msg.bot:not(.ns-turn-status):not(.ns-streaming)")) {
+    if (m.nextElementSibling && m.nextElementSibling.classList.contains("dbg-copy")) continue;
+    if (m.closest("[data-welcome]") || m.classList.contains("ask-intro")) continue;
+    const status = el("span", { class: "note", "aria-live": "polite" });
+    m.after(el("div", { class: "dbg-copy" }, el("button", { type: "button", class: "ghost", "data-icon": "copy", text: t("ask.copyDebug"), onclick: () => {
+      let d = {};
+      try { d = JSON.parse(m.dataset.debug || "{}"); } catch (_) {}
+      const badge = ($("agent-app").querySelector(".ns-llmbadge") || {}).textContent || "";
+      const lines = ["Altera News Research: debug copy", "When: " + new Date().toISOString(), "Page: " + location.href, "Model: " + badge.trim(),
+        d.question ? "Question: " + d.question : "", d.seconds ? "Took: " + d.seconds + " s" : "",
+        (d.steps || []).length ? "Steps:\n" + d.steps.map((x) => "  " + x).join("\n") : "", d.error ? "Error: " + d.error : "",
+        "Reply as shown:\n" + m.innerText.trim(), d.raw && d.raw.trim() !== m.innerText.trim() ? "Raw answer:\n" + d.raw : "",
+        d.job ? "Job:\n" + JSON.stringify(d.job, null, 2) : ""].filter(Boolean);
+      copy(lines.join("\n\n"), status, t("ask.copied"));
+    } }), " ", status));
+  }
+}
+
+// The site's long jobs (a draft, a source refresh, a section fetch) are kept in
+// this browser while they run and for a day after, so a reload finds them again
+// in the Research panel: running ones are followed on, finished ones show how
+// they ended. "New chat" forgets them.
+const JOBS_KEY = "siteJobs";
+function jobsSaved() {
+  try { return JSON.parse(localStorage.getItem(JOBS_KEY) || "[]").filter((j) => Date.now() - j.started < 86400000); } catch (_) { return []; }
+}
+function jobKeep(j) {
+  const xs = jobsSaved().filter((x) => x.key !== j.key);
+  xs.push(j);
+  try { localStorage.setItem(JOBS_KEY, JSON.stringify(xs.slice(-12))); } catch (_) {}
+  askBtnBusy();
+}
+function askBtnBusy() {
+  const b = $("askBtn");
+  if (b) b.classList.toggle("has-job", jobsSaved().some((j) => j.state === "running" && Date.now() - j.started < 30 * 60000));
+}
+let jobsResumed = false;
+function resumeJobs() {
+  if (jobsResumed || !$("ns-msgs")) return;
+  jobsResumed = true;
+  $("ns-newchat") && $("ns-newchat").addEventListener("click", () => {
+    try { localStorage.setItem(JOBS_KEY, JSON.stringify(jobsSaved().filter((j) => j.state === "running"))); } catch (_) {}
+    askBtnBusy();
+  });
+  for (const j of jobsSaved()) {
+    if (j.state !== "running") { $("ns-msgs").append(jobDoneCard(j)); continue; }
+    if (Date.now() - j.started > 30 * 60000) { jobKeep(Object.assign(j, { state: "failed", text: t("job.lost") })); $("ns-msgs").append(jobDoneCard(j)); continue; }
+    if (j.kind === "draft") siteJobInPanel(j.id, { title: j.title }, j);
+    else if (j.kind === "refresh") refreshInPanel(j.id, { title: j.title }, j);
+    else if (j.kind === "topic") fetchSection(j.topic, () => { if (location.pathname === "/topic/" + j.topic) route(); }, j);
+  }
+}
+function jobDoneCard(j) {
+  const open = j.kind === "topic" ? "/topic/" + j.topic : "/story/" + j.id;
+  return el("div", { class: "ns-msg bot site-job " + (j.state === "done" ? "done" : "failed"), "data-restored": "true" },
+    el("p", { class: "job-h" }, el("b", { text: j.head || "" }), " ", el("span", { class: "note", text: j.title || "" })),
+    el("p", { class: "job-row" }, el("span", { class: "job-phase", text: j.text || "" }), el("span", { class: "job-clock", text: " · " + date(j.started / 1000, true) })),
+    el("div", { class: "row tight wrap" }, el("a", { class: "btn ghost", href: open, "data-icon": "eye", text: t("rf.show") })));
+}
+
+// A job the site's model runs for an admin (a rewrite draft), followed in the
+// Research panel: what it is doing, its thinking, then the article as it is written.
+async function siteJobInPanel(id, st, resume) {
+  await openAssistant("");
+  let msgs = null;
+  for (let i = 0; i < 50 && !(msgs = $("ns-msgs")); i++) await new Promise((r) => setTimeout(r, 200));
+  const phase = el("span", { class: "job-phase" });
+  const clock = el("span", { class: "job-clock" });
+  const think = el("p", { class: "job-think" });
+  const article = el("div", { class: "job-article md" });
+  const actions = el("div", { class: "row tight wrap" });
+  const box = el("div", { class: "ns-msg bot site-job", role: "status", "aria-live": "polite" },
+    el("p", { class: "job-h" }, el("b", { text: t("job.title") }), " ", el("span", { class: "note", text: (resume && resume.title) || st.title || (S.current && S.current.title) || "" })),
+    el("p", { class: "job-row" }, el("i", { class: "job-spin", "aria-hidden": "true" }), phase, clock), think, article, actions);
+  if (msgs) { msgs.append(box); msgs.scrollTop = msgs.scrollHeight; }
+  const t0 = resume ? resume.started : Date.now();
+  const saved = { key: "draft:" + id, kind: "draft", id, title: (resume && resume.title) || st.title || "", head: t("job.title"), started: t0, state: "running" };
+  let last = null, painted = "";
+  const show = (d) => {
+    last = d;
+    box.dataset.debug = JSON.stringify({ question: t("cx.site"), job: Object.assign({}, d, { text: (d.text || "").slice(-2000) }) });
+    const n = d.attempt > 1 ? " (" + t("job.attempt", { n: d.attempt }) + ")" : "";
+    phase.textContent = d.status === "done" ? t("job.done", { n: (d.body || "").length })
+      : d.status === "failed" ? t("cx.failed", { why: d.why || "" })
+      : d.phase === "writing" ? t("job.writing", { n: d.chars || 0 }) + n
+      : d.phase === "thinking" ? t("job.thinking") + n : t("job.waiting");
+    box.classList.toggle("done", d.status === "done");
+    box.classList.toggle("failed", d.status === "failed");
+    think.textContent = d.phase === "thinking" && d.thinking ? "“" + d.thinking.replace(/\s+/g, " ").slice(-320) + "”" : "";
+    const text = d.status === "done" ? d.body : d.text || "";
+    if (text && text !== painted) { painted = text; article.replaceChildren(...md(text.replace(/^…/, ""))); }
+    if (msgs) msgs.scrollTop = msgs.scrollHeight;
+  };
+  const tick = setInterval(() => { clock.textContent = " · " + Math.round((Date.now() - t0) / 1000) + " s"; }, 1000);
+  show({ status: "pending", phase: "waiting" });
+  if (!resume) {
+    try { await api("POST", "/api/stories/" + encodeURIComponent(id) + "/rewrite"); }
+    catch (e) { clearInterval(tick); show({ status: "failed", why: e.code === "nohouse" ? t("cx.noModel") : why(e) }); return; }
+  }
+  jobKeep(saved);
+  const stop = every(1200, async () => {
+    try {
+      const d = await api("GET", "/api/stories/" + encodeURIComponent(id) + "/rewrite");
+      show(d);
+      if (d.status === "done" || d.status === "failed" || Date.now() - t0 > 15 * 60 * 1000) {
+        stop(); clearInterval(tick);
+        jobKeep(Object.assign(saved, { state: d.status === "done" ? "done" : "failed", text: phase.textContent }));
+        if (d.status === "done") {
+          actions.replaceChildren(el("button", { type: "button", class: "ghost", "data-icon": "edit", text: t("job.open"), onclick: () => { setAssistant(narrowScreen() ? false : !$("assistant").hidden); rewriteEditor(id, st, d); } }));
+          if ($("story") && $("story").dataset.id === id) rewriteEditor(id, st, d);
+        } else {
+          actions.replaceChildren(el("button", { type: "button", class: "ghost", "data-icon": "refresh", text: t("job.retry"), onclick: () => { box.remove(); siteJobInPanel(id, st); } }));
+        }
+      }
+    } catch (_) {}
+  });
+  return last;
+}
+
+// Small models often write the analysis but never call the tool that posts it. Under
+// each finished assistant reply on a story page, a button puts the reply into the
+// story's own analysis form, where the reader checks it and posts it themselves.
+function prefillAnalysis(text) {
+  const box = $("anWrite");
+  if (!box) return false;
+  const f = box.querySelector("form");
+  const clean = text.replace(/\r/g, "").trim();
+  const first = clean.split("\n").map((l) => l.replace(/^[#>*\-\s\d.]+/, "").replace(/[*_`]/g, "").trim()).find((l) => l.length > 3) || t("an.write");
+  f.elements.title.value = first.slice(0, 200);
+  f.elements.body.value = clean.slice(0, 12000);
+  // A link at the end of a sentence keeps no trailing full stop or comma.
+  const urls = (clean.match(/https?:\/\/[^\s)\]>"']+/g) || []).map((u) => u.replace(/[.,;:!?]+$/, ""));
+  f.elements.links.value = [...new Set(urls)].slice(0, 20).join("\n");
+  const m = document.querySelector("#ns-model");
+  if (m && m.value && !f.elements.model.value) f.elements.model.value = m.value.slice(0, 80);
+  if (/fact.?check|verif/i.test(clean.slice(0, 400))) f.elements.kind.value = "factcheck";
+  box.open = true;
+  // Keep the chat open beside the page while the reader checks the form (wide
+  // screens); on a phone the drawer closes, since it covers the whole page.
+  if (window.innerWidth >= 900) {
+    if (!drawerDocked()) { document.body.classList.add("drawer-docked"); document.documentElement.style.setProperty("--drawer-room", $("assistant").getBoundingClientRect().width + "px"); }
+  } else setAssistant(false);
+  requestAnimationFrame(() => box.scrollIntoView({ block: "center" }));
+  f.elements.title.focus({ preventScroll: true });
+  return true;
+}
+let publishHooked = false;
+function publishButtons() {
+  if (publishHooked) return;
+  const msgs = $("ns-msgs");
+  if (!msgs) return;
+  publishHooked = true;
+  const timers = new WeakMap();
+  const consider = (m) => {
+    if (!m.classList || !m.classList.contains("bot") || m.dataset.welcome === "true") return;
+    clearTimeout(timers.get(m));
+    // Wait until the reply stops changing: it streams in.
+    timers.set(m, setTimeout(() => {
+      const text = m.innerText || "";
+      const next = m.nextElementSibling;
+      if (text.length < 300 || (next && next.classList.contains("pub-row"))) return;
+      if (!$("anWrite")) return;
+      m.after(el("div", { class: "pub-row" },
+        el("button", { type: "button", class: "btn-t", text: t("an.fromChat"), onclick: () => prefillAnalysis(text) }),
+        el("span", { class: "note", text: t("an.fromChatNote") })));
+    }, 1500));
+  };
+  new MutationObserver((list) => {
+    for (const r of list) {
+      const m = r.target.nodeType === 1 ? r.target.closest(".ns-msg") : r.target.parentElement && r.target.parentElement.closest(".ns-msg");
+      if (m) consider(m);
+      for (const n of r.addedNodes) if (n.nodeType === 1 && n.classList.contains("ns-msg")) consider(n);
+    }
+  }).observe(msgs, { childList: true, subtree: true, characterData: true });
+}
+
 /** Open the drawer, load the runtime the first time, and put `prefill` in the chat box. */
 // The runtime's ⚙ Developer button shows the execution trace. On a narrow screen it
 // sits below the chat, so bring it into view when it is switched on.
@@ -2140,17 +3546,25 @@ async function openAssistant(prefill, opts) {
     document.head.append(el("link", { rel: "stylesheet", href: "/agent/assistant.css" }));
   }
   setAssistant(true);
-  ownAiExample(!!(opts && opts.example));
+  const example = !!(opts && opts.example);
+  ownAiExample(example);
   devTraceInView();
-  $("assistantX").focus();
+  if (example) askSheet(true, $("ownAi").querySelector("summary") || null);
+  else $("assistantX").focus();
   const status = $("assistant-status");
-  if (!status.textContent) status.textContent = t("assist.connecting");
+  if (!$("ns-msgs")) { status.parentElement.dataset.state = "busy"; status.textContent = t("assist.connecting"); }
   try {
     const { AssistantMount } = await import("/agent/site.js");
     const engine = await AssistantMount.start();
+    askStarters();
+    askStatus();
+    askWatch();
+    resumeJobs();
     if (engine && prefill) AssistantMount.prefill(prefill);
+    publishButtons();
   } catch (e) {
-    $("assistant-status").textContent = t("assist.failed");
+    status.parentElement.dataset.state = "warn";
+    status.textContent = t("assist.failed");
     console.error(e);
   }
 }
@@ -2205,7 +3619,23 @@ async function boot() {
   window.addEventListener("resize", topicsMore);
   $("askBtn").hidden = false;
   $("askBtn").addEventListener("click", () => ($("assistant").hidden ? openAssistant("") : setAssistant(false)));
+  iconizing();
+  selectionBar();
+  askBtnBusy();
+  // Escape closes the assistant: its settings first, then the panel. A card or a
+  // selection bar open on the page closes first (their own Escape handlers).
+  window.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.isComposing || $("assistant").hidden) return;
+    if ((srcPopEl && !srcPopEl.hidden) || (selBarEl && !selBarEl.hidden)) return;
+    if (document.querySelector("#assistant dialog[open], #assistant .ns-consent:focus-within")) return;
+    e.preventDefault();
+    if (!$("askSheet").hidden) askSheet(false); else setAssistant(false);
+  }, true);
+  const dbg = $("askDebugCopy");
+  dbg.checked = localStorage.getItem("askCopy") === "1";
+  dbg.addEventListener("change", () => { localStorage.setItem("askCopy", dbg.checked ? "1" : "0"); debugCopies(); });
   $("assistantX").addEventListener("click", () => setAssistant(false));
+  drawerResizing();
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape" && !$("assistant").hidden && !document.querySelector("dialog[open]") && !document.querySelector(".lk-pop")) setAssistant(false);
   });

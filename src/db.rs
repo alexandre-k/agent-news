@@ -199,6 +199,45 @@ ALTER TABLE analyses DROP CONSTRAINT analyses_kind_check;
 ALTER TABLE analyses ADD CONSTRAINT analyses_kind_check
     CHECK (kind IN ('analysis', 'research', 'sentiment', 'factcheck', 'correction'));
 ALTER TABLE analyses ADD COLUMN section TEXT NOT NULL DEFAULT '';
+"#, r#"
+-- A reader's analysis can become part of the story itself: at once when the
+-- story's own author wrote it, or when an admin adds it. It stays in this table
+-- (the story's saved data is not changed, so rebuilds and translations keep it).
+ALTER TABLE analyses ADD COLUMN incorporated BIGINT;
+ALTER TABLE analyses ADD COLUMN incorporated_by TEXT NOT NULL DEFAULT '';
+"#, r#"
+-- Labels written into an analysis (rhetoric.rs) make it a little longer than its
+-- author's 12,000 characters.
+ALTER TABLE analyses DROP CONSTRAINT IF EXISTS analyses_body_check;
+ALTER TABLE analyses ADD CONSTRAINT analyses_body_check CHECK (char_length(body) BETWEEN 1 AND 16000);
+"#, r#"
+-- Readers may propose refinements to the site's one analysis method (rhetoric.rs);
+-- the ones editors adopt apply to every analysis after it.
+ALTER TABLE analyses DROP CONSTRAINT analyses_kind_check;
+ALTER TABLE analyses ADD CONSTRAINT analyses_kind_check
+    CHECK (kind IN ('analysis', 'research', 'sentiment', 'factcheck', 'correction', 'method'));
+"#, r#"
+-- A story's build, stage by stage (pipeline.rs): the articles found and read,
+-- then those from rival countries, then each model pass, saved as it ends, so a
+-- build that failed or was cut off resumes from the first stage not yet done.
+-- `doing` says what it is doing right now; `finish` how the story is saved.
+CREATE TABLE builds (
+    id        TEXT PRIMARY KEY,
+    kind      TEXT NOT NULL,
+    subject   TEXT,
+    title     TEXT NOT NULL DEFAULT '',
+    seed      JSONB NOT NULL,
+    finish    JSONB NOT NULL DEFAULT '{}',
+    stage     TEXT NOT NULL DEFAULT '',
+    state     JSONB NOT NULL DEFAULT '{}',
+    status    TEXT NOT NULL CHECK (status IN ('running', 'failed', 'done')),
+    doing     JSONB NOT NULL DEFAULT '{}',
+    error     TEXT,
+    story_id  TEXT,
+    created   BIGINT NOT NULL,
+    updated   BIGINT NOT NULL
+);
+CREATE INDEX builds_open ON builds (status, updated);
 "#];
 
 /// One kept answer in fetch_cache; `body` is gzipped.
@@ -260,6 +299,46 @@ pub struct NewStory<'a> {
     pub title: &'a str,
     pub data: &'a Value,
     pub by: Option<&'a str>,
+}
+
+/// One story build (table builds).
+#[derive(Debug, Clone, Default)]
+pub struct BuildRow {
+    pub id: String,
+    pub kind: String,
+    pub subject: Option<String>,
+    pub title: String,
+    pub seed: Value,
+    pub finish: Value,
+    pub stage: String,
+    pub state: Value,
+    pub status: String,
+    pub doing: Value,
+    pub error: Option<String>,
+    pub story_id: Option<String>,
+    pub created: i64,
+    pub updated: i64,
+}
+
+const BUILD_COLS: &str = "id, kind, subject, title, seed, finish, stage, state, status, doing, error, story_id, created, updated";
+
+fn build_row(r: &Row) -> BuildRow {
+    BuildRow {
+        id: r.get(0),
+        kind: r.get(1),
+        subject: r.get(2),
+        title: r.get(3),
+        seed: r.get(4),
+        finish: r.get(5),
+        stage: r.get(6),
+        state: r.get(7),
+        status: r.get(8),
+        doing: r.get(9),
+        error: r.get(10),
+        story_id: r.get(11),
+        created: r.get(12),
+        updated: r.get(13),
+    }
 }
 
 const STORY_COLS: &str = "id, kind, topic, trend, data, sig, created, kept_until, archived";
@@ -348,6 +427,15 @@ impl Db {
         )
         .await
         .map_err(e)?;
+        Ok(())
+    }
+
+    /// Replace a story's analysis with a fresh build (an admin refreshed its
+    /// sources). Its id, kind, readers' additions and comments stay.
+    pub async fn replace_story_data(&self, id: &str, title: &str, topic: &str, data: &Value) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        let sig = crate::util::sig(data);
+        c.execute("UPDATE stories SET data = $2, sig = $3, title = $4, topic = $5 WHERE id = $1", &[&id, data, &sig, &title, &topic]).await.map_err(e)?;
         Ok(())
     }
 
@@ -577,6 +665,20 @@ impl Db {
         )
         .await
         .map_err(e)?;
+        Ok(())
+    }
+
+    /// Keep `v` under `k` only if nothing is there yet (a published translation is
+    /// kept, never replaced). Whether it was added.
+    pub async fn kv_add(&self, k: &str, v: &Value, now: i64) -> Result<bool> {
+        let c = self.pool.get().await.map_err(e)?;
+        let n = c.execute("INSERT INTO kv (k, v, updated) VALUES ($1, $2, $3) ON CONFLICT (k) DO NOTHING", &[&k, v, &now]).await.map_err(e)?;
+        Ok(n == 1)
+    }
+
+    pub async fn kv_del(&self, k: &str) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute("DELETE FROM kv WHERE k = $1", &[&k]).await.map_err(e)?;
         Ok(())
     }
 
@@ -934,7 +1036,7 @@ impl Db {
         let c = self.pool.get().await.map_err(e)?;
         let rows = c
             .query(
-                "SELECT id, subject, kind, title, body, links, model, lang, created, section
+                "SELECT id, subject, kind, title, body, links, model, lang, created, section, incorporated, incorporated_by
                  FROM analyses WHERE story_id = $1 ORDER BY created ASC LIMIT 200",
                 &[&story_id],
             )
@@ -956,6 +1058,9 @@ impl Db {
                     "lang": r.get::<_, String>(7),
                     "created": r.get::<_, i64>(8),
                     "section": r.get::<_, String>(9),
+                    "incorporated": r.get::<_, Option<i64>>(10),
+                    // "author" (the story's own author wrote it) or "admin".
+                    "incorporatedBy": r.get::<_, Option<i64>>(10).map(|_| if r.get::<_, String>(11) == "author" { "author" } else { "admin" }),
                 })
             })
             .collect())
@@ -975,6 +1080,58 @@ impl Db {
         Ok(r.get(0))
     }
 
+    /// Readers' analyses that are part of the story itself, oldest first.
+    pub async fn story_additions(&self, story_id: &str) -> Result<Vec<Value>> {
+        Ok(self.analyses(story_id, None).await?.into_iter().filter(|a| a["incorporated"].is_i64()).collect())
+    }
+
+    /// Refinements of the analysis method that editors adopted (incorporated
+    /// analyses of kind "method"), newest first, at most eight.
+    pub async fn method_refinements(&self) -> Result<Vec<String>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let rows = c
+            .query("SELECT title, body FROM analyses WHERE kind = 'method' AND incorporated IS NOT NULL ORDER BY incorporated DESC LIMIT 8", &[])
+            .await
+            .map_err(e)?;
+        Ok(rows.iter().map(|r| format!("{}: {}", r.get::<_, String>(0), crate::rhetoric::plain(&r.get::<_, String>(1)))).collect())
+    }
+
+    /// An analysis's story, title, text and language.
+    pub async fn analysis_text(&self, id: i64) -> Result<Option<(String, String, String, String)>> {
+        let c = self.pool.get().await.map_err(e)?;
+        Ok(c.query_opt("SELECT story_id, title, body, lang FROM analyses WHERE id = $1", &[&id]).await.map_err(e)?.map(|r| (r.get(0), r.get(1), r.get(2), r.get(3))))
+    }
+
+    pub async fn analysis_body(&self, id: i64) -> Result<Option<String>> {
+        let c = self.pool.get().await.map_err(e)?;
+        Ok(c.query_opt("SELECT body FROM analyses WHERE id = $1", &[&id]).await.map_err(e)?.map(|r| r.get(0)))
+    }
+
+    /// The same text with label spans added (rhetoric.rs); never other changes.
+    pub async fn set_analysis_body(&self, id: i64, body: &str) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute("UPDATE analyses SET body = $2 WHERE id = $1 AND char_length($2) <= 16000", &[&id, &body]).await.map_err(e)?;
+        Ok(())
+    }
+
+    /// Who started a story (a reader's discussed story), if anyone.
+    pub async fn story_author(&self, story_id: &str) -> Result<Option<String>> {
+        let c = self.pool.get().await.map_err(e)?;
+        Ok(c.query_opt("SELECT by_subject FROM stories WHERE id = $1", &[&story_id]).await.map_err(e)?.and_then(|r| r.get(0)))
+    }
+
+    /// Make an analysis part of its story (`by` is "author" or the admin's
+    /// subject), or take it out again. The story it belongs to, if it exists.
+    pub async fn incorporate(&self, id: i64, by: Option<&str>, now: i64) -> Result<Option<String>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = match by {
+            Some(by) => c.query_opt("UPDATE analyses SET incorporated = $2, incorporated_by = $3 WHERE id = $1 RETURNING story_id", &[&id, &now, &by]).await,
+            None => c.query_opt("UPDATE analyses SET incorporated = NULL, incorporated_by = '' WHERE id = $1 RETURNING story_id", &[&id]).await,
+        }
+        .map_err(e)?;
+        Ok(r.map(|r| r.get(0)))
+    }
+
     pub async fn recent_analysis_count(&self, subject: &str, since: i64) -> Result<i64> {
         let c = self.pool.get().await.map_err(e)?;
         let r = c
@@ -991,6 +1148,82 @@ impl Db {
             .await
             .map_err(e)?;
         Ok(n == 1)
+    }
+
+    // ── builds (a story's stages, resumable) ───────────────────────────────────
+
+    pub async fn build_start(&self, b: &BuildRow) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute(
+            "INSERT INTO builds (id, kind, subject, title, seed, finish, status, created, updated) VALUES ($1,$2,$3,$4,$5,$6,'running',$7,$7)
+             ON CONFLICT (id) DO UPDATE SET status = 'running', error = NULL, updated = EXCLUDED.updated",
+            &[&b.id, &b.kind, &b.subject, &b.title, &b.seed, &b.finish, &b.created],
+        )
+        .await
+        .map_err(e)?;
+        Ok(())
+    }
+
+    /// A stage ended: keep what it produced.
+    pub async fn build_stage(&self, id: &str, stage: &str, state: &Value, now: i64) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute("UPDATE builds SET stage = $2, state = $3, updated = $4 WHERE id = $1", &[&id, &stage, state, &now]).await.map_err(e)?;
+        Ok(())
+    }
+
+    /// What it is doing now; also the heartbeat that tells a live build from one cut off.
+    pub async fn build_doing(&self, id: &str, doing: &Value, now: i64) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute("UPDATE builds SET doing = $2, updated = $3 WHERE id = $1 AND status = 'running'", &[&id, doing, &now]).await.map_err(e)?;
+        Ok(())
+    }
+
+    pub async fn build_beat(&self, id: &str, now: i64) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute("UPDATE builds SET updated = $2 WHERE id = $1 AND status = 'running'", &[&id, &now]).await.map_err(e)?;
+        Ok(())
+    }
+
+    pub async fn build_end(&self, id: &str, story: Option<&str>, err: Option<&str>, now: i64) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        let status = if err.is_some() { "failed" } else { "done" };
+        c.execute(
+            "UPDATE builds SET status = $2, story_id = $3, error = $4, updated = $5, state = CASE WHEN $2 = 'done' THEN '{}'::jsonb ELSE state END WHERE id = $1",
+            &[&id, &status, &story, &err, &now],
+        )
+        .await
+        .map_err(e)?;
+        Ok(())
+    }
+
+    pub async fn build(&self, id: &str) -> Result<Option<BuildRow>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c.query_opt(&format!("SELECT {BUILD_COLS} FROM builds WHERE id = $1"), &[&id]).await.map_err(e)?;
+        Ok(r.as_ref().map(build_row))
+    }
+
+    /// Builds not done: the caller's own, or everyone's for an admin (subject None).
+    pub async fn open_builds(&self, subject: Option<&str>, limit: i64) -> Result<Vec<BuildRow>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let rows = match subject {
+            Some(s) => c.query(&format!("SELECT {BUILD_COLS} FROM builds WHERE status <> 'done' AND subject = $1 ORDER BY updated DESC LIMIT $2"), &[&s, &limit]).await,
+            None => c.query(&format!("SELECT {BUILD_COLS} FROM builds WHERE status <> 'done' ORDER BY updated DESC LIMIT $1"), &[&limit]).await,
+        }
+        .map_err(e)?;
+        Ok(rows.iter().map(build_row).collect())
+    }
+
+    /// A job back to running, for a resumed build.
+    pub async fn job_restart(&self, id: &str, now: i64) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute(
+            "INSERT INTO jobs (id, kind, subject, status, created, updated) VALUES ($1,'resume',NULL,'running',$2,$2)
+             ON CONFLICT (id) DO UPDATE SET status = 'running', error = NULL, story_id = NULL, updated = EXCLUDED.updated",
+            &[&id, &now],
+        )
+        .await
+        .map_err(e)?;
+        Ok(())
     }
 
     // ── jobs (reader-started story builds) ─────────────────────────────────────
@@ -1017,6 +1250,9 @@ impl Db {
     pub async fn job_end(&self, id: &str, story: Option<&str>, err: Option<&str>, now: i64) -> Result<()> {
         let c = self.pool.get().await.map_err(e)?;
         let status = if err.is_some() { "failed" } else { "done" };
+        if let Some(m) = err {
+            crate::activity::error(&format!("job {id}"), m);
+        }
         c.execute(
             "UPDATE jobs SET status = $2, story_id = $3, error = $4, updated = $5 WHERE id = $1",
             &[&id, &status, &story, &err, &now],
@@ -1024,6 +1260,19 @@ impl Db {
         .await
         .map_err(e)?;
         Ok(())
+    }
+
+    /// Every job still running (for the admin's activity view), oldest first.
+    pub async fn running_jobs_list(&self) -> Result<Vec<Value>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let rows = c
+            .query("SELECT id, kind, step, created, updated FROM jobs WHERE status = 'running' ORDER BY created LIMIT 40", &[])
+            .await
+            .map_err(e)?;
+        Ok(rows
+            .iter()
+            .map(|r| json!({"id": r.get::<_, String>(0), "kind": r.get::<_, String>(1), "step": r.get::<_, String>(2), "created": r.get::<_, i64>(3), "updated": r.get::<_, i64>(4)}))
+            .collect())
     }
 
     pub async fn job(&self, id: &str) -> Result<Option<Value>> {
@@ -1077,6 +1326,8 @@ impl Db {
         c.execute("DELETE FROM comments WHERE created < $1", &[&year_ago]).await.map_err(e)?;
         c.execute("DELETE FROM editions WHERE created < $1", &[&year_ago]).await.map_err(e)?;
         c.execute("DELETE FROM jobs WHERE updated < $1", &[&(now - 2 * 86_400)]).await.map_err(e)?;
+        // Finished builds keep their record a day; unfinished ones a week, to resume.
+        c.execute("DELETE FROM builds WHERE (status = 'done' AND updated < $1) OR updated < $2", &[&(now - 86_400), &(now - 7 * 86_400)]).await.map_err(e)?;
         // Usage counters of months older than ~13 months, lapsed members after a year.
         let old = crate::util::period(now - 400 * 86_400);
         c.execute("DELETE FROM usage WHERE period < $1", &[&old]).await.map_err(e)?;
@@ -1240,7 +1491,7 @@ pub(crate) mod pg_tests {
         let db = Db::connect(&url, 4).await.expect("connect");
         let c = db.pool.get().await.unwrap();
         c.batch_execute(
-            "DROP TABLE IF EXISTS analyses, fetch_cache, admin_codes, admins, news_items, outlet_feeds, claim_votes, votes, comments, usage, members, kv, translations, editions, jobs, stories, schema_version CASCADE",
+            "DROP TABLE IF EXISTS builds, analyses, fetch_cache, admin_codes, admins, news_items, outlet_feeds, claim_votes, votes, comments, usage, members, kv, translations, editions, jobs, stories, schema_version CASCADE",
         )
         .await
         .unwrap();

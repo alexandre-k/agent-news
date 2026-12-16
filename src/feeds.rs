@@ -13,7 +13,7 @@
 //! cache of the feed itself.
 
 use crate::app::App;
-use crate::search::{decode_entities, html_to_text};
+use crate::search::{decode_entities, html_to_markdown, html_to_text};
 use crate::util;
 use serde_json::{Value, json};
 
@@ -108,6 +108,15 @@ fn attr(tag: &str, name: &str) -> Option<String> {
 }
 
 /// Plain text of a feed field: CDATA unwrapped, escaped HTML decoded and stripped.
+/// A feed item's summary as Markdown (it is often HTML): paragraphs, emphasis
+/// and links kept, cut at `max` characters.
+fn md(v: &str, max: usize) -> String {
+    let v = cdata(v);
+    let v = if v.contains("&lt;") { decode_entities(v) } else { v.to_string() };
+    let m = if v.contains('<') { html_to_markdown(&v, "") } else { decode_entities(&v).split_whitespace().collect::<Vec<_>>().join(" ") };
+    util::clip(m.trim(), max)
+}
+
 fn text(v: &str, max: usize) -> String {
     let v = cdata(v);
     let v = if v.contains("&lt;") { decode_entities(v) } else { v.to_string() };
@@ -146,7 +155,7 @@ pub fn parse(xml: &str) -> Feed {
             if title.is_empty() {
                 continue;
             }
-            let summary = first(e, "summary").or_else(|| first(e, "content")).map(|(_, v)| text(v, 400)).unwrap_or_default();
+            let summary = first(e, "summary").or_else(|| first(e, "content")).map(|(_, v)| md(v, 400)).unwrap_or_default();
             let published = first(e, "published").or_else(|| first(e, "updated")).map(|(_, v)| cdata(v).to_string()).unwrap_or_default();
             f.items.push(Item { title, url, summary, published, source: String::new() });
         }
@@ -166,7 +175,7 @@ pub fn parse(xml: &str) -> Feed {
         if title.is_empty() {
             continue;
         }
-        let summary = first(it, "description").map(|(_, v)| text(v, 400)).unwrap_or_default();
+        let summary = first(it, "description").map(|(_, v)| md(v, 400)).unwrap_or_default();
         let published = first(it, "pubDate").or_else(|| first(it, "dc:date")).map(|(_, v)| cdata(v).to_string()).unwrap_or_default();
         let source = first(it, "source").and_then(|(t, _)| attr(t, "url")).and_then(|u| http(&u)).unwrap_or_default();
         f.items.push(Item { title, url, summary, published, source });
@@ -309,7 +318,7 @@ mod tests {
         assert_eq!(f.items.len(), 2);
         assert_eq!(f.items[0].title, "First \u{201c}story\u{201d}");
         assert_eq!(f.items[0].url, "https://example.com/a?utm_source=rss");
-        assert_eq!(f.items[0].summary, "Some bold claim.");
+        assert_eq!(f.items[0].summary, "Some **bold** claim.");
         assert!(f.items[0].published.starts_with("Mon, 14 Dec"));
         assert_eq!(f.items[1].url, "https://example.com/b");
         assert_eq!(f.items[1].summary, "Escaped & html");
@@ -322,7 +331,7 @@ mod tests {
         assert_eq!(f.site, "https://ex.org/");
         assert_eq!(f.items.len(), 2);
         assert_eq!(f.items[0].url, "https://ex.org/1");
-        assert_eq!(f.items[0].summary, "Short summary");
+        assert_eq!(f.items[0].summary, "**Short** summary");
         assert_eq!(f.items[0].published, "2026-12-14T09:00:00Z");
         assert_eq!(f.items[1].url, "https://ex.org/2");
         assert_eq!(f.items[1].summary, "Body");

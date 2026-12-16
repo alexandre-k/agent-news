@@ -43,8 +43,20 @@ export class TurnControl {
     }
     for (const resolve of this.watchers) resolve();
     this.watchers.clear();
+    return input;
+  }
+
+  // Take back a queued input the agent has not read yet. False once it has been
+  // drained into the turn: from then on it is part of the conversation.
+  withdraw(input) {
+    const i = this.pending.indexOf(input);
+    if (i < 0) return false;
+    this.pending.splice(i, 1);
+    this.trace?.note("steering", { parent: this.parentSpan, state: "withdrawn", input: input.text });
     return true;
   }
+
+  isPending(input) { return this.pending.includes(input); }
 
   drain() {
     if (!this.pending.length) return [];

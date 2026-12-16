@@ -3,9 +3,9 @@
 //! translations per story, so the cost is bounded by the number of stories.
 //!
 //! What is translated: every text the analysis wrote. What is not: outlet names
-//! and links. Source titles already in the reader's language are kept exactly as
-//! published (a Chinese reader sees Chinese headlines untouched); the others get a
-//! translated title in `titleTr` next to the original.
+//! and links, and sources: their titles stay exactly as published, in their own
+//! language. A reader who wants them in theirs translates them on the page, with
+//! the browser's translator or their own model (app.js `srcTitles`).
 
 use crate::app::App;
 use crate::llm::Payer;
@@ -35,7 +35,7 @@ const LISTS: &[&str] = &[
 ];
 
 /// (JSON pointer, text) of everything to translate into `lang`.
-pub fn collect(story: &Value, lang: &str) -> Vec<(String, String)> {
+pub fn collect(story: &Value, _lang: &str) -> Vec<(String, String)> {
     let mut out = vec![];
     let mut push = |p: String, v: &Value| {
         if let Some(t) = v.as_str().filter(|t| !t.trim().is_empty()) {
@@ -77,20 +77,8 @@ pub fn collect(story: &Value, lang: &str) -> Vec<(String, String)> {
     for (i, p) in story["parties"].as_array().into_iter().flatten().enumerate() {
         push(format!("/parties/{i}"), p);
     }
-    for (i, r) in story["refs"].as_array().into_iter().flatten().enumerate() {
-        if r["lang"].as_str() == Some(lang) {
-            continue; // already in the reader's language: keep as published
-        }
-        let src = if lang != "en" && r["titleEn"].as_str().is_some_and(|t| !t.is_empty()) {
-            &r["titleEn"]
-        } else {
-            &r["title"]
-        };
-        if lang == "en" && r["titleEn"].as_str().is_some_and(|t| !t.is_empty()) {
-            continue; // the English title is already there
-        }
-        push(format!("/refs/{i}/titleTr"), src);
-    }
+    // Sources are never translated here: their titles stay as published, and a
+    // reader translates them only if they want, on their own device or model.
     out
 }
 
@@ -207,14 +195,10 @@ mod tests {
     fn chinese_reader_keeps_chinese_titles() {
         let p = collect(&story(), "zh");
         let paths: Vec<&str> = p.iter().map(|(p, _)| p.as_str()).collect();
-        assert!(!paths.contains(&"/refs/0/titleTr"), "Chinese source stays as published");
-        assert!(paths.contains(&"/refs/1/titleTr"));
-        assert!(paths.contains(&"/refs/2/titleTr"));
+        assert!(!paths.iter().any(|p| p.starts_with("/refs/")), "sources stay as published");
         assert!(paths.contains(&"/caseFor/0/rebuttal/text"));
         assert!(paths.contains(&"/disputed/0/claims/0/says"));
         assert!(!paths.contains(&"/crossVerdict"), "empty strings are skipped");
-        // Persian title is translated from its English rendering.
-        assert_eq!(p.iter().find(|(k, _)| k == "/refs/2/titleTr").unwrap().1, "Fed rates");
     }
 
     #[test]
@@ -240,7 +224,7 @@ mod tests {
     #[test]
     fn english_reader_and_apply() {
         let p = collect(&story(), "en");
-        assert!(!p.iter().any(|(k, _)| k == "/refs/0/titleTr"), "English title already given");
+        assert!(!p.iter().any(|(k, _)| k.starts_with("/refs/")), "sources stay as published");
         let v = apply(&story(), &[("/title".into(), "連邦".into()), ("/refs/1/titleTr".into(), "X".into())]);
         assert_eq!(v["title"], "連邦");
         assert_eq!(v["refs"][1]["titleTr"], "X");

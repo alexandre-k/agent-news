@@ -24,7 +24,7 @@
   </div>
   <div id="langTop" class="langtop"></div>
   <div id="acct" class="acct"></div>
-  <button id="askBtn" class="btn-t askbtn" hidden aria-controls="assistant" aria-expanded="false" data-t="assist.open">Ask the assistant</button>
+  <button id="askBtn" class="btn-t askbtn" hidden aria-controls="assistant" aria-expanded="false" data-icon="research" data-t="assist.open">Research</button>
   <button id="disc" class="hot" hidden data-t="disc.button">Discuss a story</button>
  </div>
 </header>
@@ -39,20 +39,47 @@
 <nav class="trendbar" id="trendBar" hidden data-ta="nav.trending"><div class="wrap scroll" id="trends"></div></nav>
 <main class="wrap" id="main" tabindex="-1"></main>
 <aside id="assistant" class="drawer-panel" hidden aria-labelledby="assistant-heading">
- <div class="drawer-head">
-  <h2 id="assistant-heading" data-t="assist.title">Ask Altera News</h2>
-  <button type="button" id="assistantX" class="btn-t" data-t="assist.close">Close</button>
- </div>
- <div class="drawer-intro"><p class="note" data-t="assist.intro">Ask about any story: what is fact, what appeals to emotion, how rival countries report it. You confirm anything it posts or spends before it happens.</p>
- <p class="note" data-t="assist.privacy">Members use the site's model. You can also pick your own model and key in the assistant's settings below; your messages and this page's data then go to that provider.</p></div>
- <details id="ownAi" class="own-ai"></details>
- <p id="assistant-status" class="note" role="status"></p>
+ <div id="drawerGrip" class="drawer-grip" role="separator" aria-orientation="vertical" tabindex="0"><span class="grip-pill" aria-hidden="true">⋮</span></div>
+ <div id="sheetGrip" class="sheet-grip" role="separator" aria-orientation="horizontal" tabindex="0"><span class="sheet-pill" aria-hidden="true"></span><span class="sheet-hint"><span aria-hidden="true">⇕</span> <span data-t="ask.dragV">Drag up or down</span></span></div>
+ <header class="ask-head">
+  <div class="ask-top">
+   <div class="ask-titles">
+    <h2 id="assistant-heading" data-t="assist.title">Ask Altera News</h2>
+    <p class="ask-sub" data-t="ask.sub">Ask a question about this story in plain words.</p>
+   </div>
+   <div class="ask-actions">
+    <button type="button" id="assistantDock" class="ask-btn only-wide" aria-pressed="false" data-icon="dock" data-t="ask.beside">Beside page</button>
+    <button type="button" class="ask-gear only-narrow" data-ask-gear aria-controls="askSheet" aria-expanded="false" data-ta="ask.settings"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+    <button type="button" id="assistantX" class="ask-btn" data-icon="x" data-t="assist.close">Close</button>
+   </div>
+  </div>
+  <div class="ask-statusrow">
+   <p class="ask-state" data-state="busy"><span class="ask-dot" aria-hidden="true"></span><span id="assistant-status" role="status"></span></p>
+   <button type="button" class="ask-gear only-wide" data-ask-gear aria-controls="askSheet" aria-expanded="false" data-ta="ask.settings"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  </div>
+ </header>
  <div id="agent-app">
-  <div data-ns-slot="header"></div>
-  <div data-ns-slot="settings"></div>
-  <div class="assistant-panels">
-   <div data-ns-slot="chat"></div>
-   <div data-ns-slot="agents"></div>
+  <div class="ask-body"><div data-ns-slot="chat"></div></div>
+  <div id="askSheet" class="ask-sheet" hidden role="region" aria-labelledby="askSheetH">
+   <div class="ask-sheet-head">
+    <h3 id="askSheetH" data-t="ask.settings">Assistant settings</h3>
+    <button type="button" id="askDone" class="ask-btn" data-icon="check" data-t="ask.done">Done</button>
+   </div>
+   <div class="ask-sheet-body">
+    <p class="note" data-t="assist.privacy">Members use the site's model. You can also pick your own model and key in the assistant's settings below; your messages and this page's data then go to that provider.</p>
+    <div data-ns-slot="settings"></div>
+    <div id="askActions" class="ask-card"></div>
+    <div class="ask-card">
+     <label class="ask-check"><input type="checkbox" id="askDebugCopy"> <span data-t="ask.debugCopy">Show a copy button on replies, for debugging</span></label>
+     <p class="note" data-t="ask.debugNote">Copies the question, the steps, the reply and the raw answer, to paste into a bug report. Nothing is sent anywhere.</p>
+    </div>
+    <details id="ownAi" class="own-ai"></details>
+    <div class="ask-card">
+     <div data-ns-slot="header"></div>
+     <p class="note" data-t="ask.devWhy">Developer shows what the assistant does: the model and router, every site it contacts, each action and your confirmations.</p>
+     <div data-ns-slot="agents"></div>
+    </div>
+   </div>
   </div>
  </div>
 </aside>

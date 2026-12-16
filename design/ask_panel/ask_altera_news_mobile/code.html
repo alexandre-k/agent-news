@@ -1,0 +1,276 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Altera News — Ask Altera News (Mobile Sheet)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#E1261C',
+        'on-primary': '#FFFFFF',
+        'surface': '#121212',
+        'on-surface': '#F3F2EE',
+        'surface-container-low': '#181818',
+        'on-surface-container-low': '#F3F2EE',
+        'surface-container': '#1A1A1A',
+        'on-surface-container': '#F3F2EE',
+        'surface-container-high': '#242424',
+        'on-surface-container-high': '#F3F2EE',
+        'on-surface-variant': '#A8A6A1',
+        'outline': '#61615D',
+        'outline-variant': '#2A2A2A',
+        'inverse-surface': '#F3F2EE',
+        'inverse-on-surface': '#121212',
+        'paper': '#EFECE6',
+        'on-paper': '#161614',
+        'case-for': '#0F292D',
+        'on-case-for': '#E6F4F6',
+        'case-for-accent': '#4CC9F0',
+        'case-against': '#2B1E10',
+        'on-case-against': '#F5ECE2',
+        'case-against-accent': '#F4A261',
+        'rival-coral': '#E86D5F',
+        'member-green': '#4ADE80',
+        'rhetoric-fact': '#74D99F',
+        'rhetoric-reason': '#B8CCE4',
+        'rhetoric-emotion': '#F2A2C6',
+        'rhetoric-mixed': '#D4A5E6',
+        'tone-hostile': '#E07A5F',
+        'tone-skeptical': '#F4A261',
+        'tone-neutral': '#A8A6A1',
+        'tone-leaning': '#7FA8D4',
+        'tone-approving': '#4CC9F0',
+        'assistant-teal': '#1E7B85',
+        'on-assistant-teal': '#FFFFFF',
+        'drag-pill': '#5A5A5A',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Crimson Pro"', 'sans-serif'],
+        'headline': ['"Crimson Pro"', 'sans-serif'],
+        'title': ['"Lato"', 'sans-serif'],
+        'body': ['"Lato"', 'sans-serif'],
+        'label': ['"Lato"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['30px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['34px', { lineHeight: '40px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '700' }],
+        'body-lg': ['16px', { lineHeight: '25px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.6px', fontWeight: '700' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,400;0,600;0,700;1,400&amp;family=Lato:wght@400;600;700&amp;family=Spline+Sans+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[884px] flex flex-col justify-between bg-surface" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Readable Article Context Above the Bottom Sheet -->
+    <div class="px-gutter-md pt-4 pb-5 flex flex-col gap-3">
+      <header class="flex items-center justify-between gap-2 pb-2 border-b border-outline-variant">
+        <div class="flex items-center gap-2">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 2L2 21H7.2L12 11.4L16.8 21H22L12 2Z" fill="#E1261C"></path>
+            <path d="M12 11.4L9.2 17H14.8L12 11.4Z" fill="#7FA8D4"></path>
+          </svg>
+          <span class="font-display text-headline-sm text-on-surface" data-design-text-token="headline-sm">Altera</span>
+          <span class="font-label text-label-sm uppercase text-on-surface-variant" data-design-text-token="label-sm">NEWS</span>
+        </div>
+        <span class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">Dec 15, 2026</span>
+      </header>
+
+      <div class="flex flex-col gap-1.5">
+        <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">World · 1 source</span>
+        <h1 class="font-display text-headline-lg-mobile text-on-surface text-balance" data-design-text-token="headline-lg-mobile">
+          Western leaders confront Putin over Ukraine war at Trump’s G20 summit
+        </h1>
+      </div>
+
+      <div class="rounded-md bg-paper text-on-paper p-3.5 border border-outline-variant">
+        <p class="font-body text-body-md font-semibold text-on-paper" data-design-text-token="body-md">
+          Is the main account of the summit confrontation right?
+        </p>
+      </div>
+    </div>
+
+    <!-- Mobile Resizable Bottom Sheet (65vh default, 35vh-92vh draggable) -->
+    <aside id="mobile-sheet" aria-label="Ask Altera News" style="min-height: 65vh;" class="relative w-full rounded-t-lg border-t border-outline bg-surface-container-low flex flex-col">
+      <!-- Top-Edge Horizontal Drag Pill -->
+      <div id="mobile-drag-handle" role="separator" aria-orientation="horizontal" aria-label="Drag up or down to resize assistant" class="pt-2.5 pb-1.5 px-4 flex flex-col items-center gap-1 cursor-ns-resize select-none">
+        <div class="w-11 h-1.5 rounded-full bg-drag-pill" aria-hidden="true"></div>
+        <div class="flex items-center gap-1 text-on-surface-variant">
+          <span class="material-symbols-outlined text-body-sm" aria-hidden="true">unfold_more</span>
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">Drag up or down</span>
+        </div>
+      </div>
+
+      <!-- Grandpa-Simple Mobile Header -->
+      <header class="px-gutter-md pb-3 border-b border-outline-variant flex flex-col gap-2.5 shrink-0">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">Ask Altera News</h2>
+
+          <div class="flex items-center gap-2 shrink-0">
+            <button id="mobile-settings-btn" type="button" aria-label="Assistant settings" class="inline-flex items-center justify-center w-11 h-11 rounded-full border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface">
+              <span class="material-symbols-outlined text-body-lg" aria-hidden="true">settings</span>
+            </button>
+
+            <button type="button" aria-label="Close assistant" class="inline-flex items-center justify-center gap-1 min-h-11 rounded-full border border-outline bg-surface-container text-on-surface px-3.5 font-label text-label-md whitespace-nowrap">
+              <span data-design-text-token="label-md">Close</span>
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">close</span>
+            </button>
+          </div>
+        </div>
+
+        <p class="font-body text-body-md text-on-surface-variant text-pretty" data-design-text-token="body-md">
+          Ask a question about this story in plain words.
+        </p>
+
+        <!-- Quiet Single-Line Status -->
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-member-green shrink-0" aria-hidden="true"></span>
+          <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Ready · Reading this story with you</span>
+        </div>
+      </header>
+
+      <!-- Scrollable Conversation + Full-Width Starter Prompts -->
+      <div class="flex-1 px-gutter-md py-4 flex flex-col gap-4 overflow-y-auto">
+        <div class="rounded-md border border-outline-variant bg-surface-container p-4">
+          <p class="font-body text-body-lg text-on-surface text-pretty" data-design-text-token="body-lg">
+            I&#39;m reading this story with you. Ask me anything, or tap a question below to start:
+          </p>
+        </div>
+
+        <div class="flex flex-col gap-2.5">
+          <button type="button" class="starter-prompt w-full inline-flex items-center justify-start min-h-11 rounded-full border border-outline bg-surface-container text-on-surface px-4 py-2.5 font-label text-label-lg text-left hover:border-assistant-teal">
+            <span data-design-text-token="label-lg">Summarize this story simply</span>
+          </button>
+          <button type="button" class="starter-prompt w-full inline-flex items-center justify-start min-h-11 rounded-full border border-outline bg-surface-container text-on-surface px-4 py-2.5 font-label text-label-lg text-left hover:border-assistant-teal">
+            <span data-design-text-token="label-lg">What is confirmed vs. disputed?</span>
+          </button>
+          <button type="button" class="starter-prompt w-full inline-flex items-center justify-start min-h-11 rounded-full border border-outline bg-surface-container text-on-surface px-4 py-2.5 font-label text-label-lg text-left hover:border-assistant-teal">
+            <span data-design-text-token="label-lg">How do other countries report this?</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Thumb-Friendly Pinned Bottom Input Bar -->
+      <footer class="border-t border-outline-variant bg-surface-container px-gutter-md py-3.5 flex flex-col gap-2 shrink-0">
+        <div class="flex items-center gap-2">
+          <input id="mobile-chat-input" type="text" aria-label="Type your question here" placeholder="Type your question here..." class="min-w-0 flex-1 min-h-11 rounded-full border border-outline bg-surface px-4 py-2 font-body text-body-lg text-on-surface placeholder:text-on-surface-variant focus:border-assistant-teal focus:outline-none focus-visible:ring-2 focus-visible:ring-assistant-teal">
+          <button type="button" class="inline-flex items-center justify-center min-w-20 min-h-11 rounded-full bg-assistant-teal text-on-assistant-teal px-4 font-label text-label-lg whitespace-nowrap shrink-0">
+            <span data-design-text-token="label-lg">Send</span>
+          </button>
+        </div>
+        <div class="flex justify-end">
+          <button type="button" class="inline-flex items-center justify-center min-h-11 px-2 font-label text-label-md text-on-surface-variant">
+            <span data-design-text-token="label-md">New chat</span>
+          </button>
+        </div>
+      </footer>
+
+      <!-- Hidden Settings Modal -->
+      <div id="mobile-settings-sheet" hidden class="absolute inset-0 rounded-t-lg bg-surface-container z-30 flex flex-col p-4 gap-4">
+        <div class="flex items-center justify-between border-b border-outline-variant pb-3">
+          <h3 class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">Assistant settings</h3>
+          <button id="mobile-close-settings" type="button" class="inline-flex items-center justify-center min-h-11 rounded-full border border-outline bg-surface-container-low px-4 font-label text-label-md text-on-surface">
+            <span data-design-text-token="label-md">Done</span>
+          </button>
+        </div>
+        <div class="rounded-md border border-outline-variant bg-surface-container-low p-4 flex flex-col gap-1">
+          <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Saved setup</span>
+          <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">LLM configured · news.packetwraith.site</span>
+        </div>
+      </div>
+    </aside>
+
+  </div>
+
+  <script>
+    (function () {
+      var sheet = document.getElementById('mobile-sheet');
+      var handle = document.getElementById('mobile-drag-handle');
+      var settingsBtn = document.getElementById('mobile-settings-btn');
+      var closeSettings = document.getElementById('mobile-close-settings');
+      var settingsSheet = document.getElementById('mobile-settings-sheet');
+      var chatInput = document.getElementById('mobile-chat-input');
+
+      if (handle && sheet) {
+        var dragging = false;
+        handle.addEventListener('pointerdown', function () { dragging = true; });
+        window.addEventListener('pointermove', function (e) {
+          if (!dragging) return;
+          var vh = ((window.innerHeight - e.clientY) / window.innerHeight) * 100;
+          var clamped = Math.min(92, Math.max(35, vh));
+          sheet.style.minHeight = clamped + 'vh';
+        });
+        window.addEventListener('pointerup', function () { dragging = false; });
+      }
+
+      if (settingsBtn && closeSettings && settingsSheet) {
+        settingsBtn.addEventListener('click', function () { settingsSheet.hidden = false; });
+        closeSettings.addEventListener('click', function () { settingsSheet.hidden = true; });
+      }
+
+      document.querySelectorAll('.starter-prompt').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          if (chatInput) {
+            chatInput.value = btn.textContent.trim();
+            chatInput.focus();
+          }
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

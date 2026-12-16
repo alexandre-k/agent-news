@@ -75,6 +75,10 @@ pub struct Config {
     pub gdeltcloud_key: Option<String>,
     /// currentsapi.services, keyword news search.
     pub currents_key: Option<String>,
+    /// Mastodon server to search (MASTODON_URL, default mastodon.social), and an
+    /// optional access token for full-text search; without one, hashtags.
+    pub mastodon_url: String,
+    pub mastodon_token: Option<String>,
     /// newsdata.io, read into the index on admin settings (newsdata.rs).
     pub newsdata_key: Option<String>,
     /// first: the first backend with results answers; merge: every backend is
@@ -168,9 +172,11 @@ impl Config {
                 .trim_end_matches('/')
                 .to_string(),
             house_key: opt("NEWS_HOUSE_KEY"),
-            model_analysis: s("MODEL_ANALYSIS", "openrouter/free"),
-            model_fast: s("MODEL_FAST", "lan/default"),
-            model_translate: s("MODEL_TRANSLATE", "openrouter/free"),
+            // model_analysis: s("MODEL_ANALYSIS", "openrouter/free"),
+            model_analysis: s("MODEL_ANALYSIS", "llama-swap/gemma3-4b-q4_k_m"),
+            model_fast: s("MODEL_FAST", "llama-swap/gemma3-4b-q4_k_m"),
+            // model_translate: s("MODEL_TRANSLATE", "openrouter/free"),
+            model_translate: s("MODEL_TRANSLATE", "llama-swap/gemma3-4b-q4_k_m"),
             llm_json_mode: b("LLM_JSON_MODE", true),
             llm_concurrency: n("LLM_CONCURRENCY", 3),
             llm_timeout_secs: n("LLM_TIMEOUT_SECS", 300),
@@ -183,6 +189,8 @@ impl Config {
             gdeltcloud_key: opt("GDELTCLOUD_API_KEY"),
             currents_key: opt("CURRENTS_API_KEY"),
             newsdata_key: opt("NEWSDATA_API_KEY"),
+            mastodon_url: s("MASTODON_URL", "https://mastodon.social").trim_end_matches('/').to_string(),
+            mastodon_token: opt("MASTODON_TOKEN"),
             search_mode: if s("SEARCH_MODE", "first").eq_ignore_ascii_case("merge") { "merge".into() } else { "first".into() },
             search_langs: list("SEARCH_LANGS", "en,fr,ja,zh,pt,ar,hi,es"),
             index_enabled: b("INDEX_ENABLED", true),
@@ -213,7 +221,7 @@ impl Config {
             price_year_micros: n("PRICE_YEAR_MICROS", 40_000_000),
             allowance_discuss: n("ALLOWANCE_DISCUSS", 30),
             allowance_ask: n("ALLOWANCE_ASK", 200),
-            agent_model: opt("AGENT_MODEL").unwrap_or_else(|| s("MODEL_FAST", "lan/default")),
+            agent_model: opt("AGENT_MODEL").unwrap_or_else(|| s("MODEL_FAST", "llama-swap/gemma3-4b-q4_k_m")),
             agent_max_tokens: n("AGENT_MAX_TOKENS", 1_500),
             allowance_agent: n("ALLOWANCE_AGENT", 300),
             agent_free_calls: n("AGENT_FREE_CALLS", 0),

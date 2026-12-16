@@ -11,11 +11,14 @@
 //!                          one query in every language through every search option
 //!   altera-news version
 
+mod activity;
 mod agent;
 mod app;
+mod builds;
 mod backends;
 mod billing;
 mod bots;
+mod rhetoric;
 mod config;
 mod db;
 mod edition;
@@ -34,6 +37,7 @@ mod signals;
 mod session;
 mod telemetry;
 mod tools;
+mod synth;
 mod translate;
 mod trends;
 mod util;

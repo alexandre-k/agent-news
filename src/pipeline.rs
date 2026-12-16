@@ -20,6 +20,9 @@
 //!    highlights text by these labels. They say how a point reads, not whether it
 //!    is true: no claim is fact-checked here, which would cost a model pass per
 //!    story. Readers check claims with their own models over MCP (`add_analysis`).
+//!    Every label follows the site's one method (rhetoric.rs `METHOD`): evidence
+//!    weighed the Bayesian way (`weight`, enforced against what a point cites),
+//!    sentiment, and rhetorical devices after Schopenhauer.
 //! 6. normalise: every point carries `refs` (numbers into `refs[]`), and every ref
 //!    is a search hit or the reader's link, so every link on the page is real.
 //!
@@ -40,7 +43,7 @@ pub const TOPICS: &[&str] = &[
     "world", "politics", "economy", "security", "tech", "science", "climate", "health", "society", "crypto",
 ];
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Seed {
     pub title: String,
     pub url: Option<String>,
@@ -59,6 +62,8 @@ pub type Progress<'a> = &'a (dyn Fn(&str) + Send + Sync);
 pub enum BuildErr {
     Llm(LlmErr),
     NoSources,
+    /// The story was built but could not be saved.
+    Save(String),
 }
 
 impl std::fmt::Display for BuildErr {
@@ -66,6 +71,7 @@ impl std::fmt::Display for BuildErr {
         match self {
             BuildErr::Llm(e) => write!(f, "{e}"),
             BuildErr::NoSources => write!(f, "no coverage found for this story"),
+            BuildErr::Save(e) => write!(f, "could not save the story: {e}"),
         }
     }
 }
@@ -134,30 +140,24 @@ fn native(plan: &Value, lang: &str) -> Option<String> {
 
 const WEIGH_A_SYS: &str = "You are an adversarial, scrupulously balanced news analyst preparing a debate brief. \
 You get numbered sources from outlets in several countries, including countries rival to where the story comes from. \
-Rules: write in English and in your own words; never copy more than 12 words from a source; \
+Rules: write in English and in your own words; outside \"quotes\", never copy more than 12 words from a source; \
 every point cites the numbers of the sources it rests on in \"refs\"; a point from your own background knowledge gets \"refs\": [] and must be general context only; \
 \"confirmed\" means reported consistently by sources that do not share a side (different countries or opposing camps), otherwise it is \"disputed\"; \
 state-owned outlets speak for their government: say so in \"by\"; \
 never invent sources, numbers or quotes. \
-\"appeal\" says how a point persuades, as its side puts it: \"reason\" when it rests on evidence, data, documents or logic; \
-\"emotion\" when it rests on fear, anger, pride, pity, outrage, hope, disgust, loyalty or loaded words, imagery and anecdotes; \
-\"both\" when it does both. When it is emotion or both, name the main emotion in \"emotion\" (one word), else \"\". \
-Judge the persuasion, not whether it is true. \
-Every point also gets \"tone\" and \"kind\": \"tone\" is the sentiment of the point's own wording toward the story's central actor or development: \
--2 hostile or alarmed, -1 critical or worried, 0 neutral or matter-of-fact, 1 sympathetic or hopeful, 2 approving or celebratory. \
-\"kind\" is \"fact\" when the point reads as a plain, checkable statement of what happened (who, what, when, numbers, documents), \
-\"claim\" when it is one party's assertion, and \"opinion\" for judgements, interpretations and predictions. \
-Label how it reads, not whether it is true. Return JSON only.";
+Label every point with \"weight\", \"tone\", \"kind\", \"appeal\" (with \"emotion\") and \"device\" by the method below. \
+\"quotes\" gives up to 2 passages that the point rests on, copied word for word from the cited sources in their own language (8 to 30 words each, no translation), \
+as [{\"ref\": n, \"text\": \"...\"}]; [] when no passage fits. Return JSON only.";
 
 const WEIGH_A_SHAPE: &str = r#"{
  "title": "neutral headline",
  "dek": "one-sentence summary",
  "question": "the debatable motion at the heart of the story, as a yes/no question",
- "sources": [{"n": 1, "outlet": "outlet name", "type": "news|official|blog|social|forum|research", "state": false, "titleEn": "English title if the original is not English, else \"\""}],
- "happened": [{"text": "", "refs": [1], "tone": 0, "kind": "fact|claim|opinion"}],
- "confirmed": [{"text": "", "refs": [1, 4], "tone": 0, "kind": "fact"}],
- "disputed": [{"text": "the contested claim", "tone": 0, "kind": "claim", "claims": [{"by": "who", "says": "their version", "refs": [2], "appeal": "reason|emotion|both", "emotion": "", "tone": -1, "kind": "claim"}]}],
- "perspectives": [{"who": "party", "view": "their position", "refs": [3], "appeal": "reason|emotion|both", "emotion": "", "tone": 1, "kind": "opinion"}],
+ "sources": [{"n": 1, "outlet": "outlet name", "type": "news|official|blog|social|forum|research", "state": false}],
+ "happened": [{"text": "", "refs": [1], "weight": "high|prior|null", "tone": 0, "kind": "fact|claim|opinion", "device": "", "quotes": [{"ref": 1, "text": "the source's own words, in its language"}]}],
+ "confirmed": [{"text": "", "refs": [1, 4], "weight": "high", "tone": 0, "kind": "fact"}],
+ "disputed": [{"text": "the contested claim", "tone": 0, "kind": "claim", "claims": [{"by": "who", "says": "their version", "refs": [2], "weight": "prior", "appeal": "reason|emotion|both", "emotion": "", "tone": -1, "kind": "claim", "device": "loaded_words", "quotes": [{"ref": 2, "text": "their words as printed"}]}]}],
+ "perspectives": [{"who": "party", "view": "their position", "refs": [3], "weight": "prior", "appeal": "reason|emotion|both", "emotion": "", "tone": 1, "kind": "opinion", "device": "", "quotes": []}],
  "unknowns": [{"text": "what nobody has established yet", "refs": [], "tone": 0, "kind": "fact"}],
  "why": {"text": "why this matters, for whom", "refs": []}
 }"#;
@@ -165,31 +165,26 @@ const WEIGH_A_SHAPE: &str = r#"{
 const WEIGH_B_SYS: &str = "You are moderating a debate between rival camps about a news story, using only the numbered sources. \
 Make the strongest honest case on each side, then the strongest rebuttal to each point, so a reader sees where each argument breaks. \
 Then cross-check: for each source from a rival or non-aligned country, say whether it agrees with, differs from, or contradicts the origin country's account, and how. \
-Rules: English, your own words, at most 12 words quoted from any source; every point cites source numbers in \"refs\"; \
+Rules: English, your own words, outside \"quotes\" at most 12 words quoted from any source; every point cites source numbers in \"refs\"; \
 a point that rests on no source gets \"refs\": []; label state-owned outlets as the government's position; never invent facts. \
 \"framing\" has one entry for every numbered source. Its \"tone\" is the article's own sentiment, read from its wording and emphasis, \
 toward the story's central actor or development (named in \"toward\"): -2 hostile or alarmed, -1 critical or worried, 0 neutral or matter-of-fact, \
 1 sympathetic or hopeful, 2 approving or celebratory. Tone is not truth: a calm article can be wrong and an angry one right. \
-\"appeal\" says how a point persuades, as its side puts it: \"reason\" when it rests on evidence, data, documents or logic; \
-\"emotion\" when it rests on fear, anger, pride, pity, outrage, hope, disgust, loyalty or loaded words, imagery and anecdotes; \
-\"both\" when it does both. When it is emotion or both, name the main emotion in \"emotion\" (one word), else \"\". \
-Judge the persuasion, not whether it is true. \
-Every argument and rebuttal also gets \"tone\" and \"kind\": \"tone\" is the sentiment of the point's own wording toward the story's central actor or development: \
--2 hostile or alarmed, -1 critical or worried, 0 neutral or matter-of-fact, 1 sympathetic or hopeful, 2 approving or celebratory. \
-\"kind\" is \"fact\" when the point reads as a plain, checkable statement of what happened (who, what, when, numbers, documents), \
-\"claim\" when it is one party's assertion, and \"opinion\" for judgements, interpretations and predictions. \
-Label how it reads, not whether it is true. Return JSON only.";
+\"appeal\" and \"emotion\" of a framing entry follow the method below. \
+Label every argument and rebuttal with \"weight\", \"tone\", \"kind\", \"appeal\" (with \"emotion\") and \"device\" by the method below. \
+\"quotes\" gives up to 2 passages that the point rests on, copied word for word from the cited sources in their own language (8 to 30 words each, no translation), \
+as [{\"ref\": n, \"text\": \"...\"}]; [] when no passage fits. Return JSON only.";
 
 const WEIGH_B_SHAPE: &str = r#"{
- "caseFor": [{"text": "argument for the motion", "by": "who argues it", "refs": [1], "appeal": "reason|emotion|both", "emotion": "", "tone": 1, "kind": "claim", "rebuttal": {"text": "strongest reply", "by": "who", "refs": [5], "appeal": "reason", "emotion": "", "tone": -1, "kind": "fact"}}],
- "caseAgainst": [{"text": "argument against", "by": "", "refs": [], "appeal": "emotion", "emotion": "fear", "tone": -2, "kind": "opinion", "rebuttal": {"text": "", "by": "", "refs": [], "appeal": "both", "emotion": "anger", "tone": 0, "kind": "claim"}}],
+ "caseFor": [{"text": "argument for the motion", "by": "who argues it", "refs": [1], "weight": "prior", "appeal": "reason|emotion|both", "emotion": "", "tone": 1, "kind": "claim", "device": "", "quotes": [{"ref": 1, "text": "the source's own words"}], "rebuttal": {"text": "strongest reply", "by": "who", "refs": [5], "weight": "high", "appeal": "reason", "emotion": "", "tone": -1, "kind": "fact", "device": "", "quotes": []}}],
+ "caseAgainst": [{"text": "argument against", "by": "", "refs": [], "weight": "null", "appeal": "emotion", "emotion": "fear", "tone": -2, "kind": "opinion", "rebuttal": {"text": "", "by": "", "refs": [], "appeal": "both", "emotion": "anger", "tone": 0, "kind": "claim"}}],
  "crossCheck": [{"ref": 5, "stance": "agrees|differs|contradicts", "says": "what this outlet reports or claims differently"}],
  "crossVerdict": "one paragraph: what survives the cross-check, what does not",
  "blindSpots": [{"side": "which camp or outlet group", "omits": "what it leaves out", "refs": [2]}],
  "framing": [{"ref": 3, "angle": "how this outlet frames the story", "tone": 0, "toward": "who or what that tone is about", "appeal": "reason|emotion|both", "emotion": ""}]
 }"#;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct Src {
     hit: Hit,
     excerpt: String,
@@ -201,90 +196,24 @@ struct Src {
     from_reader: bool,
 }
 
-async fn gather(app: &App, plan: &Value, seed: &Seed, rivals: &[String], progress: Progress<'_>) -> (Vec<Src>, Vec<String>) {
-    let max = app.cfg.max_sources.max(4);
-    let query = plan["query"].as_str().filter(|q| !q.trim().is_empty()).unwrap_or(&seed.query).to_string();
-    let query = if query.trim().is_empty() { seed.title.clone() } else { query };
-    let span = "1w".to_string();
-    let mut errors = vec![];
-    // (hits, from a rival country, how many to take per round)
-    let mut buckets: Vec<(Vec<Hit>, bool, usize)> = vec![];
+/// One bucket of search results: (hits, from a rival country's press, how many to take per round).
+type Bucket = (Vec<Hit>, bool, usize);
 
-    progress("search");
-    let (general, e) = app.search.news(&Query { q: query.clone(), country: None, span: span.clone(), ..Default::default() }, 12).await;
-    errors.extend(e);
-    buckets.push((general, false, 3));
-    progress("rivals");
-    let rival_runs = rivals.iter().map(|c| {
-        let lang = crate::index::country(c).and_then(|ct| ct.langs.first().cloned());
-        let q = Query {
-            q: query.clone(),
-            country: Some(c.clone()),
-            span: span.clone(),
-            native: lang.as_deref().and_then(|l| native(plan, l)),
-            lang,
-        };
-        async move { (c, app.search.news(&q, 5).await) }
-    });
-    let mut covered: HashSet<String> = HashSet::new();
-    for (c, (h, e)) in futures_util::future::join_all(rival_runs).await {
-        errors.extend(e.into_iter().map(|x| format!("{c}: {x}")));
-        if !h.is_empty()
-            && let Some(l) = crate::index::country(c).and_then(|ct| ct.langs.first())
-        {
-            covered.insert(l.clone());
-        }
-        buckets.push((h, true, 2));
-    }
-    // Every search language that no rival country already brought: one or two
-    // sources each, so a story is read in more than English.
-    let all_langs = app.search.langs();
-    let langs: Vec<&String> = all_langs.iter().filter(|l| l.as_str() != "en" && !covered.contains(*l)).collect();
-    let mut lang_buckets = vec![];
-    if !langs.is_empty() {
-        progress("languages");
-        let runs = langs.iter().map(|l| {
-            let q = Query { q: query.clone(), country: None, span: span.clone(), lang: Some((*l).clone()), native: native(plan, l) };
-            async move { (*l, app.search.news(&q, 4).await) }
-        });
-        for (l, (h, e)) in futures_util::future::join_all(runs).await {
-            errors.extend(e.into_iter().map(|x| format!("{l}: {x}")));
-            lang_buckets.push((h, false, 1));
-        }
-    }
-    for q in plan["web"].as_array().into_iter().flatten().filter_map(|q| q.as_str()).take(3) {
-        progress("web");
-        let (h, e) = app.search.web(q, 5).await;
-        errors.extend(e);
-        buckets.push((h, false, 3));
-    }
-    // After the primary material, so a small MAX_SOURCES still keeps it.
-    buckets.extend(lang_buckets);
-
-    // Interleave buckets so every camp is represented before any gets a 4th source.
-    let mut seen_url = HashSet::new();
+/// Add sources from the buckets, taking a few from each in turn so every camp is
+/// represented before any gets more, up to `max` in all; no repeats, at most
+/// three from one site.
+fn pick(picked: &mut Vec<Src>, buckets: &[Bucket], rivals: &[String], max: usize) {
+    let mut seen_url: HashSet<String> = picked.iter().map(|s| s.hit.url.clone()).collect();
     let mut per_site: HashMap<String, usize> = HashMap::new();
-    let mut picked: Vec<Src> = vec![];
-    if let Some(u) = &seed.url {
-        seen_url.insert(u.clone());
-        per_site.insert(search::domain(u), 1);
-        picked.push(Src {
-            hit: Hit { title: seed.title.clone(), url: u.clone(), backend: "reader".into(), ..Default::default() },
-            excerpt: seed.context.clone(),
-            page: None,
-            site_name: String::new(),
-            rival: false,
-            origin: true,
-            from_reader: true,
-        });
+    for s in picked.iter() {
+        *per_site.entry(s.hit.domain()).or_default() += 1;
     }
     let mut idx = vec![0usize; buckets.len()];
     loop {
         let mut progressed = false;
         for (b, (hits, is_rival, take)) in buckets.iter().enumerate() {
-            let take = *take;
             let mut took = 0;
-            while idx[b] < hits.len() && took < take && picked.len() < max {
+            while idx[b] < hits.len() && took < *take && picked.len() < max {
                 let h = &hits[idx[b]];
                 idx[b] += 1;
                 let site = h.domain();
@@ -310,19 +239,59 @@ async fn gather(app: &App, plan: &Value, seed: &Seed, rivals: &[String], progres
             break;
         }
     }
+}
 
-    // Read the pages (bounded, concurrent). Text is used for this analysis only.
-    progress("read");
-    let chars = 1_600;
-    let jobs: Vec<(usize, String, bool)> = picked
+/// Search each country's own press (in its language, with the plan's keywords
+/// in that language when there is a plan).
+async fn search_countries(app: &App, query: &str, countries: &[String], plan: Option<&Value>, per: usize) -> (Vec<Bucket>, Vec<String>) {
+    let runs = countries.iter().map(|c| {
+        let lang = crate::index::country(c).and_then(|ct| ct.langs.first().cloned());
+        let q = Query {
+            q: query.to_string(),
+            country: Some(c.clone()),
+            span: "1w".into(),
+            native: lang.as_deref().and_then(|l| plan.and_then(|p| native(p, l))),
+            lang,
+        };
+        async move { (c, app.search.news(&q, per).await) }
+    });
+    let mut buckets = vec![];
+    let mut errors = vec![];
+    for (c, (h, e)) in futures_util::future::join_all(runs).await {
+        errors.extend(e.into_iter().map(|x| format!("{c}: {x}")));
+        buckets.push((h, true, 2));
+    }
+    (buckets, errors)
+}
+
+/// Read the pages of srcs[from..] (four at a time), saying which one as it goes.
+async fn read_pages(app: &App, srcs: &mut [Src], from: usize, ck: &Ck<'_>) {
+    let jobs: Vec<(usize, String, bool)> = srcs
         .iter()
         .enumerate()
+        .skip(from)
         .map(|(i, s)| (i, s.hit.url.clone(), s.from_reader && s.excerpt.len() > 400))
         .collect();
-    let fetched: Vec<(usize, Option<search::Page>)> = fetch_all(&app.search, jobs, chars).await;
-    for (i, p) in fetched {
+    let total = jobs.len();
+    if total == 0 {
+        return;
+    }
+    let search = app.search.clone();
+    let mut pages = stream::iter(jobs)
+        .map(move |(i, url, skip)| {
+            let search = search.clone();
+            async move {
+                let p = if skip { None } else { crate::polite::why("read a source", search.page(&url, 1_600)).await.ok() };
+                (i, url, p)
+            }
+        })
+        .buffer_unordered(4);
+    let mut n = 0;
+    while let Some((i, url, p)) = pages.next().await {
+        n += 1;
+        ck.doing(json!({"what": "read", "n": n, "of": total, "site": search::domain(&url)}));
         if let Some(p) = p {
-            let s = &mut picked[i];
+            let s = &mut srcs[i];
             if !p.text.is_empty() {
                 s.excerpt = p.text;
             }
@@ -333,10 +302,113 @@ async fn gather(app: &App, plan: &Value, seed: &Seed, rivals: &[String], progres
                 s.hit.lang = p.lang;
             }
             s.site_name = p.site;
-            s.page = Some(p.meta);
+            let mut meta = p.meta;
+            // Kept in the build's record: enough for the wording and link checks.
+            meta.full = util::clip(&meta.full, 16_000);
+            meta.links.truncate(100);
+            s.page = Some(meta);
         }
     }
-    (picked, errors)
+}
+
+/// The country most of the sources come from, before any model has looked.
+fn likely_origin(srcs: &[Src]) -> String {
+    let mut n: HashMap<String, usize> = HashMap::new();
+    for s in srcs {
+        let c = rivals::canon(&s.hit.country);
+        if !c.is_empty() {
+            *n.entry(c).or_default() += 1;
+        }
+    }
+    let mut v: Vec<(String, usize)> = n.into_iter().collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    v.into_iter().next().map(|x| x.0).unwrap_or_default()
+}
+
+/// The stages of a build, in order. The first two only search and read, and are
+/// saved before any model is asked; each model pass is saved as it ends.
+pub const STAGES: &[&str] = &["articles", "rivals", "plan", "weigh", "debate", "signals"];
+
+fn stage_no(stage: &str) -> usize {
+    STAGES.iter().position(|s| *s == stage).map(|i| i + 1).unwrap_or(0)
+}
+
+/// A build's record (table builds): what each finished stage produced, and
+/// what it is doing now. Without an id, the same build runs in memory only.
+struct Ck<'a> {
+    app: &'a App,
+    id: Option<String>,
+    done: usize,
+    state: Value,
+}
+
+impl<'a> Ck<'a> {
+    async fn load(app: &'a App, id: Option<&str>) -> Ck<'a> {
+        let row = match id {
+            Some(id) => app.db.build(id).await.ok().flatten(),
+            None => None,
+        };
+        let (done, state) = match row {
+            Some(r) if r.state.is_object() => (stage_no(&r.stage), r.state),
+            _ => (0, json!({})),
+        };
+        if done > 0 {
+            tracing::info!("build {}: resuming after stage {} ({})", id.unwrap_or(""), done, STAGES[done - 1]);
+        }
+        Ck { app, id: id.map(str::to_string), done, state }
+    }
+
+    fn has(&self, stage: &str) -> bool {
+        self.done >= stage_no(stage)
+    }
+
+    async fn save(&mut self, stage: &str) {
+        self.done = stage_no(stage);
+        if let Some(id) = &self.id
+            && let Err(e) = self.app.db.build_stage(id, stage, &self.state, crate::now()).await
+        {
+            tracing::warn!("build {id}: could not save stage {stage}: {e}");
+        }
+    }
+
+    /// What it is doing now, in a few words of data for the page to phrase.
+    fn doing(&self, mut what: Value) {
+        let Some(id) = self.id.clone() else { return };
+        what["stage"] = json!(STAGES.get(self.done).copied().unwrap_or("signals"));
+        what["at"] = json!(crate::now());
+        let db = self.app.db.clone();
+        tokio::spawn(async move {
+            let _ = db.build_doing(&id, &what, crate::now()).await;
+        });
+    }
+}
+
+/// Keeps a running build's record fresh, so one cut off (a restart) shows as stopped.
+struct Beat(Option<tokio::task::JoinHandle<()>>);
+
+impl Beat {
+    fn start(app: &App, id: Option<&str>) -> Beat {
+        let Some(id) = id.map(str::to_string) else { return Beat(None) };
+        let db = app.db.clone();
+        Beat(Some(tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+                let _ = db.build_beat(&id, crate::now()).await;
+            }
+        })))
+    }
+}
+
+impl Drop for Beat {
+    fn drop(&mut self) {
+        if let Some(h) = self.0.take() {
+            h.abort();
+        }
+    }
+}
+
+fn from_state<T: serde::de::DeserializeOwned + Default>(v: &Value) -> T {
+    serde_json::from_value(v.clone()).unwrap_or_default()
 }
 
 /// Fetch pages four at a time; (key, url, skip) in, (key, page) out.
@@ -416,6 +488,9 @@ fn clean(v: &Value, n: usize) -> Value {
                     "emotion" => json!(util::clip(&s(x).to_lowercase(), 24)),
                     "tone" => json!(tone(x)),
                     "kind" => kind(x),
+                    "device" => crate::rhetoric::device(x),
+                    "weight" => crate::rhetoric::weight(x),
+                    "quotes" => crate::rhetoric::clean_quotes(x, n),
                     _ => clean(x, n),
                 };
                 o.insert(k.clone(), x);
@@ -491,39 +566,162 @@ fn list(v: &Value, max: usize) -> Value {
     json!(v.as_array().cloned().unwrap_or_default().into_iter().take(max).collect::<Vec<_>>())
 }
 
-pub async fn build(app: &App, seed: &Seed, payer: &Payer, progress: Progress<'_>) -> Result<Value, BuildErr> {
+/// Build a story in stages, keeping each in the build's record when `id` names
+/// one (table builds): 1. the articles found and read, 2. those from rival
+/// countries' press, then the model's passes: 3. plan (and fill the gaps it
+/// finds), 4. weigh, 5. debate, 6. signals. A build resumes after the last
+/// stage it saved.
+pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progress<'_>, id: Option<&str>) -> Result<Value, BuildErr> {
     let cfg = &app.cfg;
-    // 1. plan
-    progress("plan");
-    let lead = format!(
-        "Lead: {}\nLink: {}\nContext: {}",
-        seed.title,
-        seed.url.as_deref().unwrap_or("none"),
-        util::clip(&seed.context, 1_500)
-    );
-    let plan = app.llm.json(payer, &cfg.model_fast, &plan_sys(&app.search.langs()), &lead, 1_000).await?;
-    let topic = s(&plan["topic"]).to_lowercase();
-    let topic = if TOPICS.contains(&topic.as_str()) {
-        topic
-    } else if TOPICS.contains(&seed.topic.as_str()) {
-        seed.topic.clone()
-    } else {
-        "world".into()
-    };
-    let origin = s(&plan["origin"]["country"]);
-    let mut rival_list = rivals::rivals(&origin, &topic, 3);
-    for c in plan["extraRivals"].as_array().into_iter().flatten().filter_map(|c| c.as_str()).take(2) {
-        let c = rivals::canon(c);
-        if !c.is_empty() && c != rivals::canon(&origin) && !rival_list.contains(&c) {
-            rival_list.push(c);
-        }
-    }
+    let mut ck = Ck::load(app, id).await;
+    let _beat = Beat::start(app, id);
+    let max = cfg.max_sources.max(4);
+    let query0 = if seed.query.trim().is_empty() { seed.title.clone() } else { seed.query.clone() };
 
-    // 2–3. gather and read
-    let (srcs, errors) = gather(app, &plan, seed, &rival_list, progress).await;
+    // 1. articles: the story's coverage, found and read; no model yet.
+    if !ck.has("articles") {
+        progress("search");
+        ck.doing(json!({"what": "search", "q": query0}));
+        let (general, errors) = app.search.news(&Query { q: query0.clone(), country: None, span: "1w".into(), ..Default::default() }, 12).await;
+        let mut picked: Vec<Src> = vec![];
+        if let Some(u) = &seed.url {
+            picked.push(Src {
+                hit: Hit { title: seed.title.clone(), url: u.clone(), backend: "reader".into(), ..Default::default() },
+                excerpt: seed.context.clone(),
+                page: None,
+                site_name: String::new(),
+                rival: false,
+                origin: true,
+                from_reader: true,
+            });
+        }
+        // Room is left for the rival countries' press.
+        pick(&mut picked, &[(general, false, 12)], &[], (max * 3 / 5).max(3));
+        progress("read");
+        read_pages(app, &mut picked, 0, &ck).await;
+        ck.state["srcs"] = serde_json::to_value(&picked).unwrap_or_default();
+        ck.state["errors"] = json!(errors);
+        ck.save("articles").await;
+    }
+    let mut srcs: Vec<Src> = from_state(&ck.state["srcs"]);
+    let mut errors: Vec<String> = from_state(&ck.state["errors"]);
+
+    // 2. rivals: the press of countries rival to where it comes from; no model yet.
+    if !ck.has("rivals") {
+        let origin = likely_origin(&srcs);
+        let topic = if TOPICS.contains(&seed.topic.as_str()) { seed.topic.clone() } else { "world".into() };
+        let rival_list = rivals::rivals(&origin, &topic, 3);
+        progress("rivals");
+        ck.doing(json!({"what": "rivals", "countries": rival_list, "origin": origin}));
+        let (buckets, e) = search_countries(app, &query0, &rival_list, None, 5).await;
+        errors.extend(e);
+        let from = srcs.len();
+        pick(&mut srcs, &buckets, &rival_list, max);
+        progress("read");
+        read_pages(app, &mut srcs, from, &ck).await;
+        ck.state["srcs"] = serde_json::to_value(&srcs).unwrap_or_default();
+        ck.state["errors"] = json!(errors);
+        ck.state["origin"] = json!(origin);
+        ck.state["rivals"] = json!(rival_list);
+        ck.state["searched"] = json!(rival_list);
+        ck.save("rivals").await;
+    }
     if srcs.is_empty() {
         return Err(BuildErr::NoSources);
     }
+
+    // 3. plan: the model reads the lead and what was found, names the parties,
+    // and the gaps are filled (rival countries it adds, other languages, primary material).
+    if !ck.has("plan") {
+        progress("plan");
+        ck.doing(json!({"what": "model", "pass": "plan", "model": cfg.model_fast, "sources": srcs.len()}));
+        let found: String = srcs.iter().take(14).map(|s| format!("- {} ({})\n", s.hit.title, s.hit.domain())).collect();
+        let lead = format!(
+            "Lead: {}\nLink: {}\nContext: {}\nHeadlines found so far:\n{found}",
+            seed.title,
+            seed.url.as_deref().unwrap_or("none"),
+            util::clip(&seed.context, 1_500)
+        );
+        let plan = app.llm.json(payer, &cfg.model_fast, &plan_sys(&app.search.langs()), &lead, 1_000).await?;
+        let topic = s(&plan["topic"]).to_lowercase();
+        let topic = if TOPICS.contains(&topic.as_str()) {
+            topic
+        } else if TOPICS.contains(&seed.topic.as_str()) {
+            seed.topic.clone()
+        } else {
+            "world".into()
+        };
+        let guessed = s(&ck.state["origin"]);
+        let origin = {
+            let o = s(&plan["origin"]["country"]);
+            if o.is_empty() || o.eq_ignore_ascii_case("global") && !guessed.is_empty() { guessed.clone() } else { o }
+        };
+        let mut rival_list = rivals::rivals(&origin, &topic, 3);
+        for c in plan["extraRivals"].as_array().into_iter().flatten().filter_map(|c| c.as_str()).take(2) {
+            let c = rivals::canon(c);
+            if !c.is_empty() && c != rivals::canon(&origin) && !rival_list.contains(&c) {
+                rival_list.push(c);
+            }
+        }
+        let searched: Vec<String> = from_state(&ck.state["searched"]);
+        let query = plan["query"].as_str().filter(|q| !q.trim().is_empty()).map(str::to_string).unwrap_or(query0.clone());
+        let new_rivals: Vec<String> = rival_list.iter().filter(|c| !searched.contains(c)).cloned().collect();
+        let have_langs: HashSet<String> = srcs.iter().map(|s| lang_code(&s.hit.lang)).filter(|l| !l.is_empty()).collect();
+        let all_langs = app.search.langs();
+        let langs: Vec<&String> = all_langs.iter().filter(|l| l.as_str() != "en" && !have_langs.contains(*l)).collect();
+        let web: Vec<String> = plan["web"].as_array().into_iter().flatten().filter_map(|q| q.as_str()).take(3).map(str::to_string).collect();
+        let mut buckets: Vec<Bucket> = vec![];
+        if !new_rivals.is_empty() {
+            progress("rivals");
+            ck.doing(json!({"what": "rivals", "countries": new_rivals, "origin": origin}));
+            let (b, e) = search_countries(app, &query, &new_rivals, Some(&plan), 5).await;
+            buckets.extend(b);
+            errors.extend(e);
+        }
+        if !langs.is_empty() {
+            progress("languages");
+            ck.doing(json!({"what": "languages", "langs": langs}));
+            let runs = langs.iter().map(|l| {
+                let q = Query { q: query.clone(), country: None, span: "1w".into(), lang: Some((*l).clone()), native: native(&plan, l) };
+                async move { (*l, app.search.news(&q, 4).await) }
+            });
+            for (l, (h, e)) in futures_util::future::join_all(runs).await {
+                errors.extend(e.into_iter().map(|x| format!("{l}: {x}")));
+                buckets.push((h, false, 1));
+            }
+        }
+        for q in &web {
+            progress("web");
+            ck.doing(json!({"what": "web", "q": q}));
+            let (h, e) = app.search.web(q, 5).await;
+            errors.extend(e);
+            buckets.insert(0, (h, false, 3));
+        }
+        let from = srcs.len();
+        pick(&mut srcs, &buckets, &rival_list, max);
+        if srcs.len() > from {
+            progress("read");
+            read_pages(app, &mut srcs, from, &ck).await;
+        }
+        // Rival or not, by the countries the plan settled on.
+        for s in srcs.iter_mut() {
+            let c = rivals::canon(&s.hit.country);
+            if !c.is_empty() && !s.from_reader {
+                s.rival = rival_list.contains(&c);
+            }
+        }
+        ck.state["srcs"] = serde_json::to_value(&srcs).unwrap_or_default();
+        ck.state["errors"] = json!(errors);
+        ck.state["plan"] = plan;
+        ck.state["topic"] = json!(topic);
+        ck.state["origin"] = json!(origin);
+        ck.state["rivals"] = json!(rival_list);
+        ck.save("plan").await;
+    }
+    let plan = ck.state["plan"].clone();
+    let topic = s(&ck.state["topic"]);
+    let origin = s(&ck.state["origin"]);
+    let rival_list: Vec<String> = from_state(&ck.state["rivals"]);
     let n = srcs.len();
     let text = sources_text(&srcs);
     let headline = {
@@ -557,54 +755,83 @@ Story: {headline}\nComes mainly from: {}\nRival / non-aligned countries checked:
             seen: &s.hit.seen,
         })
         .collect();
-    let mut measured = if mode == "off" { Value::Null } else { signals::measure(&inputs, crate::now()) };
-
-    // 4. weigh A
-    progress("weigh");
-    let prompt_a = format!("{frame}\nReturn JSON with this shape (3 to 6 items per list where the sources allow):\n{WEIGH_A_SHAPE}");
-    let weigh_a = app.llm.json(payer, &cfg.model_analysis, WEIGH_A_SYS, &prompt_a, 3_600);
-    let look_up = async {
-        if mode != "off" {
-            crate::polite::why("story signals", signals::enrich(app, &inputs, &mut measured)).await;
-        }
+    let mut measured = if ck.has("weigh") {
+        ck.state["measured"].clone()
+    } else if mode == "off" {
+        Value::Null
+    } else {
+        signals::measure(&inputs, crate::now())
     };
-    let (a, ()) = tokio::join!(weigh_a, look_up);
-    let a = clean(&a?, n);
+
+    // 4. weigh: what happened, what is confirmed or disputed, who says what.
+    let prompt_a = format!("{frame}\nReturn JSON with this shape (3 to 6 items per list where the sources allow):\n{WEIGH_A_SHAPE}");
+    // One method for every analysis, with what editors adopted from readers.
+    let method = crate::rhetoric::with_refinements(&app.db.method_refinements().await.unwrap_or_default());
+    let sys_a = format!("{WEIGH_A_SYS}\n\n{method}");
+    let sys_b = format!("{WEIGH_B_SYS}\n\n{method}");
+    if !ck.has("weigh") {
+        progress("weigh");
+        ck.doing(json!({"what": "model", "pass": "weigh", "model": cfg.model_analysis, "sources": n}));
+        let weigh_a = app.llm.json(payer, &cfg.model_analysis, &sys_a, &prompt_a, 3_600);
+        let look_up = async {
+            if mode != "off" {
+                crate::polite::why("story signals", signals::enrich(app, &inputs, &mut measured)).await;
+            }
+        };
+        let (a, ()) = tokio::join!(weigh_a, look_up);
+        ck.state["a"] = clean(&a?, n);
+        ck.state["measured"] = measured.clone();
+        ck.save("weigh").await;
+    }
+    let a = ck.state["a"].clone();
     let question = {
         let q = s(&a["question"]);
         if q.is_empty() { format!("Is the main account of \"{headline}\" right?") } else { q }
     };
 
-    // 5. weigh B, and the model's reading of the signals
-    progress("debate");
-    let read = async {
-        if mode != "full" {
-            return None;
-        }
-        let user = format!("{frame}\nMeasurements taken from the pages:\n{}\nReturn JSON with this shape:\n{}", signals::brief(&measured), signals::READ_SHAPE);
-        match app.llm.json(payer, &cfg.model_analysis, signals::READ_SYS, &user, 3_600).await {
-            Ok(v) => Some(v),
-            Err(e) => {
-                tracing::warn!("signals: the model's reading failed, keeping the measurements only: {e}");
-                None
+    // 5. debate: the case for and against, and the model's reading of the signals.
+    if !ck.has("debate") {
+        let read = async {
+            if mode != "full" {
+                return None;
             }
-        }
-    };
-    let prompt_b = format!(
-                "{frame}\nMotion: {question}\nWhat happened (from the first pass): {}\nReturn JSON with this shape (2 to 4 arguments per side):\n{WEIGH_B_SHAPE}",
-                a["happened"]
-    );
-    let weigh_b = app
-        .llm
-        .json(
-            payer,
-            &cfg.model_analysis,
-            WEIGH_B_SYS,
-            &prompt_b,
-            4_800,
+            let user = format!("{frame}\nMeasurements taken from the pages:\n{}\nReturn JSON with this shape:\n{}", signals::brief(&measured), signals::READ_SHAPE);
+            match app.llm.json(payer, &cfg.model_analysis, signals::READ_SYS, &user, 3_600).await {
+                Ok(v) => Some(v),
+                Err(e) => {
+                    tracing::warn!("signals: the model's reading failed, keeping the measurements only: {e}");
+                    None
+                }
+            }
+        };
+        let prompt_b = format!(
+                    "{frame}\nMotion: {question}\nWhat happened (from the first pass): {}\nReturn JSON with this shape (2 to 4 arguments per side):\n{WEIGH_B_SHAPE}",
+                    a["happened"]
         );
-    let (b, read) = tokio::join!(weigh_b, read);
-    let b = clean(&b?, n);
+        let weigh_b = app
+            .llm
+            .json(
+                payer,
+                &cfg.model_analysis,
+                &sys_b,
+                &prompt_b,
+                4_800,
+            );
+        progress("debate");
+        ck.doing(json!({"what": "model", "pass": "debate", "model": cfg.model_analysis, "sources": n}));
+        let (b, read) = tokio::join!(weigh_b, read);
+        ck.state["b"] = clean(&b?, n);
+        ck.state["read"] = read.unwrap_or(Value::Null);
+        ck.save("debate").await;
+    }
+    let mut b = ck.state["b"].clone();
+    let read = Some(ck.state["read"].clone()).filter(|v| !v.is_null());
+    // The sources' own words, kept only when they are really in what was read.
+    let mut a = a;
+    let read_texts: Vec<String> = srcs.iter().map(|s| s.page.as_ref().filter(|m| m.full.len() > s.excerpt.len()).map(|m| m.full.clone()).unwrap_or_else(|| s.excerpt.clone())).collect();
+    let (ka, da) = crate::rhetoric::verify_quotes(&mut a, &read_texts);
+    let (kb, db) = crate::rhetoric::verify_quotes(&mut b, &read_texts);
+    tracing::info!("story quotes: {} kept, {} dropped (not found in their source)", ka + kb, da + db);
 
     // 6. normalise refs: facts from search, labels from the model.
     let meta: HashMap<u64, &Value> = a["sources"]
@@ -653,11 +880,15 @@ Story: {headline}\nComes mainly from: {}\nRival / non-aligned countries checked:
             })
         })
         .collect();
+    // Evidence weights must agree with what each point cites (rhetoric.rs).
+    crate::rhetoric::enforce_weights(&mut a, &refs);
+    crate::rhetoric::enforce_weights(&mut b, &refs);
     let rival_found = refs.iter().filter(|r| r["rival"] == true).count();
     let signals = if mode == "off" {
         Value::Null
     } else {
         progress("signals");
+        ck.doing(json!({"what": "signals"}));
         let who: HashMap<usize, (bool, String, String)> = refs
             .iter()
             .filter_map(|r| Some((r["n"].as_u64()? as usize, (r["rival"] == true, s(&r["country"]), s(&r["bloc"])))))

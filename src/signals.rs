@@ -1015,7 +1015,9 @@ measurements as facts about the pages and do not invent others; where something 
 decide whether the story is true: you describe what the signals show and what they cannot show. Plain words, each \
 note 1 to 3 sentences, in the language the request asks for; entity names in their usual English form, for lookup. Rules: one stance per source; 3 to 8 claims, only statements that can be checked; quotes only \
 in words that appear verbatim in the source text shown, at most 6; at most 10 named entities, each with its usual \
-English name. Return JSON only.";
+English name. You do not fact-check claims; you may and should flag authenticity: in \"authenticity\", list concrete \
+signs that a picture, video, quote, account or page looks fabricated, AI-generated, doctored, recycled or misdated (from the photo data, \
+C2PA, the same picture elsewhere, domain age, inconsistent details), each as a sign, not proof; [] when there are none. Return JSON only.";
 
 pub const READ_SHAPE: &str = r#"{
  "centralClaim": "the story's central claim, one sentence",
@@ -1028,6 +1030,7 @@ pub const READ_SHAPE: &str = r#"{
  "provenance": {"original": [1], "rewrites": [4], "note": "who reported first-hand, who rewrote, what primary material exists, what the domains and owners say"},
  "temporal": {"note": "how the story spread, from the times and bursts"},
  "media": {"note": "what the photo data shows and does not show"},
+ "authenticity": [{"ref": 1, "what": "picture|video|quote|account|page", "sign": "the concrete sign, in one sentence"}],
  "triangulation": {"note": "independent confirmations, wire versus local reporting"}
 }"#;
 
@@ -1231,6 +1234,13 @@ pub async fn finish(app: &App, inputs: &[Input<'_>], mut m: Value, read: Option<
     for k in ["provenance", "temporal", "media", "triangulation"] {
         m[k]["note"] = json!(util::clip(&s(&r[k]["note"]), 600));
     }
+    // Signs that something is fake: in scope, unlike checking claims (rhetoric.rs).
+    m["media"]["authenticity"] = json!(r["authenticity"].as_array().into_iter().flatten().filter_map(|x| {
+        let sign = util::clip(&s(&x["sign"]), 240);
+        let what = pick(&x["what"], &["picture", "video", "quote", "account", "page"]).unwrap_or("page");
+        let at = x["ref"].as_u64().filter(|&k| k >= 1 && (k as usize) <= n);
+        (!sign.is_empty()).then(|| json!({"ref": at, "what": what, "sign": sign}))
+    }).take(6).collect::<Vec<_>>());
     m["triangulation"]["sources"] = json!(n);
     m["triangulation"]["groups"] = json!(groups.len());
     m["triangulation"]["groupList"] = json!(groups.values().filter(|g| g.len() > 1).collect::<Vec<_>>());

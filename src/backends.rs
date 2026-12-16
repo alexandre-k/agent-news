@@ -14,6 +14,13 @@
 //!   summary. Its country filter is where an event happened, not the outlet's
 //!   country, so a country query asks in that country's language and keeps the
 //!   articles whose site is not plainly from elsewhere.
+//! * bluesky: Bluesky's public post search (api.bsky.app). No key.
+//! * mastodon: a Mastodon server's public hashtag timelines, or its full-text
+//!   search with MASTODON_TOKEN. No key needed.
+//!
+//! Social posts have no outlet country. A post counts for a country only when
+//! its author's handle or server is a domain of that country, so the rival
+//! cross-check is not filled with posts from anywhere.
 
 use crate::index;
 use crate::search::{Hit, Query, Search, clip, domain};
@@ -517,6 +524,78 @@ impl Search {
         Ok(parse_currents(&v, want.as_deref(), n))
     }
 
+    /// Bluesky's public post search: one term from each of the first keyword
+    /// groups (it has no OR), most engaging first, within the span.
+    pub(crate) async fn bluesky(&self, q: &Query, n: usize) -> Result<Vec<Hit>, String> {
+        let groups = index::parse_query(&Self::words(q));
+        if groups.is_empty() {
+            return Ok(vec![]);
+        }
+        let text = groups.iter().take(4).filter_map(|g| g.first()).map(|t| if t.contains(' ') { format!("\"{t}\"") } else { t.clone() }).collect::<Vec<_>>().join(" ");
+        let since = iso_day(crate::now() - index::span_secs(if q.span.is_empty() { "1w" } else { &q.span }));
+        let size = (n * 3).clamp(10, 100).to_string();
+        let mut params = vec![("q", text.as_str()), ("sort", "top"), ("since", since.as_str()), ("limit", size.as_str())];
+        let lang = q.lang.clone().or_else(|| q.country.as_deref().and_then(index::country).and_then(|c| c.langs.first().cloned())).unwrap_or_default();
+        if !lang.is_empty() {
+            params.push(("lang", lang.as_str()));
+        }
+        let r = crate::qlog::send("bluesky", "", self.http.get("https://api.bsky.app/xrpc/app.bsky.feed.searchPosts").query(&params))
+            .await
+            .map_err(|e| crate::search::error_chain(&e))?;
+        let st = r.status();
+        if !st.is_success() {
+            let t = r.text().await.unwrap_or_default();
+            return Err(format!("HTTP {}: {}", st.as_u16(), clip(&t, 160)));
+        }
+        let v: Value = r.json().await.map_err(|e| e.to_string())?;
+        let want = q.country.as_deref().and_then(index::country).map(|c| c.name.clone());
+        Ok(parse_bluesky(&v, &groups, want.as_deref(), n))
+    }
+
+    /// Mastodon: full-text search with a token, else the hashtag timelines of
+    /// the first keywords, kept when they match the keywords and the span.
+    pub(crate) async fn mastodon(&self, q: &Query, n: usize) -> Result<Vec<Hit>, String> {
+        let groups = index::parse_query(&Self::words(q));
+        if groups.is_empty() {
+            return Ok(vec![]);
+        }
+        let base = self.masto_url.clone();
+        let mut statuses: Vec<Value> = vec![];
+        if let Some(token) = &self.masto_token {
+            let text = groups.iter().take(4).filter_map(|g| g.first()).cloned().collect::<Vec<_>>().join(" ");
+            let r = crate::qlog::send(
+                "mastodon",
+                "",
+                self.http.get(format!("{base}/api/v2/search")).query(&[("q", text.as_str()), ("type", "statuses"), ("limit", "40"), ("resolve", "false")]).bearer_auth(token),
+            )
+            .await
+            .map_err(|e| crate::search::error_chain(&e))?;
+            let st = r.status();
+            if !st.is_success() {
+                let t = r.text().await.unwrap_or_default();
+                return Err(format!("HTTP {}: {}", st.as_u16(), clip(&t, 160)));
+            }
+            let v: Value = r.json().await.map_err(|e| e.to_string())?;
+            statuses.extend(v["statuses"].as_array().cloned().unwrap_or_default());
+        } else {
+            for tag in hashtags(&groups).into_iter().take(2) {
+                let r = crate::qlog::send("mastodon", "", self.http.get(format!("{base}/api/v1/timelines/tag/{tag}")).query(&[("limit", "40")]))
+                    .await
+                    .map_err(|e| crate::search::error_chain(&e))?;
+                let st = r.status();
+                if !st.is_success() {
+                    let t = r.text().await.unwrap_or_default();
+                    return Err(format!("HTTP {}: {}", st.as_u16(), clip(&t, 160)));
+                }
+                let v: Value = r.json().await.map_err(|e| e.to_string())?;
+                statuses.extend(v.as_array().cloned().unwrap_or_default());
+            }
+        }
+        let since = crate::now() - index::span_secs(if q.span.is_empty() { "1w" } else { &q.span });
+        let want = q.country.as_deref().and_then(index::country).map(|c| c.name.clone());
+        Ok(parse_mastodon(&statuses, &groups, want.as_deref(), since, n))
+    }
+
     pub(crate) async fn perigon(&self, q: &Query, n: usize) -> Result<Vec<Hit>, String> {
         let groups = index::parse_query(&Self::words(q));
         if groups.is_empty() {
@@ -574,6 +653,107 @@ impl Search {
             })
             .collect())
     }
+}
+
+/// Unix seconds → "2026-12-16T00:00:00Z", the start of that day.
+fn iso_day(t: i64) -> String {
+    let (y, m, d) = index::civil_from_days(t.div_euclid(86_400));
+    format!("{y:04}-{m:02}-{d:02}T00:00:00Z")
+}
+
+/// Hashtags to read for the keywords: one word per group, letters and digits only.
+pub fn hashtags(groups: &[Vec<String>]) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for g in groups {
+        if let Some(tag) = g.iter().map(|t| t.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase()).find(|t| t.chars().count() >= 3)
+            && !out.contains(&tag)
+        {
+            out.push(tag);
+        }
+    }
+    out
+}
+
+/// A social post as a hit: its first line as the title, the post's text (and
+/// the link card it shares) as the snippet, the author as the site.
+fn post_hit(backend: &str, url: String, text: &str, card: &str, author_site: &str, lang: &str, created: &str) -> Hit {
+    let first = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    let snippet = if card.is_empty() { text.to_string() } else { format!("{text}\n\n{card}") };
+    Hit {
+        title: clip(first, 200),
+        url,
+        snippet: clip(&snippet, 600),
+        backend: backend.into(),
+        country: host_country(author_site),
+        lang: lang.to_string(),
+        seen: crate::signals::parse_time(created).map(gdelt_time).unwrap_or_default(),
+        site: author_site.to_string(),
+    }
+}
+
+/// Whether a post counts for `country`: only when its author's domain is from there.
+fn post_in_country(site: &str, country: Option<&str>) -> bool {
+    country.is_none_or(|c| index::country_of_host(site) == c)
+}
+
+pub fn parse_bluesky(v: &Value, groups: &[Vec<String>], country: Option<&str>, n: usize) -> Vec<Hit> {
+    let mut out: Vec<Hit> = vec![];
+    for p in v["posts"].as_array().into_iter().flatten() {
+        let text = s(&p["record"]["text"]);
+        let handle = s(&p["author"]["handle"]);
+        let rkey = s(&p["uri"]).rsplit('/').next().unwrap_or("").to_string();
+        if handle.is_empty() || rkey.is_empty() {
+            continue;
+        }
+        let ext = &p["embed"]["external"];
+        let card = [s(&ext["title"]), s(&ext["description"]), s(&ext["uri"])].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" ");
+        if text.chars().count() + card.chars().count() < 40 || !matches_groups(&format!("{text} {card}"), groups) {
+            continue;
+        }
+        // A handle that is a domain names its owner (nytimes.com); others are bsky.social.
+        let site = if handle.ends_with(".bsky.social") { "bsky.app".to_string() } else { handle.clone() };
+        if !post_in_country(&site, country) {
+            continue;
+        }
+        let url = format!("https://bsky.app/profile/{handle}/post/{rkey}");
+        let lang = p["record"]["langs"][0].as_str().unwrap_or("").to_string();
+        out.push(post_hit("bluesky", url, &text, &card, &site, &lang, &s(&p["record"]["createdAt"])));
+        if out.len() >= n {
+            break;
+        }
+    }
+    out
+}
+
+pub fn parse_mastodon(statuses: &[Value], groups: &[Vec<String>], country: Option<&str>, since: i64, n: usize) -> Vec<Hit> {
+    let mut out: Vec<Hit> = vec![];
+    for st in statuses {
+        // A boost stands for the post it shares.
+        let p = if st["reblog"].is_object() { &st["reblog"] } else { st };
+        let url = [s(&p["url"]), s(&p["uri"])].into_iter().find(|u| u.starts_with("https://")).unwrap_or_default();
+        if url.is_empty() || out.iter().any(|h| h.url == url) || p["visibility"].as_str().is_some_and(|v| v != "public") {
+            continue;
+        }
+        let created = s(&p["created_at"]);
+        if crate::signals::parse_time(&created).is_some_and(|t| t < since) {
+            continue;
+        }
+        let text = crate::search::html_to_markdown(&s(&p["content"]), &url);
+        let card = [s(&p["card"]["title"]), s(&p["card"]["url"])].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" ");
+        if text.chars().count() + card.chars().count() < 40 || !matches_groups(&format!("{text} {card}"), groups) {
+            continue;
+        }
+        let site = domain(&s(&p["account"]["url"]));
+        if !post_in_country(&site, country) {
+            continue;
+        }
+        out.push(post_hit("mastodon", url, &text, &card, &site, &s(&p["language"]), &created));
+        if out.len() >= n {
+            break;
+        }
+    }
+    out.sort_by_key(|h| std::cmp::Reverse(h.seen.clone()));
+    out
 }
 
 /// Google News items: " - Outlet" taken off the title, the outlet's site from
@@ -679,6 +859,41 @@ pub fn parse_googlenews(xml: &str, lang: &str, country: Option<&str>, n: usize) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn social_posts_become_hits() {
+        let groups = index::parse_query("ledger flaw");
+        let bsky = json!({"posts": [
+            {"uri": "at://did:plc:a/app.bsky.feed.post/3abc", "author": {"handle": "reporter.bsky.social"},
+             "record": {"text": "Ledger confirms a signing flaw in older Bitcoin apps\nUpdate now.", "createdAt": "2026-12-16T08:00:00.000Z", "langs": ["en"]}},
+            {"uri": "at://did:plc:b/app.bsky.feed.post/3def", "author": {"handle": "lemonde.fr"},
+             "record": {"text": "Faille chez Ledger", "createdAt": "2026-12-16T09:00:00Z", "langs": ["fr"]},
+             "embed": {"external": {"uri": "https://www.lemonde.fr/a", "title": "Ledger reconnaît une flaw", "description": ""}}},
+            {"uri": "at://did:plc:c/app.bsky.feed.post/3ghi", "author": {"handle": "x.bsky.social"}, "record": {"text": "unrelated post about the weather today", "createdAt": "2026-12-16T09:00:00Z"}}]});
+        let h = parse_bluesky(&bsky, &groups, None, 10);
+        assert_eq!(h.len(), 2);
+        assert_eq!(h[0].url, "https://bsky.app/profile/reporter.bsky.social/post/3abc");
+        assert_eq!((h[0].title.as_str(), h[0].site.as_str(), h[0].backend.as_str()), ("Ledger confirms a signing flaw in older Bitcoin apps", "bsky.app", "bluesky"));
+        assert_eq!((h[1].site.as_str(), h[1].country.as_str()), ("lemonde.fr", "France"));
+        // For a country, only authors whose domain is from there.
+        let fr = parse_bluesky(&bsky, &groups, Some("france"), 10);
+        assert_eq!(fr.len(), 1);
+
+        let masto = vec![
+            json!({"url": "https://mastodon.social/@a/1", "visibility": "public", "created_at": "2026-12-16T08:00:00Z", "language": "en",
+                   "content": "<p>Ledger <b>flaw</b>: update your app, see <a href=\"https://ledger.example/x\">advisory</a></p>", "account": {"url": "https://mastodon.social/@a"}}),
+            json!({"reblog": {"url": "https://infosec.exchange/@b/2", "visibility": "public", "created_at": "2026-12-15T08:00:00Z",
+                   "content": "<p>The Ledger flaw is worse than it looks, researchers say</p>", "account": {"url": "https://infosec.exchange/@b"}}}),
+            json!({"url": "https://mastodon.social/@c/3", "visibility": "public", "created_at": "2020-01-01T00:00:00Z", "content": "<p>Old Ledger flaw post from long ago here</p>", "account": {"url": "https://mastodon.social/@c"}}),
+        ];
+        let since = crate::signals::parse_time("2026-12-10T00:00:00Z").unwrap();
+        let m = parse_mastodon(&masto, &groups, None, since, 10);
+        assert_eq!(m.len(), 2, "the old post is out of the span");
+        assert_eq!(m[0].url, "https://mastodon.social/@a/1");
+        assert!(m[0].snippet.contains("[advisory](https://ledger.example/x)") && m[0].snippet.contains("**flaw**"));
+        assert_eq!(m[1].site, "infosec.exchange");
+        assert_eq!(hashtags(&index::parse_query("\"Ledger Live\" (bitcoin OR btc) ok")), vec!["ledgerlive", "bitcoin"]);
+    }
 
     #[test]
     fn currents_items_become_hits() {

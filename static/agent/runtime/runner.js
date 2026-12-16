@@ -10,7 +10,9 @@
 // identically regardless of which loop drives it. The engine selects via ctx.useLangGraph.
 
 import { ChatMessageType, filterSlyData, allowedDownstreamSly, allowedFromDownstreamSly, parseExternalAgent } from "./kernel.js";
-import { actionContext, pickSlyData, proposalRefs } from "./actions.js";
+// crypto.randomUUID exists only on https or localhost pages; this falls back elsewhere.
+import { randomUuid } from "./web-crypto.js";
+import { actionContext, pickSlyData, proposalRefs, tidyArgs } from "./actions.js";
 import { parseAgentResponse, agentPresentationContext, normalizePresentation, consolidateIntakePresentations } from "./cruse.js";
 import { applyPendingSteering, runInterruptibleModelCall } from "./turn-control.js";
 import { assertModelForRouter, effectiveModel } from "./model.js";
@@ -463,13 +465,15 @@ export async function dispatchToolCall(ctx, entry, args, parentSpan, chain) {
       || websiteToolRefusal(ctx, registered)) {
       throw new Error("Website action is not callable by this agent.");
     }
-    const plan = ctx.actions.prepare({ kind: "action", action: entry.ref, arguments: args });
+    // A small model's slips (an empty optional field, "5" for 5, "English" for "en")
+    // are tidied first; anything else still fails the strict check in prepare.
+    const plan = ctx.actions.prepare({ kind: "action", action: entry.ref, arguments: tidyArgs(registered.inputSchema, args) });
     // The private keys the action reads go with the call, outside the model's arguments.
     plan[0].slyData = pickSlyData(ctx.slyData, registered.slyData.reads);
     // A partner's write is confirmed in the partner's own window, not on this page.
     const confirm = registered.effect === "irreversible" && ctx.isTop
       ? ctx.confirmWebsiteActions : async () => true;
-    const receipts = await ctx.actions.execute(plan, confirm, crypto.randomUUID());
+    const receipts = await ctx.actions.execute(plan, confirm, randomUuid());
     const receipt = receipts?.[0];
     if (!receipt) return { action: entry.ref, status: "cancelled", message: "Customer declined; nothing was submitted." };
     // What the action wrote to sly_data stays in this network's sly_data. The model gets

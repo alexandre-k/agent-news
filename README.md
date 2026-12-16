@@ -16,18 +16,64 @@ For every story you get:
 - **What is disputed, and by whom:** each side's version, side by side.
 - **The case for and against:** the strongest argument on each side, paired
   with the strongest reply to it.
-- **A truth check:** each key claim rated supported, mixed, unsupported, false
-  or unverifiable. Agreement across rival blocs counts most, and members can
-  publicly agree or disagree with each verdict.
-- **Links on everything:** every point cites the articles it rests on.
+- **Sentiment analysis:** every point is labelled with its tone (hostile to
+  approving) and with how it reads: as a fact, as one party's claim, or as an
+  opinion. The text is highlighted to match, and a summary compares the tone of
+  the story's own media with rival media.
+- **Readers' analyses:** the site does not rule on what is true, since checking
+  every claim with a model costs too much. Readers do it with their own AI
+  model instead: they connect it over MCP (or use the page's assistant with
+  their own key), research the story, and publish a fact check, research,
+  sentiment reading or analysis under their handle, with the model named.
+  An analysis by the story's own author becomes part of the story at once;
+  an admin can add any other one to the story with one button (or take it
+  out again). Analyses are kept in Markdown, like article text read from news
+  sites and feed summaries, and drawn as formatted text.
+- **One analysis method, everywhere** (`src/rhetoric.rs` `METHOD`, also at
+  `/api/method` and the MCP tool `analysis_method`): every point is weighed the
+  Bayesian way (`weight`: high likelihood ratio, prior-dependent, null; the
+  server enforces it against what a point cites, so a claim with no sources is
+  never "high"), labelled for sentiment, and checked for rhetorical devices. The
+  story pipeline, the labeller, the Research assistant and readers' own models all
+  use it. It does **no fact-checking** (a claim nothing supports is weighed null,
+  not refuted); readers check single claims themselves, for example by selecting
+  words on a story and choosing Verify. Signs that a picture, quote or account is
+  fake or AI-made are in scope (`signals.media.authenticity`). Readers propose
+  refinements as analyses of kind `method`; those an editor adds to a story are
+  appended to the method for every later analysis.
+- **Rewriting a page that grew complex** (`src/synth.rs`): every story carries a
+  `complexity` score (0 to 100, from length, sentence length, separate pieces and
+  additions since the last rewrite; no model). Over 60, with at least two
+  additions since the last rewrite, admins are offered a rewrite: one synthesized
+  article, drafted by the site's model or written by hand, edited and previewed,
+  then published (`PUT /api/stories/{id}/rewrite`, or MCP `rewrite_story`). It
+  follows the analysis method, credits the readers it merges, and stays in the
+  story's language with quotes as said; the full analysis is kept below it, and
+  the previous version can be restored. The rewrite is stored beside the story
+  (kv `rewrite:{id}`), so the story's own translations stay valid.
+- **Kept translations of readers' texts:** an analysis or a rewrite in another
+  language than the reader's shows a language bar. A translation made by the
+  site's model, or shared by a reader (their browser's translator, or their own
+  model over MCP `add_text_translation`), is kept once per language for everyone.
+- **Rhetorical devices:** points are also flagged with the device they use,
+  after Schopenhauer's *The Art of Being Right* (stratagems 1, 2, 3, 12, 13, 29,
+  30, 38), Aristotle, Bacon, Hume and Popper, each with the question to ask.
+  In Markdown (readers' analyses, `/md/{id}`) labels are kept as spans:
+  `[words]{.claim .emotion tone=-1 device=authority}`; the page colours them.
+- **Links on everything:** every point cites the articles it rests on. Hover
+  over a sentence (or tap it on a phone) to see its sources' own words,
+  untranslated; each quote is checked against the text read from that source,
+  and it can be translated on the device or with Research.
 
-Start from any feed, even one you distrust, and see which of its claims hold
-up. Stories are translated into English, Japanese, French, Spanish, Portuguese,
+Start from any feed, even one you distrust, and see how its claims are
+worded and what rival media say. Stories are translated into English, Japanese, French, Spanish, Portuguese,
 German, Russian and Chinese, and sources already in your language are left
 untouched.
 
 **Free to read.** Members pay a small subscription to bring in stories, ask
 follow-up questions, comment and vote, and can add credit for more analysis.
+Publishing a reader's analysis needs only an account, because the reader's own
+model does the work.
 
 **Built to be fast:** a Rust backend (axum, Postgres) using about 15 MB of
 memory, and a 25 KB page (compressed) with no framework. It also has an MCP
@@ -37,8 +83,7 @@ endpoint, so AI assistants can read and query the coverage.
 
 Colors always come with a written label, so nothing depends on color alone:
 
-- **Green:** facts. What happened, what sources from rival camps confirm, and
-  claims the truth check supports.
+- **Green:** facts. What happened and what sources from rival camps confirm.
 - **Slate blue:** arguments that appeal to reason, with evidence, data or
   logic.
 - **Pink:** arguments that appeal to emotion, with the emotion named (fear,
@@ -47,6 +92,58 @@ Colors always come with a written label, so nothing depends on color alone:
 - **Coral to cyan:** the tone of each outlet's coverage toward the story's main
   actor, from hostile to approving. Tone is not truth, so it never uses the
   fact or emotion colors.
+
+With *Highlight sentiment and facts* on (the default, kept per browser), the
+text itself is marked: a coral-to-cyan tint for its tone (none when neutral), a
+solid green underline when it reads as a plain checkable statement, dashed for
+one party's claim and dotted for opinion. These labels describe the wording,
+not whether it is true. The *Sentiment* section counts them and compares the
+average tone of the story's own country's media, rival media and the rest.
+
+When a story has no case against it, there is no debate to show, so the page
+shows its signals instead, each measured from the sources and then read by a
+model:
+
+- **Sentiment:** overall tone, the emotions the coverage plays on, and the tone
+  toward each actor.
+- **Language signals:** each source's stance, the check-worthy claims, hedging
+  versus certainty (per 1,000 words, for eight languages), every quote checked
+  word for word in the pages, named entities found in Wikidata, and style
+  outliers and copied text.
+- **Sources and provenance:** domain registration (RDAP), look-alike domains,
+  each outlet in Wikidata (owner, country, founded), lateral-reading links, and
+  the primary material the sources link to (courts, research, governments,
+  documents).
+- **Time and spread:** a timeline, who was first, bursts, and the same text in
+  several places without a shared credit.
+- **Photos and video:** each lead photo's metadata, any C2PA manifest, the same
+  photo in other outlets, and reverse image search links.
+- **Cross-source triangulation:** independent confirmations per claim (copies,
+  wire rewrites and outlets with the same owner count once), local and
+  rival-camp confirmation, and wire agencies.
+
+All of it is automated, so every section invites readers to improve it with
+their own AI over MCP (prompt `improve_story`, tool `improve_story`); their
+corrections show under that section with the reader and model named.
+
+### Languages and translation
+
+Stories are written in the site's language (`SITE_LANG`), or in the reader's
+language when a reader asks for one to be weighed. They, their points and
+their sources' titles are shown as written: nothing is translated until a
+reader asks. Sources are never translated by the site: their titles stay in
+their own language, and a reader who wants them in theirs translates them on
+their side only, with the browser's on-device translator or with Research on
+their own model. The bar at the top of a story offers three ways:
+
+- **The site's model:** made once on request, kept for every reader of that
+  language.
+- **The reader's browser:** the built-in Translator API where the browser has
+  it (on the device, nothing sent anywhere), otherwise the browser's own
+  Translate command. Quotes, code and source titles are left as published.
+- **The reader's own AI over MCP:** the prompt `translate_story` reads the
+  texts with `translation_source` and publishes them with `add_translation`,
+  credited to the reader and model, for every reader of that language.
 
 Highlight any word or phrase to see its definition and background (from
 Wiktionary and Wikipedia) and where else it appears on the page. Members,
@@ -62,15 +159,30 @@ Altera News is an [Open Agentic Web](https://github.com/cognizant-ai-labs/agenti
   can load it.
 - **Assistant on the page:** the *Ask the assistant* button opens a chat that
   can read the page, look up stories and, after you confirm, discuss a link,
-  ask the analyst, comment or vote. Members use the site's model. Anyone can
+  ask the analyst, comment, vote or publish an analysis it made with you. Members use the site's model. Anyone can
   choose their own model provider and key in its settings instead.
 - **Bridge:** other sites may call the public reads (front page, search,
-  stories, comments, verdict votes, trends, word lookup) through
+  stories, comments, readers' analyses, trends, word lookup) through
   `/agent/bridge/action-bridge.html`.
 - **MCP:** `/mcp` (streamable HTTP). Reading needs no account. Members can pass
-  their key as a bearer token.
+  their key as a bearer token. To weigh in on a story with your own model, use
+  the prompt `weigh_story` (story id, and a focus: factcheck, research,
+  sentiment or analysis): it reads the story, checks its sources and publishes
+  the result with the tool `add_analysis`, which needs any reader's key and
+  costs the site nothing. `list_analyses` shows what readers added. The prompt
+  `improve_story` (story id and section) checks one section of a story's
+  signals and publishes a correction with the tool `improve_story`; the prompt
+  `translate_story` translates a story with your model (`translation_source`,
+  then `add_translation`). The assistant drawer shows a worked example.
 - **Plain text:** `/md/{id}?lang=en` gives a story as Markdown, and `/llms.txt`
   describes the site.
+- **Bots:** the website, its JSON API and `/md` are for people in a browser.
+  Crawlers, scrapers and HTTP libraries (by User-Agent, or no User-Agent) get
+  `429 Too Many Requests` with a message, a `Link` header and `/llms.txt`
+  pointing them to `/mcp`, and so does any address sending more than
+  `BOT_RATE` requests in five minutes. `/mcp`, `/llms.txt`, `/robots.txt`,
+  `/.well-known/`, `/agent/` and health checks stay open. `robots.txt`
+  disallows everything else.
 
 Each story also has a *Use with your own agent or tool* box: share it, copy a
 ready-made prompt, open the plain text or copy the MCP address.
@@ -113,21 +225,28 @@ Settings come from the environment. The main ones:
 | `SEARCH_BACKENDS`, `SEARCH_MODE` | Where coverage is searched, in order (see below). `first` (the default) stops at the first option that finds something; `merge` asks them all and mixes the results; `agree` asks them all and puts first the stories several options found. These are the starting values: an administrator can change them on the site (see *Administrators*). |
 | `SEARCH_LANGS` | Languages every story is also searched in, with the keywords written as that press would write them. Default `en,fr,ja,zh,pt,ar,hi,es`. |
 | `EVENTREGISTRY_API_KEY`, `NEWSCATCHER_API_KEY`, `PERIGON_API_KEY`, `SEARXNG_URL`, `BRAVE_API_KEY` | Keys and addresses for the options that need them. An option without its key is skipped. |
+| `CURRENTS_API_KEY` | currentsapi.services, second in the default search order. Without the key it is skipped. |
 | `GDELTCLOUD_API_KEY` | gdeltcloud.com, first in the default search order in GDELT's place. Without the key it is skipped and the next source answers. |
 | `NEWSDATA_API_KEY` | newsdata.io. Its articles are read into the site's index, once for each setting saved on the admin page, then only on Fetch now or a repeat interval set there. |
 | `INDEX_ENABLED`, `INDEX_INTERVAL_MIN`, `INDEX_KEEP_DAYS` | The local index of outlets' feeds: on, read every 30 minutes, items kept 7 days. |
 | `CCNEWS_FILES_PER_DAY` | CC-NEWS files imported into the local index each day (about 1 GB each). `0` (the default) turns it off. |
 | `RELATIONS_FILE`, `OUTLETS_FILE` | Your own copy of the country rivalries or the outlet list, in place of the built-in ones. |
 | `LOG_FORMAT` | `text` (the default) or `json`: one JSON object per line with every field (level, module, the span it ran in), for Loki or any log shipper. |
-| `LOG_LEVEL` | Which lines: `info` (the default), `debug`, or a full filter such as `info,altera_news::search=debug`. `RUST_LOG` works too. |
+| `LOG_LEVEL` | Which lines: `info` (the default), `debug`, or a full filter such as `info,altera_news::search=debug`. `RUST_LOG` works too. At `info`, requests answered quickly and well are not logged; set `debug` to see every request. |
 | `LOG_QUERIES` | Each request sent to another service: `on` (the default) logs one line per request, with the address (keys masked), status, time and what it was for, and one line per search with its words, country, language and span. `full` adds the request and answer bodies, such as model prompts and replies. `off` logs none. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` | Send traces and logs over OTLP/HTTP, for example to `http://otel-collector.monitoring.svc.cluster.local:4318` (Tempo and Loki behind it). Spans cover each request answered, each piece of work (a discuss, an edition story) and each request sent; the model gateway receives `traceparent`, so LiteLLM's spans join the trace. |
+| `SITE_LANG` | The language stories are written in: `en` (the default), `ja`, `fr`, `es`, `pt`, `de`, `ru` or `zh`. Nothing is translated unless a reader asks. |
+| `SIGNALS` | Signals for stories: `full` (the default: measurements, RDAP, Wikidata and photo checks, and one extra model reading per story), `measure` (no model reading), or `off`. |
+| `BOT_GATE`, `BOT_ALLOW`, `BOT_RATE` | Bots get 429 and the MCP address: `on` (the default) or `off`; User-Agent words let through anyway, such as `Googlebot,bingbot` (none by default, so search engines are kept out too); requests per address per five minutes before anyone gets 429, `600` by default, `0` for no limit. Behind a proxy, set `CLIENT_IP_HEADER` so addresses are told apart. |
 | `RETENTION_DAYS`, `ARCHIVE_GRACE_DAYS` | Stories are kept a year, then archived and recoverable for 30 days. |
 
 ## Where coverage comes from
 
 | Option | Key | Notes |
 | --- | --- | --- |
+| `bluesky` | none | Bluesky's public post search: what officials, reporters, outlets and witnesses post first. A post counts for a country only when its author's handle is a domain of that country. Suggested on the admin page. |
+| `mastodon` | none | A Mastodon server's public hashtag timelines (`MASTODON_URL`, default mastodon.social); full-text search with `MASTODON_TOKEN`. Suggested on the admin page. |
+| `currents` | yes | currentsapi.services: keyword search over recent news in many languages. Each article's country comes from its site. |
 | `gdeltcloud` | yes | gdeltcloud.com: GDELT's coded events, matched by keyword, each with its top articles. The default first option. |
 | `gdelt` | none | GDELT's index of world news, all languages. |
 | `local` | none | Altera News's own index: the feeds of about 1,500 outlets in 175 countries and 50 languages (`data/outlets.tsv`), read every 30 minutes and searched in Postgres. Headlines and the outlets' own summaries only. |
@@ -239,6 +358,29 @@ An administrator chooses, for every reader, which news sources are asked, in
 which order, how their results combine, and the search languages. Changes are
 saved in the database and every server follows them within a minute, with no
 redeploy. The page is at `/admin`.
+
+On the site itself, an administrator also gets:
+
+- **Fetch today's news** at the top of each section (prominent when the section
+  is empty or has nothing from the last day): searches the day's coverage of
+  that topic (three days if the day has none), lets the editor model pick up to
+  three distinct stories, and builds each by the site's method on the house
+  key. Progress is shown step by step in the Research panel
+  (`POST /api/topics/{topic}/fetch`, then `GET /api/jobs/{job}`).
+- **Refresh sources** on a story, with its count of sources and of those from
+  rival countries (flagged when under four, or none from rivals): the story is
+  searched and weighed again from the same seed. The new build replaces the old
+  only if it has more sources or more from rival countries; the earlier version
+  can be restored (`POST`/`DELETE /api/stories/{id}/refresh`). Readers'
+  additions and comments stay.
+- These jobs, and the Research chat itself, survive a page reload: the chat
+  (requests, replies, the page each was asked on, and the context the model
+  reads) is kept in the browser's local storage, and a running job is followed
+  on when the panel opens again. A Research reply the reload cut off gets an
+  **Ask again** button. **New chat** forgets it all.
+- **Draft with the site's model** for a complex page: the Research panel opens
+  and shows the model's thinking, then the article as it is written (streamed),
+  then opens the draft in the editor.
 
 To become the first administrator, sign in on the site, then on the server run:
 

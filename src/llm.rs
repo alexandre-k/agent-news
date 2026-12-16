@@ -53,6 +53,17 @@ impl Payer {
     }
 }
 
+/// A request that never got an answer: a timeout said as such (it is not retried).
+fn unreachable(e: &reqwest::Error) -> LlmErr {
+    if e.is_timeout() {
+        LlmErr::Failed(format!("{TIMED_OUT} (LLM_TIMEOUT_SECS): {e}"))
+    } else {
+        LlmErr::Failed(format!("llm-gateway unreachable: {e}"))
+    }
+}
+
+pub const TIMED_OUT: &str = "the model did not answer in time";
+
 /// Say in the log which key the gateway refused, for which model, and why.
 fn log_refused(who: &str, model: &str, status: u16, v: &Value) {
     let why = v["error"]["message"].as_str().or(v["error"].as_str()).unwrap_or("no reason given");
@@ -66,6 +77,7 @@ pub struct Llm {
     json_mode: bool,
     http: reqwest::Client,
     gate: Arc<Semaphore>,
+    slots: usize,
 }
 
 impl Llm {
@@ -80,7 +92,13 @@ impl Llm {
                 .build()
                 .expect("http client"),
             gate: Arc::new(Semaphore::new(cfg.llm_concurrency.max(1))),
+            slots: cfg.llm_concurrency.max(1),
         }
+    }
+
+    /// Model calls at once (LLM_CONCURRENCY), and how many are free now.
+    pub fn slots(&self) -> (usize, usize) {
+        (self.slots, self.gate.available_permits())
     }
 
     pub fn house_configured(&self) -> bool {
@@ -89,18 +107,45 @@ impl Llm {
 
     /// One completion, parsed as JSON. Retries once without response_format if the
     /// model rejects it, and once more on unparseable output.
-    pub async fn json(
+    pub async fn json(&self, payer: &Payer, model: &str, system: &str, user: &str, max_tokens: u32) -> Result<Value, LlmErr> {
+        self.json_inner(payer, model, system, user, max_tokens, None).await
+    }
+
+    /// A plain-text completion, streamed to `progress`; `(text, finish reason)`.
+    /// For long writing (a whole article), where JSON would cost room and
+    /// escaping, and a reasoning model's thinking must be told from its answer.
+    pub async fn text_streamed(&self, payer: &Payer, model: &str, system: &str, user: &str, max_tokens: u32, progress: &Progress) -> Result<(String, String), LlmErr> {
+        let key = match payer {
+            Payer::House => self.house.clone().ok_or(LlmErr::NoHouseKey)?,
+            Payer::Member(c) => c.clone(),
+        };
+        let act = crate::activity::start("model", model);
+        act.state(format!("waiting for a model slot ({} of {} free)", self.gate.available_permits(), self.slots));
+        let _permit = self.gate.acquire().await.map_err(|e| LlmErr::Failed(e.to_string()))?;
+        act.state("writing (streamed)");
+        let r = self.chat_streamed(&key, payer.who(), model, system, user, max_tokens, false, progress).await;
+        match &r {
+            Ok(_) => act.ok(),
+            Err(e) => act.fail(&e.to_string()),
+        }
+        r
+    }
+
+    async fn json_inner(
         &self,
         payer: &Payer,
         model: &str,
         system: &str,
         user: &str,
         max_tokens: u32,
+        progress: Option<&Progress>,
     ) -> Result<Value, LlmErr> {
         let key = match payer {
             Payer::House => self.house.clone().ok_or(LlmErr::NoHouseKey)?,
             Payer::Member(c) => c.clone(),
         };
+        let act = crate::activity::start("model", model);
+        act.state(format!("waiting for a model slot ({} of {} free)", self.gate.available_permits(), self.slots));
         let _permit = self.gate.acquire().await.map_err(|e| LlmErr::Failed(e.to_string()))?;
         let mut json_mode = self.json_mode;
         let mut max_tokens = max_tokens;
@@ -111,10 +156,22 @@ impl Llm {
         let system = format!("{system}\n\n{JSON_ONLY}");
         let mut user = user.to_string();
         let mut nudged = false;
-        for _ in 0..3 {
-            match self.chat(&key, payer.who(), model, &system, &user, max_tokens, json_mode).await {
+        for attempt in 1..=3u32 {
+            act.attempt(attempt);
+            act.state(format!("asking for JSON, attempt {attempt} of 3, up to {max_tokens} tokens"));
+            if attempt > 1 {
+                act.retry_error(&last);
+            }
+            let reply = match progress {
+                Some(p) => self.chat_streamed(&key, payer.who(), model, &system, &user, max_tokens, json_mode, p).await,
+                None => self.chat(&key, payer.who(), model, &system, &user, max_tokens, json_mode).await,
+            };
+            match reply {
                 Ok((text, finish)) => match extract_json(&text).or_else(|| repair_json(&text)) {
-                    Some(v) => return Ok(v),
+                    Some(v) => {
+                        act.ok();
+                        return Ok(v);
+                    }
                     None => {
                         // Say what came back, so the log shows why: an empty answer
                         // (often a busy free model), or one cut off at the limit.
@@ -139,10 +196,19 @@ impl Llm {
                     json_mode = false;
                     last = e;
                 }
+                // Waiting the full timeout again would only double the wait.
+                Err(e @ LlmErr::Failed(_)) if e.to_string().contains(TIMED_OUT) => {
+                    act.fail(&e.to_string());
+                    return Err(e);
+                }
                 Err(e @ LlmErr::Failed(_)) => last = e.to_string(),
-                Err(e) => return Err(e),
+                Err(e) => {
+                    act.fail(&e.to_string());
+                    return Err(e);
+                }
             }
         }
+        act.fail(&last);
         Err(LlmErr::Failed(last))
     }
 
@@ -156,7 +222,7 @@ impl Llm {
         let detail = format!("assistant, model {}, paid by {}", body["model"].as_str().unwrap_or("?"), payer.who());
         let r = crate::qlog::send_streamed("llm", &detail, self.http.post(format!("{}/v1/chat/completions", self.url)).bearer_auth(key).json(body))
             .await
-            .map_err(|e| LlmErr::Failed(format!("llm-gateway unreachable: {e}")))?;
+            .map_err(|e| unreachable(&e))?;
         match r.status().as_u16() {
             200 => Ok(r),
             402 => Err(LlmErr::Funds),
@@ -167,6 +233,82 @@ impl Llm {
             }
             s => Err(LlmErr::Failed(format!("llm {s}"))),
         }
+    }
+
+    /// `chat`, streamed (server-sent events): the text is gathered as it comes and
+    /// `progress` is told about it, at most a few times a second.
+    #[allow(clippy::too_many_arguments)]
+    async fn chat_streamed(
+        &self,
+        key: &str,
+        who: &str,
+        model: &str,
+        system: &str,
+        user: &str,
+        max_tokens: u32,
+        json_mode: bool,
+        progress: &Progress,
+    ) -> Result<(String, String), LlmErr> {
+        use futures_util::StreamExt;
+        let mut body = json!({
+            "model": model,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "temperature": 0.2,
+            "max_tokens": max_tokens,
+            "stream": true,
+        });
+        if json_mode {
+            body["response_format"] = json!({"type": "json_object"});
+        }
+        let detail = format!("model {model}, paid by {who}, max {max_tokens} tokens, streamed, instructions {} + request {} characters", system.chars().count(), user.chars().count());
+        let r = crate::qlog::send_streamed("llm", &detail, self.http.post(format!("{}/v1/chat/completions", self.url)).bearer_auth(key).json(&body))
+            .await
+            .map_err(|e| unreachable(&e))?;
+        let st = r.status().as_u16();
+        if st != 200 {
+            let v: Value = r.json().await.unwrap_or(Value::Null);
+            return match st {
+                402 => Err(LlmErr::Funds),
+                401 | 403 => {
+                    log_refused(who, model, st, &v);
+                    Err(LlmErr::Denied)
+                }
+                s => Err(LlmErr::Failed(format!("llm {s}: {}", v["error"]["message"].as_str().unwrap_or("")))),
+            };
+        }
+        let (mut text, mut thinking, mut finish, mut buf) = (String::new(), String::new(), String::new(), String::new());
+        let mut last = std::time::Instant::now();
+        let mut bytes = r.bytes_stream();
+        while let Some(chunk) = bytes.next().await {
+            let chunk = chunk.map_err(|e| LlmErr::Failed(format!("llm stream: {e}")))?;
+            buf.push_str(&String::from_utf8_lossy(&chunk));
+            while let Some(nl) = buf.find('\n') {
+                let line: String = buf.drain(..=nl).collect();
+                let Some(data) = line.trim().strip_prefix("data:").map(str::trim) else { continue };
+                if data == "[DONE]" {
+                    continue;
+                }
+                let Ok(v) = serde_json::from_str::<Value>(data) else { continue };
+                let c = &v["choices"][0];
+                if let Some(t) = c["delta"]["content"].as_str() {
+                    text.push_str(t);
+                }
+                if let Some(t) = c["delta"]["reasoning_content"].as_str().or(c["delta"]["reasoning"].as_str()) {
+                    thinking.push_str(t);
+                }
+                if let Some(f) = c["finish_reason"].as_str() {
+                    finish = f.to_string();
+                }
+            }
+            if last.elapsed().as_millis() >= 400 {
+                progress(&text, &thinking);
+                last = std::time::Instant::now();
+            }
+        }
+        progress(&text, &thinking);
+        // Like `chat`: a reasoning model may leave its answer in the reasoning.
+        let out = if text.trim().is_empty() { thinking } else { text };
+        Ok((out, finish))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -197,7 +339,7 @@ impl Llm {
         );
         let r = crate::qlog::send("llm", &detail, self.http.post(format!("{}/v1/chat/completions", self.url)).bearer_auth(key).json(&body))
             .await
-            .map_err(|e| LlmErr::Failed(format!("llm-gateway unreachable: {e}")))?;
+            .map_err(|e| unreachable(&e))?;
         let st = r.status().as_u16();
         let v: Value = r.json().await.unwrap_or(Value::Null);
         match st {
@@ -226,6 +368,9 @@ impl Llm {
         Ok((text, finish))
     }
 }
+
+/// Told the answer and the reasoning so far while a streamed completion comes in.
+pub type Progress = dyn Fn(&str, &str) + Send + Sync;
 
 /// First JSON object/array in model output (code fences, chatter, <think> blocks).
 pub fn extract_json(text: &str) -> Option<Value> {

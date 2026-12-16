@@ -23,7 +23,7 @@ import {
 import { effectiveModel, isPlaceholderModel, isPublishedModel, normalizeModelName } from "./model.js";
 import { normalizePresentation } from "./cruse.js";
 import { PRESENTATION_CSS, renderMarkdown, renderRichComponent } from "./cruse-render.js";
-import { createTurnStatusController } from "./turn-status.js";
+import { createTurnStatusController, statusTextForEvent } from "./turn-status.js";
 import { reviewActions, setActionWindowPrompt } from "./action-transport.js";
 import { OpenRouterConnect } from "./openrouter-connect.js";
 import { OtariConnect } from "./otari-connect.js";
@@ -239,6 +239,13 @@ fieldset.ns-w-row{min-width:0;margin:0;padding:0;border:0}
 .ns-turn-status{display:flex;align-items:center;gap:8px;max-width:min(85%,680px);min-width:0;white-space:normal;color:var(--ns-muted,#666)}
 .ns-turn-status-spinner{width:12px;height:12px;flex:0 0 12px;border:2px solid var(--ns-primary,#2563eb);border-top-color:transparent;border-radius:50%;animation:ns-spin .8s linear infinite}
 .ns-turn-status-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.ns-turn-status-col{display:flex;flex-direction:column;min-width:0;flex:1}
+.ns-turn-status-peek{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-style:italic;opacity:.75}
+.ns-turn-status-peek:empty{display:none}
+.ns-turn-status-clock{flex:none;font-size:12px;font-variant-numeric:tabular-nums;opacity:.7}
+.ns-msg.bot.ns-streaming::after{content:"▍";animation:ns-blink 1s steps(2) infinite;margin-left:1px}
+@keyframes ns-blink{50%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.ns-msg.bot.ns-streaming::after{animation:none}}
 .ns-inputbar{display:flex;flex-wrap:wrap;gap:8px;padding:10px;border-top:1px solid var(--ns-border,#e2e2e2)}
 .ns-inputbar input{flex:1 1 220px;min-width:0;padding:8px 10px;border:1px solid var(--ns-border,#ccc);border-radius:8px;font-size:14px}
 .ns-inputbar button{padding:8px 16px;background:var(--ns-primary,#2563eb);color:#fff;border:0;border-radius:8px;cursor:pointer;font-weight:600}
@@ -247,6 +254,15 @@ fieldset.ns-w-row{min-width:0;margin:0;padding:0;border:0}
 .ns-inputbar[data-turn-active="true"] .ns-input{box-shadow:0 0 0 2px color-mix(in srgb,var(--ns-primary,#2563eb) 12%,transparent)}
 .ns-send.ns-send-steering{background:var(--ns-accent,var(--ns-primary,#2563eb))}
 .ns-msg.user.ns-steering-message{outline:1px solid color-mix(in srgb,currentColor 35%,transparent);outline-offset:-3px}
+.ns-queue-tag{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:6px;font-size:12px;opacity:.85}
+.ns-queue-cancel{min-height:26px;padding:2px 10px;font:inherit;font-weight:600;border-radius:999px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer}
+.ns-msg.user.ns-withdrawn{opacity:.55}
+.ns-msg-meta{margin-top:4px;font-size:11px;opacity:.7}
+.ns-msg-meta a{color:inherit}
+.ns-journal-sep{align-self:center;margin:6px 0;font-size:12px;opacity:.7}
+.ns-journal-sep::before,.ns-journal-sep::after{content:"—";margin:0 8px}
+.ns-msg.bot.ns-interrupted{font-style:italic}
+.ns-msg.bot.ns-interrupted button{font-style:normal;margin-top:6px}
 .ns-msg.bot.ns-private-note{border:1px dashed var(--ns-border,#c8c8c8);background:transparent}
 .ns-private-note strong{display:block;font-size:13px;margin-bottom:4px}
 .ns-private-note .ns-private-value{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:600;letter-spacing:.03em}
@@ -334,9 +350,24 @@ const KIND_TAG = {
 };
 
 export function mountApp(root, { engine, trace, manifest, connect = null }) {
-  const style = document.createElement("style");
-  style.textContent = BASE_CSS;
-  document.head.appendChild(style);
+  // A strict page policy (style-src 'self') blocks an inline <style>, which left the
+  // runtime unstyled. A constructed stylesheet is not inline markup, so policies allow
+  // it; an older browser without one still gets the <style>.
+  if (!document.__nsBaseCss) {
+    let adopted = false;
+    try {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(BASE_CSS);
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      adopted = true;
+    } catch {}
+    if (!adopted) {
+      const style = document.createElement("style");
+      style.textContent = BASE_CSS;
+      document.head.appendChild(style);
+    }
+    document.__nsBaseCss = true;
+  }
 
   const theme = manifest?.theme || {};
   if (theme.primary) root.style.setProperty("--ns-primary", theme.primary);
@@ -523,6 +554,46 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   const countEl = root.querySelector("#ns-count");
   const breadcrumb = root.querySelector("#ns-breadcrumb");
 
+  // The chat survives a reload: requests, replies and the page each was asked on
+  // are kept in this browser (localStorage), with the conversation the model
+  // reads, so a follow-up still has its context. Private notes (sly_data) and
+  // widgets are never kept. "New chat" forgets it all.
+  const journalKey = "nsweb-chat:" + (net?.name || "default");
+  const journalStore = (() => { try { return window.localStorage; } catch { return null; } })();
+  let journal = [];
+  try { journal = JSON.parse(journalStore?.getItem(journalKey) || "[]").log || []; } catch { journal = []; }
+  const saveJournal = () => {
+    journal = journal.slice(-80);
+    const history = (engine.history || []).slice(-24).map((m) => ({ role: m.role, content: String(m.content || "").slice(0, 12000) }));
+    for (let keep = journal.length; keep >= 0; keep -= 20) {
+      try { journalStore?.setItem(journalKey, JSON.stringify({ v: 1, log: journal.slice(-keep), history })); return; } catch { /* over quota: keep less */ }
+    }
+  };
+  const journalAdd = (entry) => {
+    const e = { at: Date.now(), page: location.pathname + location.search, ...entry, text: String(entry.text || "").slice(0, 12000) };
+    if (e.debug) e.debug = String(e.debug).slice(0, 6000);
+    journal.push(e);
+    saveJournal();
+    return e;
+  };
+  const metaLine = (bubble, e) => {
+    const m = document.createElement("div");
+    m.className = "ns-msg-meta";
+    const when = new Date(e.at);
+    const time = document.createElement("time");
+    time.dateTime = when.toISOString();
+    time.textContent = when.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    m.append(time);
+    if (e.page && e.page !== location.pathname + location.search) {
+      const a = document.createElement("a");
+      a.href = e.page;
+      a.textContent = e.page === "/" ? "front page" : e.page;
+      a.title = "Asked on this page";
+      m.append(" · ", a);
+    }
+    bubble.append(m);
+  };
+
   renderNodes(nodesEl, net, new Set());
 
   // --- trace rendering -------------------------------------------------------
@@ -603,11 +674,21 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
         spinner.setAttribute("aria-hidden", "true");
         const copy = document.createElement("span");
         copy.className = "ns-turn-status-text";
-        turnStatus.append(spinner, copy);
+        // Seconds since the turn began, so a slow free model still shows life.
+        const clock = document.createElement("span");
+        clock.className = "ns-turn-status-clock";
+        // What a helper agent is writing right now, a line at a time.
+        const peek = document.createElement("span");
+        peek.className = "ns-turn-status-peek";
+        const col = document.createElement("span");
+        col.className = "ns-turn-status-col";
+        col.append(copy, peek);
+        turnStatus.append(spinner, col, clock);
         msgs.appendChild(turnStatus);
       }
       turnStatus.dataset.statusType = event.type;
       turnStatus.querySelector(".ns-turn-status-text").textContent = text;
+      if (event.type !== "agent.output.delta") turnStatus.querySelector(".ns-turn-status-peek").textContent = "";
       msgs.scrollTop = msgs.scrollHeight;
     },
     hide() {
@@ -654,7 +735,8 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     if (!text || activeTurnStream) return false;
     if (!await validateConfiguredModel()) return false;
     input.value = "";
-    addBubble(msgs, "user", text);
+    metaLine(addBubble(msgs, "user", text), journalAdd({ role: "user", text, state: "pending" }));
+    const asked = journal[journal.length - 1];
     currentBot = null;
     // The engine adds the private context it keeps for this chat.
     const stream = engine.streamTurn(text, { interaction });
@@ -662,41 +744,137 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     setTurnInputState(true);
     try {
       let result = null;
-      for await (const event of stream) {
-        if (event.visibility !== "developer" && event.type !== "agent.output.delta") turnStatusController.handle(event);
-        if (event.type === "turn.completed") result = event.result;
-      }
-      if (!result) throw new Error("The agent turn ended without a result.");
+      // The reply as it streams in (the front agent's own words), written into its
+      // bubble progressively; helper agents' working text shows as a peek line.
+      const t0 = Date.now();
+      const log = [];
+      let streamed = "", painted = 0, peekText = "";
+      const tick = setInterval(() => {
+        const c = turnStatus?.querySelector(".ns-turn-status-clock");
+        if (c) c.textContent = Math.round((Date.now() - t0) / 1000) + " s";
+      }, 1000);
+      const paint = () => {
+        painted = 0;
+        const shown = visibleText(streamed);
+        // An envelope or a widget being written is not prose: wait for the end.
+        if (!shown || /^\s*[{[]|```cruse/i.test(shown)) return;
+        if (!currentBot) { currentBot = addBubble(msgs, "bot", ""); currentBot.classList.add("ns-streaming"); }
+        currentBot.textContent = shown;
+        msgs.scrollTop = msgs.scrollHeight;
+      };
+      try {
+        for await (const event of stream) {
+          if (event.type === "agent.output.delta") {
+            if (event.visibility === "user") {
+              streamed += event.delta || "";
+              if (!painted) painted = requestAnimationFrame(paint);
+            } else if (turnStatus) {
+              peekText = (peekText + (event.delta || "")).replace(/\s+/g, " ").slice(-140);
+              turnStatus.querySelector(".ns-turn-status-peek").textContent = peekText.trim() ? "“…" + peekText.trim() + "”" : "";
+            }
+            continue;
+          }
+          if (event.type === "turn.steering.applied") refreshQueued(false);
+          if (event.visibility !== "developer") {
+            turnStatusController.handle(event);
+            const line = statusTextForEvent(event);
+            if (line) log.push(`+${((Date.now() - t0) / 1000).toFixed(1)}s ${line}`);
+          }
+          if (event.type === "turn.completed") result = event.result;
+          if (event.type === "turn.failed") log.push(`+${((Date.now() - t0) / 1000).toFixed(1)}s failed: ${event.error?.message || event.message || ""}`);
+        }
+      } finally { clearInterval(tick); }
+      if (!result) throw Object.assign(new Error("The agent turn ended without a result."), { log });
       turnStatusController.finalAnswerStarted();
       const clean = visibleText(result.text);
       // Always show the cleaned text — never the raw answer or retained streamed text
       // (which could be an AAOSA envelope / cruse-ui JSON). Empty is fine: widgets carry the turn.
       if (!currentBot) currentBot = addBubble(msgs, "bot", clean);
+      currentBot.classList.remove("ns-streaming");
       renderMarkdown(currentBot, clean);
+      // For the page's "copy for debugging" option: the question, the raw answer
+      // and the steps, kept on the bubble (never sent anywhere).
+      currentBot.dataset.debug = JSON.stringify({ question: text, steps: log, seconds: Math.round((Date.now() - t0) / 100) / 10, raw: String(result.text || "").slice(0, 20000) });
+      asked.state = "done";
+      if (clean) journalAdd({ role: "bot", text: clean, debug: currentBot.dataset.debug });
+      else saveJournal();
       if (!clean) currentBot.remove();
       renderPresentation(msgs, result.presentation, runUserTurn, result.turnId);
       renderPrivateNote(msgs, result.privateData);
       requestAnimationFrame(() => { msgs.scrollTop = msgs.scrollHeight; });
     } catch (err) {
       turnStatusController.clear();
-      addBubble(msgs, "bot", "⚠️ " + err.message);
+      currentBot?.classList.remove("ns-streaming");
+      const failed = addBubble(msgs, "bot", "⚠️ " + err.message);
+      failed.dataset.debug = JSON.stringify({ question: text, error: err.message, steps: err.log || [] });
+      asked.state = "failed";
+      journalAdd({ role: "bot", text: "⚠️ " + err.message, debug: failed.dataset.debug, failed: true });
     } finally {
       turnStatusController.clear();
+      refreshQueued(true);
+      saveJournal();
       if (activeTurnStream === stream) activeTurnStream = null;
       setTurnInputState(false);
       currentBot = null;
     }
     return true;
   }
+  // Queued guidance: marked "Applied" once the agent has read it, and "Not used"
+  // if the turn ended first.
+  const queuedInputs = [];
+  function settleQueued(bubble, applied) {
+    bubble.classList.remove("ns-queued");
+    const tag = bubble.querySelector(".ns-queue-tag");
+    if (!tag) return;
+    tag.replaceChildren(Object.assign(document.createElement("span"), { textContent: applied ? "Applied" : "Not used: the reply ended first" }));
+  }
+  function refreshQueued(ended) {
+    for (let i = queuedInputs.length - 1; i >= 0; i--) {
+      const q = queuedInputs[i];
+      if (!q.bubble.classList.contains("ns-queued")) { queuedInputs.splice(i, 1); continue; }
+      const still = q.stream.isPending?.(q.queued);
+      if (!still || ended) { settleQueued(q.bubble, !still); queuedInputs.splice(i, 1); }
+    }
+  }
   const send = () => {
     const text = (input.value || "").trim();
     if (!text) return false;
     if (activeTurnStream) {
-      if (!activeTurnStream.steer?.(text)) return false;
+      const stream = activeTurnStream;
+      const queued = stream.steer?.(text);
+      if (!queued) return false;
       input.value = "";
       const bubble = addBubble(msgs, "user", text);
-      bubble.classList.add("ns-steering-message");
+      bubble.classList.add("ns-steering-message", "ns-queued");
       bubble.dataset.inputKind = "steering";
+      // Queued until the agent reads it: until then it can be taken back.
+      const tag = document.createElement("div");
+      tag.className = "ns-queue-tag";
+      const label = document.createElement("span");
+      label.textContent = "Queued";
+      const cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.className = "ns-queue-cancel";
+      cancel.textContent = "Cancel";
+      cancel.title = "Take this message back before the assistant reads it";
+      cancel.addEventListener("click", () => {
+        if (stream.withdraw?.(queued)) {
+          bubble.classList.add("ns-withdrawn");
+          bubble.classList.remove("ns-queued");
+          label.textContent = "Cancelled: not sent to the assistant";
+          cancel.remove();
+          if (!input.value.trim()) { input.value = text; }
+        } else {
+          settleQueued(bubble, true);
+        }
+      });
+      tag.append(label, cancel);
+      bubble.append(tag);
+      const entry = journalAdd({ role: "user", text, steering: true });
+      cancel.addEventListener("click", () => {
+        if (bubble.classList.contains("ns-withdrawn")) { journal = journal.filter((x) => x !== entry); saveJournal(); }
+      });
+      queuedInputs.push({ bubble, queued, stream });
       msgs.scrollTop = msgs.scrollHeight;
       return true;
     }
@@ -710,6 +888,8 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   });
   newChatBtn.addEventListener("click", () => {
     engine.resetHistory();
+    journal = [];
+    try { journalStore?.removeItem(journalKey); } catch {}
     currentBot = null;
     [...msgs.children].forEach((el) => { if (el !== msgs.firstElementChild && el.dataset.welcome !== "true") el.remove(); });
     const welcome = msgs.querySelector('[data-welcome="true"]');
@@ -1519,6 +1699,43 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     if (manifest.welcome.message && greet) greet.textContent = manifest.welcome.message;
     const welcome = renderWidget(msgs, { ...manifest.welcome.widget, id: "welcome" }, runUserTurn, "welcome");
     welcome.dataset.welcome = "true";
+  }
+
+  // After a reload: the earlier chat, then a way to ask again what the reload cut off.
+  if (journal.length) {
+    try {
+      const saved = JSON.parse(journalStore?.getItem(journalKey) || "{}");
+      if (!engine.history?.length && Array.isArray(saved.history)) engine.history = saved.history;
+    } catch {}
+    const sep = document.createElement("div");
+    sep.className = "ns-journal-sep";
+    sep.textContent = "Earlier in this browser";
+    msgs.append(sep);
+    for (let i = 0; i < journal.length; i++) {
+      const e = journal[i];
+      const b = addBubble(msgs, e.role === "user" ? "user" : "bot", "");
+      if (e.role === "user") {
+        b.textContent = e.text;
+        if (e.steering) b.classList.add("ns-steering-message");
+      } else if (e.failed) b.textContent = e.text;
+      else renderMarkdown(b, e.text);
+      if (e.debug) b.dataset.debug = e.debug;
+      b.dataset.restored = "true";
+      metaLine(b, e);
+      if (e.role === "user" && !e.steering && e.state === "pending") {
+        const cut = addBubble(msgs, "bot", "");
+        cut.classList.add("ns-interrupted");
+        const p = document.createElement("span");
+        p.textContent = "This request was cut off by the page reload. ";
+        const again = document.createElement("button");
+        again.type = "button";
+        again.className = "ns-queue-cancel";
+        again.textContent = "Ask again";
+        again.addEventListener("click", () => { if (!activeTurnStream) { e.state = "retried"; saveJournal(); again.disabled = true; runUserTurn(e.text); } });
+        cut.append(p, again);
+      }
+    }
+    requestAnimationFrame(() => { msgs.scrollTop = msgs.scrollHeight; });
   }
 }
 

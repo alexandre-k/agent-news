@@ -1,0 +1,313 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Altera News — Ask Altera News (Desktop)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#E1261C',
+        'on-primary': '#FFFFFF',
+        'surface': '#121212',
+        'on-surface': '#F3F2EE',
+        'surface-container-low': '#181818',
+        'on-surface-container-low': '#F3F2EE',
+        'surface-container': '#1A1A1A',
+        'on-surface-container': '#F3F2EE',
+        'surface-container-high': '#242424',
+        'on-surface-container-high': '#F3F2EE',
+        'on-surface-variant': '#A8A6A1',
+        'outline': '#61615D',
+        'outline-variant': '#2A2A2A',
+        'inverse-surface': '#F3F2EE',
+        'inverse-on-surface': '#121212',
+        'paper': '#EFECE6',
+        'on-paper': '#161614',
+        'case-for': '#0F292D',
+        'on-case-for': '#E6F4F6',
+        'case-for-accent': '#4CC9F0',
+        'case-against': '#2B1E10',
+        'on-case-against': '#F5ECE2',
+        'case-against-accent': '#F4A261',
+        'rival-coral': '#E86D5F',
+        'member-green': '#4ADE80',
+        'rhetoric-fact': '#74D99F',
+        'rhetoric-reason': '#B8CCE4',
+        'rhetoric-emotion': '#F2A2C6',
+        'rhetoric-mixed': '#D4A5E6',
+        'tone-hostile': '#E07A5F',
+        'tone-skeptical': '#F4A261',
+        'tone-neutral': '#A8A6A1',
+        'tone-leaning': '#7FA8D4',
+        'tone-approving': '#4CC9F0',
+        'assistant-teal': '#1E7B85',
+        'on-assistant-teal': '#FFFFFF',
+        'drag-pill': '#5A5A5A',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Crimson Pro"', 'sans-serif'],
+        'headline': ['"Crimson Pro"', 'sans-serif'],
+        'title': ['"Lato"', 'sans-serif'],
+        'body': ['"Lato"', 'sans-serif'],
+        'label': ['"Lato"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['30px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['34px', { lineHeight: '40px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '700' }],
+        'body-lg': ['16px', { lineHeight: '25px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.6px', fontWeight: '700' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,400;0,600;0,700;1,400&amp;family=Lato:wght@400;600;700&amp;family=Spline+Sans+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[1024px] relative flex" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Main Article Context (Docked beside the assistant drawer) -->
+    <main class="flex-1 flex flex-col min-w-0">
+      <header class="border-b border-outline-variant bg-surface px-page-margin py-4 flex items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 2L2 21H7.2L12 11.4L16.8 21H22L12 2Z" fill="#E1261C"></path>
+            <path d="M12 11.4L9.2 17H14.8L12 11.4Z" fill="#7FA8D4"></path>
+          </svg>
+          <span class="font-display text-headline-md text-on-surface" data-design-text-token="headline-md">Altera</span>
+          <span class="font-label text-label-sm uppercase text-on-surface-variant" data-design-text-token="label-sm">NEWS</span>
+        </div>
+        <span class="rounded-full border border-outline-variant bg-surface-container px-3.5 py-1.5 font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">Member ab9d1c</span>
+      </header>
+
+      <article class="max-w-3xl mx-auto px-page-margin py-section flex flex-col gap-6">
+        <span class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">World · 1 source · Dec 15, 2026, 8:11 PM</span>
+        <h1 class="font-display text-display-lg text-on-surface text-balance" data-design-text-token="display-lg">
+          Western leaders confront Putin over Ukraine war at Trump’s G20 summit
+        </h1>
+        <div class="rounded-md border border-outline-variant overflow-hidden">
+          <div class="bg-paper text-on-paper p-6">
+            <p class="font-headline text-headline-md text-balance" data-design-text-token="headline-md">
+              Is the main account of &#34;Western leaders confront Putin over Ukraine war at Trump’s G20 summit&#34; right?
+            </p>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2">
+            <div class="bg-case-for text-on-case-for p-5 flex flex-col gap-2 border-b sm:border-b-0 sm:border-r border-outline-variant">
+              <span class="font-label text-label-sm uppercase text-case-for-accent" data-design-text-token="label-sm">THE CASE FOR</span>
+              <p class="font-body text-body-sm text-on-case-for" data-design-text-token="body-sm">CNBC reports Western leaders confronted Putin over Ukraine at the G20 summit hosted by Trump.</p>
+            </div>
+            <div class="bg-case-against text-on-case-against p-5 flex flex-col gap-2">
+              <span class="font-label text-label-sm uppercase text-case-against-accent" data-design-text-token="label-sm">THE CASE AGAINST</span>
+              <p class="font-body text-body-sm text-on-case-against" data-design-text-token="body-sm">Calling it &#39;Trump&#39;s G20 summit&#39; misrepresents a multilateral forum and &#39;confront&#39; may overstate diplomacy.</p>
+            </div>
+          </div>
+        </div>
+      </article>
+    </main>
+
+    <!-- Resizable Right Side Drawer (420px default, 320px-720px) -->
+    <aside id="assistant-drawer" aria-label="Ask Altera News" style="width: 420px; min-width: 320px; max-width: 720px;" class="relative shrink-0 min-h-[1024px] bg-surface-container-low border-l border-outline-variant flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <!-- Left-Edge 4px Resize Handle + Centered Pill Grabber -->
+      <div id="desktop-resize-handle" role="separator" aria-orientation="vertical" aria-label="Drag to resize assistant panel" title="Drag to resize" class="group absolute left-0 top-0 bottom-0 w-1 cursor-ew-resize bg-outline-variant hover:bg-assistant-teal transition-colors duration-state-change z-20 flex items-center">
+        <div class=" -ml-1.5 w-3.5 h-12 rounded-full border border-outline bg-surface-container-high group-hover:border-assistant-teal group-hover:bg-assistant-teal flex flex-col items-center justify-center gap-0.5 text-on-surface-variant group-hover:text-on-assistant-teal transition-colors duration-state-change">
+          <span class="font-label text-label-sm leading-none" aria-hidden="true">⋮</span>
+        </div>
+      </div>
+
+      <!-- Grandpa-Simple Header -->
+      <header class="px-5 pt-5 pb-4 border-b border-outline-variant flex flex-col gap-3 shrink-0">
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex flex-col gap-1 min-w-0">
+            <h2 class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">Ask Altera News</h2>
+            <p class="font-body text-body-md text-on-surface-variant text-pretty" data-design-text-token="body-md">
+              Ask a question about this story in plain words.
+            </p>
+          </div>
+
+          <div class="flex items-center gap-2 shrink-0">
+            <button id="beside-page-btn" type="button" aria-pressed="true" class="inline-flex items-center justify-center min-h-11 rounded-full border border-outline bg-surface-container text-on-surface px-3.5 font-label text-label-md whitespace-nowrap hover:bg-surface-container-high transition-colors duration-state-change">
+              <span data-design-text-token="label-md">Beside page</span>
+            </button>
+
+            <button id="close-drawer-btn" data-component-id="button-tertiary" data-component-type="button" data-component-variant="tertiary" type="button" aria-label="Close assistant" class="inline-flex items-center justify-center gap-1 min-h-11 rounded-full border border-outline bg-surface-container text-on-surface px-3.5 font-label text-label-md whitespace-nowrap hover:bg-surface-container-high transition-colors duration-state-change">
+              <span data-design-text-token="label-md">Close</span>
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">close</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Quiet Single-Line Status + Single Gear Icon -->
+        <div class="flex items-center justify-between gap-3 pt-1">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-member-green shrink-0" aria-hidden="true"></span>
+            <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Ready · Reading this story with you</span>
+          </div>
+
+          <button id="open-settings-btn" type="button" aria-label="Assistant settings" title="Assistant settings" class="inline-flex items-center justify-center w-11 h-11 rounded-full border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-body-lg" aria-hidden="true">settings</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Scrollable Conversation Area -->
+      <div id="chat-feed" class="flex-1 overflow-y-auto px-5 py-5 flex flex-col gap-5">
+        <!-- Warm Welcome Card -->
+        <div class="rounded-md border border-outline-variant bg-surface-container p-5">
+          <p class="font-body text-body-lg text-on-surface text-pretty" data-design-text-token="body-lg">
+            I&#39;m reading this story with you. Ask me anything, or tap a question below to start:
+          </p>
+        </div>
+
+        <!-- 3 Large One-Tap Starter Prompts -->
+        <div class="flex flex-wrap gap-2.5">
+          <button type="button" class="starter-prompt inline-flex items-center justify-center min-h-11 rounded-full border border-outline bg-surface-container text-on-surface px-4 py-2 font-label text-label-lg text-left hover:border-assistant-teal hover:bg-surface-container-high transition-colors duration-state-change">
+            <span data-design-text-token="label-lg">Summarize this story simply</span>
+          </button>
+          <button type="button" class="starter-prompt inline-flex items-center justify-center min-h-11 rounded-full border border-outline bg-surface-container text-on-surface px-4 py-2 font-label text-label-lg text-left hover:border-assistant-teal hover:bg-surface-container-high transition-colors duration-state-change">
+            <span data-design-text-token="label-lg">What is confirmed vs. disputed?</span>
+          </button>
+          <button type="button" class="starter-prompt inline-flex items-center justify-center min-h-11 rounded-full border border-outline bg-surface-container text-on-surface px-4 py-2 font-label text-label-lg text-left hover:border-assistant-teal hover:bg-surface-container-high transition-colors duration-state-change">
+            <span data-design-text-token="label-lg">How do other countries report this?</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Spacious, Thumb-Friendly Bottom Input Bar -->
+      <footer class="border-t border-outline-variant bg-surface-container px-5 py-4 flex flex-col gap-3 shrink-0">
+        <div class="flex items-center gap-2">
+          <input id="chat-input" type="text" aria-label="Type your question here" placeholder="Type your question here..." class="min-w-0 flex-1 min-h-11 rounded-full border border-outline bg-surface px-4 py-2.5 font-body text-body-lg text-on-surface placeholder:text-on-surface-variant focus:border-assistant-teal focus:outline-none focus-visible:ring-2 focus-visible:ring-assistant-teal">
+          <button id="send-btn" type="button" class="inline-flex items-center justify-center min-w-20 min-h-11 rounded-full bg-assistant-teal text-on-assistant-teal px-5 font-label text-label-lg whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity duration-state-change">
+            <span data-design-text-token="label-lg">Send</span>
+          </button>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Drag the left edge to widen or narrow</span>
+          <button id="new-chat-btn" type="button" class="inline-flex items-center justify-center min-h-11 rounded-full px-3 font-label text-label-md text-on-surface-variant hover:text-on-surface transition-colors duration-state-change">
+            <span data-design-text-token="label-md">New chat</span>
+          </button>
+        </div>
+      </footer>
+
+      <!-- Hidden Technical Settings Sheet (Opens only when Gear Icon is tapped) -->
+      <div id="settings-sheet" hidden class="absolute inset-0 bg-surface-container z-30 flex flex-col p-5 gap-4">
+        <div class="flex items-center justify-between border-b border-outline-variant pb-3">
+          <h3 class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">Assistant settings</h3>
+          <button id="close-settings-btn" type="button" class="inline-flex items-center justify-center min-h-11 rounded-full border border-outline bg-surface-container-low px-4 font-label text-label-md text-on-surface">
+            <span data-design-text-token="label-md">Done</span>
+          </button>
+        </div>
+        <div class="flex flex-col gap-3">
+          <div class="rounded-md border border-outline-variant bg-surface-container-low p-4 flex flex-col gap-1">
+            <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Saved setup</span>
+            <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">LLM configured · news.packetwraith.site</span>
+          </div>
+          <div class="rounded-md border border-outline-variant bg-surface-container-low p-4 flex flex-col gap-1">
+            <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Connected website actions</span>
+            <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">17 website actions connected for reading stories and sources.</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+  </div>
+
+  <script>
+    (function () {
+      var drawer = document.getElementById('assistant-drawer');
+      var handle = document.getElementById('desktop-resize-handle');
+      var settingsBtn = document.getElementById('open-settings-btn');
+      var closeSettingsBtn = document.getElementById('close-settings-btn');
+      var settingsSheet = document.getElementById('settings-sheet');
+      var besideBtn = document.getElementById('beside-page-btn');
+      var chatInput = document.getElementById('chat-input');
+
+      if (handle && drawer) {
+        var dragging = false;
+        handle.addEventListener('mousedown', function (e) {
+          dragging = true;
+          e.preventDefault();
+        });
+        window.addEventListener('mousemove', function (e) {
+          if (!dragging) return;
+          var next = Math.min(720, Math.max(320, window.innerWidth - e.clientX));
+          drawer.style.width = next + 'px';
+        });
+        window.addEventListener('mouseup', function () {
+          dragging = false;
+        });
+      }
+
+      if (settingsBtn && settingsSheet && closeSettingsBtn) {
+        settingsBtn.addEventListener('click', function () { settingsSheet.hidden = false; });
+        closeSettingsBtn.addEventListener('click', function () { settingsSheet.hidden = true; });
+      }
+
+      if (besideBtn) {
+        besideBtn.addEventListener('click', function () {
+          var pressed = besideBtn.getAttribute('aria-pressed') === 'true';
+          besideBtn.setAttribute('aria-pressed', String(!pressed));
+        });
+      }
+
+      document.querySelectorAll('.starter-prompt').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          if (chatInput) {
+            chatInput.value = btn.textContent.trim();
+            chatInput.focus();
+          }
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

@@ -26,8 +26,13 @@ const VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 const INSTRUCTIONS: &str = "Altera News is a balanced news site. Each story lists what happened, what is confirmed, \
 what is disputed, who says what, the strongest case for and against with the strongest reply to each, a \
 cross-check against media from rival or non-aligned countries, blind spots and framing. Every point carries \
-two labels about how it reads, not whether it is true: `tone` (-2 hostile to 2 approving, its sentiment) and \
-`kind` (\"fact\" when it reads as a plain checkable statement, \"claim\" for one party's assertion, \"opinion\"). \
+labels from the site's one analysis method (tool analysis_method), the same for every analysis here, the site's and \
+readers': `weight`, the evidence weighed the Bayesian way (\"high\" likelihood ratio, \"prior\"-dependent, \"null\"; enforced against \
+what the point cites); sentiment (`tone` -2 hostile to 2 approving, `appeal` reason/emotion/both with the `emotion`, `kind` fact/claim/opinion: \
+how it reads); and `device`, the rhetorical device it uses, after Schopenhauer's stratagems and Aristotle, Bacon, Hume and Popper. \
+Labels weigh evidence; they never rule on truth: the method does no fact-checking, which readers do claim by claim. Signs that a \
+picture, quote or account is fake or AI-made are in scope (signals.media.authenticity). Use the method in everything you publish \
+here; readers may refine it with any model (add_analysis kind \"method\"), and refinements editors adopt apply to every analysis. \
 Each story also has `signals`, measured from the pages and read by a model: sentiment (overall, emotions, tone \
 toward each actor); language (stance per source, check-worthy claims with hedging or certainty markers, quotes \
 checked word for word, named entities matched in Wikidata, wording statistics and copied text); provenance \
@@ -41,7 +46,9 @@ model (translate_with_site); get_story with `lang` returns a ready translation. 
 The site does not rule on truth, and its automated signals can be wrong or incomplete. Readers improve them \
 with their own model: check a section and publish the correction or the missing research with improve_story \
 (prompt `improve_story` gives the method); publish a wider analysis or fact check with add_analysis; \
-list_analyses shows what readers added. The prompt `weigh_story` weighs a whole story. Every point cites numbered sources in `refs`; `refs` at the top level of a story \
+list_analyses shows what readers added; a story's `complexity` (0 to 100) says when its page needs a rewrite, which admins publish \
+with rewrite_story (`rewrite` is the current one, in the story's language); translations of readers' analyses and rewrites are \
+published once per language with add_text_translation and kept; a story's `additions` are those made part of the story itself, by its author or an editor. The prompt `weigh_story` weighs a whole story. Every point cites numbered sources in `refs`; `refs` at the top level of a story \
 maps each number to an outlet, country and link. Quote the outlet and give the link when you rely on a point. \
 Summaries are written by a language model, so check the linked reporting before treating a point as fact. \
 Reading is free. add_analysis and improve_story need any reader's billing key as a bearer token and costs nothing; find_story, \
@@ -93,6 +100,22 @@ fn tools() -> Value {
          "description": "Without `url`: the feeds the front page starts from, newest items first. With `url`: any public RSS or Atom feed, or a news site whose feed is found for you. Each item that has already been weighed carries its `story` id for get_story; pass the others to discuss_story.",
          "inputSchema": {"type": "object", "properties": {"url": {"type": "string", "maxLength": 2000}}},
          "annotations": {"readOnlyHint": true, "openWorldHint": true}},
+        {"name": "analysis_method", "title": "The site's analysis method",
+         "description": "The one method every analysis on Altera News follows: evidence weight (Bayesian likelihood: high, prior, null), sentiment (tone, appeal, emotion, kind) and rhetorical devices (Schopenhauer's stratagems, Aristotle, Bacon, Hume, Popper), grouped in the page's four categories; the rule that it does no fact-checking while authenticity signs are in scope; the Markdown label syntax; and the refinements editors adopted. Read it before you label or publish anything.",
+         "inputSchema": {"type": "object", "properties": {}}, "annotations": ro},
+        {"name": "rewrite_story", "title": "Rewrite a story page (admins)",
+         "description": "For admins: publish one synthesized article in Markdown that replaces a page grown complex (get_story → complexity; suggest is true over the threshold). Follow analysis_method, keep label spans and [n] source numbers, credit the readers whose additions you merge, add no facts and check none. Write in the story's own language (get_story → lang): translate nothing, and keep quotes in their language. It merges every addition made part of the story so far; the full analysis stays below it.",
+         "inputSchema": {"type": "object", "required": ["id", "body"], "properties": {
+            "id": {"type": "string"}, "title": {"type": "string", "maxLength": 200}, "dek": {"type": "string", "maxLength": 400},
+            "body": {"type": "string", "minLength": 40, "maxLength": 16000}, "model": {"type": "string", "maxLength": 80}}},
+         "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}},
+        {"name": "add_text_translation", "title": "Publish your translation of a reader's analysis or a rewrite",
+         "description": "Translate a reader's analysis (analysis: its id) or a story's rewrite (story: the story id) into `lang` with your own model and publish it for every reader of that language, credited to you and the model. Keep the Markdown, label spans (translate the words, never the {…}) and [n] numbers. Kept once per language: refused if one exists. Needs any reader's billing key as a bearer token.",
+         "inputSchema": {"type": "object", "required": ["lang", "body"], "properties": {
+            "analysis": {"type": "integer"}, "story": {"type": "string"}, "lang": lang,
+            "title": {"type": "string", "maxLength": 200}, "dek": {"type": "string", "maxLength": 400}, "body": {"type": "string", "maxLength": 16000},
+            "model": {"type": "string", "maxLength": 80}}},
+         "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}},
         {"name": "list_analyses", "title": "Readers' analyses of a story",
          "description": "What readers added to a story with their own AI models: analyses, research, sentiment readings and fact checks, each with its author's handle, the model they used, and links. These are readers' work, not the site's: weigh them like any source.",
          "inputSchema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}}, "annotations": ro},
@@ -122,12 +145,12 @@ fn tools() -> Value {
             "lang": lang}},
          "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}},
         {"name": "add_analysis", "title": "Publish your analysis of a story",
-         "description": "Publish analysis or research you did with your own model on a story, for every reader, under the reader's handle and with the model named. Use kind \"factcheck\" to test claims against evidence, \"research\" for background you found, \"sentiment\" for how coverage feels, \"analysis\" for anything else. Write plainly in the reader's language, keep facts apart from opinion, and cite every source in `links`. Costs nothing; needs any reader's billing key as a bearer token. At most ten an hour.",
+         "description": "Publish analysis or research you did with your own model on a story, for every reader, under the reader's handle and with the model named. Use kind \"factcheck\" to test one claim against evidence (fact-checking is the reader's own, claim by claim), \"research\" for background you found, \"sentiment\" for how coverage feels, \"method\" to propose a refinement of the site's analysis method (analysis_method) that editors may adopt for every analysis, \"analysis\" for anything else. Follow analysis_method. Write plainly in the reader's language, keep facts apart from opinion, and cite every source in `links`. Costs nothing; needs any reader's billing key as a bearer token. At most ten an hour.",
          "inputSchema": {"type": "object", "required": ["id", "title", "body"], "properties": {
             "id": {"type": "string"},
             "kind": {"type": "string", "enum": crate::app::ANALYSIS_KINDS, "description": "default analysis"},
             "title": {"type": "string", "minLength": 1, "maxLength": 200},
-            "body": {"type": "string", "minLength": 1, "maxLength": 12000, "description": "plain text; blank lines separate paragraphs"},
+            "body": {"type": "string", "minLength": 1, "maxLength": 12000, "description": "Markdown. Label how passages argue so readers see it in colour, by analysis_method: [exact words]{.fact|.claim|.opinion .reason|.emotion|.both weight=high|prior|null tone=-2..2 device=NAME emotion=WORD}, where device is one of extension, equivocation, generalization, loaded_words, false_choice, diversion, authority, ad_hominem (Schopenhauer's stratagems 1, 2, 3, 12, 13, 29, 30, 38), cherry_picking (Bacon), false_cause (Hume), unfalsifiable (Popper). Unlabelled text is labelled by the site when the analysis becomes part of the story."},
             "links": {"type": "array", "maxItems": 20, "items": {"type": "object", "required": ["url"], "properties": {"url": {"type": "string"}, "title": {"type": "string"}}}},
             "model": {"type": "string", "maxLength": 80, "description": "the model that wrote it, such as claude-opus-5-5"},
             "lang": lang}},
@@ -323,8 +346,8 @@ Do not invent sources, numbers or quotes. If the site's signal is right, say so 
     let text = format!(
         "Weigh the Altera News story `{id}` with your own judgement, then publish what you found.\n\n\
 1. Read it with get_story (id `{id}`), and what readers already added with list_analyses.\n\
-2. Its points carry `kind` (fact, claim, opinion) and `tone` (-2..2): how they read, not whether they hold. \
-Pick the claims that matter most, especially those labelled fact or claim.\n\
+2. Read the site's method with analysis_method and use it. Points carry `weight` (high, prior, null: evidence, not truth), \
+`kind`, `tone`, `appeal` and `device`. Pick the claims that matter most, especially those weighed high or prior.\n\
 3. Check them: open the numbered sources' links, look for primary material (records, data, documents) and for \
 reporting from different countries and camps. Agreement across rival camps is strong evidence; one camp, or one \
 government's media, counts as one voice; a claimant is not evidence for itself.\n\
@@ -461,7 +484,20 @@ async fn call(app: &App, h: &HeaderMap, name: &str, a: Value) -> Option<Value> {
                 Err(e) => e,
             },
         },
-        "list_analyses" => done(app::analyses(st(), hh(), Path(text(&a, "id"))).await),
+        "analysis_method" => done(app::method(st()).await),
+        "rewrite_story" => match args::<app::RewriteB>(a.clone()) {
+            Ok(b) => done(app::rewrite_publish(st(), hh(), Path(text(&a, "id")), Json(b)).await),
+            Err(e) => e,
+        },
+        "add_text_translation" => match args::<app::TextTrB>(a.clone()) {
+            Ok(b) => match (a["analysis"].as_i64(), a["story"].as_str()) {
+                (Some(aid), _) => done(app::translate_analysis(st(), hh(), Path(aid), Json(b)).await),
+                (None, Some(sid)) => done(app::translate_rewrite(st(), hh(), Path(sid.to_string()), Json(b)).await),
+                _ => fail("give analysis (an analysis id) or story (a story id)"),
+            },
+            Err(e) => e,
+        },
+        "list_analyses" => done(app::analyses(st(), hh(), Path(text(&a, "id")), Query(app::LangQ { lang: a["lang"].as_str().map(str::to_string), tr: None })).await),
         "improve_story" => {
             let b = json!({"kind": "correction", "section": a["section"].as_str().unwrap_or(""), "title": a["title"], "body": a["body"],
                            "links": if a["links"].is_array() { a["links"].clone() } else { json!([]) },
@@ -492,7 +528,7 @@ mod tests {
     fn tool_schemas_are_objects() {
         let t = tools();
         let list = t.as_array().unwrap();
-        assert_eq!(list.len(), 17);
+        assert_eq!(list.len(), 20);
         assert!(["translation_source", "add_translation", "translate_with_site"].iter().all(|n| list.iter().any(|x| x["name"] == *n)));
         assert!(list.iter().any(|x| x["name"] == "improve_story"));
         assert!(list.iter().any(|x| x["name"] == "add_analysis") && !list.iter().any(|x| x["name"] == "vote_claim"));
