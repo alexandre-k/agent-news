@@ -514,6 +514,7 @@ pub fn router(app: App) -> Router {
         .route("/api/builds", get(open_builds))
         .route("/api/builds/{id}/resume", post(resume_build))
         .route("/api/admin/activity", get(admin_activity))
+        .route("/api/admin/model", axum::routing::put(admin_model).delete(admin_model_reset))
         .route("/api/lookup", get(lookup))
         .route("/api/lookup/img", get(lookup_img))
         .route("/api/login", post(login))
@@ -572,7 +573,7 @@ async fn config(State(app): St) -> Json<Value> {
             "year": {"micros": c.price_year_micros},
         },
         "allowance": {"discuss": c.allowance_discuss, "ask": c.allowance_ask},
-        "models": {"analysis": c.model_analysis, "plan": c.model_fast, "translate": c.model_translate},
+        "models": models_shown(&app),
         "search": app.search.configured(),
         "searchMode": app.search.settings().mode,
         "searchLanguages": app.search.langs(),
@@ -1282,7 +1283,7 @@ async fn keep_translation(app: &App, h: &HeaderMap, key: &str, src: (&str, &str,
             }
             let mut v = crate::synth::translate_md(app, src.0, src.1, src.2, &lang).await.map_err(|e| err(StatusCode::BAD_GATEWAY, "failed", &e))?;
             v["lang"] = json!(lang);
-            v["by"] = json!({"kind": "site", "model": app.cfg.model_translate});
+            v["by"] = json!({"kind": "site", "model": app.llm.route(&app.cfg.model_translate)});
             v["at"] = json!(now);
             v
         }
@@ -1542,6 +1543,48 @@ async fn resume_build(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R
     Ok(Json(json!({"job": id})))
 }
 
+/// The models the site's calls go to: the one an admin chose for everything, or
+/// those configured (MODEL_ANALYSIS, MODEL_FAST, MODEL_TRANSLATE).
+fn models_shown(app: &App) -> Value {
+    let site = app.llm.site_model();
+    let c = &app.cfg;
+    if site.is_empty() {
+        json!({"analysis": c.model_analysis, "plan": c.model_fast, "translate": c.model_translate, "site": null})
+    } else {
+        json!({"analysis": site, "plan": site, "translate": site, "site": site,
+               "configured": {"analysis": c.model_analysis, "plan": c.model_fast, "translate": c.model_translate}})
+    }
+}
+
+#[derive(Deserialize)]
+struct ModelB {
+    model: String,
+}
+
+/// Admins: send every model call of the site (analysis, plan, translation,
+/// rewrites) to one model, such as the one chosen in the Research assistant.
+/// It goes through the site's own gateway (LLM_URL) and house key; every
+/// server follows within a minute.
+async fn admin_model(State(app): St, h: HeaderMap, Json(b): Json<ModelB>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    let m = b.model.trim();
+    if m.is_empty() || m.len() > 120 || !m.chars().all(|c| c.is_ascii_alphanumeric() || "/._:-@".contains(c)) {
+        return Err(err(StatusCode::BAD_REQUEST, "length", "a model name such as openrouter/free or provider/model-name"));
+    }
+    app.db.kv_set("site_model", &json!({"model": m, "by": util::handle(&s.sub)}), crate::now()).await.map_err(dbe)?;
+    app.llm.set_site_model(m);
+    tracing::info!("admin {}: every model call of the site goes to {m}", util::handle(&s.sub));
+    Ok(Json(json!({"models": models_shown(&app)})))
+}
+
+async fn admin_model_reset(State(app): St, h: HeaderMap) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    app.db.kv_del("site_model").await.map_err(dbe)?;
+    app.llm.set_site_model("");
+    tracing::info!("admin {}: back to the configured models", util::handle(&s.sub));
+    Ok(Json(json!({"models": models_shown(&app)})))
+}
+
 /// For admins: what this server is doing right now and what went wrong lately.
 /// Model calls in flight (waiting for a slot or running, which attempt, for
 /// which job), jobs and builds running or stuck, the last calls and errors.
@@ -1552,7 +1595,7 @@ async fn admin_activity(State(app): St, h: HeaderMap) -> R<Response> {
     let builds: Vec<Value> = app.db.open_builds(None, 30).await.map_err(dbe)?.iter().map(crate::builds::view).collect();
     let mut v = crate::activity::snapshot();
     v["now"] = json!(crate::now());
-    v["llm"] = json!({"slots": slots, "free": free, "timeoutSecs": app.cfg.llm_timeout_secs, "models": {"fast": app.cfg.model_fast, "analysis": app.cfg.model_analysis}});
+    v["llm"] = json!({"slots": slots, "free": free, "timeoutSecs": app.cfg.llm_timeout_secs, "models": models_shown(&app)});
     v["jobs"] = json!(jobs);
     v["builds"] = json!(builds);
     let mut r = Json(v).into_response();

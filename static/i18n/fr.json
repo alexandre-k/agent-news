@@ -976,5 +976,14 @@
 "art.howChecked": "Comment c'est vérifié",
 "art.checkedNote": "Sentiment, langage, recoupements, chronologie, médias et couverture, mesurés et lus.",
 "art.railLabel": "L'article en un coup d'œil",
-"art.source": "Source {n} : {who}"
+"art.source": "Source {n} : {who}",
+"sm.title": "Le modèle du site",
+"sm.now": "Tous les appels du site vont à {m}.",
+"sm.configured": "Modèles configurés : analyse {a}, plan {p}, traduction {t}.",
+"sm.use": "Utiliser {m} pour tout le site",
+"sm.pick": "Choisissez un modèle dans les réglages de l'assistant ci-dessus pour l'utiliser sur tout le site.",
+"sm.reset": "Revenir aux modèles configurés",
+"sm.saved": "Enregistré. Chaque serveur suit en moins d'une minute.",
+"sm.note": "L'analyse, la planification, la traduction et les réécritures utilisent alors ce modèle, via la passerelle et la clé du site : il doit être servi par cette passerelle.",
+"set.m.site": "Un seul modèle pour tout"
 }

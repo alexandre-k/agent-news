@@ -162,7 +162,7 @@ pub async fn story(app: App, id: String, lang: String, sig: String, data: Value)
             let pairs: Vec<(String, String)> = pairs.into_iter().map(|(p, _)| p).zip(tr).collect();
             let mut v = apply(&data, &pairs);
             v["lang"] = json!(lang);
-            v["translatedBy"] = json!({"kind": "site", "model": app.cfg.model_translate});
+            v["translatedBy"] = json!({"kind": "site", "model": app.llm.route(&app.cfg.model_translate)});
             Some(v)
         }
         Err(e) => {

@@ -78,6 +78,9 @@ pub struct Llm {
     http: reqwest::Client,
     gate: Arc<Semaphore>,
     slots: usize,
+    /// One model for every call the site makes (analysis, plan, translation,
+    /// rewrites), when an admin chose one: kv "site_model", reloaded each minute.
+    site_model: Arc<std::sync::RwLock<String>>,
 }
 
 impl Llm {
@@ -93,7 +96,38 @@ impl Llm {
                 .expect("http client"),
             gate: Arc::new(Semaphore::new(cfg.llm_concurrency.max(1))),
             slots: cfg.llm_concurrency.max(1),
+            site_model: Arc::new(std::sync::RwLock::new(String::new())),
         }
+    }
+
+    /// The model every call of the site goes to, when an admin set one.
+    pub fn site_model(&self) -> String {
+        self.site_model.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn set_site_model(&self, m: &str) {
+        let m = m.trim().to_string();
+        let mut g = self.site_model.write().unwrap_or_else(|e| e.into_inner());
+        if *g != m {
+            if m.is_empty() {
+                tracing::info!("llm: back to the configured models (MODEL_ANALYSIS, MODEL_FAST, MODEL_TRANSLATE)");
+            } else {
+                tracing::info!("llm: every model call of the site now goes to {m}");
+            }
+            *g = m;
+        }
+    }
+
+    /// Follow what an admin saved (kv "site_model"); run at start and each minute.
+    pub async fn load_site_model(&self, db: &crate::db::Db) {
+        let m = db.kv_get("site_model").await.ok().flatten().and_then(|(v, _)| v["model"].as_str().map(str::to_string)).unwrap_or_default();
+        self.set_site_model(&m);
+    }
+
+    /// The model a call goes to: the site's chosen one, else the one asked for.
+    pub fn route(&self, model: &str) -> String {
+        let m = self.site_model();
+        if m.is_empty() { model.to_string() } else { m }
     }
 
     /// Model calls at once (LLM_CONCURRENCY), and how many are free now.
@@ -119,6 +153,7 @@ impl Llm {
             Payer::House => self.house.clone().ok_or(LlmErr::NoHouseKey)?,
             Payer::Member(c) => c.clone(),
         };
+        let model = &self.route(model);
         let act = crate::activity::start("model", model);
         act.state(format!("waiting for a model slot ({} of {} free)", self.gate.available_permits(), self.slots));
         let _permit = self.gate.acquire().await.map_err(|e| LlmErr::Failed(e.to_string()))?;
@@ -144,6 +179,7 @@ impl Llm {
             Payer::House => self.house.clone().ok_or(LlmErr::NoHouseKey)?,
             Payer::Member(c) => c.clone(),
         };
+        let model = &self.route(model);
         let act = crate::activity::start("model", model);
         act.state(format!("waiting for a model slot ({} of {} free)", self.gate.available_permits(), self.slots));
         let _permit = self.gate.acquire().await.map_err(|e| LlmErr::Failed(e.to_string()))?;

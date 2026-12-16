@@ -81,6 +81,7 @@ async fn run(args: Vec<String>) -> Result<(), String> {
     db.migrate().await?;
     let app = app::App::new(cfg, db)?;
     app.search.load_settings(&app.db).await;
+    app.llm.load_site_model(&app.db).await;
     match cmd {
         "migrate" => Ok(()),
         "edition" => {
@@ -127,6 +128,7 @@ async fn serve(app: app::App) -> Result<(), String> {
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(60)).await;
             watch.search.load_settings(&watch.db).await;
+            watch.llm.load_site_model(&watch.db).await;
             watch.search.polite.summary_tick();
         }
     });

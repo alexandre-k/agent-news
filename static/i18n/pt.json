@@ -976,5 +976,14 @@
 "art.howChecked": "Como foi verificado",
 "art.checkedNote": "Sentimento, linguagem, cruzamentos, cronologia, mídia e cobertura, medidos e lidos.",
 "art.railLabel": "A matéria num relance",
-"art.source": "Fonte {n}: {who}"
+"art.source": "Fonte {n}: {who}",
+"sm.title": "O modelo do site",
+"sm.now": "Todas as chamadas do site vão para {m}.",
+"sm.configured": "Modelos configurados: análise {a}, plano {p}, tradução {t}.",
+"sm.use": "Usar {m} no site inteiro",
+"sm.pick": "Escolha um modelo nas configurações do assistente, acima, para usá-lo no site inteiro.",
+"sm.reset": "Voltar aos modelos configurados",
+"sm.saved": "Salvo. Cada servidor segue em menos de um minuto.",
+"sm.note": "Análise, planejamento, tradução e reescritas passam a usar este modelo, pelo gateway e pela chave do site: precisa ser um modelo que esse gateway oferece.",
+"set.m.site": "Um só modelo para tudo"
 }

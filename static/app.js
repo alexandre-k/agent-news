@@ -2696,6 +2696,7 @@ async function settingsPage() {
   const models = section(t("set.models"),
     el("p", { class: "note", text: t("set.modelsIntro") }),
     el("dl", { class: "kv" },
+      c.models.site ? row("set.m.site", c.models.site) : null,
       row("set.m.analysis", c.models.analysis),
       row("set.m.plan", c.models.plan),
       row("set.m.translate", c.models.translate),
@@ -3269,6 +3270,7 @@ function askSheet(open, focusIn) {
   const sh = $("askSheet");
   sh.hidden = !open;
   for (const g of document.querySelectorAll("[data-ask-gear]")) g.setAttribute("aria-expanded", String(open));
+  if (open) siteModelCard();
   if (open) (focusIn || $("askDone")).focus();
   else {
     const g = [...document.querySelectorAll("[data-ask-gear]")].find((x) => x.offsetParent);
@@ -3369,6 +3371,43 @@ function debugCopies() {
       copy(lines.join("\n\n"), status, t("ask.copied"));
     } }), " ", status));
   }
+}
+
+// Admins: the model chosen in the Research assistant for every model call of the
+// site (analysis, plan, translation, rewrites), through the site's own gateway
+// and key; or back to the configured models. Every server follows in a minute.
+function assistantModel() {
+  const f = document.getElementById("ns-model");
+  return ((f && f.value) || (S.engine && S.engine.modelOverride) || "").trim();
+}
+function siteModelCard() {
+  const box = $("askSiteModel");
+  if (!box) return;
+  if (!S.me.admin) { box.hidden = true; return; }
+  box.hidden = false;
+  const m = S.cfg.models || {};
+  const field = document.getElementById("ns-model");
+  if (field && !field.dataset.siteModel) { field.dataset.siteModel = "1"; field.addEventListener("change", siteModelCard); }
+  const chosen = assistantModel();
+  const status = el("span", { class: "note", "aria-live": "polite" });
+  const save = async (method, body) => {
+    status.textContent = "";
+    try {
+      const r = await api(method, "/api/admin/model", body);
+      S.cfg.models = r.models;
+      status.textContent = t("sm.saved");
+      siteModelCard();
+    } catch (e) { status.textContent = why(e); }
+  };
+  box.replaceChildren(
+    el("p", {}, el("b", { text: t("sm.title") })),
+    el("p", { class: "note", text: m.site ? t("sm.now", { m: m.site }) : t("sm.configured", { a: m.analysis || "?", p: m.plan || "?", t: m.translate || "?" }) }),
+    el("div", { class: "row tight wrap" },
+      chosen && chosen !== m.site ? el("button", { type: "button", class: "go", "data-icon": "check", text: t("sm.use", { m: chosen }), onclick: () => save("PUT", { model: chosen }) }) : null,
+      !chosen ? el("span", { class: "note", text: t("sm.pick") }) : null,
+      m.site ? el("button", { type: "button", class: "ghost", "data-icon": "undo", text: t("sm.reset"), onclick: () => save("DELETE") }) : null,
+      status),
+    el("p", { class: "note", text: t("sm.note") }));
 }
 
 // The site's long jobs (a draft, a source refresh, a section fetch) are kept in
@@ -3562,6 +3601,8 @@ async function openAssistant(prefill, opts) {
   try {
     const { AssistantMount } = await import("/agent/site.js");
     const engine = await AssistantMount.start();
+    S.engine = engine;
+    siteModelCard();
     askStarters();
     askStatus();
     askWatch();

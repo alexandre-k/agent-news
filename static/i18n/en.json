@@ -976,5 +976,14 @@
 "art.howChecked": "How it was checked",
 "art.checkedNote": "Sentiment, language, cross-checks, timing, media and coverage, measured and read.",
 "art.railLabel": "The story at a glance",
-"art.source": "Source {n}: {who}"
+"art.source": "Source {n}: {who}",
+"sm.title": "The site's model",
+"sm.now": "Every model call of the site goes to {m}.",
+"sm.configured": "Configured models: analysis {a}, plan {p}, translation {t}.",
+"sm.use": "Use {m} for the whole site",
+"sm.pick": "Choose a model in the assistant's settings above to use it for the whole site.",
+"sm.reset": "Back to the configured models",
+"sm.saved": "Saved. Every server follows within a minute.",
+"sm.note": "Analysis, planning, translation and rewrites then use this model, through the site's own gateway and key: it must be a model that gateway serves.",
+"set.m.site": "One model for everything"
 }

@@ -976,5 +976,14 @@
 "art.howChecked": "Cómo se comprobó",
 "art.checkedNote": "Sentimiento, lenguaje, contrastes, cronología, medios y cobertura, medidos y leídos.",
 "art.railLabel": "La noticia de un vistazo",
-"art.source": "Fuente {n}: {who}"
+"art.source": "Fuente {n}: {who}",
+"sm.title": "El modelo del sitio",
+"sm.now": "Todas las llamadas del sitio van a {m}.",
+"sm.configured": "Modelos configurados: análisis {a}, plan {p}, traducción {t}.",
+"sm.use": "Usar {m} en todo el sitio",
+"sm.pick": "Elija un modelo en los ajustes del asistente, arriba, para usarlo en todo el sitio.",
+"sm.reset": "Volver a los modelos configurados",
+"sm.saved": "Guardado. Cada servidor lo sigue en menos de un minuto.",
+"sm.note": "El análisis, la planificación, la traducción y las reescrituras usan entonces este modelo, a través de la pasarela y la clave del sitio: debe ser un modelo que esa pasarela ofrezca.",
+"set.m.site": "Un solo modelo para todo"
 }

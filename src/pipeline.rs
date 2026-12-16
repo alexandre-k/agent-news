@@ -634,7 +634,7 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
     // and the gaps are filled (rival countries it adds, other languages, primary material).
     if !ck.has("plan") {
         progress("plan");
-        ck.doing(json!({"what": "model", "pass": "plan", "model": cfg.model_fast, "sources": srcs.len()}));
+        ck.doing(json!({"what": "model", "pass": "plan", "model": app.llm.route(&cfg.model_fast), "sources": srcs.len()}));
         let found: String = srcs.iter().take(14).map(|s| format!("- {} ({})\n", s.hit.title, s.hit.domain())).collect();
         let lead = format!(
             "Lead: {}\nLink: {}\nContext: {}\nHeadlines found so far:\n{found}",
@@ -771,7 +771,7 @@ Story: {headline}\nComes mainly from: {}\nRival / non-aligned countries checked:
     let sys_b = format!("{WEIGH_B_SYS}\n\n{method}");
     if !ck.has("weigh") {
         progress("weigh");
-        ck.doing(json!({"what": "model", "pass": "weigh", "model": cfg.model_analysis, "sources": n}));
+        ck.doing(json!({"what": "model", "pass": "weigh", "model": app.llm.route(&cfg.model_analysis), "sources": n}));
         let weigh_a = app.llm.json(payer, &cfg.model_analysis, &sys_a, &prompt_a, 3_600);
         let look_up = async {
             if mode != "off" {
@@ -818,7 +818,7 @@ Story: {headline}\nComes mainly from: {}\nRival / non-aligned countries checked:
                 4_800,
             );
         progress("debate");
-        ck.doing(json!({"what": "model", "pass": "debate", "model": cfg.model_analysis, "sources": n}));
+        ck.doing(json!({"what": "model", "pass": "debate", "model": app.llm.route(&cfg.model_analysis), "sources": n}));
         let (b, read) = tokio::join!(weigh_b, read);
         ck.state["b"] = clean(&b?, n);
         ck.state["read"] = read.unwrap_or(Value::Null);
@@ -931,7 +931,7 @@ Story: {headline}\nComes mainly from: {}\nRival / non-aligned countries checked:
             "searchErrors": errors.len(),
             "backends": app.search.configured(),
         },
-        "models": {"analysis": cfg.model_analysis, "plan": cfg.model_fast},
+        "models": {"analysis": app.llm.route(&cfg.model_analysis), "plan": app.llm.route(&cfg.model_fast)},
         "seed": {"title": seed.title, "url": seed.url},
         "built": now,
         "day": util::day(now),

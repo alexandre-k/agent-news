@@ -976,5 +976,14 @@
 "art.howChecked": "Wie es geprüft wurde",
 "art.checkedNote": "Stimmung, Sprache, Gegenproben, Zeitablauf, Medien und Berichterstattung, gemessen und gelesen.",
 "art.railLabel": "Die Geschichte auf einen Blick",
-"art.source": "Quelle {n}: {who}"
+"art.source": "Quelle {n}: {who}",
+"sm.title": "Das Modell der Website",
+"sm.now": "Jeder Modellaufruf der Website geht an {m}.",
+"sm.configured": "Eingestellte Modelle: Analyse {a}, Planung {p}, Übersetzung {t}.",
+"sm.use": "{m} für die ganze Website verwenden",
+"sm.pick": "Wählen Sie oben in den Einstellungen des Assistenten ein Modell, um es für die ganze Website zu verwenden.",
+"sm.reset": "Zurück zu den eingestellten Modellen",
+"sm.saved": "Gespeichert. Jeder Server folgt binnen einer Minute.",
+"sm.note": "Analyse, Planung, Übersetzung und Neufassungen nutzen dann dieses Modell, über das Gateway und den Schlüssel der Website: Das Gateway muss es anbieten.",
+"set.m.site": "Ein Modell für alles"
 }

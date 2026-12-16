@@ -247,7 +247,7 @@ pub fn draft_later(app: &App, id: String, by: String) {
         let draft = json!({
             "status": "done", "title": util::clip(v["title"].as_str().unwrap_or("").trim(), 200),
             "dek": util::clip(v["dek"].as_str().unwrap_or("").trim(), 400), "body": util::clip(&body, 16_000),
-            "lang": lang, "model": app.cfg.model_analysis, "by": by, "at": now,
+            "lang": lang, "model": app.llm.route(&app.cfg.model_analysis), "by": by, "at": now,
             "merged": additions.iter().filter_map(|a| a["id"].as_i64()).collect::<Vec<_>>(),
         });
         let _ = app.db.kv_set(&key, &draft, now).await;
