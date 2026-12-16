@@ -61,7 +61,7 @@ test("every action has a description, an effect and an allowed schema", () => {
     checkSchema(d.inputSchema, d.name);
   }
   assert.equal(byName.open_page.effect, "write");
-  for (const n of ["discuss_story", "ask_story", "post_comment", "add_analysis"]) assert.equal(byName[n].effect, "irreversible", n);
+  for (const n of ["discuss_story", "ask_story", "post_comment", "add_analysis", "improve_story"]) assert.equal(byName[n].effect, "irreversible", n);
   assert.equal(byName.vote_claim, undefined, "verdict votes are gone with the truth check");
 });
 
@@ -94,6 +94,8 @@ test("get_story passes on facts, labels, appeal, tone and links", async () => {
       caseFor: [{ text: "a", appeal: "emotion", emotion: "fear", refs: [1] }],
       framing: [{ ref: 1, angle: "alarmed", tone: -2, appeal: "emotion", emotion: "fear" }],
       refs: [{ n: 1, outlet: "Outlet", country: "China", bloc: "china", rival: true, url: "https://o.example/a", tone: -2 }],
+      signals: { centralClaim: "C", claims: [{ text: "K", independent: 2 }], language: { quotes: [{ text: "q", status: "notFound" }], sources: [{ ref: 1, stance: "opposes" }] },
+        provenance: { outlets: [{ ref: 1, registrable: "o.example", ageYears: 0.2, lookalike: "reuters.com" }] }, limits: ["rdapPartial"] },
     } }],
   };
   const r = await byName.get_story.execute({ id: "s1", lang: "fr" });
@@ -104,6 +106,11 @@ test("get_story passes on facts, labels, appeal, tone and links", async () => {
   assert.equal(r.happened[0].kind, "fact");
   assert.equal(r.happened[0].tone, -1);
   assert.equal(r.truthCheck, undefined);
+  assert.equal(r.signals.claims[0].independent, 2);
+  assert.equal(r.signals.quotes[0].status, "notFound");
+  assert.equal(r.signals.stance[0].stance, "opposes");
+  assert.equal(r.signals.outlets[0].lookalike, "reuters.com");
+  assert.match(r.signals.note, /improve_story/);
   assert.equal(r.sources[0].url, "https://o.example/a");
   assert.match(r.link, /\/story\/s1$/);
   assert.match(r.readingGuide, /emotion/);
@@ -124,6 +131,9 @@ test("member writes send the site's CSRF header and read its answers", async () 
   assert.deepEqual(a.analysis, { id: 7 });
   assert.equal(calls[1].headers["X-News"], "1");
   assert.deepEqual(calls[1].body, { kind: "factcheck", title: "Checked", body: "Holds up.", links: [{ url: "https://x.example" }], model: "m1", lang: "en" });
+  const f = await byName.improve_story.execute({ id: "s1", section: "provenance", title: "Ref 3 rewrites ref 1", body: "Same text, two hours later." });
+  assert.equal(f.section, "provenance");
+  assert.deepEqual(calls[2].body, { kind: "correction", section: "provenance", title: "Ref 3 rewrites ref 1", body: "Same text, two hours later.", links: [], model: "", lang: "en" });
 });
 
 test("refusals come back as reasons, and bad input never reaches the site", async () => {

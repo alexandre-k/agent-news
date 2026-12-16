@@ -30,6 +30,7 @@ use crate::app::App;
 use crate::llm::{LlmErr, Payer};
 use crate::rivals;
 use crate::search::{self, Hit, Query};
+use crate::signals;
 use crate::util;
 use futures_util::stream::{self, StreamExt};
 use serde_json::{Value, json};
@@ -48,6 +49,8 @@ pub struct Seed {
     pub trend: String,
     /// Extra context (trend signals, the snippet that suggested the story).
     pub context: String,
+    /// The language to write the story in (a site language code).
+    pub lang: String,
 }
 
 pub type Progress<'a> = &'a (dyn Fn(&str) + Send + Sync);
@@ -190,6 +193,9 @@ const WEIGH_B_SHAPE: &str = r#"{
 struct Src {
     hit: Hit,
     excerpt: String,
+    /// Dates, byline, picture, links and longer text, when the page was read.
+    page: Option<search::PageMeta>,
+    site_name: String,
     rival: bool,
     origin: bool,
     from_reader: bool,
@@ -265,6 +271,8 @@ async fn gather(app: &App, plan: &Value, seed: &Seed, rivals: &[String], progres
         picked.push(Src {
             hit: Hit { title: seed.title.clone(), url: u.clone(), backend: "reader".into(), ..Default::default() },
             excerpt: seed.context.clone(),
+            page: None,
+            site_name: String::new(),
             rival: false,
             origin: true,
             from_reader: true,
@@ -288,6 +296,8 @@ async fn gather(app: &App, plan: &Value, seed: &Seed, rivals: &[String], progres
                 picked.push(Src {
                     hit: h.clone(),
                     excerpt: h.snippet.clone(),
+                    page: None,
+                    site_name: String::new(),
                     rival: *is_rival || (!country.is_empty() && rivals.contains(&country)),
                     origin: false,
                     from_reader: false,
@@ -322,6 +332,8 @@ async fn gather(app: &App, plan: &Value, seed: &Seed, rivals: &[String], progres
             if s.hit.lang.is_empty() {
                 s.hit.lang = p.lang;
             }
+            s.site_name = p.site;
+            s.page = Some(p.meta);
         }
     }
     (picked, errors)
@@ -519,46 +531,80 @@ pub async fn build(app: &App, seed: &Seed, payer: &Payer, progress: Progress<'_>
         if h.is_empty() { seed.title.clone() } else { h }
     };
     let parties = plan["parties"].to_string();
+    let lang = if crate::translate::lang_name(&seed.lang).is_some() { seed.lang.clone() } else { cfg.site_lang.clone() };
+    let lang_name = crate::translate::lang_name(&lang).unwrap_or("English");
     let frame = format!(
-        "Story: {headline}\nComes mainly from: {}\nRival / non-aligned countries checked: {}\nParties: {parties}\n\nSources:\n{text}",
+        "Write every text field of your answer in {lang_name}, whatever the sources' languages: titles, points, \
+arguments, notes. Keep JSON keys, source numbers and the fixed labels (fact, claim, opinion, reason, emotion, both, \
+supports, opposes, hedged, certain and the like) exactly as shown. Quotes stay in the words printed.\n\
+Story: {headline}\nComes mainly from: {}\nRival / non-aligned countries checked: {}\nParties: {parties}\n\nSources:\n{text}",
         if origin.is_empty() { "unclear" } else { &origin },
         rival_list.join(", "),
     );
 
+    // Signals: measured from the pages, then looked up, while the model weighs.
+    let mode = cfg.signals.as_str();
+    let inputs: Vec<signals::Input> = srcs
+        .iter()
+        .enumerate()
+        .map(|(i, s)| signals::Input {
+            n: i + 1,
+            url: &s.hit.url,
+            site_name: &s.site_name,
+            lang: lang_code(&s.hit.lang),
+            text: &s.excerpt,
+            meta: s.page.as_ref(),
+            seen: &s.hit.seen,
+        })
+        .collect();
+    let mut measured = if mode == "off" { Value::Null } else { signals::measure(&inputs, crate::now()) };
+
     // 4. weigh A
     progress("weigh");
-    let a = app
-        .llm
-        .json(
-            payer,
-            &cfg.model_analysis,
-            WEIGH_A_SYS,
-            &format!("{frame}\nReturn JSON with this shape (3 to 6 items per list where the sources allow):\n{WEIGH_A_SHAPE}"),
-            3_600,
-        )
-        .await?;
-    let a = clean(&a, n);
+    let prompt_a = format!("{frame}\nReturn JSON with this shape (3 to 6 items per list where the sources allow):\n{WEIGH_A_SHAPE}");
+    let weigh_a = app.llm.json(payer, &cfg.model_analysis, WEIGH_A_SYS, &prompt_a, 3_600);
+    let look_up = async {
+        if mode != "off" {
+            crate::polite::why("story signals", signals::enrich(app, &inputs, &mut measured)).await;
+        }
+    };
+    let (a, ()) = tokio::join!(weigh_a, look_up);
+    let a = clean(&a?, n);
     let question = {
         let q = s(&a["question"]);
         if q.is_empty() { format!("Is the main account of \"{headline}\" right?") } else { q }
     };
 
-    // 5. weigh B
+    // 5. weigh B, and the model's reading of the signals
     progress("debate");
-    let b = app
+    let read = async {
+        if mode != "full" {
+            return None;
+        }
+        let user = format!("{frame}\nMeasurements taken from the pages:\n{}\nReturn JSON with this shape:\n{}", signals::brief(&measured), signals::READ_SHAPE);
+        match app.llm.json(payer, &cfg.model_analysis, signals::READ_SYS, &user, 3_600).await {
+            Ok(v) => Some(v),
+            Err(e) => {
+                tracing::warn!("signals: the model's reading failed, keeping the measurements only: {e}");
+                None
+            }
+        }
+    };
+    let prompt_b = format!(
+                "{frame}\nMotion: {question}\nWhat happened (from the first pass): {}\nReturn JSON with this shape (2 to 4 arguments per side):\n{WEIGH_B_SHAPE}",
+                a["happened"]
+    );
+    let weigh_b = app
         .llm
         .json(
             payer,
             &cfg.model_analysis,
             WEIGH_B_SYS,
-            &format!(
-                "{frame}\nMotion: {question}\nWhat happened (from the first pass): {}\nReturn JSON with this shape (2 to 4 arguments per side):\n{WEIGH_B_SHAPE}",
-                a["happened"]
-            ),
+            &prompt_b,
             4_800,
-        )
-        .await?;
-    let b = clean(&b, n);
+        );
+    let (b, read) = tokio::join!(weigh_b, read);
+    let b = clean(&b?, n);
 
     // 6. normalise refs: facts from search, labels from the model.
     let meta: HashMap<u64, &Value> = a["sources"]
@@ -608,6 +654,16 @@ pub async fn build(app: &App, seed: &Seed, payer: &Payer, progress: Progress<'_>
         })
         .collect();
     let rival_found = refs.iter().filter(|r| r["rival"] == true).count();
+    let signals = if mode == "off" {
+        Value::Null
+    } else {
+        progress("signals");
+        let who: HashMap<usize, (bool, String, String)> = refs
+            .iter()
+            .filter_map(|r| Some((r["n"].as_u64()? as usize, (r["rival"] == true, s(&r["country"]), s(&r["bloc"])))))
+            .collect();
+        signals::finish(app, &inputs, measured, read, &cfg.model_analysis, &who, &origin_c).await
+    };
     let now = crate::now();
     let title = {
         let t = s(&a["title"]);
@@ -615,6 +671,7 @@ pub async fn build(app: &App, seed: &Seed, payer: &Payer, progress: Progress<'_>
     };
     Ok(json!({
         "v": 2,
+        "lang": lang,
         "title": title,
         "dek": util::clip(&s(&a["dek"]), 400),
         "topic": topic,
@@ -636,6 +693,7 @@ pub async fn build(app: &App, seed: &Seed, payer: &Payer, progress: Progress<'_>
         "blindSpots": list(&b["blindSpots"], 6),
         "framing": framing,
         "refs": refs,
+        "signals": signals,
         "notes": {
             "thin": n < 4,
             "noRivals": rival_found == 0,

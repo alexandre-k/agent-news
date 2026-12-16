@@ -193,6 +193,12 @@ CREATE TABLE analyses (
     created   BIGINT NOT NULL
 );
 CREATE INDEX analyses_story ON analyses (story_id, created);
+"#, r#"
+-- A reader's analysis may improve one section of a story's signals.
+ALTER TABLE analyses DROP CONSTRAINT analyses_kind_check;
+ALTER TABLE analyses ADD CONSTRAINT analyses_kind_check
+    CHECK (kind IN ('analysis', 'research', 'sentiment', 'factcheck', 'correction'));
+ALTER TABLE analyses ADD COLUMN section TEXT NOT NULL DEFAULT '';
 "#];
 
 /// One kept answer in fetch_cache; `body` is gzipped.
@@ -646,6 +652,22 @@ impl Db {
     }
 
     /// Claim a translation job. False when a current one is pending or done.
+    /// A reader's translation, kept unless one is already done for this version.
+    pub async fn put_translation(&self, id: &str, lang: &str, sig: &str, data: &Value, now: i64) -> Result<bool> {
+        let c = self.pool.get().await.map_err(e)?;
+        let n = c
+            .execute(
+                "INSERT INTO translations (story_id, lang, sig, status, data, updated) VALUES ($1,$2,$3,'done',$4,$5)
+                 ON CONFLICT (story_id, lang) DO UPDATE SET sig = EXCLUDED.sig, status = 'done', data = EXCLUDED.data,
+                   updated = EXCLUDED.updated
+                 WHERE translations.sig <> EXCLUDED.sig OR translations.status <> 'done'",
+                &[&id, &lang, &sig, data, &now],
+            )
+            .await
+            .map_err(e)?;
+        Ok(n == 1)
+    }
+
     pub async fn claim_translation(&self, id: &str, lang: &str, sig: &str, now: i64) -> Result<bool> {
         let c = self.pool.get().await.map_err(e)?;
         // A pending claim older than 15 minutes is considered lost (pod restart).
@@ -912,7 +934,7 @@ impl Db {
         let c = self.pool.get().await.map_err(e)?;
         let rows = c
             .query(
-                "SELECT id, subject, kind, title, body, links, model, lang, created
+                "SELECT id, subject, kind, title, body, links, model, lang, created, section
                  FROM analyses WHERE story_id = $1 ORDER BY created ASC LIMIT 200",
                 &[&story_id],
             )
@@ -933,19 +955,20 @@ impl Db {
                     "model": r.get::<_, String>(6),
                     "lang": r.get::<_, String>(7),
                     "created": r.get::<_, i64>(8),
+                    "section": r.get::<_, String>(9),
                 })
             })
             .collect())
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub async fn add_analysis(&self, story_id: &str, subject: &str, kind: &str, title: &str, body: &str, links: &Value, model: &str, lang: &str, now: i64) -> Result<i64> {
+    pub async fn add_analysis(&self, story_id: &str, subject: &str, kind: &str, section: &str, title: &str, body: &str, links: &Value, model: &str, lang: &str, now: i64) -> Result<i64> {
         let c = self.pool.get().await.map_err(e)?;
         let r = c
             .query_one(
-                "INSERT INTO analyses (story_id, subject, kind, title, body, links, model, lang, created)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id",
-                &[&story_id, &subject, &kind, &title, &body, links, &model, &lang, &now],
+                "INSERT INTO analyses (story_id, subject, kind, section, title, body, links, model, lang, created)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id",
+                &[&story_id, &subject, &kind, &section, &title, &body, links, &model, &lang, &now],
             )
             .await
             .map_err(e)?;
@@ -1260,10 +1283,13 @@ pub(crate) mod pg_tests {
         assert!(!db.delete_comment(cid, "sub2").await.unwrap());
 
         // A reader's own analysis, listed with its author, deletable by them only.
-        let aid = db.add_analysis("a", "sub1", "research", "Who funds it", "Body", &json!([{"url": "https://x.example", "title": "X"}]), "my-model", "en", 1_002).await.unwrap();
+        let aid = db.add_analysis("a", "sub1", "research", "", "Who funds it", "Body", &json!([{"url": "https://x.example", "title": "X"}]), "my-model", "en", 1_002).await.unwrap();
         let an = db.analyses("a", Some("sub1")).await.unwrap();
         assert_eq!((an[0]["kind"].as_str(), an[0]["yours"].as_bool(), an[0]["model"].as_str()), (Some("research"), Some(true), Some("my-model")));
-        assert!(db.add_analysis("a", "sub1", "rumour", "t", "b", &json!([]), "", "en", 1_002).await.is_err(), "unknown kind");
+        assert!(db.add_analysis("a", "sub1", "rumour", "", "t", "b", &json!([]), "", "en", 1_002).await.is_err(), "unknown kind");
+        let fix = db.add_analysis("a", "sub2", "correction", "provenance", "Ref 3 is a rewrite", "B", &json!([]), "m", "en", 1_003).await.unwrap();
+        assert_eq!(db.analyses("a", None).await.unwrap()[1]["section"], "provenance");
+        assert!(db.delete_analysis(fix, "sub2").await.unwrap());
         assert_eq!(db.recent_analysis_count("sub1", 1_000).await.unwrap(), 1);
         assert!(!db.delete_analysis(aid, "sub2").await.unwrap());
         assert!(db.delete_analysis(aid, "sub1").await.unwrap());

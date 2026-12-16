@@ -28,13 +28,23 @@ what is disputed, who says what, the strongest case for and against with the str
 cross-check against media from rival or non-aligned countries, blind spots and framing. Every point carries \
 two labels about how it reads, not whether it is true: `tone` (-2 hostile to 2 approving, its sentiment) and \
 `kind` (\"fact\" when it reads as a plain checkable statement, \"claim\" for one party's assertion, \"opinion\"). \
-The site does not fact-check claims itself. Readers do, with their own model: read a story with get_story, \
-follow its links and do your own research, then publish your analysis, research, sentiment reading or fact \
-check with add_analysis, citing links; list_analyses shows what readers added. The prompt `weigh_story` \
-gives a ready-made method. Every point cites numbered sources in `refs`; `refs` at the top level of a story \
+Each story also has `signals`, measured from the pages and read by a model: sentiment (overall, emotions, tone \
+toward each actor); language (stance per source, check-worthy claims with hedging or certainty markers, quotes \
+checked word for word, named entities matched in Wikidata, wording statistics and copied text); provenance \
+(domain registration, the outlet in Wikidata, look-alike domains, links to primary material, who cites whom, \
+first-hand versus rewritten); temporal (publication timeline, bursts, copied text published close together) and \
+media (photo metadata, C2PA, the same photo across outlets, reverse image search links); triangulation (wire \
+versus independent and local confirmations per claim). `limits` lists what could not be checked. \
+Stories are written in one language (`lang`) and shown as written; translations are made only when asked: by \
+the reader's own model (prompt translate_story: translation_source, then add_translation) or by the site's \
+model (translate_with_site); get_story with `lang` returns a ready translation. \
+The site does not rule on truth, and its automated signals can be wrong or incomplete. Readers improve them \
+with their own model: check a section and publish the correction or the missing research with improve_story \
+(prompt `improve_story` gives the method); publish a wider analysis or fact check with add_analysis; \
+list_analyses shows what readers added. The prompt `weigh_story` weighs a whole story. Every point cites numbered sources in `refs`; `refs` at the top level of a story \
 maps each number to an outlet, country and link. Quote the outlet and give the link when you rely on a point. \
 Summaries are written by a language model, so check the linked reporting before treating a point as fact. \
-Reading is free. add_analysis needs any reader's billing key as a bearer token and costs nothing; find_story, \
+Reading is free. add_analysis and improve_story need any reader's billing key as a bearer token and costs nothing; find_story, \
 discuss_story, ask_story and post_comment need a member's key.";
 
 fn tools() -> Value {
@@ -53,7 +63,7 @@ fn tools() -> Value {
             "trend": {"type": "string"}, "query": {"type": "string", "maxLength": 200},
             "before": {"type": "integer"}, "lang": lang}}, "annotations": ro},
         {"name": "get_story", "title": "Read a story's full analysis",
-         "description": "The whole brief of one story: facts, disputes, perspectives, case for and against with rebuttals, rival-country cross-check, blind spots, framing, unknowns, each point labelled with `tone` (-2..2 sentiment) and `kind` (fact, claim or opinion: how it reads, not a verdict), and the numbered sources with links. If `translation` is \"pending\", call again in a minute for the translated text; \"unavailable\" means it stays in English.",
+         "description": "The whole brief of one story: facts, disputes, perspectives, case for and against with rebuttals, rival-country cross-check, blind spots, framing, unknowns, each point labelled with `tone` (-2..2 sentiment) and `kind` (fact, claim or opinion: how it reads, not a verdict), `signals` (sentiment, language, provenance, temporal and media forensics, triangulation, and `limits`: measured from the pages, read by a model, checked again; fix what is wrong with improve_story), and the numbered sources with links. The case for and against is empty when no source argues against. If `translation` is \"pending\", call again in a minute for the translated text; \"unavailable\" means it stays in English.",
          "inputSchema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}, "lang": lang}}, "annotations": ro},
         {"name": "trends", "title": "Trending topics",
          "description": "What people are discussing now, clustered from Google Trends, Hacker News, Reddit, Wikipedia, Mastodon and Bluesky, with the signals behind each trend.",
@@ -86,6 +96,31 @@ fn tools() -> Value {
         {"name": "list_analyses", "title": "Readers' analyses of a story",
          "description": "What readers added to a story with their own AI models: analyses, research, sentiment readings and fact checks, each with its author's handle, the model they used, and links. These are readers' work, not the site's: weigh them like any source.",
          "inputSchema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}}, "annotations": ro},
+        {"name": "translation_source", "title": "The texts of a story to translate",
+         "description": "Every text of a story to translate into `lang`, as {path, text}, with the story's version `sig`. Translate each text with your own model, then send them all back with add_translation. Stories are shown as written until someone translates them.",
+         "inputSchema": {"type": "object", "required": ["id", "lang"], "properties": {"id": {"type": "string"}, "lang": lang}}, "annotations": ro},
+        {"name": "add_translation", "title": "Publish your translation of a story",
+         "description": "Publish a translation you made with your own model, for every reader of that language, credited to the reader and the model. Send every {path, text} from translation_source, translated, with the same `sig`. Refused when a translation into that language already exists. Costs the site nothing; needs any reader's billing key as a bearer token.",
+         "inputSchema": {"type": "object", "required": ["id", "lang", "sig", "items"], "properties": {
+            "id": {"type": "string"}, "lang": lang, "sig": {"type": "string"},
+            "items": {"type": "array", "items": {"type": "object", "required": ["path", "text"], "properties": {"path": {"type": "string"}, "text": {"type": "string"}}}},
+            "model": {"type": "string", "maxLength": 80}}},
+         "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}},
+        {"name": "translate_with_site", "title": "Ask the site's model to translate a story",
+         "description": "Ask Altera News' own model to translate a story into `lang` (made once and kept for every reader). Only when the reader asks for it. Call get_story with that lang a minute later.",
+         "inputSchema": {"type": "object", "required": ["id", "lang"], "properties": {"id": {"type": "string"}, "lang": lang}},
+         "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}},
+        {"name": "improve_story", "title": "Improve a story's signals with your own research",
+         "description": "The story's automated signals (get_story → signals) can be wrong or incomplete. Check one section with your own model and research, then publish what you found: a correction, a missing primary source, a verified or misattributed quote, an entity mismatch, an image found earlier elsewhere, a copied text the measurements missed, a confirmation from a local or wire source. Sections: sentiment, language (stance, claims, hedging, quotes, entities, style), provenance (domains, owners, primary sources), temporal (timeline, spread, coordination), media (photos, video), triangulation (independent confirmations), debate, facts. Say what the site shows, what you found instead, and cite every source in links. Shown on the story under that section, with the reader's handle and the model named. Costs the site nothing; needs any reader's billing key as a bearer token.",
+         "inputSchema": {"type": "object", "required": ["id", "section", "title", "body"], "properties": {
+            "id": {"type": "string"},
+            "section": {"type": "string", "enum": crate::app::SECTIONS},
+            "title": {"type": "string", "minLength": 1, "maxLength": 200, "description": "what you corrected or added, in a few words"},
+            "body": {"type": "string", "minLength": 1, "maxLength": 12000, "description": "what the site shows, what you found, how you checked it"},
+            "links": {"type": "array", "maxItems": 20, "items": {"type": "object", "required": ["url"], "properties": {"url": {"type": "string"}, "title": {"type": "string"}}}},
+            "model": {"type": "string", "maxLength": 80},
+            "lang": lang}},
+         "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}},
         {"name": "add_analysis", "title": "Publish your analysis of a story",
          "description": "Publish analysis or research you did with your own model on a story, for every reader, under the reader's handle and with the model named. Use kind \"factcheck\" to test claims against evidence, \"research\" for background you found, \"sentiment\" for how coverage feels, \"analysis\" for anything else. Write plainly in the reader's language, keep facts apart from opinion, and cite every source in `links`. Costs nothing; needs any reader's billing key as a bearer token. At most ten an hour.",
          "inputSchema": {"type": "object", "required": ["id", "title", "body"], "properties": {
@@ -202,6 +237,22 @@ async fn one(app: &App, h: &HeaderMap, m: Value) -> Option<Value> {
 
 fn prompts() -> Value {
     json!([{
+        "name": "translate_story",
+        "title": "Translate a story with your own model",
+        "description": "Translate an Altera News story into a language with your own model and publish it for every reader of that language.",
+        "arguments": [
+            {"name": "id", "description": "the story id", "required": true},
+            {"name": "lang", "description": "target language: en, ja, fr, es, pt, de, ru or zh", "required": true},
+        ],
+    }, {
+        "name": "improve_story",
+        "title": "Improve a story's signals with your own model",
+        "description": "Check one section of a story's automated signals against the sources and the web, and publish corrections or missing research with improve_story.",
+        "arguments": [
+            {"name": "id", "description": "the story id", "required": true},
+            {"name": "section", "description": "sentiment, language, provenance, temporal, media, triangulation, debate or facts (default provenance)", "required": false},
+        ],
+    }, {
         "name": "weigh_story",
         "title": "Weigh a story with your own model",
         "description": "Read an Altera News story, research it, and publish your own analysis or fact check on it.",
@@ -212,7 +263,58 @@ fn prompts() -> Value {
     }])
 }
 
+/// What to check in each section, for the `improve_story` prompt.
+fn section_method(section: &str) -> &'static str {
+    match section {
+        "sentiment" => "Read each source yourself. Is the overall tone right, are the emotions named the ones the texts play on, is the tone toward each actor fair? Quote the words that show it.",
+        "language" => "Check the stance given for each source, whether each claim is really check-worthy and correctly marked hedged or certain, whether the quotes marked notFound or close appear in the original articles (open them), and whether each entity matches the right Wikidata item.",
+        "provenance" => "For each outlet look sideways: what Wikipedia, Wikidata, press councils, fact-checkers and other outlets say about who owns and funds it. Check the domain records and look-alike flags. Find the primary material behind the main claims (official records, filings, data, original posts) and link it.",
+        "temporal" => "Check the publication times against the pages and archives (web.archive.org). Find who reported first, whether the story was edited, and whether copied text published close together points to a press release, a wire, or coordination.",
+        "media" => "Open each reverse image search link. Find whether a photo appeared earlier or elsewhere with another caption, who took it, and whether its metadata fits the story's time and place.",
+        "triangulation" => "Find independent confirmations the site missed: local outlets near the events, wires (Reuters, AP, AFP and others), and outlets from rival countries. Say which claims they confirm or contradict, and which sources are only copies.",
+        "debate" => "Check the case for and against: are the strongest arguments on each side there, are the replies fair, is anything one-sided?",
+        _ => "Check what happened, what is confirmed and what is disputed against the sources and primary material.",
+    }
+}
+
 fn prompt(name: &str, a: &Value) -> Option<Value> {
+    if name == "translate_story" {
+        let id = a["id"].as_str().unwrap_or("").trim();
+        let lang = a["lang"].as_str().unwrap_or("").trim().to_ascii_lowercase();
+        let name = crate::translate::lang_name(&lang).unwrap_or("the language asked for");
+        let text = format!(
+            "Translate the Altera News story `{id}` into {name} (`{lang}`) and publish it for every reader of {name}.\n\n\
+1. Call translation_source with id `{id}` and lang `{lang}`. It returns `sig` and `items`: every text to translate, each with its `path`.\n\
+2. Translate every text faithfully and neutrally: same meaning, no additions or omissions, names recognisable in {name}, \
+numbers and source numbers unchanged, quotes translated plainly. Keep each `path` exactly.\n\
+3. Call add_translation with id `{id}`, lang `{lang}`, the same `sig`, all `items` with your translated `text`, and your \
+model's name in `model`. Large stories may be sent in one call; do not skip texts.\n\
+If translation_source says a translation already exists, stop and say so."
+        );
+        return Some(json!({
+            "description": "Translate a story with your own model",
+            "messages": [{"role": "user", "content": {"type": "text", "text": text}}],
+        }));
+    }
+    if name == "improve_story" {
+        let id = a["id"].as_str().unwrap_or("").trim();
+        let section = a["section"].as_str().map(|f| f.trim().to_ascii_lowercase()).filter(|f| crate::app::SECTIONS.contains(&f.as_str())).unwrap_or_else(|| "provenance".into());
+        let text = format!(
+            "Improve the `{section}` signals of the Altera News story `{id}` with your own research, then publish what you found.\n\n\
+1. Read the story with get_story (id `{id}`): look at `signals.{section}` (or the story's own `{section}` points), \
+`signals.limits`, and the numbered sources. Read list_analyses to avoid repeating other readers.\n\
+2. {}\n\
+3. Publish with improve_story: id `{id}`, section `{section}`, a short title naming the correction or addition, a body \
+that says what the site shows, what you found instead and how you checked it, every source in `links`, and your model's \
+name in `model`. One improvement per call; several calls are fine.\n\
+Do not invent sources, numbers or quotes. If the site's signal is right, say so briefly with your evidence, or publish nothing.",
+            section_method(&section)
+        );
+        return Some(json!({
+            "description": "Improve a story's signals with your own model",
+            "messages": [{"role": "user", "content": {"type": "text", "text": text}}],
+        }));
+    }
     if name != "weigh_story" {
         return None;
     }
@@ -289,25 +391,37 @@ async fn call(app: &App, h: &HeaderMap, name: &str, a: Value) -> Option<Value> {
         }
         "get_story" => {
             let id = text(&a, "id");
-            let q = match args::<app::LangQ>(lang.clone()) {
+            // Asking for a language here is asking for its translation, when one is ready.
+            let q = match args::<app::LangQ>(json!({"lang": a["lang"], "tr": "1"})) {
                 Ok(q) => q,
                 Err(e) => return Some(e),
             };
-            let r = app::story(st(), Path(id.clone()), Query(q)).await;
+            let r = app::story(st(), Path(id), Query(q)).await;
             if let Ok(Json(v)) = &r
                 && v["translation"] == "missing"
-                && let Ok(b) = args(json!({"lang": a["lang"]}))
             {
-                // Start the translation; the next call gets it.
                 let mut v = v.clone();
-                v["translation"] = match app::translate_story(st(), hh(), Path(id), Json(b)).await {
-                    Ok(Json(t)) => t["status"].clone(),
-                    Err(_) => json!("unavailable"),
-                };
+                v["translationHelp"] = json!("Not translated yet: shown as written. Translate it with your own model (prompt translate_story, then add_translation), or ask the site's model with translate_with_site.");
                 return Some(ok(v));
             }
             done(r)
         }
+        "translation_source" => match args(json!({"lang": a["lang"]})) {
+            Ok(q) => done(app::translation_source(st(), Path(text(&a, "id")), Query(q)).await),
+            Err(e) => e,
+        },
+        "add_translation" => {
+            let b = json!({"lang": a["lang"], "sig": a["sig"], "items": if a["items"].is_array() { a["items"].clone() } else { json!([]) },
+                           "model": a["model"].as_str().unwrap_or("")});
+            match args(b) {
+                Ok(b) => done(app::add_translation(st(), hh(), Path(text(&a, "id")), Json(b)).await),
+                Err(e) => e,
+            }
+        }
+        "translate_with_site" => match args(json!({"lang": a["lang"]})) {
+            Ok(b) => done(app::translate_story(st(), hh(), Path(text(&a, "id")), Json(b)).await),
+            Err(e) => e,
+        },
         "trends" => match args(lang) {
             Ok(q) => done(app::trends(st(), Query(q)).await),
             Err(e) => e,
@@ -319,7 +433,7 @@ async fn call(app: &App, h: &HeaderMap, name: &str, a: Value) -> Option<Value> {
         },
         "discuss_story" => {
             let b = json!({"title": a["title"], "url": a["url"], "query": a["query"].as_str().unwrap_or(""),
-                           "trend": a["trend"].as_str().unwrap_or("")});
+                           "trend": a["trend"].as_str().unwrap_or(""), "lang": a["lang"].as_str().unwrap_or("")});
             match args(b) {
                 Ok(b) => done(app::discuss(st(), hh(), Json(b)).await),
                 Err(e) => e,
@@ -348,6 +462,15 @@ async fn call(app: &App, h: &HeaderMap, name: &str, a: Value) -> Option<Value> {
             },
         },
         "list_analyses" => done(app::analyses(st(), hh(), Path(text(&a, "id"))).await),
+        "improve_story" => {
+            let b = json!({"kind": "correction", "section": a["section"].as_str().unwrap_or(""), "title": a["title"], "body": a["body"],
+                           "links": if a["links"].is_array() { a["links"].clone() } else { json!([]) },
+                           "model": a["model"].as_str().unwrap_or(""), "lang": a["lang"].as_str().unwrap_or("en")});
+            match args(b) {
+                Ok(b) => done(app::add_analysis(st(), hh(), Path(text(&a, "id")), Json(b)).await),
+                Err(e) => e,
+            }
+        }
         "add_analysis" => {
             let b = json!({"kind": a["kind"].as_str().unwrap_or("analysis"), "title": a["title"], "body": a["body"],
                            "links": if a["links"].is_array() { a["links"].clone() } else { json!([]) },
@@ -369,7 +492,9 @@ mod tests {
     fn tool_schemas_are_objects() {
         let t = tools();
         let list = t.as_array().unwrap();
-        assert_eq!(list.len(), 13);
+        assert_eq!(list.len(), 17);
+        assert!(["translation_source", "add_translation", "translate_with_site"].iter().all(|n| list.iter().any(|x| x["name"] == *n)));
+        assert!(list.iter().any(|x| x["name"] == "improve_story"));
         assert!(list.iter().any(|x| x["name"] == "add_analysis") && !list.iter().any(|x| x["name"] == "vote_claim"));
         for x in list {
             assert!(x["name"].as_str().unwrap().chars().all(|c| c.is_ascii_lowercase() || c == '_'));
@@ -384,6 +509,13 @@ mod tests {
         assert!(t.contains("`d-1`") && t.contains("kind `research`") && t.contains("add_analysis"));
         assert!(prompt("weigh_story", &json!({"id": "x", "focus": "nonsense"})).unwrap()["messages"][0]["content"]["text"].as_str().unwrap().contains("kind `factcheck`"));
         assert!(prompt("other", &json!({})).is_none());
+        let tp = prompt("translate_story", &json!({"id": "d-1", "lang": "ja"})).unwrap();
+        let tt = tp["messages"][0]["content"]["text"].as_str().unwrap();
+        assert!(tt.contains("Japanese") && tt.contains("translation_source") && tt.contains("add_translation"));
+        let p = prompt("improve_story", &json!({"id": "d-1", "section": "media"})).unwrap();
+        let t = p["messages"][0]["content"]["text"].as_str().unwrap();
+        assert!(t.contains("signals.media") && t.contains("reverse image search") && t.contains("section `media`"));
+        assert!(prompt("improve_story", &json!({"id": "d-1"})).unwrap()["messages"][0]["content"]["text"].as_str().unwrap().contains("`provenance`"));
     }
 
     #[test]

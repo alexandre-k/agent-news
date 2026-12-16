@@ -120,7 +120,10 @@ pub fn init() -> Guard {
         }
     }
     let exporting = !otel_layers.is_empty();
-    tracing_subscriber::registry().with(filter()).with(stdout).with(otel_layers).init();
+    // An empty Vec of layers would say "never" to every log line and silence
+    // them all, so the exporters are added only when there are some.
+    let otel = (!otel_layers.is_empty()).then_some(otel_layers);
+    tracing_subscriber::registry().with(filter()).with(stdout).with(otel).init();
     for p in problems {
         tracing::warn!("telemetry: could not start exporting {p}");
     }

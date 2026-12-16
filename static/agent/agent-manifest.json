@@ -16,6 +16,7 @@
         "What is on the front page today, and which story is the most disputed?",
         "Take the story I'm reading and argue the other side as hard as you can.",
         "Fact-check the main claims of this story and publish what you find.",
+        "Check where this story's sources and photos come from, and improve the provenance section if it is wrong.",
         "Which arguments in this story appeal to emotion rather than facts?",
         "How do Chinese and Russian outlets report this compared with American ones?",
         "Open the Economy section.",
@@ -93,7 +94,8 @@
       "discuss_story",
       "ask_story",
       "post_comment",
-      "add_analysis"
+      "add_analysis",
+      "improve_story"
     ]
   }
 }

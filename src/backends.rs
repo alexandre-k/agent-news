@@ -468,6 +468,55 @@ impl Search {
         Ok(parse_gdeltcloud(&v, want.as_deref(), &lang, n))
     }
 
+    /// Currents API (currentsapi.services): keyword search over recent news in
+    /// many languages. Its country filter is loose, so each article's country
+    /// comes from its site, and other countries' articles are dropped.
+    pub(crate) async fn currents(&self, q: &Query, n: usize) -> Result<Vec<Hit>, String> {
+        let words: Vec<String> = index::parse_query(&Self::words(q)).into_iter().filter_map(|g| g.into_iter().next()).collect();
+        if words.is_empty() {
+            return Ok(vec![]);
+        }
+        let span = index::span_secs(if q.span.is_empty() { "1w" } else { &q.span }).clamp(86_400, 30 * 86_400);
+        let since = {
+            let t = crate::now() - span;
+            let (y, m, d) = index::civil_from_days(t.div_euclid(86_400));
+            format!("{y:04}-{m:02}-{d:02}T00:00:00+00:00")
+        };
+        let country = q.country.as_deref().and_then(index::country);
+        let lang = q.lang.clone().or_else(|| country.and_then(|c| c.langs.first().cloned())).unwrap_or_default();
+        let keywords = words.join(" ");
+        let size = (n * 2).clamp(5, 100).to_string();
+        let mut params = vec![("keywords", keywords.as_str()), ("start_date", since.as_str()), ("page_size", size.as_str())];
+        if !lang.is_empty() {
+            params.push(("language", lang.as_str()));
+        }
+        let iso = country.map(|c| c.iso2.to_ascii_uppercase()).unwrap_or_default();
+        if !iso.is_empty() {
+            params.push(("country", iso.as_str()));
+        }
+        let r = crate::qlog::send(
+            "currents",
+            "",
+            self.http
+                .get("https://api.currentsapi.services/v1/search")
+                .query(&params)
+                .header("authorization", self.cur_key.as_deref().unwrap_or_default()),
+        )
+        .await
+        .map_err(|e| crate::search::error_chain(&e))?;
+        let st = r.status();
+        if !st.is_success() {
+            let t = r.text().await.unwrap_or_default();
+            return Err(format!("HTTP {}: {}", st.as_u16(), clip(&t, 160)));
+        }
+        let v: Value = r.json().await.map_err(|e| e.to_string())?;
+        if v["status"].as_str().is_some_and(|x| x != "ok") {
+            return Err(clip(&s(&v["msg"]).to_string(), 160));
+        }
+        let want = country.map(|c| c.name.clone());
+        Ok(parse_currents(&v, want.as_deref(), n))
+    }
+
     pub(crate) async fn perigon(&self, q: &Query, n: usize) -> Result<Vec<Hit>, String> {
         let groups = index::parse_query(&Self::words(q));
         if groups.is_empty() {
@@ -531,6 +580,38 @@ impl Search {
 /// `<source url>`, its country from the asked country or the site's domain.
 /// Each event's top articles as hits, best events first, one link once. With
 /// `country`, articles whose site is plainly from another country are left out.
+pub fn parse_currents(v: &Value, country: Option<&str>, n: usize) -> Vec<Hit> {
+    let mut out: Vec<Hit> = vec![];
+    for a in v["news"].as_array().into_iter().flatten() {
+        let url = s(&a["url"]);
+        if !url.starts_with("http") || out.iter().any(|h| h.url == url) {
+            continue;
+        }
+        let site = domain(&url);
+        let host = index::country_of_host(&site);
+        if let Some(c) = country
+            && host != c
+        {
+            continue;
+        }
+        let published = s(&a["published"]);
+        out.push(Hit {
+            title: clip(&s(&a["title"]), 220),
+            url,
+            snippet: clip(&s(&a["description"]), 400),
+            backend: "currents".into(),
+            country: if host.is_empty() { String::new() } else { index::title_case(&host) },
+            lang: s(&a["language"]),
+            seen: crate::signals::parse_time(&published).map(gdelt_time).unwrap_or_default(),
+            site,
+        });
+        if out.len() >= n {
+            break;
+        }
+    }
+    out
+}
+
 pub fn parse_gdeltcloud(v: &Value, country: Option<&str>, lang: &str, n: usize) -> Vec<Hit> {
     let mut out: Vec<Hit> = vec![];
     for e in v["data"].as_array().into_iter().flatten() {
@@ -598,6 +679,20 @@ pub fn parse_googlenews(xml: &str, lang: &str, country: Option<&str>, n: usize) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn currents_items_become_hits() {
+        let v = json!({"status": "ok", "news": [
+            {"title": "Trade talks", "description": "d", "url": "https://www.scmp.com/a", "language": "en", "published": "2026-12-16 00:00:18 +0000"},
+            {"title": "Other", "description": "", "url": "https://www.cnn.com/b", "language": "en", "published": "2026-12-15 22:16:08 +0000"},
+            {"title": "No link", "url": "ftp://x"}]});
+        let all = parse_currents(&v, None, 10);
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].seen, "20261216T000018Z");
+        assert_eq!(all[0].backend, "currents");
+        let us = parse_currents(&v, Some("United States"), 10);
+        assert!(us.iter().all(|h| h.url.contains("cnn.com")), "the outlet's own country decides, not the API's filter");
+    }
 
     #[test]
     fn query_shapes() {

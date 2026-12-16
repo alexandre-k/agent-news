@@ -165,12 +165,44 @@ export class AlteraApi {
       framing: s.framing || [],
       unknowns: s.unknowns || [],
       why: s.why || null,
+      signals: AlteraApi.signals(s.signals),
       archived: !!r.data.archived,
       refsNote: "Each refs or ref number is a source's n in sources.",
       readingGuide: "happened and confirmed are what the sources report, confirmed meaning across sides. Each point has tone (its sentiment, -2 hostile to 2 approving) and kind (fact when it reads as a plain checkable statement, claim for one party's assertion, opinion). Each argument, rebuttal, claim and perspective also has appeal (reason, emotion or both) and, when emotional, the emotion it plays on. framing has one entry per article: its angle, its tone and its appeal. Tone, kind and appeal describe how something reads and persuades, never whether it is true: the site checks no claims. To test one, research it and, if the visitor wants, publish the result with website_add_analysis.",
       sources,
     };
-    return AlteraApi.fit(out, ["framing", "perspectives", "happened"]);
+    return AlteraApi.fit(out, ["framing", "perspectives", "signals", "happened"]);
+  }
+
+  /**
+   * A story's signals, compact: what was measured from the pages, the model's
+   * reading of it, and what could not be checked.
+   */
+  static signals(sg) {
+    if (!sg || typeof sg !== "object") return null;
+    const l = sg.language || {};
+    const p = sg.provenance || {};
+    const tm = sg.temporal || {};
+    const tr = sg.triangulation || {};
+    return {
+      note: "Automated: measured from the pages, read by a model, checked again. Not a ruling on truth, and it can be wrong: the visitor can fix a section with website_improve_story.",
+      centralClaim: sg.centralClaim || "",
+      sentiment: sg.sentiment || null,
+      claims: sg.claims || [],
+      stance: (l.sources || []).map((x) => ({ ref: x.ref, stance: x.stance || null, note: x.stanceNote || "", hedgePer1k: x.hedgePer1k ?? null, certaintyPer1k: x.certaintyPer1k ?? null, flags: x.flags || [] })),
+      quotes: l.quotes || [],
+      entities: (l.entities || []).map((e) => ({ name: e.name, type: e.type, mentions: e.mentions, wikidata: e.wikidata ? { id: e.wikidata.id, description: e.wikidata.description } : null })),
+      copiedText: l.duplicates || [],
+      languageNote: l.note || "", styleNote: l.style || "",
+      outlets: (p.outlets || []).map((o) => ({ ref: o.ref, domain: o.registrable, ageYears: o.ageYears ?? null, lookalike: o.lookalike || null, wire: o.wire || [], wireOwn: o.wireOwn || null,
+        wikidata: o.wikidata ? { description: o.wikidata.description, owners: (o.wikidata.owners || []).map((x) => x.label), country: (o.wikidata.country || []).map((x) => x.label) } : null })),
+      primary: p.primary || [], citations: p.citations || [], original: p.original || [], rewrites: p.rewrites || [], provenanceNote: p.note || "",
+      timeline: { first: tm.first ?? null, spanHours: tm.spanHours ?? null, bursts: tm.bursts || [], coordination: tm.coordination || [], note: tm.note || "" },
+      images: ((sg.media || {}).images || []).map((i) => ({ refs: i.refs, exif: i.exif || null, c2pa: !!i.c2pa, sameAs: i.sameAs || [], reverseSearch: i.reverse ? i.reverse.google : null })),
+      mediaNote: (sg.media || {}).note || "",
+      triangulation: { sources: tr.sources, independent: tr.groups, wire: tr.wire || [], local: tr.local || [], note: tr.note || "" },
+      limits: sg.limits || [],
+    };
   }
 
   /** Members' comments on a story. */
@@ -196,7 +228,7 @@ export class AlteraApi {
     const r = await AlteraApi.call("GET", `/api/stories/${encodeURIComponent(args.id)}/analyses`);
     if (!r.ok) return { ok: false, reason: r.reason };
     const list = (r.data.analyses || []).map((a) => ({
-      kind: a.kind, title: a.title, body: a.body, links: a.links || [], model: a.model || "", by: a.author, at: AlteraApi.when(a.created),
+      kind: a.kind, section: a.section || "", title: a.title, body: a.body, links: a.links || [], model: a.model || "", by: a.author, at: AlteraApi.when(a.created),
     }));
     return { ok: true, id: args.id, count: list.length, analyses: list, note: "Readers' own work with their own models, not the site's: weigh it like any source." };
   }
@@ -255,7 +287,7 @@ export class AlteraApi {
 
   /** Start weighing a story (members; uses an allowance or credit). */
   static async discuss(args) {
-    const r = await AlteraApi.call("POST", "/api/discuss", { title: args.title, url: args.url || null, query: args.query || "" });
+    const r = await AlteraApi.call("POST", "/api/discuss", { title: args.title, url: args.url || null, query: args.query || "", lang: AlteraApi.lang(args.lang) });
     if (!r.ok) return { ok: false, reason: r.reason };
     if (r.data.story) {
       return { ok: true, done: true, story: r.data.story, link: AlteraApi.link(r.data.story), note: "Altera News already has this story." };
@@ -292,6 +324,14 @@ export class AlteraApi {
     const r = await AlteraApi.call("POST", `/api/stories/${encodeURIComponent(args.id)}/comments`, { body: args.body, lang: AlteraApi.lang(args.lang) });
     if (!r.ok) return { ok: false, reason: r.reason };
     return { ok: true, id: args.id, comment: r.data.id != null ? { id: r.data.id } : null, link: AlteraApi.link(args.id) };
+  }
+
+  /** A reader's correction or addition to one section of a story's signals. */
+  static async improve(args) {
+    const body = { kind: "correction", section: args.section, title: args.title, body: args.body, links: args.links || [], model: args.model || "", lang: AlteraApi.lang(args.lang) };
+    const r = await AlteraApi.call("POST", `/api/stories/${encodeURIComponent(args.id)}/analyses`, body);
+    if (!r.ok) return { ok: false, reason: r.reason };
+    return { ok: true, id: args.id, section: args.section, improvement: r.data.id != null ? { id: r.data.id } : null, link: AlteraApi.link(args.id) };
   }
 
   /** A reader's own analysis, published on the story under their handle. */

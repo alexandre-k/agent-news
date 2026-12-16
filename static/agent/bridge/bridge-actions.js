@@ -6,7 +6,7 @@
 import { SiteActions } from "../site-actions.js";
 
 /** Public reads, open to every site: they return only what the public pages show. */
-const SHARED = ["get_front_page", "search_stories", "get_story", "get_comments", "get_claim_votes", "get_trends", "lookup_term"];
+const SHARED = ["get_front_page", "search_stories", "get_story", "get_comments", "get_analyses", "get_trends", "lookup_term"];
 
 class BridgeActions {
   /** Every site on the web may call these reads: they hold nothing private. */

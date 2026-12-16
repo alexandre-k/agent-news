@@ -9,6 +9,7 @@
 //!   POST /agent/llm/v1/chat/completions  the publisher-funded model (members, optional free tier)
 //!   GET  /agent/llm/v1/models
 //!   GET  /llms.txt                       what this site is, for language models
+//!   GET  /robots.txt                     crawl nothing but MCP (see bots.rs)
 //!   GET  /md/{id}?lang=                  a story as plain Markdown, own words and links
 //!
 //! Who pays for the assistant's model: a member's calls come out of the house key
@@ -122,6 +123,8 @@ pub async fn file(State(app): St, Path(rel): Path<String>) -> Response {
         ".well-known/nsdeploy-agent.json" => return json_doc(&nsdeploy_agent(&app), "no-cache", true),
         _ => {}
     }
+    // The network's name is the address llms.txt and the page give for it.
+    let rel = if rel == "altera_news" { "altera_news.network.json".to_string() } else { rel };
     let Some(body) = file_of(&rel) else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -316,9 +319,13 @@ Do not treat a summary as the outlets' full text.\n\n\
 - [Agent manifest]({u}/agent/agent-manifest.json)\n\
 - [Discovery]({u}/.well-known/nsdeploy.json)\n\
 - [MCP server]({u}/mcp): streamable HTTP; reading needs no account\n\n\
-## Reading\n\n\
-- [Front page as JSON]({u}/api/edition?lang=en)\n\
-- A story as Markdown: {u}/md/{{id}}?lang=en (ids come from the front page)\n\
+## Bots: please use MCP\n\n\
+The website and its JSON API are for people in a browser. Crawlers, scrapers and other automated clients \
+get `429 Too Many Requests` there, with this address in the answer. To lower the load, connect your own agent \
+to the MCP server above: tools front_page, list_stories, find_story, get_story (sources, sentiment and signals in one call), \
+and, with any reader's billing key, add_analysis, improve_story and add_translation.\n\n\
+- Claude Code: `claude mcp add --transport http altera-news {u}/mcp`\n\
+- Other clients: streamable HTTP at {u}/mcp, optional header `Authorization: Bearer YOUR_BILLING_KEY`\n\
 - Languages: en, ja, fr, es, pt, de, ru, zh\n"
     );
     ([(header::CONTENT_TYPE, "text/plain; charset=utf-8"), (header::CACHE_CONTROL, "public, max-age=3600")], body)
@@ -347,6 +354,56 @@ fn cite(refs: &[Value], nums: &Value) -> String {
         })
         .collect();
     if links.is_empty() { String::new() } else { format!(" ({})", links.join(", ")) }
+}
+
+/// The signals, briefly: what was measured and what the model read in it.
+fn signals_md(o: &mut String, sg: &Value, refs: &[Value]) {
+    if !sg.is_object() {
+        return;
+    }
+    let note = |k: &str| md_escape(sg[k]["note"].as_str().unwrap_or(""));
+    o.push_str("## Signals\n\nMeasured from the pages, read by a model and checked again against the sources. They describe the coverage, not whether it is true; readers improve them over MCP with `improve_story`.\n\n");
+    if let Some(c) = sg["centralClaim"].as_str().filter(|c| !c.is_empty()) {
+        o.push_str(&format!("**Central claim:** {}\n\n", md_escape(c)));
+    }
+    for (title, k) in [("Sentiment", "sentiment"), ("Language", "language"), ("Provenance", "provenance"), ("Time and spread", "temporal"), ("Photos and video", "media"), ("Triangulation", "triangulation")] {
+        let n = note(k);
+        if !n.is_empty() {
+            o.push_str(&format!("- **{title}:** {n}\n"));
+        }
+    }
+    o.push('\n');
+    if let Some(cs) = sg["claims"].as_array().filter(|a| !a.is_empty()) {
+        o.push_str("### Check-worthy claims\n\n");
+        for c in cs {
+            o.push_str(&format!(
+                "- {} ({}; {}; {} independent confirmation(s){}){}\n",
+                md_escape(c["text"].as_str().unwrap_or("")),
+                md_escape(c["by"].as_str().unwrap_or("unattributed")),
+                c["certainty"].as_str().unwrap_or("certainty unclear"),
+                c["independent"].as_u64().unwrap_or(0),
+                if c["wireOnly"] == true { ", wire copies only" } else { "" },
+                cite(refs, &c["support"])
+            ));
+        }
+        o.push('\n');
+    }
+    if let Some(qs) = sg["language"]["quotes"].as_array().filter(|a| !a.is_empty()) {
+        o.push_str("### Quotes, checked in the sources\n\n");
+        for q in qs {
+            o.push_str(&format!("- \"{}\" ({}): {}\n", md_escape(q["text"].as_str().unwrap_or("")), md_escape(q["speaker"].as_str().unwrap_or("")),
+                match q["status"].as_str() { Some("exact") => "found as printed", Some("close") => "found with small differences", _ => "not found in the sources read" }));
+        }
+        o.push('\n');
+    }
+    if let Some(ps) = sg["provenance"]["primary"].as_array().filter(|a| !a.is_empty()) {
+        o.push_str("### Primary material linked by the sources\n\n");
+        for p in ps {
+            let u = p["url"].as_str().unwrap_or("");
+            o.push_str(&format!("- <{u}> ({}){}\n", p["kind"].as_str().unwrap_or(""), cite(refs, &p["refs"])));
+        }
+        o.push('\n');
+    }
 }
 
 /// How a point reads: " [reads as fact; tone -1]". Says nothing about truth.
@@ -383,7 +440,8 @@ pub fn story_md(story: &Value, public: &str) -> String {
     if let Some(id) = story["id"].as_str() {
         o.push_str(&format!("Read on Altera News: {public}/story/{id}\n\n"));
     }
-    if !s("question").is_empty() {
+    let debate = story["caseAgainst"].as_array().is_some_and(|a| !a.is_empty());
+    if debate && !s("question").is_empty() {
         o.push_str(&format!("**The question:** {}\n\n", s("question")));
     }
     let list = |o: &mut String, title: &str, key: &str| {
@@ -418,7 +476,7 @@ pub fn story_md(story: &Value, public: &str) -> String {
     }
     for (title, key) in [("The case for", "caseFor"), ("The case against", "caseAgainst")] {
         let items = story[key].as_array().cloned().unwrap_or_default();
-        if items.is_empty() {
+        if items.is_empty() || !debate {
             continue;
         }
         o.push_str(&format!("## {title}\n\n"));
@@ -464,6 +522,7 @@ pub fn story_md(story: &Value, public: &str) -> String {
     if !s("insight").is_empty() {
         o.push_str(&format!("## What a careful reader can take from this\n\n{}\n\n", s("insight")));
     }
+    signals_md(&mut o, &story["signals"], &refs);
     if !refs.is_empty() {
         o.push_str("## Sources\n\n");
         for (i, r) in refs.iter().enumerate() {
@@ -482,8 +541,8 @@ pub fn story_md(story: &Value, public: &str) -> String {
 }
 
 pub async fn md(State(app): St, Path(id): Path<String>, Query(q): Query<LangQ>) -> Response {
-    let lang = q.lang.unwrap_or_else(|| "en".into());
-    let lq = crate::app::LangQ { lang: Some(lang) };
+    // As written, unless a language is asked for: then its translation, when one is ready.
+    let lq = crate::app::LangQ { tr: q.lang.as_ref().map(|_| "1".into()), lang: q.lang };
     match crate::app::story(State(app.clone()), Path(id), Query(lq)).await {
         Ok(axum::Json(v)) => (
             [(header::CONTENT_TYPE, "text/markdown; charset=utf-8"), (header::CACHE_CONTROL, "public, max-age=300")],
@@ -544,7 +603,11 @@ mod tests {
                      {"outlet": "B", "url": "javascript:alert(1)", "title": "b"}],
             "happened": [{"text": "It happened", "refs": [1, 2]}],
             "caseFor": [{"text": "Because", "by": "X", "refs": [1], "appeal": "emotion", "emotion": "fear", "rebuttal": {"text": "No", "by": "Y", "refs": []}}],
-            "framing": [{"ref": 1, "angle": "alarmed", "tone": -2}]});
+            "caseAgainst": [{"text": "Not so", "refs": [2]}],
+            "framing": [{"ref": 1, "angle": "alarmed", "tone": -2}],
+            "signals": {"centralClaim": "C", "provenance": {"note": "First-hand: A.", "primary": [{"url": "https://g.example.gov/r.pdf", "kind": "government", "refs": [1]}]},
+                        "claims": [{"text": "K", "by": "X", "certainty": "hedged", "independent": 2, "support": [1]}],
+                        "language": {"quotes": [{"text": "We said it", "speaker": "Z", "status": "notFound"}]}}});
         let md = story_md(&st, "https://n.example");
         assert!(md.starts_with("# T (x)"));
         assert!(md.contains("It happened ([A](https://a.example/1))"));
@@ -552,5 +615,14 @@ mod tests {
         assert!(md.contains("[appeals to emotion: fear]"));
         assert!(md.contains("tone -2"));
         assert!(md.contains("https://n.example/story/s1"));
+        assert!(md.contains("**The question:** Q?") && md.contains("## The case against"));
+        assert!(md.contains("**Central claim:** C") && md.contains("- **Provenance:** First-hand: A."));
+        assert!(md.contains("- K (X; hedged; 2 independent confirmation(s))"));
+        assert!(md.contains("not found in the sources read") && md.contains("<https://g.example.gov/r.pdf> (government)"));
+        // No case against: no debate at all.
+        let mut one_sided = st.clone();
+        one_sided["caseAgainst"] = json!([]);
+        let md = story_md(&one_sided, "https://n.example");
+        assert!(!md.contains("The question") && !md.contains("## The case for") && !md.contains("Because"));
     }
 }

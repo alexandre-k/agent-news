@@ -34,6 +34,12 @@ export class AssistantMount {
       confirm: "Post the comment",
       decline: "Don't post",
     },
+    improve_story: {
+      title: "Publish this improvement?",
+      sentence: "It will be public under the section you improved, with your handle and the model named. You can delete it later.",
+      confirm: "Publish it",
+      decline: "Don't publish",
+    },
     add_analysis: {
       title: "Publish this analysis?",
       sentence: "It will be public on the story under your handle, with the model named. You can delete it later.",
@@ -46,7 +52,7 @@ export class AssistantMount {
   static MEMBERS = ["discuss_story", "ask_story", "post_comment"];
 
   /** Actions for any signed-in reader: they cost the site nothing. */
-  static SIGNED_IN = ["add_analysis"];
+  static SIGNED_IN = ["add_analysis", "improve_story"];
 
   /**
    * Boot the runtime in the drawer and report the result in the status line.
@@ -240,6 +246,19 @@ export class AssistantMount {
     }
     if (action === "post_comment") {
       return { "Story": storyLabel, "Comment": args.body, "Shown as": p.handle ? `Member ${p.handle}` : "Your member handle" };
+    }
+    if (action === "improve_story") {
+      const names = { sentiment: "Sentiment", language: "Language signals", provenance: "Sources and provenance", temporal: "Time and spread",
+        media: "Photos and video", triangulation: "Cross-source triangulation", debate: "Case for and against", facts: "Facts" };
+      return {
+        "Story": storyLabel,
+        "Section": names[args.section] || args.section,
+        "Title": args.title,
+        "Text": args.body,
+        "Links": (args.links || []).map((l) => l.url).join("\n") || "None",
+        "Model": args.model || "Not named",
+        "Shown as": p.handle ? `Reader ${p.handle}` : "Your handle",
+      };
     }
     if (action === "add_analysis") {
       const kinds = { analysis: "Analysis", research: "Research", sentiment: "Sentiment reading", factcheck: "Fact check" };

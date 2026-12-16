@@ -299,6 +299,7 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
             topic: p["topic"].as_str().unwrap_or("world").to_string(),
             trend: p["trend"].as_str().or(item["trend"].as_str()).unwrap_or("").to_string(),
             context: item["about"].as_str().unwrap_or("").to_string(),
+            lang: app.cfg.site_lang.clone(),
         };
         // A feed article is keyed by its address, like a reader's link, so the
         // feed page can show that it has been weighed.

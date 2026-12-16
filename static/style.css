@@ -265,21 +265,26 @@ main.wrap:has(#story){padding-top:32px}
 details{margin-top:14px}summary{cursor:pointer;color:var(--mute)}
 @media(max-width:767px){.two{grid-template-columns:minmax(0,1fr)}.panel{padding:20px}}
 
-/* truth check */
-.claims{display:flex;flex-direction:column}
-.claimrow{display:grid;grid-template-columns:8.5em minmax(0,1fr);gap:16px;padding:14px 0;border-bottom:1px solid var(--line)}
-.claimrow>div>*{margin:0}
-.claimrow>div{display:flex;flex-direction:column;gap:4px}
-.claimtxt{font-weight:700}
-.v-supported{color:var(--ok)}.v-mixed{color:var(--warn)}.v-unsupported{color:var(--t1)}.v-false{color:var(--bad)}
-.v-unverifiable{color:var(--mute);border-color:var(--line)!important}
-.rel{display:flex;flex-direction:column;gap:6px}
-.rel>*{margin:0}
-.meter{height:10px;border-radius:999px;background:var(--s2);border:1px solid var(--line);overflow:hidden;max-width:420px}
-.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--bad),var(--warn),var(--ok))}
-.insight{background:var(--forBg);color:var(--forInk);border-radius:12px;padding:16px 20px}
-.insight h3{font:700 12px/16px var(--sans);letter-spacing:.6px;text-transform:uppercase;color:var(--forAcc);margin-bottom:6px}
-.insight p{margin:0}
+/* sentiment: counts of how points read, tone of points and of coverage */
+.kcells{display:flex;flex-wrap:wrap;gap:12px 28px}
+.kcell{display:flex;align-items:baseline;gap:8px}
+.kcell b{font:600 22px/28px var(--serif)}
+.sent-rows{display:grid;gap:8px;margin-top:4px}
+.sent-row{display:grid;grid-template-columns:minmax(10em,16em) auto minmax(0,1fr);gap:12px;align-items:center}
+.sent-row .tone{justify-self:start}
+/* readers' analyses */
+.an{padding:16px 0;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.an h3{margin:0;font:600 18px/24px var(--serif)}
+.an-body p{margin:0 0 8px;white-space:pre-wrap}
+.an-links{margin:0;padding-left:20px;font-size:14px}
+.an-kind{color:var(--mute)}
+.an-factcheck .an-kind{color:var(--fact)}
+.an-research .an-kind{color:var(--reason)}
+.an-sentiment .an-kind{color:var(--t3)}
+.an-how{margin:4px 0 8px}
+.an-how code{font-size:13px;overflow-wrap:anywhere}
+.an-write form{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.an-write select{padding:6px 10px}
 /* feeds */
 .feedbox{margin:12px 0}
 .feedbox .row h3{flex:1}
@@ -289,7 +294,7 @@ footer{border-top:1px solid var(--line);padding:32px 0 48px;color:var(--mute);fo
 footer .wrap{display:flex;flex-direction:column;gap:12px}
 footer p{max-width:78ch;margin:0}
 footer a{color:var(--ink)}
-@media(max-width:720px){.persp div,.cross,.claimrow,.kv{grid-template-columns:minmax(0,1fr);gap:4px}}
+@media(max-width:720px){.persp div,.cross,.sent-row,.kv{grid-template-columns:minmax(0,1fr);gap:4px}}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
 
 /* ── fact, reason, emotion; tone ─────────────────────────────────────────────
@@ -311,7 +316,6 @@ footer a{color:var(--ink)}
 .box.fact{border-left:3px solid var(--fact)}
 .box.fact h3{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .points.fact li::marker{color:var(--fact)}
-.claimrow.fact .claimtxt{border-left:3px solid var(--fact);padding-left:10px}
 .legend{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px 24px;font-size:13px;line-height:19px;color:var(--mute);padding:12px 16px;border:1px solid var(--line);border-radius:12px;background:var(--s1)}
 .lg-group{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
 .lg-h{font:600 12px/16px var(--sans);letter-spacing:.3px;color:var(--ink)}
@@ -388,6 +392,16 @@ mark{background:light-dark(#fff1a8,#5a4b00);color:inherit;border-radius:2px}
 #assistant .assistant-panels{grid-template-columns:minmax(0,1fr)}
 #assistant #agent-app.ns-composed-app [data-ns-slot="chat"]{height:min(64vh,640px)}
 #assistant #agent-app .ns-msg{border:1px solid var(--line)}
+/* Developer mode (the runtime's ⚙ Developer): the drawer widens and the trace (agent
+   graph, router, origins contacted, every tool call and consent) sits beside the chat. */
+#assistant:has(#agent-app[data-dev="true"]){width:min(1180px,100vw)}
+@media(min-width:900px){
+ #assistant:has(#agent-app[data-dev="true"]) .assistant-panels{grid-template-columns:minmax(0,1fr) minmax(320px,44%)}
+ #assistant #agent-app[data-dev="true"] [data-ns-slot="agents"]{height:min(64vh,640px);overflow:auto}
+}
+#assistant #agent-app [data-ns-slot="settings"]{margin-top:10px}
+/* The drawer scrolls; its parts keep their own height instead of being squeezed. */
+#agent-app>*{flex-shrink:0}
 @media(max-width:720px){.drawer-panel{width:100vw;border-left:0}.lk-pop{right:8px;left:8px;bottom:8px;width:auto}}
 @media(prefers-reduced-motion:reduce){.flash{animation:none}}
 
@@ -407,3 +421,72 @@ mark{background:light-dark(#fff1a8,#5a4b00);color:inherit;border-radius:2px}
 .edprog p{margin:.2rem 0}
 .edprog progress{width:100%;height:.5rem;accent-color:var(--hot)}
 .newver{position:sticky;top:0;z-index:55;display:flex;gap:.6rem;align-items:center;justify-content:center;padding:.5rem 1rem;background:var(--s2);border-bottom:1px solid var(--line)}
+
+/* ── highlighting: sentiment as a tint, how a point reads as an underline ─────
+   Tone tints the text (hostile warm, approving cool, neutral none); a solid
+   green underline marks what reads as fact, dashed a party's claim, dotted an
+   opinion. Labels say how text reads, not whether it is true. */
+.hl{border-radius:3px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.hl-on .hl,.legend .hl,.kcell .hl{text-decoration-thickness:2px;text-underline-offset:3px}
+.hl-on .hl.s0,.hl-on .hl.s1,.hl-on .hl.s3,.hl-on .hl.s4{padding:0 2px;background:color-mix(in srgb,var(--tc) 16%,transparent)}
+.hl-on .hl.s0{--tc:var(--t0)}.hl-on .hl.s1{--tc:var(--t1)}.hl-on .hl.s3{--tc:var(--t3)}.hl-on .hl.s4{--tc:var(--t4)}
+.hl-on .hl.s0,.hl-on .hl.s4{background:color-mix(in srgb,var(--tc) 26%,transparent)}
+.hl-on .hl.k-fact,.legend .hl.k-fact,.kcell .hl.k-fact{text-decoration-line:underline;text-decoration-style:solid;text-decoration-color:var(--fact)}
+.hl-on .hl.k-claim,.legend .hl.k-claim,.kcell .hl.k-claim{text-decoration-line:underline;text-decoration-style:dashed;text-decoration-color:var(--warn)}
+.hl-on .hl.k-opinion,.legend .hl.k-opinion,.kcell .hl.k-opinion{text-decoration-line:underline;text-decoration-style:dotted;text-decoration-color:var(--emo)}
+.legend .hl{color:var(--ink)}
+.lg-toggle{display:inline-flex;align-items:center;gap:8px;color:var(--ink);font-weight:600;cursor:pointer}
+.lg-toggle input{width:18px;height:18px;accent-color:var(--fact)}
+.lg-note{flex-basis:100%;margin:0}
+@media(forced-colors:active){.hl-on .hl{background:none}}
+
+/* ── signals ──────────────────────────────────────────────────────────────── */
+.sig h3{font:600 13px/18px var(--sans);letter-spacing:.3px;text-transform:uppercase;color:var(--mute);margin:0 0 6px}
+.sig-sub{margin-top:14px}
+.sig-list{margin:0;padding:0;list-style:none;display:grid;gap:10px}
+.sig-list.plain{gap:6px}
+.sig-list.timeline{padding-left:0;counter-reset:none}
+.sig-row{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--s1);display:flex;flex-direction:column;gap:6px}
+.sig-row>*{margin:0}
+.sig-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sig-txt{margin:0}
+.sig-central{font:600 17px/25px var(--serif);margin:4px 0 8px}
+.sig-reading{margin:12px 0 0;padding:10px 14px;border-left:3px solid var(--reason);background:var(--s2);border-radius:0 10px 10px 0}
+.sig-model{color:var(--reason)}
+.sig-q{margin:0;font-style:italic}
+.sig-limits{margin:8px 0 0;padding-left:18px}
+.sig-item{display:inline-flex;gap:6px;align-items:center}
+.row.wrap{flex-wrap:wrap}
+.mk{font-size:12px;padding:1px 6px;border-radius:6px;background:var(--s2);border:1px solid var(--line)}
+.q-ok{color:var(--ok)}.q-close{color:var(--warn)}.q-no{color:var(--bad)}
+.st-sup{color:var(--ok)}.st-opp{color:var(--bad)}.st-neu{color:var(--mute)}.st-mix{color:var(--warn)}
+.cert-hedged{color:var(--t3)}.cert-certain{color:var(--t0)}.cert-mixed{color:var(--mixed)}
+.sig-flag{color:var(--emo)}
+.tag-emotion{color:var(--emo)}
+.tl-at{font-variant-numeric:tabular-nums;color:var(--mute);min-width:11em;display:inline-block}
+.timeline li.first .tl-at{color:var(--ink);font-weight:600}
+/* improving with your own AI */
+.improve{border:2px solid var(--reason);border-radius:14px;padding:16px 20px;background:var(--s1)}
+.improve h2{display:flex;align-items:center;gap:8px;margin:0 0 6px;font:600 20px/26px var(--serif)}
+.improve p{margin:0 0 8px}
+.imp-steps{margin:0 0 10px;padding-left:20px;display:grid;gap:6px}
+.imp-steps code,.imp-foot code,.tr-opt code{font-size:13px;overflow-wrap:anywhere}
+.imp-foot{margin-top:14px;padding-top:10px;border-top:1px dashed var(--line);font-size:14px}
+.imp-foot p{margin:0}
+.imp-readers{margin:0 0 8px}
+.an-sec{font-size:13px}
+/* translation */
+.tr-bar{border:1px solid var(--line);border-radius:12px;padding:12px 16px;background:var(--s2)}
+.tr-bar>p{margin:0 0 8px}
+.tr-opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:10px}
+.tr-opt{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--s1);display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.tr-opt h3{margin:0;font:600 15px/20px var(--sans)}
+.tr-opt p{margin:0}
+/* assistant drawer: the worked example */
+.own-ai{margin:8px 0;border:1px solid var(--line);border-radius:12px;padding:0 12px;background:var(--s1)}
+.own-ai summary{padding:10px 0;color:var(--ink);font-weight:600;display:flex;gap:8px;align-items:center}
+.ex-steps{padding-left:20px;display:grid;gap:10px;margin:8px 0}
+.ex-steps p{margin:0 0 4px}
+.ex{border:1px solid var(--line);border-radius:8px;margin:4px 0;overflow:hidden}
+.ex-h{display:flex;justify-content:space-between;align-items:center;padding:4px 8px;background:var(--s2);font-size:12px}
+.ex pre{margin:0;padding:8px;overflow:auto;font-size:12px;line-height:17px;max-height:16em}

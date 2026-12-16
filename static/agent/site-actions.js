@@ -85,7 +85,7 @@ class SiteActions {
       },
       {
         name: "get_story",
-        description: "Read one story's whole analysis: facts (happened, confirmed), what is disputed and by whom, the debated question with the case for and against and the reply to each point, how each article covers it (tone and appeal to reason or emotion), the cross-check against rival countries' media, blind spots and unknowns. Every point carries `tone` (-2 hostile to 2 approving: its sentiment) and `kind` (fact, claim or opinion: how it reads, not whether it is true; the site checks no claims). Every point cites sources by number; sources carry outlet, country, bloc and link. Call it before you summarise, judge or quote a story.",
+        description: "Read one story's whole analysis: facts (happened, confirmed), what is disputed and by whom, the debated question with the case for and against and the reply to each point, how each article covers it (tone and appeal to reason or emotion), the cross-check against rival countries' media, blind spots and unknowns. Its `signals` hold sentiment, stance and claims with hedging markers, quotes checked in the sources, entities in Wikidata, domain and owner records, primary links, timeline and copied text, photo data with reverse image search links, independent confirmations, and `limits`; they are automated, so check them and offer website_improve_story when one is wrong. The case for and against is empty when no source argues against. Every point carries `tone` (-2 hostile to 2 approving: its sentiment) and `kind` (fact, claim or opinion: how it reads, not whether it is true; the site checks no claims). Every point cites sources by number; sources carry outlet, country, bloc and link. Call it before you summarise, judge or quote a story.",
         effect: "read",
         inputSchema: { type: "object", required: ["id"], properties: { id: ID, lang: LANG }, additionalProperties: false },
         execute: checked((args) => AlteraApi.story(args)),
@@ -198,6 +198,24 @@ class SiteActions {
           properties: { id: ID, body: { type: "string", minLength: 1, maxLength: 2000 }, lang: LANG },
         },
         execute: checked((args) => AlteraApi.comment(args)),
+      },
+      {
+        name: "improve_story",
+        description: "Signed-in readers. A story's signals are automated and can be wrong or incomplete. After checking one section with the visitor (sources, primary material, archives, reverse image search, local and wire reporting), publish the correction or the missing research for every reader, under their handle: what the site shows, what you found, how you checked it, every source in links, and your model's name. Sections: sentiment, language, provenance, temporal, media, triangulation, debate, facts. Only when the visitor asks to publish. Costs the site nothing. The browser shows it and asks the visitor to confirm.",
+        effect: "irreversible",
+        inputSchema: {
+          type: "object", required: ["id", "section", "title", "body"], additionalProperties: false,
+          properties: {
+            id: ID,
+            section: { type: "string", enum: ["sentiment", "language", "provenance", "temporal", "media", "triangulation", "debate", "facts"] },
+            title: { type: "string", minLength: 1, maxLength: 200 },
+            body: { type: "string", minLength: 1, maxLength: 12000 },
+            links: { type: "array", maxItems: 20, items: { type: "object", required: ["url"], properties: { url: { type: "string" }, title: { type: "string" } }, additionalProperties: false } },
+            model: { type: "string", maxLength: 80 },
+            lang: LANG,
+          },
+        },
+        execute: checked((args) => AlteraApi.improve(args)),
       },
       {
         name: "add_analysis",

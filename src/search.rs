@@ -3,6 +3,8 @@
 //! * gdeltcloud: gdeltcloud.com (GDELTCLOUD_API_KEY), the default in GDELT's
 //!   place: coded events matched by keyword, each with its top articles; see
 //!   backends.rs.
+//! * currents: currentsapi.services (CURRENTS_API_KEY), keyword news search in
+//!   many languages; see backends.rs.
 //! * gdelt: the GDELT DOC 2.0 API. Free, no key, worldwide news in 65 languages,
 //!   searchable in English and filterable by the outlet's country, which is what
 //!   the rival-country cross-check needs (`sourcecountry:iran`). Asks for at most
@@ -112,6 +114,24 @@ pub struct Page {
     pub description: String,
     pub lang: String,
     pub text: String,
+    /// What story signals need from the page (dates, byline, picture, links,
+    /// longer text). Not sent to browsers.
+    #[serde(skip)]
+    pub meta: PageMeta,
+}
+
+/// Facts a page states about itself, for the provenance and timing checks.
+#[derive(Debug, Clone, Default)]
+pub struct PageMeta {
+    pub published: String,
+    pub modified: String,
+    pub author: String,
+    pub image: String,
+    pub video: String,
+    /// Absolute http(s) links in the page, in order, without repeats.
+    pub links: Vec<String>,
+    /// The readable text, longer than `Page::text` (for wording statistics).
+    pub full: String,
 }
 
 struct PublicResolver;
@@ -144,7 +164,7 @@ pub struct Stat {
 }
 
 /// Every search option this build knows.
-pub const KNOWN: &[&str] = &["gdeltcloud", "gdelt", "local", "googlenews", "newsmcp", "eventregistry", "newscatcher", "perigon", "searxng", "brave"];
+pub const KNOWN: &[&str] = &["gdeltcloud", "currents", "gdelt", "local", "googlenews", "newsmcp", "eventregistry", "newscatcher", "perigon", "searxng", "brave"];
 
 /// What an admin can change while the site runs: which options, in which
 /// order, how they combine, and the languages every story is searched in.
@@ -197,6 +217,7 @@ pub struct Search {
     pub(crate) nc_key: Option<String>,
     pub(crate) pg_key: Option<String>,
     pub(crate) gc_key: Option<String>,
+    pub(crate) cur_key: Option<String>,
     pub(crate) db: Option<crate::db::Db>,
     pub(crate) http: reqwest::Client,
     gdelt_next: Arc<Mutex<Instant>>,
@@ -229,6 +250,7 @@ impl Search {
             nc_key: cfg.newscatcher_key.clone(),
             pg_key: cfg.perigon_key.clone(),
             gc_key: cfg.gdeltcloud_key.clone(),
+            cur_key: cfg.currents_key.clone(),
             db: None,
             http: reqwest::Client::builder()
                 .timeout(Duration::from_secs(20))
@@ -304,6 +326,7 @@ impl Search {
             "newscatcher" => self.nc_key.is_some(),
             "perigon" => self.pg_key.is_some(),
             "gdeltcloud" => self.gc_key.is_some(),
+            "currents" => self.cur_key.is_some(),
             _ => false,
         }
     }
@@ -396,7 +419,7 @@ impl Search {
         }
         let started = Instant::now();
         let mut r = self.dispatch(b, q, n).await;
-        if matches!(&r, Ok(h) if h.is_empty()) && matches!(b, "local" | "googlenews" | "gdeltcloud" | "eventregistry" | "newscatcher" | "perigon") {
+        if matches!(&r, Ok(h) if h.is_empty()) && matches!(b, "local" | "googlenews" | "gdeltcloud" | "currents" | "eventregistry" | "newscatcher" | "perigon") {
             let text = q.native.clone().unwrap_or_else(|| q.q.clone());
             let groups = crate::index::parse_query(&text);
             if groups.len() > 2 {
@@ -432,6 +455,7 @@ impl Search {
         match b {
             "gdelt" => self.gdelt(q, n).await,
             "gdeltcloud" => self.gdeltcloud(q, n).await,
+            "currents" => self.currents(q, n).await,
             "local" => self.local(q, n).await,
             "googlenews" => self.googlenews(q, n).await,
             "newsmcp" => self.newsmcp(q, n).await,
@@ -714,7 +738,87 @@ pub fn parse_page(url: &str, html: &str, max_chars: usize) -> Page {
         ),
         lang: html_lang(html),
         text,
+        meta: page_meta(url, html),
     }
+}
+
+/// Dates, byline, main picture or video, and outbound links, from the page's
+/// meta tags, JSON-LD and anchors.
+pub fn page_meta(url: &str, html: &str) -> PageMeta {
+    let base = reqwest::Url::parse(url).ok();
+    let abs = |u: &str| -> String {
+        let u = decode_entities(u.trim());
+        let joined = match &base {
+            Some(b) => b.join(&u).ok(),
+            None => reqwest::Url::parse(&u).ok(),
+        };
+        joined.filter(|x| matches!(x.scheme(), "http" | "https")).map(|x| x.to_string()).unwrap_or_default()
+    };
+    let first = |keys: &[&str]| keys.iter().find_map(|k| meta(html, k)).unwrap_or_default();
+    let published = {
+        let m = first(&["article:published_time", "og:published_time", "datePublished", "pubdate", "publishdate", "date", "dc.date", "sailthru.date", "parsely-pub-date"]);
+        if !m.is_empty() { m } else { json_ld_str(html, "datePublished").or_else(|| time_datetime(html)).unwrap_or_default() }
+    };
+    let modified = {
+        let m = first(&["article:modified_time", "og:updated_time", "dateModified"]);
+        if !m.is_empty() { m } else { json_ld_str(html, "dateModified").unwrap_or_default() }
+    };
+    let author = {
+        let m = first(&["author", "article:author", "byl", "parsely-author", "dc.creator", "sailthru.author"]);
+        let m = if m.is_empty() || m.starts_with("http") { json_ld_author(html).unwrap_or(m) } else { m };
+        clip(&decode_entities(&m), 160)
+    };
+    let image = abs(&first(&["og:image", "og:image:url", "og:image:secure_url", "twitter:image", "twitter:image:src"]));
+    let video = abs(&first(&["og:video", "og:video:url", "og:video:secure_url", "twitter:player"]));
+    let mut links = vec![];
+    let mut seen = std::collections::HashSet::new();
+    let mut from = 0;
+    while let Some(i) = find_ci(html, "<a ", from) {
+        let end = html[i..].find('>').map(|e| i + e).unwrap_or(html.len());
+        if let Some(h) = attr(&html[i..end], "href") {
+            let u = abs(&h);
+            if !u.is_empty() && seen.insert(u.clone()) {
+                links.push(u);
+                if links.len() >= 300 {
+                    break;
+                }
+            }
+        }
+        from = end;
+    }
+    let mut full = html_to_text(html);
+    if full.len() > 40_000 {
+        let mut cut = 40_000;
+        while !full.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        full.truncate(cut);
+    }
+    PageMeta { published: clip(&published, 60), modified: clip(&modified, 60), author, image, video, links, full }
+}
+
+/// The first `"key": "value"` in the page's JSON-LD (or any inline JSON).
+fn json_ld_str(html: &str, key: &str) -> Option<String> {
+    let k = format!("\"{key}\"");
+    let i = html.find(&k)? + k.len();
+    let rest = html[i..].trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
+    let e = rest.find('"')?;
+    Some(rest[..e].to_string()).filter(|v| !v.is_empty())
+}
+
+/// JSON-LD `"author": {"name": ...}` or `"author": [{"name": ...}]`.
+fn json_ld_author(html: &str) -> Option<String> {
+    let i = html.find("\"author\"")?;
+    let win = &html[i..html.len().min(i + 400)];
+    let j = win.find("\"name\"")?;
+    let rest = win[j + 6..].trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
+    Some(rest[..rest.find('"')?].to_string()).filter(|v| !v.is_empty())
+}
+
+fn time_datetime(html: &str) -> Option<String> {
+    let i = find_ci(html, "<time", 0)?;
+    let end = html[i..].find('>').map(|e| i + e)?;
+    attr(&html[i..end], "datetime")
 }
 
 /// Refuse non-http(s), IP literals in private ranges and obviously internal names.

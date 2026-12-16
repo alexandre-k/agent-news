@@ -60,6 +60,20 @@ pub fn collect(story: &Value, lang: &str) -> Vec<(String, String)> {
             }
         }
     }
+    // Signals: the model's notes and the claims it found; measurements stay as they are.
+    let sg = &story["signals"];
+    push("/signals/centralClaim".into(), &sg["centralClaim"]);
+    for k in ["sentiment", "language", "provenance", "temporal", "media", "triangulation"] {
+        push(format!("/signals/{k}/note"), &sg[k]["note"]);
+    }
+    push("/signals/language/style".into(), &sg["language"]["style"]);
+    for (i, c) in sg["claims"].as_array().into_iter().flatten().enumerate() {
+        push(format!("/signals/claims/{i}/text"), &c["text"]);
+        push(format!("/signals/claims/{i}/by"), &c["by"]);
+    }
+    for (i, c) in sg["language"]["sources"].as_array().into_iter().flatten().enumerate() {
+        push(format!("/signals/language/sources/{i}/stanceNote"), &c["stanceNote"]);
+    }
     for (i, p) in story["parties"].as_array().into_iter().flatten().enumerate() {
         push(format!("/parties/{i}"), p);
     }
@@ -160,6 +174,7 @@ pub async fn story(app: App, id: String, lang: String, sig: String, data: Value)
             let pairs: Vec<(String, String)> = pairs.into_iter().map(|(p, _)| p).zip(tr).collect();
             let mut v = apply(&data, &pairs);
             v["lang"] = json!(lang);
+            v["translatedBy"] = json!({"kind": "site", "model": app.cfg.model_translate});
             Some(v)
         }
         Err(e) => {
@@ -209,6 +224,17 @@ mod tests {
                         "happened": [{"text": "t", "tone": -1, "kind": "fact"}]});
         let p: Vec<String> = collect(&st, "fr").into_iter().map(|(p, _)| p).collect();
         assert_eq!(p, vec!["/happened/0/text".to_string()]);
+    }
+
+    #[test]
+    fn signal_notes_are_translated_and_quotes_are_not() {
+        let st = json!({"signals": {"centralClaim": "c", "provenance": {"note": "n"}, "claims": [{"text": "t", "by": "b", "certainty": "hedged"}],
+                        "language": {"quotes": [{"text": "q"}], "sources": [{"ref": 1, "stanceNote": "s"}]}}});
+        let p: Vec<String> = collect(&st, "fr").into_iter().map(|(p, _)| p).collect();
+        for k in ["/signals/centralClaim", "/signals/provenance/note", "/signals/claims/0/text", "/signals/claims/0/by", "/signals/language/sources/0/stanceNote"] {
+            assert!(p.iter().any(|x| x == k), "{k}");
+        }
+        assert!(!p.iter().any(|x| x.contains("quotes") || x.contains("certainty")), "quotes stay as printed");
     }
 
     #[test]

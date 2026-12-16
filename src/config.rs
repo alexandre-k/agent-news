@@ -73,6 +73,8 @@ pub struct Config {
     pub perigon_key: Option<String>,
     /// gdeltcloud.com, a keyed GDELT with coded events and their articles.
     pub gdeltcloud_key: Option<String>,
+    /// currentsapi.services, keyword news search.
+    pub currents_key: Option<String>,
     /// newsdata.io, read into the index on admin settings (newsdata.rs).
     pub newsdata_key: Option<String>,
     /// first: the first backend with results answers; merge: every backend is
@@ -81,6 +83,18 @@ pub struct Config {
     /// Languages every story is also searched in (planner-written keywords).
     pub search_langs: Vec<String>,
     pub max_sources: usize,
+    /// Answer bots on the website and API with 429 and the MCP address (BOT_GATE).
+    pub bot_gate: bool,
+    /// User-Agent words let through anyway (BOT_ALLOW), lowercased.
+    pub bot_allow: Vec<String>,
+    /// Requests per IP per five minutes before 429 (BOT_RATE; 0 = no limit).
+    pub bot_rate: u32,
+    /// Story signals: "full" (measure, look up, and one model reading),
+    /// "measure" (no model call), or "off".
+    pub signals: String,
+    /// The language the site writes its stories in (SITE_LANG): the edition,
+    /// and any story nobody chose a language for. Readers ask for others.
+    pub site_lang: String,
 
     // ── local news index (src/index.rs) ──
     pub index_enabled: bool,
@@ -160,13 +174,14 @@ impl Config {
             llm_json_mode: b("LLM_JSON_MODE", true),
             llm_concurrency: n("LLM_CONCURRENCY", 3),
             llm_timeout_secs: n("LLM_TIMEOUT_SECS", 300),
-            search_backends: list("SEARCH_BACKENDS", "gdeltcloud,local,googlenews,newsmcp,eventregistry,newscatcher,perigon,searxng,brave"),
+            search_backends: list("SEARCH_BACKENDS", "gdeltcloud,currents,local,googlenews,newsmcp,eventregistry,newscatcher,perigon,searxng,brave"),
             searxng_url: opt("SEARXNG_URL").map(|u| u.trim_end_matches('/').to_string()),
             brave_api_key: opt("BRAVE_API_KEY"),
             eventregistry_key: opt("EVENTREGISTRY_API_KEY"),
             newscatcher_key: opt("NEWSCATCHER_API_KEY"),
             perigon_key: opt("PERIGON_API_KEY"),
             gdeltcloud_key: opt("GDELTCLOUD_API_KEY"),
+            currents_key: opt("CURRENTS_API_KEY"),
             newsdata_key: opt("NEWSDATA_API_KEY"),
             search_mode: if s("SEARCH_MODE", "first").eq_ignore_ascii_case("merge") { "merge".into() } else { "first".into() },
             search_langs: list("SEARCH_LANGS", "en,fr,ja,zh,pt,ar,hi,es"),
@@ -176,6 +191,17 @@ impl Config {
             index_keep_days: n("INDEX_KEEP_DAYS", 7),
             ccnews_files: n("CCNEWS_FILES_PER_DAY", 0),
             max_sources: n("MAX_SOURCES", 16),
+            site_lang: {
+                let l = s("SITE_LANG", "en").to_ascii_lowercase();
+                if crate::translate::lang_name(&l).is_some() { l } else { "en".into() }
+            },
+            bot_gate: b("BOT_GATE", true),
+            bot_allow: s("BOT_ALLOW", "").split(',').map(|w| w.trim().to_ascii_lowercase()).filter(|w| !w.is_empty()).collect(),
+            bot_rate: n("BOT_RATE", 600) as u32,
+            signals: match s("SIGNALS", "full").to_ascii_lowercase().as_str() {
+                m @ ("measure" | "off") => m.to_string(),
+                _ => "full".to_string(),
+            },
             edition_enabled: b("EDITION_ENABLED", true),
             edition_interval_min: n("EDITION_INTERVAL_MIN", 360),
             edition_size: n("EDITION_SIZE", 8),

@@ -8,6 +8,7 @@
 //!   POST /api/stories/{id}/translate  {lang} start translating it (house-paid, cached)
 //!   GET  /api/stories/{id}/comments
 //!   GET  /api/stories/{id}/analyses   readers' own analyses, made with their own AI model
+//!   GET  /api/stories/{id}/translation-source?lang=  the texts to translate, for a reader's own AI
 //!   GET  /api/trends?lang=
 //!   GET  /api/archive                 stories past a year, recoverable for 30 days
 //!   GET  /api/feeds                   the feeds the edition starts from, newest items
@@ -28,8 +29,9 @@
 //!   POST /api/stories/{id}/ask {question, lang}
 //!   POST /api/stories/{id}/comments {body, lang} · DELETE /api/comments/{id}
 //!   POST /api/comments/{id}/vote {v}  1 like, -1 dislike, 0 withdraw
-//!   POST /api/stories/{id}/analyses {kind,title,body,links,model,lang} · DELETE /api/analyses/{id}
+//!   POST /api/stories/{id}/analyses {kind,section,title,body,links,model,lang} · DELETE /api/analyses/{id}
 //!                                     any signed-in reader: written with their own model, free for the site
+//!   POST /api/stories/{id}/translations {lang,sig,items,model}  a reader's own translation, credited
 //!   POST /api/stories/{id}/recover    keep an archived story another year
 //!
 //! Who pays for inference: the house key for the edition, translations and each
@@ -265,7 +267,9 @@ fn summary(r: &crate::db::StoryRow, tr: Option<&(String, String)>) -> Value {
     };
     json!({
         "id": r.id, "kind": r.kind, "title": title, "dek": dek, "topic": r.topic, "trend": r.trend,
-        "origin": d["origin"], "question": d["question"], "refs": refs, "rivalRefs": rivals,
+        "origin": d["origin"], "refs": refs, "rivalRefs": rivals,
+        // The debate's question only when there is a case against to weigh.
+        "question": if d["caseAgainst"].as_array().is_some_and(|a| !a.is_empty()) { d["question"].clone() } else { Value::Null },
         "built": d["built"], "created": r.created, "keptUntil": r.kept_until, "archived": r.archived,
         "translated": tr.is_some(),
     })
@@ -463,6 +467,8 @@ pub fn router(app: App) -> Router {
         .route("/api/stories/{id}/comments", get(comments).post(add_comment))
         .route("/api/stories/{id}/ask", post(ask))
         .route("/api/stories/{id}/analyses", get(analyses).post(add_analysis))
+        .route("/api/stories/{id}/translation-source", get(translation_source))
+        .route("/api/stories/{id}/translations", post(add_translation))
         .route("/api/analyses/{id}", delete(delete_analysis))
         .route("/api/stories/{id}/recover", post(recover))
         .route("/api/comments/{id}", delete(delete_comment))
@@ -497,9 +503,11 @@ pub fn router(app: App) -> Router {
         .route("/.well-known/nsdeploy.json", get(crate::agent::well_known))
         .route("/.well-known/nsdeploy-agent.json", get(crate::agent::well_known_agent))
         .route("/llms.txt", get(crate::agent::llms_txt))
+        .route("/robots.txt", get(crate::bots::robots))
         .route("/md/{id}", get(crate::agent::md))
         .route("/mcp", post(crate::mcp::post).get(crate::mcp::get).options(crate::mcp::options))
         .layer(middleware::from_fn(guard))
+        .layer(middleware::from_fn_with_state(app.clone(), crate::bots::gate))
         .layer(middleware::from_fn(trace_request))
         .layer(axum::extract::DefaultBodyLimit::max(32 * 1024))
         .with_state(app)
@@ -554,6 +562,10 @@ async fn config(State(app): St) -> Json<Value> {
 #[derive(Deserialize)]
 pub(crate) struct LangQ {
     pub(crate) lang: Option<String>,
+    /// "1": apply a ready translation into `lang`. Without it a story comes as
+    /// written, with what translations exist; readers ask for one.
+    #[serde(default)]
+    pub(crate) tr: Option<String>,
 }
 
 pub(crate) async fn edition(State(app): St, Query(q): Query<LangQ>) -> R<Json<Value>> {
@@ -631,12 +643,21 @@ pub(crate) async fn stories(State(app): St, Query(q): Query<ListQ>) -> R<Json<Va
     Ok(Json(json!({"stories": summaries(&app, &rows, &lang).await?})))
 }
 
+/// The language a story was written in (older stories: English).
+pub(crate) fn story_lang(data: &Value) -> String {
+    data["lang"].as_str().filter(|l| translate::lang_name(l).is_some()).unwrap_or("en").to_string()
+}
+
 pub(crate) async fn story(State(app): St, Path(id): Path<String>, Query(q): Query<LangQ>) -> R<Json<Value>> {
     let lang = lang_of(q.lang.as_ref());
+    let apply = matches!(q.tr.as_deref(), Some("1" | "true"));
     let r = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
     let mut data = r.data.clone();
-    let mut tr_status = if lang == "en" { "none" } else { "missing" };
-    if lang != "en"
+    let written = story_lang(&data);
+    let mut tr_status = if lang == written { "none" } else { "missing" };
+    let mut by = Value::Null;
+    let mut shown = written.clone();
+    if lang != written
         && let Some((sig, status, tdata, _)) = app.db.translation(&id, &lang).await.map_err(dbe)?
         && sig == r.sig
     {
@@ -646,13 +667,21 @@ pub(crate) async fn story(State(app): St, Path(id): Path<String>, Query(q): Quer
             _ => "failed",
         };
         if let Some(t) = tdata.filter(|_| status == "done") {
-            data = t;
+            by = t["translatedBy"].clone();
+            if apply {
+                data = t;
+                shown = lang.clone();
+            }
         }
     }
     data["id"] = json!(r.id);
+    data["lang"] = json!(shown);
     Ok(Json(json!({
         "story": data,
+        "written": written,
+        "shown": shown,
         "translation": tr_status,
+        "translatedBy": by,
         "kind": r.kind,
         "created": r.created,
         "keptUntil": r.kept_until,
@@ -667,9 +696,6 @@ pub(crate) struct LangB {
 
 pub(crate) async fn translate_story(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<LangB>) -> R<Json<Value>> {
     let lang = lang_of(Some(&b.lang));
-    if lang == "en" {
-        return Ok(Json(json!({"status": "none"})));
-    }
     if !app.llm.house_configured() {
         return Err(err(StatusCode::SERVICE_UNAVAILABLE, "nohouse", "translation is switched off"));
     }
@@ -677,6 +703,9 @@ pub(crate) async fn translate_story(State(app): St, h: HeaderMap, Path(id): Path
         return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "too many translation requests, try later"));
     }
     let r = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
+    if lang == story_lang(&r.data) {
+        return Ok(Json(json!({"status": "none"})));
+    }
     if app.db.claim_translation(&id, &lang, &r.sig, crate::now()).await.map_err(dbe)? {
         let a = app.clone();
         tokio::spawn(async move {
@@ -687,6 +716,82 @@ pub(crate) async fn translate_story(State(app): St, h: HeaderMap, Path(id): Path
     }
     let st = app.db.translation(&id, &lang).await.map_err(dbe)?.map(|t| t.1).unwrap_or_else(|| "pending".into());
     Ok(Json(json!({"status": st})))
+}
+
+// Translations by readers' own AI (MCP prompt `translate_story`): the texts to
+// translate, then the translation, kept and credited to the reader and model.
+
+#[derive(Deserialize)]
+pub(crate) struct TrSourceQ {
+    lang: String,
+}
+
+pub(crate) async fn translation_source(State(app): St, Path(id): Path<String>, Query(q): Query<TrSourceQ>) -> R<Json<Value>> {
+    let lang = lang_of(Some(&q.lang));
+    let r = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
+    let written = story_lang(&r.data);
+    if lang == written {
+        return Err(err(StatusCode::BAD_REQUEST, "samelang", "the story is already written in that language"));
+    }
+    let items: Vec<Value> = translate::collect(&r.data, &lang).into_iter().map(|(p, t)| json!({"path": p, "text": t})).collect();
+    let state = app.db.translation(&id, &lang).await.map_err(dbe)?.filter(|t| t.0 == r.sig).map(|t| t.1);
+    Ok(Json(json!({
+        "id": id, "from": written, "to": lang, "toName": translate::lang_name(&lang), "sig": r.sig,
+        "existing": state, "count": items.len(), "items": items,
+        "rules": "Translate each text faithfully and neutrally into the target language; keep names recognisable, numbers unchanged, source numbers as they are. Return every path with its translated text.",
+    })))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct TrItem {
+    path: String,
+    text: String,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct AddTrB {
+    lang: String,
+    sig: String,
+    items: Vec<TrItem>,
+    #[serde(default)]
+    model: String,
+}
+
+pub(crate) async fn add_translation(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<AddTrB>) -> R<Json<Value>> {
+    let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
+    if !app.allow(&format!("addtr:{}", s.sub), 10, 3_600) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "ten translations an hour at most"));
+    }
+    let lang = lang_of(Some(&b.lang));
+    let r = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
+    if lang == story_lang(&r.data) {
+        return Err(err(StatusCode::BAD_REQUEST, "samelang", "the story is already written in that language"));
+    }
+    if b.sig != r.sig {
+        return Err(err(StatusCode::CONFLICT, "stale", "the story changed: get the texts again"));
+    }
+    let wanted: HashMap<String, String> = translate::collect(&r.data, &lang).into_iter().collect();
+    let mut pairs = vec![];
+    for it in b.items {
+        let Some(orig) = wanted.get(&it.path) else { continue };
+        let t = it.text.trim();
+        // A translation is about as long as its text; anything far longer is not one.
+        if t.is_empty() || t.chars().count() > orig.chars().count() * 4 + 200 {
+            continue;
+        }
+        pairs.push((it.path, t.to_string()));
+    }
+    if wanted.is_empty() || pairs.len() * 10 < wanted.len() * 8 {
+        return Err(err(StatusCode::BAD_REQUEST, "partial", &format!("translate at least 80% of the {} texts ({} usable came back)", wanted.len(), pairs.len())));
+    }
+    let mut v = translate::apply(&r.data, &pairs);
+    v["lang"] = json!(lang);
+    v["translatedBy"] = json!({"kind": "reader", "handle": util::handle(&s.sub), "model": util::clip(b.model.trim(), 80)});
+    if !app.db.put_translation(&id, &lang, &r.sig, &v, crate::now()).await.map_err(dbe)? {
+        return Err(err(StatusCode::CONFLICT, "exists", "a translation into that language is already there"));
+    }
+    tracing::info!(story = %id, lang = %lang, "translation of {id} into {lang} added by {} ({} texts)", util::handle(&s.sub), pairs.len());
+    Ok(Json(json!({"id": id, "lang": lang, "texts": pairs.len(), "link": format!("{}/story/{}", app.cfg.public_url, id)})))
 }
 
 pub(crate) async fn comments(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R<Json<Value>> {
@@ -753,7 +858,10 @@ async fn vote(State(app): St, h: HeaderMap, Path(id): Path<i64>, Json(b): Json<V
 // their own key, or by hand) and published under their handle. The site runs no
 // model for them, so any signed-in reader may add one, within limits.
 
-pub const ANALYSIS_KINDS: &[&str] = &["analysis", "research", "sentiment", "factcheck"];
+pub const ANALYSIS_KINDS: &[&str] = &["analysis", "research", "sentiment", "factcheck", "correction"];
+
+/// The parts of a story a reader's work can improve ("" = the story as a whole).
+pub const SECTIONS: &[&str] = &["sentiment", "language", "provenance", "temporal", "media", "triangulation", "debate", "facts"];
 
 pub(crate) async fn analyses(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R<Json<Value>> {
     let viewer = session_of(&app, &h).await.map(|s| s.sub);
@@ -765,6 +873,8 @@ pub(crate) async fn analyses(State(app): St, h: HeaderMap, Path(id): Path<String
 pub(crate) struct AnalysisB {
     #[serde(default)]
     kind: String,
+    #[serde(default)]
+    section: String,
     title: String,
     body: String,
     #[serde(default)]
@@ -797,7 +907,11 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
     let kind = b.kind.trim().to_ascii_lowercase();
     let kind = if kind.is_empty() { "analysis".to_string() } else { kind };
     if !ANALYSIS_KINDS.contains(&kind.as_str()) {
-        return Err(err(StatusCode::BAD_REQUEST, "kind", "kind is analysis, research, sentiment or factcheck"));
+        return Err(err(StatusCode::BAD_REQUEST, "kind", "kind is analysis, research, sentiment, factcheck or correction"));
+    }
+    let section = b.section.trim().to_ascii_lowercase();
+    if !section.is_empty() && !SECTIONS.contains(&section.as_str()) {
+        return Err(err(StatusCode::BAD_REQUEST, "section", "section is sentiment, language, provenance, temporal, media, triangulation, debate or facts"));
     }
     let (title, body) = (b.title.trim(), b.body.trim());
     if title.is_empty() || title.chars().count() > 200 || body.is_empty() || body.chars().count() > 12_000 {
@@ -815,10 +929,10 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
     let model = util::clip(b.model.trim(), 80);
     let aid = app
         .db
-        .add_analysis(&id, &s.sub, &kind, title, body, &clean_links(&b.links), &model, &lang, now)
+        .add_analysis(&id, &s.sub, &kind, &section, title, body, &clean_links(&b.links), &model, &lang, now)
         .await
         .map_err(dbe)?;
-    tracing::info!(story = %id, kind = %kind, model = %model, "analysis {aid} added to {id} by {} ({kind}, model {model:?})", util::handle(&s.sub));
+    tracing::info!(story = %id, kind = %kind, section = %section, model = %model, "analysis {aid} added to {id} by {} ({kind} {section}, model {model:?})", util::handle(&s.sub));
     Ok(Json(json!({"id": aid, "link": format!("{}/story/{}#analyses", app.cfg.public_url, id)})))
 }
 
@@ -1161,6 +1275,9 @@ pub(crate) struct DiscussB {
     query: String,
     #[serde(default)]
     trend: String,
+    /// The language to write the story in: the reader's site language.
+    #[serde(default)]
+    lang: String,
 }
 
 pub(crate) async fn discuss(State(app): St, h: HeaderMap, Json(b): Json<DiscussB>) -> R<Json<Value>> {
@@ -1198,7 +1315,8 @@ pub(crate) async fn discuss(State(app): St, h: HeaderMap, Json(b): Json<DiscussB
             Some(u) => crate::polite::why("discuss: the link given", a.search.page(u, 2_500)).await.map(|p| format!("{} {}", p.description, p.text)).unwrap_or_default(),
             None => String::new(),
         };
-        let seed = Seed { title: title.clone(), url: url.clone(), query: b.query, topic: String::new(), trend: b.trend, context };
+        let lang = if translate::lang_name(&b.lang).is_some() { b.lang.clone() } else { a.cfg.site_lang.clone() };
+        let seed = Seed { title: title.clone(), url: url.clone(), query: b.query, topic: String::new(), trend: b.trend, context, lang };
         let db = a.db.clone();
         let j2 = jid.clone();
         let progress = move |step: &str| {
