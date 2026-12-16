@@ -163,6 +163,61 @@ pub fn enforce_weights(v: &mut Value, refs: &[Value]) {
     }
 }
 
+/// The sources behind the story's high-likelihood points (weight "high", as
+/// `enforce_weights` left them): the only ones a high-likelihood summary may cite.
+pub fn high_refs(v: &Value) -> Vec<u64> {
+    let mut out = vec![];
+    fn walk(v: &Value, out: &mut Vec<u64>) {
+        match v {
+            Value::Object(m) => {
+                if m.get("weight").and_then(Value::as_str) == Some("high") {
+                    out.extend(m.get("refs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_u64));
+                }
+                for (k, x) in m {
+                    if !matches!(k.as_str(), "quotes" | "refs" | "rewrite" | "additions" | "likely") {
+                        walk(x, out);
+                    }
+                }
+            }
+            Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
+            _ => {}
+        }
+    }
+    walk(v, &mut out);
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// A reader's high-likelihood summary, kept to the method: each line cites only
+/// sources of high-likelihood points (others are dropped from it), a line left
+/// with none is dropped, and `filtered` lists the sources left out.
+pub fn clean_likely(items: &Value, high: &[u64], n_refs: usize) -> Option<Value> {
+    let mut lines = vec![];
+    for it in items.as_array().into_iter().flatten().take(8) {
+        let text = it["text"].as_str().unwrap_or("").trim();
+        let n = text.chars().count();
+        if !(10..=500).contains(&n) {
+            continue;
+        }
+        let mut refs: Vec<u64> = it["refs"].as_array().into_iter().flatten().filter_map(Value::as_u64).filter(|r| high.contains(r)).collect();
+        refs.dedup();
+        if refs.is_empty() {
+            continue;
+        }
+        lines.push(json!({"text": text, "refs": refs}));
+    }
+    if lines.is_empty() {
+        return None;
+    }
+    let used: Vec<u64> = lines.iter().flat_map(|l| l["refs"].as_array().unwrap().iter().filter_map(Value::as_u64)).collect();
+    let filtered: Vec<u64> = (1..=n_refs as u64).filter(|r| !high.contains(r) && !used.contains(r)).collect();
+    let mut cited = used.clone();
+    cited.sort_unstable();
+    cited.dedup();
+    Some(json!({"items": lines, "filtered": filtered, "sources": cited.len()}))
+}
+
 /// The labels in a span's attribute text (`.claim .emotion weight=prior tone=-1 …`).
 pub fn parse_attrs(s: &str) -> Value {
     let mut v = json!({});
@@ -273,9 +328,17 @@ pub fn clean_quotes(v: &Value, n: usize) -> Value {
         .into_iter()
         .flatten()
         .filter_map(|q| {
-            let r = q["ref"].as_u64().filter(|&r| r >= 1 && (r as usize) <= n)?;
+            // Some models write the number as text ("15").
+            let r = q["ref"].as_u64().or_else(|| q["ref"].as_str().and_then(|s| s.trim().trim_matches(['[', ']']).parse().ok())).filter(|&r| r >= 1 && (r as usize) <= n)?;
             let text = q["text"].as_str().unwrap_or("").trim().trim_matches(['"', '“', '”', '«', '»', '„']).trim();
-            (text.chars().count() >= 8).then(|| json!({"ref": r, "text": crate::util::clip(text, 320)}))
+            let gloss = q["gloss"].as_str().unwrap_or("").trim();
+            (text.chars().count() >= 8).then(|| {
+                let mut v = json!({"ref": r, "text": crate::util::clip(text, 320)});
+                if !gloss.is_empty() && gloss != text {
+                    v["gloss"] = json!(crate::util::clip(gloss, 400));
+                }
+                v
+            })
         })
         .take(3)
         .collect();
@@ -503,6 +566,19 @@ pub fn label_later(app: &App, id: i64) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn likely_summary_cites_only_high_points() {
+        let story = json!({"happened": [{"text": "a", "refs": [1, 2], "weight": "high"}, {"text": "b", "refs": [3], "weight": "prior"}],
+            "caseFor": [{"text": "c", "refs": [4], "weight": "high", "quotes": [{"ref": 5}]}]});
+        let high = high_refs(&story);
+        assert_eq!(high, vec![1, 2, 4]);
+        let out = clean_likely(&json!([{"text": "Confirmed by two outlets.", "refs": [1, 3]}, {"text": "Only a rumour says so.", "refs": [3]}, {"text": "short", "refs": [1]}]), &high, 5).unwrap();
+        assert_eq!(out["items"].as_array().unwrap().len(), 1);
+        assert_eq!(out["items"][0]["refs"], json!([1]));
+        assert_eq!(out["filtered"], json!([3, 5]));
+        assert!(clean_likely(&json!([{"text": "Only a rumour says so.", "refs": [3]}]), &high, 5).is_none());
+    }
+
     use super::*;
 
     #[test]

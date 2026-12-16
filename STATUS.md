@@ -13,9 +13,16 @@
 - Research assistant: streamed replies, Escape closes it, copy for debugging (a setting), queued guidance
   can be cancelled, the chat and the site's long jobs survive a reload.
 - Translations: optional, kept once per language when published; sources never translated by the site.
-- Story builds in saved stages (articles, rival articles, then plan, weigh, debate, signals), shown stage by
+- Story builds in saved stages (articles, rival articles, plan, more sources, then weigh, debate, signals),
+  saved every few pages, each country's search noted and the failed ones retried alone; shown stage by
   stage with what each is doing, resumable from the progress card, the Research panel or the Activity panel.
 - Merged origin/master (#13: owner key, guest passes, `deploy/local`).
+
+- Multilanguage analysis: quotes keep their source's language, a literal translation (`gloss`) and the words
+  around them; every cited sentence opens them (hover, or tap on a phone). Translations can be partial and
+  are finished later with only what is missing. The Research assistant uses the site's MCP tools by default.
+- Story page after `design/overall_analysis`: summary strip, centred column, in-page source dossiers (no
+  hover cards), the high-likelihood summary (made with the reader's own model; admins refresh it).
 
 ## Open
 
@@ -24,7 +31,7 @@
 
 ## To know
 
-- Migrations: 11 is `builds`, 12 is `passes`. A database made only from upstream's code before this merge
+- Migrations: 11 is `builds`, 12 is `passes`, 13 lets translations be `partial`. A database made only from upstream's code before this merge
   recorded `passes` as migration 6, where this code has `analyses`: such a database would skip creating
   `analyses`. Build a fresh one, or create `analyses` by hand from migrations 6–10 before migrating.
 - The server must be restarted for Rust changes; static files only need a reload.

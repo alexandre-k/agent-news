@@ -46,6 +46,8 @@ test("manifest, network file and actions agree", async () => {
   const names = new Set(network.tools.map((t) => t.name));
   assert.ok(names.has(manifest.networks[0].front_man));
   for (const t of network.tools) for (const used of t.tools || []) {
+    // An MCP server is an object; on this site it is only the site's own (/mcp).
+    if (typeof used === "object") { assert.equal(used.url, "/mcp", `${t.name} uses an MCP server`); continue; }
     if (used.startsWith("website_")) assert.ok(manifest.actions.agentTools.includes(used.slice(8)), `${t.name} uses ${used}`);
   }
   assert.equal(manifest.peer_policy.mode, "closed");

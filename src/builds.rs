@@ -37,12 +37,54 @@ pub fn new_row(id: &str, kind: &str, subject: Option<&str>, seed: &Seed, finish:
     }
 }
 
+/// A new build for a finished story's countries that failed: it starts from the
+/// story's last build (its sources, plan and countries), searches only those
+/// countries again, and asks the models again only if they gave new coverage.
+/// Saved like a refresh: kept only with more sources, and it can be undone.
+pub fn retry_row(id: &str, last: &BuildRow, story: &str, by: &str, subject: &str) -> BuildRow {
+    let mut state = last.state.clone();
+    state["retry"] = json!(true);
+    if let Some(o) = state.as_object_mut() {
+        for k in ["partial", "a", "measured", "b", "read"] {
+            o.remove(k);
+        }
+    }
+    BuildRow {
+        id: id.to_string(),
+        kind: "refresh".into(),
+        subject: Some(subject.to_string()),
+        title: last.title.clone(),
+        seed: last.seed.clone(),
+        finish: json!({"story": story, "by": by, "retry": true}),
+        stage: "plan".into(),
+        state,
+        status: "running".into(),
+        created: crate::now(),
+        updated: crate::now(),
+        ..Default::default()
+    }
+}
+
+/// How the countries of a build's last search went: (country, status, hits, error).
+pub fn countries(b: &BuildRow) -> Vec<Value> {
+    let mut v: Vec<Value> = b.state["countries"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(c, o)| json!({"country": c, "status": o["status"], "hits": o["hits"], "error": o["error"]}))
+        .collect();
+    v.sort_by(|a, b| a["country"].as_str().cmp(&b["country"].as_str()));
+    v
+}
+
 /// Record the build, run it (or resume it), and save the story by its kind.
 pub async fn run(app: &App, row: &BuildRow, payer: &Payer, progress: pipeline::Progress<'_>) -> Result<Ended, BuildErr> {
     app.db.build_start(row).await.map_err(BuildErr::Save)?;
     let seed: Seed = serde_json::from_value(row.seed.clone()).unwrap_or_default();
     let r = match pipeline::build_staged(app, &seed, payer, progress, Some(&row.id)).await {
         Ok(story) => save(app, row, story).await,
+        // A retry of the failed countries that found nothing: the story stays.
+        Err(BuildErr::NothingNew(msg)) if row.finish["story"].is_string() => Ok(Ended::Kept(row.finish["story"].as_str().unwrap_or("").to_string(), msg)),
         Err(e) => Err(e),
     };
     let now = crate::now();
@@ -157,5 +199,6 @@ pub fn view(b: &BuildRow) -> Value {
         "created": b.created,
         "updated": b.updated,
         "resumable": status == "failed" || status == "stopped",
+        "countries": countries(b),
     })
 }

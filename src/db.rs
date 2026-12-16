@@ -254,6 +254,11 @@ CREATE TABLE IF NOT EXISTS passes (
 -- The owner and guest passes are members with no paid plan behind them.
 ALTER TABLE members DROP CONSTRAINT IF EXISTS members_plan_check;
 ALTER TABLE members ADD CONSTRAINT members_plan_check CHECK (plan IN ('month', 'year', 'owner', 'pass'));
+"#, r#"
+-- A story translation may be partial: the texts translated so far are kept
+-- (data.trDone lists their paths), and the rest is sent later and merged.
+ALTER TABLE translations DROP CONSTRAINT IF EXISTS translations_status_check;
+ALTER TABLE translations ADD CONSTRAINT translations_status_check CHECK (status IN ('pending', 'done', 'failed', 'partial'));
 "#];
 
 /// One kept answer in fetch_cache; `body` is gzipped.
@@ -845,17 +850,17 @@ impl Db {
         Ok(rows.iter().map(|r| (r.get(0), (r.get(1), r.get(2)))).collect())
     }
 
-    /// Claim a translation job. False when a current one is pending or done.
-    /// A reader's translation, kept unless one is already done for this version.
-    pub async fn put_translation(&self, id: &str, lang: &str, sig: &str, data: &Value, now: i64) -> Result<bool> {
+    /// A reader's translation ("done", or "partial" with data.trDone), kept unless
+    /// one is already done for this version.
+    pub async fn put_translation(&self, id: &str, lang: &str, sig: &str, data: &Value, status: &str, now: i64) -> Result<bool> {
         let c = self.pool.get().await.map_err(e)?;
         let n = c
             .execute(
-                "INSERT INTO translations (story_id, lang, sig, status, data, updated) VALUES ($1,$2,$3,'done',$4,$5)
-                 ON CONFLICT (story_id, lang) DO UPDATE SET sig = EXCLUDED.sig, status = 'done', data = EXCLUDED.data,
+                "INSERT INTO translations (story_id, lang, sig, status, data, updated) VALUES ($1,$2,$3,$6,$4,$5)
+                 ON CONFLICT (story_id, lang) DO UPDATE SET sig = EXCLUDED.sig, status = EXCLUDED.status, data = EXCLUDED.data,
                    updated = EXCLUDED.updated
                  WHERE translations.sig <> EXCLUDED.sig OR translations.status <> 'done'",
-                &[&id, &lang, &sig, data, &now],
+                &[&id, &lang, &sig, data, &now, &status],
             )
             .await
             .map_err(e)?;
@@ -882,7 +887,11 @@ impl Db {
 
     pub async fn finish_translation(&self, id: &str, lang: &str, sig: &str, data: Option<&Value>, now: i64) -> Result<()> {
         let c = self.pool.get().await.map_err(e)?;
-        let status = if data.is_some() { "done" } else { "failed" };
+        let status = match data {
+            Some(d) if d.get("trDone").is_some() => "partial",
+            Some(_) => "done",
+            None => "failed",
+        };
         c.execute(
             "UPDATE translations SET status = $4, data = $5, updated = $6
              WHERE story_id = $1 AND lang = $2 AND sig = $3",
@@ -1244,12 +1253,14 @@ impl Db {
 
     // ── builds (a story's stages, resumable) ───────────────────────────────────
 
+    /// A new build (a retry starts with the stages it reuses), or one resumed.
     pub async fn build_start(&self, b: &BuildRow) -> Result<()> {
         let c = self.pool.get().await.map_err(e)?;
+        let state = if b.state.is_object() { b.state.clone() } else { serde_json::json!({}) };
         c.execute(
-            "INSERT INTO builds (id, kind, subject, title, seed, finish, status, created, updated) VALUES ($1,$2,$3,$4,$5,$6,'running',$7,$7)
+            "INSERT INTO builds (id, kind, subject, title, seed, finish, stage, state, status, created, updated) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'running',$9,$9)
              ON CONFLICT (id) DO UPDATE SET status = 'running', error = NULL, updated = EXCLUDED.updated",
-            &[&b.id, &b.kind, &b.subject, &b.title, &b.seed, &b.finish, &b.created],
+            &[&b.id, &b.kind, &b.subject, &b.title, &b.seed, &b.finish, &b.stage, &state, &b.created],
         )
         .await
         .map_err(e)?;
@@ -1280,12 +1291,23 @@ impl Db {
         let c = self.pool.get().await.map_err(e)?;
         let status = if err.is_some() { "failed" } else { "done" };
         c.execute(
-            "UPDATE builds SET status = $2, story_id = $3, error = $4, updated = $5, state = CASE WHEN $2 = 'done' THEN '{}'::jsonb ELSE state END WHERE id = $1",
+            // The state is kept when done: a later retry of the countries that failed starts from it.
+            "UPDATE builds SET status = $2, story_id = $3, error = $4, updated = $5, state = state - 'partial' WHERE id = $1",
             &[&id, &status, &story, &err, &now],
         )
         .await
         .map_err(e)?;
         Ok(())
+    }
+
+    /// The last finished build of a story (its own, or a later refresh of it).
+    pub async fn story_build(&self, story: &str) -> Result<Option<BuildRow>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_opt(&format!("SELECT {BUILD_COLS} FROM builds WHERE story_id = $1 AND status = 'done' ORDER BY updated DESC LIMIT 1"), &[&story])
+            .await
+            .map_err(e)?;
+        Ok(r.as_ref().map(build_row))
     }
 
     pub async fn build(&self, id: &str) -> Result<Option<BuildRow>> {
@@ -1418,8 +1440,9 @@ impl Db {
         c.execute("DELETE FROM comments WHERE created < $1", &[&year_ago]).await.map_err(e)?;
         c.execute("DELETE FROM editions WHERE created < $1", &[&year_ago]).await.map_err(e)?;
         c.execute("DELETE FROM jobs WHERE updated < $1", &[&(now - 2 * 86_400)]).await.map_err(e)?;
-        // Finished builds keep their record a day; unfinished ones a week, to resume.
-        c.execute("DELETE FROM builds WHERE (status = 'done' AND updated < $1) OR updated < $2", &[&(now - 86_400), &(now - 7 * 86_400)]).await.map_err(e)?;
+        // Builds keep their record two weeks: an unfinished one to resume, a finished
+        // one to retry the countries whose search failed without searching the rest again.
+        c.execute("DELETE FROM builds WHERE updated < $1", &[&(now - 14 * 86_400)]).await.map_err(e)?;
         // Usage counters of months older than ~13 months, lapsed members after a year.
         let old = crate::util::period(now - 400 * 86_400);
         c.execute("DELETE FROM usage WHERE period < $1", &[&old]).await.map_err(e)?;

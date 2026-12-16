@@ -64,6 +64,8 @@ pub enum BuildErr {
     NoSources,
     /// The story was built but could not be saved.
     Save(String),
+    /// A retry of the countries that failed found nothing new: no model was asked.
+    NothingNew(String),
 }
 
 impl std::fmt::Display for BuildErr {
@@ -72,6 +74,7 @@ impl std::fmt::Display for BuildErr {
             BuildErr::Llm(e) => write!(f, "{e}"),
             BuildErr::NoSources => write!(f, "no coverage found for this story"),
             BuildErr::Save(e) => write!(f, "could not save the story: {e}"),
+            BuildErr::NothingNew(e) => write!(f, "{e}"),
         }
     }
 }
@@ -147,7 +150,8 @@ state-owned outlets speak for their government: say so in \"by\"; \
 never invent sources, numbers or quotes. \
 Label every point with \"weight\", \"tone\", \"kind\", \"appeal\" (with \"emotion\") and \"device\" by the method below. \
 \"quotes\" gives up to 2 passages that the point rests on, copied word for word from the cited sources in their own language (8 to 30 words each, no translation), \
-as [{\"ref\": n, \"text\": \"...\"}]; [] when no passage fits. Return JSON only.";
+as [{\"ref\": n, \"text\": \"...\", \"gloss\": \"...\"}], where \"gloss\" is a literal translation of that passage into the language you write in, \
+given only when the source is in another language; [] when no passage fits. Prefer passages from sources in other languages and from rival countries. Return JSON only.";
 
 const WEIGH_A_SHAPE: &str = r#"{
  "title": "neutral headline",
@@ -173,7 +177,8 @@ toward the story's central actor or development (named in \"toward\"): -2 hostil
 \"appeal\" and \"emotion\" of a framing entry follow the method below. \
 Label every argument and rebuttal with \"weight\", \"tone\", \"kind\", \"appeal\" (with \"emotion\") and \"device\" by the method below. \
 \"quotes\" gives up to 2 passages that the point rests on, copied word for word from the cited sources in their own language (8 to 30 words each, no translation), \
-as [{\"ref\": n, \"text\": \"...\"}]; [] when no passage fits. Return JSON only.";
+as [{\"ref\": n, \"text\": \"...\", \"gloss\": \"...\"}], where \"gloss\" is a literal translation of that passage into the language you write in, \
+given only when the source is in another language; [] when no passage fits. Prefer passages from sources in other languages and from rival countries. Return JSON only.";
 
 const WEIGH_B_SHAPE: &str = r#"{
  "caseFor": [{"text": "argument for the motion", "by": "who argues it", "refs": [1], "weight": "prior", "appeal": "reason|emotion|both", "emotion": "", "tone": 1, "kind": "claim", "device": "", "quotes": [{"ref": 1, "text": "the source's own words"}], "rebuttal": {"text": "strongest reply", "by": "who", "refs": [5], "weight": "high", "appeal": "reason", "emotion": "", "tone": -1, "kind": "fact", "device": "", "quotes": []}}],
@@ -194,6 +199,9 @@ struct Src {
     rival: bool,
     origin: bool,
     from_reader: bool,
+    /// Its page was asked for already (read or not): a resumed build does not ask again.
+    #[serde(default)]
+    tried: bool,
 }
 
 /// One bucket of search results: (hits, from a rival country's press, how many to take per round).
@@ -230,6 +238,7 @@ fn pick(picked: &mut Vec<Src>, buckets: &[Bucket], rivals: &[String], max: usize
                     rival: *is_rival || (!country.is_empty() && rivals.contains(&country)),
                     origin: false,
                     from_reader: false,
+                    tried: false,
                 });
                 took += 1;
                 progressed = true;
@@ -241,9 +250,34 @@ fn pick(picked: &mut Vec<Src>, buckets: &[Bucket], rivals: &[String], max: usize
     }
 }
 
+/// How each country's search went, kept in the build (state.countries): "ok" with
+/// how many it found, "none" (it answered, with nothing), or "failed" (every
+/// backend failed for it). A failed country is searched again by the next stage
+/// that searches, and by a later retry of the story's countries.
+fn note_country(state: &mut Value, c: &str, hits: usize, errors: &[String]) {
+    if !state["countries"].is_object() {
+        state["countries"] = json!({});
+    }
+    let status = if hits > 0 { "ok" } else if errors.is_empty() { "none" } else { "failed" };
+    state["countries"][c] = json!({"status": status, "hits": hits, "error": errors.first().map(|e| util::clip(e, 200)), "at": crate::now()});
+}
+
+/// Countries whose last search failed.
+fn failed_countries(state: &Value) -> Vec<String> {
+    let mut v: Vec<String> = state["countries"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, o)| o["status"] == "failed")
+        .map(|(c, _)| c.clone())
+        .collect();
+    v.sort();
+    v
+}
+
 /// Search each country's own press (in its language, with the plan's keywords
-/// in that language when there is a plan).
-async fn search_countries(app: &App, query: &str, countries: &[String], plan: Option<&Value>, per: usize) -> (Vec<Bucket>, Vec<String>) {
+/// in that language when there is a plan), noting how each went.
+async fn search_countries(app: &App, query: &str, countries: &[String], plan: Option<&Value>, per: usize, state: &mut Value) -> (Vec<Bucket>, Vec<String>) {
     let runs = countries.iter().map(|c| {
         let lang = crate::index::country(c).and_then(|ct| ct.langs.first().cloned());
         let q = Query {
@@ -258,18 +292,22 @@ async fn search_countries(app: &App, query: &str, countries: &[String], plan: Op
     let mut buckets = vec![];
     let mut errors = vec![];
     for (c, (h, e)) in futures_util::future::join_all(runs).await {
+        note_country(state, c, h.len(), &e);
         errors.extend(e.into_iter().map(|x| format!("{c}: {x}")));
         buckets.push((h, true, 2));
     }
     (buckets, errors)
 }
 
-/// Read the pages of srcs[from..] (four at a time), saying which one as it goes.
-async fn read_pages(app: &App, srcs: &mut [Src], from: usize, ck: &Ck<'_>) {
+/// Read the pages of srcs[from..] not asked for yet (four at a time), saying which
+/// one as it goes and saving what was read every few pages (state.partial), so a
+/// build cut off in the middle goes on from the next page, without searching again.
+async fn read_pages(app: &App, srcs: &mut [Src], from: usize, ck: &mut Ck<'_>, stage: &str) {
     let jobs: Vec<(usize, String, bool)> = srcs
         .iter()
         .enumerate()
         .skip(from)
+        .filter(|(_, s)| !s.tried)
         .map(|(i, s)| (i, s.hit.url.clone(), s.from_reader && s.excerpt.len() > 400))
         .collect();
     let total = jobs.len();
@@ -290,6 +328,7 @@ async fn read_pages(app: &App, srcs: &mut [Src], from: usize, ck: &Ck<'_>) {
     while let Some((i, url, p)) = pages.next().await {
         n += 1;
         ck.doing(json!({"what": "read", "n": n, "of": total, "site": search::domain(&url)}));
+        srcs[i].tried = true;
         if let Some(p) = p {
             let s = &mut srcs[i];
             if !p.text.is_empty() {
@@ -307,6 +346,9 @@ async fn read_pages(app: &App, srcs: &mut [Src], from: usize, ck: &Ck<'_>) {
             meta.full = util::clip(&meta.full, 16_000);
             meta.links.truncate(100);
             s.page = Some(meta);
+        }
+        if n % 3 == 0 && n < total {
+            ck.partial(stage, srcs).await;
         }
     }
 }
@@ -327,7 +369,9 @@ fn likely_origin(srcs: &[Src]) -> String {
 
 /// The stages of a build, in order. The first two only search and read, and are
 /// saved before any model is asked; each model pass is saved as it ends.
-pub const STAGES: &[&str] = &["articles", "rivals", "plan", "weigh", "debate", "signals"];
+/// `plan` is the first model call; `more` then only searches and reads what the
+/// plan showed is missing, so a failed search never asks the model again.
+pub const STAGES: &[&str] = &["articles", "rivals", "plan", "more", "weigh", "debate", "signals"];
 
 fn stage_no(stage: &str) -> usize {
     STAGES.iter().position(|s| *s == stage).map(|i| i + 1).unwrap_or(0)
@@ -362,7 +406,27 @@ impl<'a> Ck<'a> {
         self.done >= stage_no(stage)
     }
 
+    /// The sources of a stage in progress, kept so a resumed build goes on from them.
+    fn resumed(&self, stage: &str) -> Option<Vec<Src>> {
+        let p = &self.state["partial"];
+        (p["stage"] == stage).then(|| from_state(&p["srcs"]))
+    }
+
+    /// Keep a stage's sources as they are read, without marking the stage done.
+    async fn partial(&mut self, stage: &str, srcs: &[Src]) {
+        self.state["partial"] = json!({"stage": stage, "srcs": srcs});
+        let last = if self.done > 0 { STAGES[self.done - 1] } else { "" };
+        if let Some(id) = &self.id
+            && let Err(e) = self.app.db.build_stage(id, last, &self.state, crate::now()).await
+        {
+            tracing::warn!("build {id}: could not keep the sources read so far: {e}");
+        }
+    }
+
     async fn save(&mut self, stage: &str) {
+        if let Some(o) = self.state.as_object_mut() {
+            o.remove("partial");
+        }
         self.done = stage_no(stage);
         if let Some(id) = &self.id
             && let Err(e) = self.app.db.build_stage(id, stage, &self.state, crate::now()).await
@@ -452,6 +516,58 @@ fn sources_text(srcs: &[Src]) -> String {
         ));
     }
     out
+}
+
+/// Add to every quote (any "quotes" list, at any depth) the words before and
+/// after it in its source and the source's language. A quote not found word for
+/// word keeps no context: it is shown alone.
+fn quote_context(v: &mut Value, texts: &[String], refs: &[Value]) {
+    match v {
+        Value::Array(xs) => xs.iter_mut().for_each(|x| quote_context(x, texts, refs)),
+        Value::Object(o) => {
+            if let Some(Value::Array(qs)) = o.get_mut("quotes") {
+                for q in qs.iter_mut() {
+                    let Some(n) = q["ref"].as_u64().map(|n| n as usize).filter(|n| *n >= 1 && *n <= texts.len()) else { continue };
+                    q["lang"] = refs.get(n - 1).map(|r| r["lang"].clone()).unwrap_or(Value::Null);
+                    if let Some((before, after)) = around(&texts[n - 1], q["text"].as_str().unwrap_or(""), 160) {
+                        q["before"] = json!(before);
+                        q["after"] = json!(after);
+                    }
+                }
+            }
+            for (k, x) in o.iter_mut() {
+                if k != "quotes" {
+                    quote_context(x, texts, refs);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The text around `quote` in `text`: up to `room` characters on each side, cut
+/// at a word. None when the quote is not in the text as printed.
+fn around(text: &str, quote: &str, room: usize) -> Option<(String, String)> {
+    let squeeze = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let q = squeeze(quote);
+    if q.chars().count() < 8 {
+        return None;
+    }
+    // Spacing differs between a page and a quote: both are matched with single spaces.
+    let t = squeeze(text);
+    let at = t.find(&q)?;
+    let (before_all, after_all) = (&t[..at], &t[at + q.len()..]);
+    let chars: Vec<char> = before_all.chars().collect();
+    let start = chars.len().saturating_sub(room);
+    let mut before: String = chars[start..].iter().collect();
+    if start > 0 {
+        before = before.split_once(' ').map(|(_, r)| r.to_string()).unwrap_or(before);
+    }
+    let mut after: String = after_all.chars().take(room).collect();
+    if after_all.chars().count() > room {
+        after = after.rsplit_once(' ').map(|(l, _)| l.to_string()).unwrap_or(after);
+    }
+    Some((before, after))
 }
 
 /// Keep only integer refs that point at a real source (1-based in, 1-based out).
@@ -580,27 +696,36 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
 
     // 1. articles: the story's coverage, found and read; no model yet.
     if !ck.has("articles") {
-        progress("search");
-        ck.doing(json!({"what": "search", "q": query0}));
-        let (general, errors) = app.search.news(&Query { q: query0.clone(), country: None, span: "1w".into(), ..Default::default() }, 12).await;
-        let mut picked: Vec<Src> = vec![];
-        if let Some(u) = &seed.url {
-            picked.push(Src {
-                hit: Hit { title: seed.title.clone(), url: u.clone(), backend: "reader".into(), ..Default::default() },
-                excerpt: seed.context.clone(),
-                page: None,
-                site_name: String::new(),
-                rival: false,
-                origin: true,
-                from_reader: true,
-            });
-        }
-        // Room is left for the rival countries' press.
-        pick(&mut picked, &[(general, false, 12)], &[], (max * 3 / 5).max(3));
+        let mut picked = match ck.resumed("articles") {
+            Some(p) => p,
+            None => {
+                progress("search");
+                ck.doing(json!({"what": "search", "q": query0}));
+                let (general, errors) = app.search.news(&Query { q: query0.clone(), country: None, span: "1w".into(), ..Default::default() }, 12).await;
+                let mut picked: Vec<Src> = vec![];
+                if let Some(u) = &seed.url {
+                    picked.push(Src {
+                        hit: Hit { title: seed.title.clone(), url: u.clone(), backend: "reader".into(), ..Default::default() },
+                        excerpt: seed.context.clone(),
+                        page: None,
+                        site_name: String::new(),
+                        rival: false,
+                        origin: true,
+                        from_reader: true,
+                        tried: false,
+                    });
+                }
+                // Room is left for the rival countries' press.
+                pick(&mut picked, &[(general, false, 12)], &[], (max * 3 / 5).max(3));
+                ck.state["errors"] = json!(errors);
+                // Kept before reading: a cut-off read goes on from here, without searching again.
+                ck.partial("articles", &picked).await;
+                picked
+            }
+        };
         progress("read");
-        read_pages(app, &mut picked, 0, &ck).await;
+        read_pages(app, &mut picked, 0, &mut ck, "articles").await;
         ck.state["srcs"] = serde_json::to_value(&picked).unwrap_or_default();
-        ck.state["errors"] = json!(errors);
         ck.save("articles").await;
     }
     let mut srcs: Vec<Src> = from_state(&ck.state["srcs"]);
@@ -611,16 +736,24 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
         let origin = likely_origin(&srcs);
         let topic = if TOPICS.contains(&seed.topic.as_str()) { seed.topic.clone() } else { "world".into() };
         let rival_list = rivals::rivals(&origin, &topic, 3);
-        progress("rivals");
-        ck.doing(json!({"what": "rivals", "countries": rival_list, "origin": origin}));
-        let (buckets, e) = search_countries(app, &query0, &rival_list, None, 5).await;
-        errors.extend(e);
-        let from = srcs.len();
-        pick(&mut srcs, &buckets, &rival_list, max);
+        let from = if let Some(p) = ck.resumed("rivals") {
+            let from = srcs.len();
+            srcs = p;
+            from
+        } else {
+            progress("rivals");
+            ck.doing(json!({"what": "rivals", "countries": rival_list, "origin": origin}));
+            let (buckets, e) = search_countries(app, &query0, &rival_list, None, 5, &mut ck.state).await;
+            errors.extend(e);
+            ck.state["errors"] = json!(errors);
+            let from = srcs.len();
+            pick(&mut srcs, &buckets, &rival_list, max);
+            ck.partial("rivals", &srcs).await;
+            from
+        };
         progress("read");
-        read_pages(app, &mut srcs, from, &ck).await;
+        read_pages(app, &mut srcs, from, &mut ck, "rivals").await;
         ck.state["srcs"] = serde_json::to_value(&srcs).unwrap_or_default();
-        ck.state["errors"] = json!(errors);
         ck.state["origin"] = json!(origin);
         ck.state["rivals"] = json!(rival_list);
         ck.state["searched"] = json!(rival_list);
@@ -630,8 +763,8 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
         return Err(BuildErr::NoSources);
     }
 
-    // 3. plan: the model reads the lead and what was found, names the parties,
-    // and the gaps are filled (rival countries it adds, other languages, primary material).
+    // 3. plan: the model reads the lead and what was found, and names the
+    // origin, the parties and the keywords in each language. Saved at once.
     if !ck.has("plan") {
         progress("plan");
         ck.doing(json!({"what": "model", "pass": "plan", "model": app.llm.route(&cfg.model_fast), "sources": srcs.len()}));
@@ -663,45 +796,85 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
                 rival_list.push(c);
             }
         }
-        let searched: Vec<String> = from_state(&ck.state["searched"]);
-        let query = plan["query"].as_str().filter(|q| !q.trim().is_empty()).map(str::to_string).unwrap_or(query0.clone());
-        let new_rivals: Vec<String> = rival_list.iter().filter(|c| !searched.contains(c)).cloned().collect();
-        let have_langs: HashSet<String> = srcs.iter().map(|s| lang_code(&s.hit.lang)).filter(|l| !l.is_empty()).collect();
-        let all_langs = app.search.langs();
-        let langs: Vec<&String> = all_langs.iter().filter(|l| l.as_str() != "en" && !have_langs.contains(*l)).collect();
-        let web: Vec<String> = plan["web"].as_array().into_iter().flatten().filter_map(|q| q.as_str()).take(3).map(str::to_string).collect();
-        let mut buckets: Vec<Bucket> = vec![];
-        if !new_rivals.is_empty() {
-            progress("rivals");
-            ck.doing(json!({"what": "rivals", "countries": new_rivals, "origin": origin}));
-            let (b, e) = search_countries(app, &query, &new_rivals, Some(&plan), 5).await;
-            buckets.extend(b);
-            errors.extend(e);
-        }
-        if !langs.is_empty() {
-            progress("languages");
-            ck.doing(json!({"what": "languages", "langs": langs}));
-            let runs = langs.iter().map(|l| {
-                let q = Query { q: query.clone(), country: None, span: "1w".into(), lang: Some((*l).clone()), native: native(&plan, l) };
-                async move { (*l, app.search.news(&q, 4).await) }
-            });
-            for (l, (h, e)) in futures_util::future::join_all(runs).await {
-                errors.extend(e.into_iter().map(|x| format!("{l}: {x}")));
-                buckets.push((h, false, 1));
+        ck.state["plan"] = plan;
+        ck.state["topic"] = json!(topic);
+        ck.state["origin"] = json!(origin);
+        ck.state["rivals"] = json!(rival_list);
+        ck.save("plan").await;
+    }
+
+    // 4. more: what the plan showed is missing, searched and read; no model.
+    // Countries whose search failed are searched again here, so a resumed build
+    // or a later retry (state.retry) fills only what is missing.
+    if !ck.has("more") {
+        let plan = ck.state["plan"].clone();
+        let origin = s(&ck.state["origin"]);
+        let rival_list: Vec<String> = from_state(&ck.state["rivals"]);
+        let retry = ck.state["retry"] == true;
+        let failed = failed_countries(&ck.state);
+        let from0 = srcs.len();
+        let from = if let Some(p) = ck.resumed("more") {
+            let from = srcs.len();
+            srcs = p;
+            from
+        } else {
+            let mut searched: Vec<String> = from_state(&ck.state["searched"]);
+            searched.retain(|c| !failed.contains(c));
+            let query = plan["query"].as_str().filter(|q| !q.trim().is_empty()).map(str::to_string).unwrap_or(query0.clone());
+            let mut new_rivals: Vec<String> = rival_list.iter().filter(|c| !searched.contains(c)).cloned().collect();
+            for c in &failed {
+                if !new_rivals.contains(c) {
+                    new_rivals.push(c.clone());
+                }
             }
-        }
-        for q in &web {
-            progress("web");
-            ck.doing(json!({"what": "web", "q": q}));
-            let (h, e) = app.search.web(q, 5).await;
-            errors.extend(e);
-            buckets.insert(0, (h, false, 3));
-        }
-        let from = srcs.len();
-        pick(&mut srcs, &buckets, &rival_list, max);
+            let have_langs: HashSet<String> = srcs.iter().map(|s| lang_code(&s.hit.lang)).filter(|l| !l.is_empty()).collect();
+            let all_langs = app.search.langs();
+            // A retry looks again only where it failed.
+            let langs: Vec<&String> = if retry { vec![] } else { all_langs.iter().filter(|l| l.as_str() != "en" && !have_langs.contains(*l)).collect() };
+            let web: Vec<String> = if retry { vec![] } else { plan["web"].as_array().into_iter().flatten().filter_map(|q| q.as_str()).take(3).map(str::to_string).collect() };
+            let mut buckets: Vec<Bucket> = vec![];
+            if !new_rivals.is_empty() {
+                progress("rivals");
+                ck.doing(json!({"what": "rivals", "countries": new_rivals, "origin": origin}));
+                let (b, e) = search_countries(app, &query, &new_rivals, Some(&plan), 5, &mut ck.state).await;
+                buckets.extend(b);
+                errors.extend(e);
+                for c in &new_rivals {
+                    if !searched.contains(c) {
+                        searched.push(c.clone());
+                    }
+                }
+                ck.state["searched"] = json!(searched);
+            }
+            if !langs.is_empty() {
+                progress("languages");
+                ck.doing(json!({"what": "languages", "langs": langs}));
+                let runs = langs.iter().map(|l| {
+                    let q = Query { q: query.clone(), country: None, span: "1w".into(), lang: Some((*l).clone()), native: native(&plan, l) };
+                    async move { (*l, app.search.news(&q, 4).await) }
+                });
+                for (l, (h, e)) in futures_util::future::join_all(runs).await {
+                    errors.extend(e.into_iter().map(|x| format!("{l}: {x}")));
+                    buckets.push((h, false, 1));
+                }
+            }
+            for q in &web {
+                progress("web");
+                ck.doing(json!({"what": "web", "q": q}));
+                let (h, e) = app.search.web(q, 5).await;
+                errors.extend(e);
+                buckets.insert(0, (h, false, 3));
+            }
+            ck.state["errors"] = json!(errors);
+            let from = srcs.len();
+            // A retry may go past the usual number: it adds what was missing.
+            pick(&mut srcs, &buckets, &rival_list, if retry { max + 6 } else { max });
+            ck.partial("more", &srcs).await;
+            from
+        };
         if srcs.len() > from {
             progress("read");
-            read_pages(app, &mut srcs, from, &ck).await;
+            read_pages(app, &mut srcs, from, &mut ck, "more").await;
         }
         // Rival or not, by the countries the plan settled on.
         for s in srcs.iter_mut() {
@@ -710,13 +883,19 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
                 s.rival = rival_list.contains(&c);
             }
         }
+        if retry && srcs.len() <= from0 {
+            let still = failed_countries(&ck.state);
+            return Err(BuildErr::NothingNew(if still.is_empty() {
+                "the countries were searched again, with no new coverage".into()
+            } else {
+                format!("still no answer for {}", still.join(", "))
+            }));
+        }
+        if let Some(o) = ck.state.as_object_mut() {
+            o.remove("retry");
+        }
         ck.state["srcs"] = serde_json::to_value(&srcs).unwrap_or_default();
-        ck.state["errors"] = json!(errors);
-        ck.state["plan"] = plan;
-        ck.state["topic"] = json!(topic);
-        ck.state["origin"] = json!(origin);
-        ck.state["rivals"] = json!(rival_list);
-        ck.save("plan").await;
+        ck.save("more").await;
     }
     let plan = ck.state["plan"].clone();
     let topic = s(&ck.state["topic"]);
@@ -883,6 +1062,14 @@ Story: {headline}\nComes mainly from: {}\nRival / non-aligned countries checked:
     // Evidence weights must agree with what each point cites (rhetoric.rs).
     crate::rhetoric::enforce_weights(&mut a, &refs);
     crate::rhetoric::enforce_weights(&mut b, &refs);
+    // Each quote with the words around it in its source, and the source's language,
+    // so a reader sees the passage where it was printed.
+    let texts: Vec<String> = srcs
+        .iter()
+        .map(|s| s.page.as_ref().map(|p| p.full.clone()).filter(|f| f.chars().count() > s.excerpt.chars().count()).unwrap_or_else(|| s.excerpt.clone()))
+        .collect();
+    quote_context(&mut a, &texts, &refs);
+    quote_context(&mut b, &texts, &refs);
     let rival_found = refs.iter().filter(|r| r["rival"] == true).count();
     let signals = if mode == "off" {
         Value::Null
@@ -1004,6 +1191,48 @@ fn count_refs(v: &Value, m: &mut HashMap<u64, usize>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quotes_get_the_words_around_them() {
+        let text = "Первая фраза.  В профильных каналах появились неподтвержденные сообщения об   атаках. Конец.";
+        let (b, a) = around(text, "появились неподтвержденные сообщения об атаках.", 20).expect("found despite spacing");
+        assert!(b.ends_with("каналах "), "{b}");
+        assert_eq!(a.trim(), "Конец.");
+        assert!(around(text, "words that are not in the text", 20).is_none());
+        let mut v = json!({"happened": [{"text": "x", "quotes": [{"ref": 1, "text": "появились неподтвержденные сообщения"}]}]});
+        quote_context(&mut v, &[text.to_string()], &[json!({"lang": "ru"})]);
+        assert_eq!(v["happened"][0]["quotes"][0]["lang"], "ru");
+        assert!(v["happened"][0]["quotes"][0]["before"].as_str().unwrap().contains("каналах"));
+    }
+
+    #[test]
+    fn countries_noted_and_failed_ones_listed() {
+        let mut st = json!({});
+        note_country(&mut st, "cn", 3, &[]);
+        note_country(&mut st, "ru", 0, &["gdelt: timed out".into()]);
+        note_country(&mut st, "ir", 0, &[]);
+        assert_eq!(st["countries"]["cn"]["status"], "ok");
+        assert_eq!(st["countries"]["ir"]["status"], "none", "answered with nothing: not a failure");
+        assert_eq!(failed_countries(&st), vec!["ru".to_string()]);
+        // Searched again with success: no longer failed.
+        note_country(&mut st, "ru", 2, &["one backend failed".into()]);
+        assert!(failed_countries(&st).is_empty());
+    }
+
+    #[test]
+    fn sources_saved_before_tried_existed_still_load() {
+        let v = json!([{"hit": {"title": "t", "url": "https://a.example/x", "backend": "gdelt"}, "excerpt": "", "page": null, "site_name": "",
+                         "rival": false, "origin": false, "from_reader": false}]);
+        let srcs: Vec<Src> = from_state(&v);
+        assert_eq!(srcs.len(), 1);
+        assert!(!srcs[0].tried);
+    }
+
+    #[test]
+    fn stages_put_every_search_before_the_analysis() {
+        let at = |s: &str| stage_no(s);
+        assert!(at("articles") < at("rivals") && at("rivals") < at("plan") && at("plan") < at("more") && at("more") < at("weigh"));
+    }
 
     #[test]
     fn framing_gets_one_tone_per_source() {

@@ -504,8 +504,12 @@ export class Engine {
   // Resolve an MCP tool reference (string URL or { url, tools }) to a cached
   // MCP client. The browser acts as MCP client to a hosted MCP server.
   async resolveMcp(ref, parentSpan, slyData, sourceManifest) {
-    const url = typeof ref === "string" ? ref : ref.url;
-    this._assertAllowedPeer(url, sourceManifest); // same per-hop policy gate as peer networks
+    // A path ("/mcp") is the site's own server, wherever the site is served from.
+    const raw = typeof ref === "string" ? ref : ref.url;
+    const url = new URL(raw, this.top?.base || this.originUrl).href;
+    if (new URL(url).origin !== new URL(this.originUrl).origin) {
+      this._assertAllowedPeer(url, sourceManifest); // same per-hop policy gate as peer networks
+    }
     if (!this._mcpClients) this._mcpClients = new Map();
     let client = this._mcpClients.get(url);
     if (!client) {

@@ -199,9 +199,17 @@ export async function buildToolTable(ctx, spec, chain, parentSpan) {
         }
       }
       const client = await ctx.resolveMcp(ref, parentSpan);
+      // A network may take only some of a server's tools ("only"), or leave out
+      // those it already has as website actions ("exclude").
+      const only = Array.isArray(ref?.only) ? new Set(ref.only) : null;
+      const skip = new Set(Array.isArray(ref?.exclude) ? ref.exclude : []);
       for (const t of await client.listTools(parentSpan)) {
+        if ((only && !only.has(t.name)) || skip.has(t.name)) continue;
         const name = safeName(`mcp_${t.name}`);
-        toolByName.set(name, { kind: "mcp", ref, client, mcpName: t.name, requiresApproval });
+        // A tool that changes something is confirmed by the visitor, as website
+        // actions are, even on the site's own server; reads run at once.
+        const readOnly = t.annotations?.readOnlyHint === true;
+        toolByName.set(name, { kind: "mcp", ref, client, mcpName: t.name, requiresApproval, readOnly, description: t.description || "" });
         toolSchemas.push(schemaFor(name, { description: t.description, parameters: t.inputSchema }));
       }
     } else if (c.kind === "remote") {
@@ -532,6 +540,11 @@ export async function dispatchToolCall(ctx, entry, args, parentSpan, chain) {
         ctx.trace.note("consent", { parent: parentSpan, origin: ctx.displayOrigin, peerOrigin: host, phase: "call", decision: "declined" });
         return `The user declined to send this request to ${host}. Continue without it.`;
       }
+    }
+    if (!entry.readOnly && !entry.requiresApproval && ctx.isTop && typeof ctx.confirmWebsiteActions === "function") {
+      const ok = await ctx.confirmWebsiteActions([{ action: entry.mcpName, description: entry.description,
+        origin: new URL(entry.client.url).origin, effect: "irreversible", arguments: args || {} }]);
+      if (!ok) return { action: entry.mcpName, status: "cancelled", message: "Customer declined; nothing was submitted." };
     }
     return entry.client.callTool(entry.mcpName, args, parentSpan);
   }

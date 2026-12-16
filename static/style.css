@@ -633,18 +633,7 @@ button:has(>.bico){display:inline-flex;align-items:center;justify-content:center
 /* A sentence that rests on sources: its sources' own words on hover or tap. */
 .has-src{cursor:help;outline-offset:2px}
 .has-src:hover,.has-src:focus-visible{background:color-mix(in srgb,var(--reason) 14%,transparent)}
-.src-pop{position:fixed;z-index:60;max-height:min(70vh,520px);overflow:auto;padding:14px 16px;border-radius:12px;border:1px solid var(--outline);
- background:var(--s1);color:var(--ink);box-shadow:0 18px 48px rgb(0 0 0/.3);font-size:14px;line-height:21px}
-.src-pop[hidden]{display:none}
-.src-pop.sheet{left:8px!important;right:8px;bottom:8px;top:auto!important;width:auto!important;max-height:60vh}
-.src-h1{margin:0 0 8px;font:700 12px/16px var(--sans);letter-spacing:.6px;text-transform:uppercase;color:var(--mute)}
-.src-item{padding:8px 0;border-top:1px solid var(--line)}
-.src-item:first-of-type{border-top:0}
-.src-who{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.src-q{margin:6px 0;padding:2px 0 2px 12px;border-left:3px solid var(--reason);font:400 16px/24px var(--serif)}
 .src-h{margin:4px 0;font-weight:600}
-.src-tr{margin:4px 0 6px 12px;color:var(--mute);font-size:14px}
-.src-item p{margin:4px 0}
 
 /* ── Evidence and argument highlights (design/color_code) ───────────────────────
    One method everywhere: evidence weight (Bayesian likelihood) as the underline,
@@ -936,3 +925,101 @@ a.ref.refn.rival{color:var(--rival)}
 .act-tbl tr.slow td:first-child{box-shadow:inset 3px 0 0 var(--warn);padding-left:8px}
 .act-tbl code{font:12px/16px var(--mono)}
 .act-err{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;font-size:13px}
+.rf-countries{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.rf-countries p{margin:0}
+.rfc-ok{color:var(--ink)}
+.rfc-failed{color:var(--warn);font-weight:600}
+.rfc-none{color:var(--mute)}
+.warnc{color:var(--warn)}
+
+/* The admin's tools on a story: one thin line, details folded. */
+.adm-bar{margin:0 0 14px;padding:4px 10px;border:1px dashed var(--outline);border-radius:8px;font-size:13px;line-height:18px}
+.adm-bar.suggest,.adm-bar.thin{border-color:var(--warn)}
+.adm-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.adm-tag{font:700 11px/16px var(--sans);text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}
+.adm-k{color:var(--ink);font-variant-numeric:tabular-nums}
+.adm-sep{width:1px;height:14px;background:var(--line)}
+button.mini{font-size:12px;line-height:16px;padding:2px 8px;min-height:0;border-radius:999px}
+.adm-more summary{cursor:pointer;color:var(--mute);font-size:12px;width:max-content}
+.adm-more[open]{padding:4px 0 6px}
+.adm-more p{margin:4px 0}
+.tr-line{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:-4px 0 14px;font-size:13px;line-height:18px;color:var(--mute)}
+.mcp-note{margin-top:8px;font-size:13px}
+.mcp-note summary{cursor:pointer;display:inline-flex;align-items:center;gap:6px;color:var(--ink);font-weight:600}
+.mcp-list{list-style:none;margin:6px 0;padding:0;display:flex;flex-direction:column;gap:3px;max-height:220px;overflow:auto}
+.mcp-list code{font:12px/16px var(--mono)}
+.mcp-w{color:var(--warn);font-size:12px}
+
+/* Overall analysis (design/overall_analysis): a summary strip under the headline,
+   one centred column, source dossiers in the page under the paragraph citing
+   them (never a hover card), the high-likelihood summary. */
+.art-grid.one{grid-template-columns:minmax(0,720px);justify-content:center}
+.art-strip{display:grid;grid-template-columns:1fr;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:14px;line-height:20px}
+.art-strip>.strip-c{display:flex;flex-direction:column;gap:10px;padding:16px 0;min-width:0}
+.art-strip>.strip-c+.strip-c{border-top:1px solid var(--line)}
+@media(min-width:768px){.art-strip{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .art-strip>.strip-c{padding:18px 24px}.art-strip>.strip-c:first-child{padding-left:0}.art-strip>.strip-c:last-child{padding-right:0}
+ .art-strip>.strip-c+.strip-c{border-top:0;border-left:1px solid var(--line)}}
+.strip-c>*{margin:0}
+.strip-h{display:flex;align-items:center;gap:6px;font:700 11px/16px var(--sans);letter-spacing:.6px;text-transform:uppercase;color:var(--mute)}
+.strip-h .ico{width:16px;height:16px}
+.strip-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:8px 16px}
+.strip-grid li{display:flex;flex-direction:column;min-width:0}
+.strip-tone{padding-top:2px}
+.strip-tog{align-self:flex-start;display:inline-flex;align-items:center;gap:4px;padding:2px 0;font-weight:600;color:var(--ink)}
+.strip-tog .ico{width:16px;height:16px;transition:transform .15s}
+.strip-tog[aria-expanded="true"] .ico{transform:rotate(180deg)}
+.strip-passes{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:8px}
+.strip-passes[hidden]{display:none}
+.otag{display:none;margin-left:1px;font:600 10px/12px var(--mono);color:var(--rival)}
+.tags-on .otag{display:inline}
+.cov-line{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:-6px 0 0;font-size:13px;line-height:18px;color:var(--mute);border-top:1px solid var(--line);padding-top:8px}
+.cov-langs{font:600 12px/16px var(--mono);color:var(--ink);letter-spacing:.04em}
+.cov-line button[aria-pressed="true"]{border-color:var(--ask,#1e7b85);color:var(--ink)}
+button.ibtn{display:inline-grid;place-items:center;width:30px;height:30px;min-height:0;padding:0;border-radius:999px;border:1px solid var(--line);background:none;color:var(--mute)}
+button.ibtn:hover{color:var(--ink);border-color:var(--outline)}
+button.ibtn .ico{width:16px;height:16px}
+/* A passage with sources: a quiet dotted rule, and a button to open its dossier. */
+.hl.has-src{cursor:pointer}
+.hl.has-src[aria-expanded="true"]{background:color-mix(in srgb,var(--reason) 12%,transparent)}
+.hl.has-src:focus-visible,a.refn:focus-visible{outline:2px solid var(--ask,#1e7b85);outline-offset:2px;border-radius:2px}
+.dos-stack,.dos-open{display:flex;flex-direction:column;gap:12px;margin:14px 0 4px}
+.dos-open{padding:12px;border:1px solid var(--outline);border-radius:10px;background:color-mix(in srgb,var(--s1) 60%,transparent)}
+li>.dos-open{margin-top:10px}
+.dos-bar{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.dos-k{font:700 11px/16px var(--sans);letter-spacing:.6px;text-transform:uppercase;color:var(--mute)}
+.dossier{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:var(--s1);
+ font:400 14px/21px var(--sans);color:var(--ink);text-align:start;white-space:normal}
+.dossier>*{margin:0}
+.dossier.rival{border-left:3px solid var(--rival)}
+.dos-h{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px}
+.dos-who{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-width:0}
+.dos-n{padding:1px 6px;border-radius:4px;background:color-mix(in srgb,var(--reason) 16%,transparent);color:var(--ink);font:600 12px/16px var(--mono)}
+.dossier.rival .dos-n{background:color-mix(in srgb,var(--rival) 16%,transparent)}
+.dos-c{font-size:13px;color:var(--mute)}
+.dos-c.rival{color:var(--rival)}
+.dos-w{font:700 11px/16px var(--sans);letter-spacing:.4px;text-transform:uppercase}
+.dos-q{margin:0;padding:2px 0 2px 12px;border-left:2px solid var(--line);font:400 15px/24px var(--serif);color:var(--mute)}
+.dos-q[dir="rtl"]{padding:2px 12px 2px 0;border-left:0;border-right:2px solid var(--line);font-size:18px;line-height:30px;text-align:right}
+.dos-q mark{background:none;color:var(--ink);border-bottom:2px solid color-mix(in srgb,var(--reason) 60%,transparent)}
+.dos-title{font-style:italic}
+.dos-tr{font:400 16px/25px var(--serif);color:var(--ink)}
+.dos-tr[hidden]{display:none}
+.dos-r{display:inline-flex;align-items:center;gap:10px;margin-left:auto}
+.dos-r a{font:600 12px/16px var(--sans);white-space:nowrap}
+@media(max-width:600px){.dos-open{padding:8px;margin-left:-4px;margin-right:-4px}.dossier{padding:12px}.dos-r{margin-left:0}}
+.dossier>.note:empty{display:none}
+.src-ctx{color:var(--mute)}
+/* The high-likelihood summary: a card that offers to make it, gone once made. */
+.hl-gen,.hl-sum{display:flex;flex-direction:column;gap:10px;padding:16px 18px;border:1px solid var(--line);border-radius:10px;background:var(--s1)}
+.hl-gen>*,.hl-sum>*{margin:0}
+.hl-gen-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.hl-gen-row>div>*{margin:0}
+.hl-gen h2,.hl-sum h2{font:700 18px/24px var(--serif);margin:0}
+.hl-gen-row .note{max-width:34em;margin-top:4px}
+@media(max-width:600px){.hl-gen-row>button{width:100%;justify-content:center}}
+.hl-sum{border-left:3px solid var(--w-high)}
+.hl-sum-h{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+.hl-sum-h .ibtn{margin-left:auto}
+.hl-sum-k{font:700 11px/16px var(--sans);letter-spacing:.4px;text-transform:uppercase;color:var(--w-high)}
+.hl-sum-p{margin:0;font:400 17px/27px var(--serif);text-wrap:pretty}

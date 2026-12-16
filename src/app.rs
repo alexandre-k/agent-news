@@ -56,7 +56,7 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 
 #[derive(Clone)]
@@ -499,9 +499,11 @@ pub fn router(app: App) -> Router {
         .route("/api/analyses/{id}", delete(delete_analysis))
         .route("/api/analyses/{id}/incorporate", post(incorporate).delete(unincorporate))
         .route("/api/analyses/{id}/translations", post(translate_analysis))
+        .route("/api/stories/{id}/likely", post(likely_save).delete(likely_drop))
         .route("/api/stories/{id}/rewrite", get(rewrite_draft).post(rewrite_start).put(rewrite_publish).delete(rewrite_undo))
         .route("/api/stories/{id}/rewrite/translations", post(translate_rewrite))
         .route("/api/stories/{id}/refresh", post(refresh_sources).delete(refresh_undo))
+        .route("/api/stories/{id}/countries", get(story_countries).post(retry_countries))
         .route("/api/topics/{topic}/fetch", post(fetch_topic))
         .route("/api/stories/{id}/recover", post(recover))
         .route("/api/comments/{id}", delete(delete_comment))
@@ -698,6 +700,7 @@ pub(crate) async fn story(State(app): St, Path(id): Path<String>, Query(q): Quer
     let written = story_lang(&data);
     let mut tr_status = if lang == written { "none" } else { "missing" };
     let mut by = Value::Null;
+    let mut part = Value::Null;
     let mut shown = written.clone();
     if lang != written
         && let Some((sig, status, tdata, _)) = app.db.translation(&id, &lang).await.map_err(dbe)?
@@ -706,12 +709,20 @@ pub(crate) async fn story(State(app): St, Path(id): Path<String>, Query(q): Quer
         tr_status = match status.as_str() {
             "done" => "done",
             "pending" => "pending",
+            "partial" => "partial",
             _ => "failed",
         };
-        if let Some(t) = tdata.filter(|_| status == "done") {
+        if let Some(t) = tdata.filter(|_| status == "done" || status == "partial") {
             by = t["translatedBy"].clone();
+            if status == "partial" {
+                let of = translate::collect(&r.data, &lang).len();
+                part = json!({"done": t["trDone"].as_array().map(Vec::len).unwrap_or(0), "of": of});
+            }
             if apply {
                 data = t;
+                if let Some(o) = data.as_object_mut() {
+                    o.remove("trDone");
+                }
                 shown = lang.clone();
             }
         }
@@ -735,6 +746,9 @@ pub(crate) async fn story(State(app): St, Path(id): Path<String>, Query(q): Quer
     if let Some(rw) = rewrite {
         data["rewrite"] = rw;
     }
+    if let Some((l, _)) = app.db.kv_get(&format!("likely:{id}")).await.map_err(dbe)? {
+        data["likely"] = l;
+    }
     if !additions.is_empty() {
         let mut out = vec![];
         for a in &additions {
@@ -755,6 +769,7 @@ pub(crate) async fn story(State(app): St, Path(id): Path<String>, Query(q): Quer
         "shown": shown,
         "translation": tr_status,
         "translatedBy": by,
+        "translationPart": part,
         "kind": r.kind,
         "created": r.created,
         "keptUntil": r.kept_until,
@@ -806,12 +821,21 @@ pub(crate) async fn translation_source(State(app): St, Path(id): Path<String>, Q
     if lang == written {
         return Err(err(StatusCode::BAD_REQUEST, "samelang", "the story is already written in that language"));
     }
-    let items: Vec<Value> = translate::collect(&r.data, &lang).into_iter().map(|(p, t)| json!({"path": p, "text": t})).collect();
-    let state = app.db.translation(&id, &lang).await.map_err(dbe)?.filter(|t| t.0 == r.sig).map(|t| t.1);
+    let all = translate::collect(&r.data, &lang);
+    let row = app.db.translation(&id, &lang).await.map_err(dbe)?.filter(|t| t.0 == r.sig);
+    let state = row.as_ref().map(|t| t.1.clone());
+    // A partial translation: only the texts still missing are listed.
+    let done: HashSet<String> = row
+        .as_ref()
+        .filter(|t| t.1 == "partial")
+        .and_then(|t| t.2.as_ref())
+        .map(|d| d["trDone"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(str::to_string)).collect())
+        .unwrap_or_default();
+    let items: Vec<Value> = all.iter().filter(|(p, _)| !done.contains(p)).map(|(p, t)| json!({"path": p, "text": t})).collect();
     Ok(Json(json!({
         "id": id, "from": written, "to": lang, "toName": translate::lang_name(&lang), "sig": r.sig,
-        "existing": state, "count": items.len(), "items": items,
-        "rules": "Translate each text faithfully and neutrally into the target language; keep names recognisable, numbers unchanged, source numbers as they are. Return every path with its translated text.",
+        "existing": state, "count": items.len(), "of": all.len(), "translated": done.len(), "items": items,
+        "rules": "Translate each text faithfully and neutrally into the target language; keep names recognisable, numbers unchanged, source numbers as they are. Return each path with its translated text. Only texts not translated yet are listed; you may send them in parts, each part is kept and merged.",
     })))
 }
 
@@ -830,10 +854,56 @@ pub(crate) struct AddTrB {
     model: String,
 }
 
+/// A story's sources as they were read for its analysis, in their own language:
+/// the numbered refs asked for (all, eight at a time, when none are), each with
+/// the text the build kept, or read again (fetch cache first) when it kept none.
+/// For a reader's own model, so it fetches only the sources it needs.
+pub(crate) async fn story_sources(app: &App, id: &str, want: &[usize], from: usize, max_chars: usize) -> Result<Value, ApiError> {
+    let r = app.db.story(id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
+    let refs: Vec<Value> = r.data["refs"].as_array().cloned().unwrap_or_default();
+    let kept: Vec<Value> = app.db.story_build(id).await.map_err(dbe)?.and_then(|b| b.state["srcs"].as_array().cloned()).unwrap_or_default();
+    let by_url: HashMap<&str, &Value> = kept.iter().filter_map(|s| Some((s["hit"]["url"].as_str()?, s))).collect();
+    let ns: Vec<usize> = if want.is_empty() { (from.max(1)..=refs.len()).take(8).collect() } else { want.iter().copied().filter(|n| *n >= 1 && *n <= refs.len()).take(8).collect() };
+    let max_chars = max_chars.clamp(400, 8_000);
+    let mut out = vec![];
+    let mut fetched = 0;
+    for n in &ns {
+        let rf = &refs[n - 1];
+        let url = rf["url"].as_str().unwrap_or("");
+        let mut text = by_url
+            .get(url)
+            .map(|s| {
+                let full = s["page"]["full"].as_str().unwrap_or("");
+                if full.chars().count() > s["excerpt"].as_str().unwrap_or("").chars().count() { full.to_string() } else { s["excerpt"].as_str().unwrap_or("").to_string() }
+            })
+            .unwrap_or_default();
+        let mut how = if text.is_empty() { "none" } else { "kept" };
+        // Read again only what was asked for by number, a few at a time.
+        if text.is_empty() && !want.is_empty() && fetched < 4 && !url.is_empty() {
+            fetched += 1;
+            if let Ok(p) = crate::polite::why(format!("sources of {id}"), app.search.page(url, max_chars)).await {
+                text = p.text;
+                how = "read";
+            }
+        }
+        out.push(json!({"n": n, "outlet": rf["outlet"], "site": rf["site"], "country": rf["country"], "rival": rf["rival"],
+            "lang": rf["lang"], "title": rf["title"], "url": url, "text": util::clip(&text, max_chars), "chars": text.chars().count(), "from": how}));
+    }
+    let last = ns.last().copied().unwrap_or(0);
+    Ok(json!({"id": id, "count": refs.len(), "sources": out,
+        "next": if want.is_empty() && last < refs.len() { json!({"from": last + 1}) } else { Value::Null },
+        "note": "Texts in their own language, as read for the analysis. Ask only for the numbers you need (refs); a text cut at max_chars can be asked for again with a larger max_chars."}))
+}
+
+/// A JSON value read into a type, or its default.
+fn from_json<T: serde::de::DeserializeOwned + Default>(v: &Value) -> T {
+    serde_json::from_value(v.clone()).unwrap_or_default()
+}
+
 pub(crate) async fn add_translation(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<AddTrB>) -> R<Json<Value>> {
     let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
-    if !app.allow(&format!("addtr:{}", s.sub), 10, 3_600) {
-        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "ten translations an hour at most"));
+    if !app.allow(&format!("addtr:{}", s.sub), 40, 3_600) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "forty translation parts an hour at most"));
     }
     let lang = lang_of(Some(&b.lang));
     let r = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
@@ -854,17 +924,41 @@ pub(crate) async fn add_translation(State(app): St, h: HeaderMap, Path(id): Path
         }
         pairs.push((it.path, t.to_string()));
     }
-    if wanted.is_empty() || pairs.len() * 10 < wanted.len() * 8 {
-        return Err(err(StatusCode::BAD_REQUEST, "partial", &format!("translate at least 80% of the {} texts ({} usable came back)", wanted.len(), pairs.len())));
+    if wanted.is_empty() || pairs.is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "partial", &format!("none of the {} texts came back translated", wanted.len())));
     }
-    let mut v = translate::apply(&r.data, &pairs);
-    v["lang"] = json!(lang);
-    v["translatedBy"] = json!({"kind": "reader", "handle": util::handle(&s.sub), "model": util::clip(b.model.trim(), 80)});
-    if !app.db.put_translation(&id, &lang, &r.sig, &v, crate::now()).await.map_err(dbe)? {
+    // A part is merged into the translation kept so far, if there is one.
+    let existing = app.db.translation(&id, &lang).await.map_err(dbe)?.filter(|t| t.0 == r.sig);
+    if existing.as_ref().is_some_and(|t| t.1 == "done") {
         return Err(err(StatusCode::CONFLICT, "exists", "a translation into that language is already there"));
     }
-    tracing::info!(story = %id, lang = %lang, "translation of {id} into {lang} added by {} ({} texts)", util::handle(&s.sub), pairs.len());
-    Ok(Json(json!({"id": id, "lang": lang, "texts": pairs.len(), "link": format!("{}/story/{}", app.cfg.public_url, id)})))
+    let base = existing.as_ref().filter(|t| t.1 == "partial").and_then(|t| t.2.clone());
+    let mut done: Vec<String> = base.as_ref().map(|d| from_json(&d["trDone"])).unwrap_or_default();
+    for (p, _) in &pairs {
+        if !done.contains(p) {
+            done.push(p.clone());
+        }
+    }
+    let mut v = translate::apply(base.as_ref().unwrap_or(&r.data), &pairs);
+    v["lang"] = json!(lang);
+    v["translatedBy"] = json!({"kind": "reader", "handle": util::handle(&s.sub), "model": util::clip(b.model.trim(), 80)});
+    let complete = wanted.keys().all(|p| done.contains(p));
+    let status = if complete { "done" } else { "partial" };
+    if complete {
+        if let Some(o) = v.as_object_mut() {
+            o.remove("trDone");
+        }
+    } else {
+        v["trDone"] = json!(done);
+    }
+    if !app.db.put_translation(&id, &lang, &r.sig, &v, status, crate::now()).await.map_err(dbe)? {
+        return Err(err(StatusCode::CONFLICT, "exists", "a translation into that language is already there"));
+    }
+    let missing = wanted.len() - wanted.keys().filter(|p| done.contains(*p)).count();
+    tracing::info!(story = %id, lang = %lang, "translation of {id} into {lang}: {} texts added by {}, {missing} still missing", pairs.len(), util::handle(&s.sub));
+    Ok(Json(json!({"id": id, "lang": lang, "texts": pairs.len(), "status": status, "missing": missing, "of": wanted.len(),
+        "next": if complete { Value::Null } else { json!("call translation_source again: it lists only the texts still missing") },
+        "link": format!("{}/story/{}", app.cfg.public_url, id)})))
 }
 
 pub(crate) async fn comments(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R<Json<Value>> {
@@ -1145,6 +1239,60 @@ async fn refresh_sources(State(app): St, h: HeaderMap, Path(id): Path<String>) -
     Ok(Json(json!({"job": job})))
 }
 
+/// How each country's search went in the story's last build, for admins.
+async fn story_countries(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R<Json<Value>> {
+    admin_of(&app, &h).await?;
+    let Some(b) = app.db.story_build(&id).await.map_err(dbe)? else {
+        return Ok(Json(json!({"build": null, "countries": [], "failed": []})));
+    };
+    let countries = crate::builds::countries(&b);
+    let failed: Vec<&Value> = countries.iter().filter(|c| c["status"] == "failed").map(|c| &c["country"]).collect();
+    Ok(Json(json!({"build": b.id, "at": b.updated, "countries": countries, "failed": failed})))
+}
+
+/// Search again only the countries whose search failed, from the story's last
+/// build: nothing else is searched or read again, and the models are asked again
+/// only if those countries gave new coverage (then saved like a refresh).
+async fn retry_countries(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    let last = app.db.story_build(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "nobuild", "this story has no build record to go on from: refresh its sources instead"))?;
+    let failed: Vec<Value> = crate::builds::countries(&last).into_iter().filter(|c| c["status"] == "failed").collect();
+    if failed.is_empty() {
+        return Err(err(StatusCode::CONFLICT, "nofailed", "no country's search failed for this story"));
+    }
+    if !app.llm.house_configured() {
+        return Err(err(StatusCode::SERVICE_UNAVAILABLE, "nohouse", "the site has no model to rebuild with"));
+    }
+    if !app.allow(&format!("refresh:{id}"), 1, 120) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "this story is already being refreshed"));
+    }
+    let now = crate::now();
+    let job = format!("j-{}", &util::hash(&format!("retry{}{}", id, now))[..16]);
+    app.db.job_start(&job, "refresh", Some(&s.sub), now).await.map_err(dbe)?;
+    let row = crate::builds::retry_row(&job, &last, &id, &util::handle(&s.sub), &s.sub);
+    let (a, jid) = (app.clone(), job.clone());
+    let names: Vec<String> = failed.iter().filter_map(|c| c["country"].as_str().map(str::to_string)).collect();
+    tracing::info!(story = %id, "retrying the countries {} of {id} for admin {}", names.join(", "), util::handle(&s.sub));
+    tokio::spawn(async move {
+        let db = a.db.clone();
+        let j2 = jid.clone();
+        let progress = move |step: &str| {
+            let (db, j, step) = (db.clone(), j2.clone(), step.to_string());
+            tokio::spawn(async move {
+                let _ = db.job_step(&j, &step, crate::now()).await;
+            });
+        };
+        let label = format!("job {jid} · retry {} for \"{}\"", names.join(", "), util::clip(&row.title, 60));
+        let r = crate::polite::why(label, crate::builds::run(&a, &row, &Payer::House, &progress)).await;
+        let _ = match r {
+            Ok(crate::builds::Ended::Story(id)) => a.db.job_end(&jid, Some(&id), None, crate::now()).await,
+            Ok(crate::builds::Ended::Kept(id, msg)) => a.db.job_end(&jid, Some(&id), Some(&msg), crate::now()).await,
+            Err(e) => a.db.job_end(&jid, None, Some(&e.to_string()), crate::now()).await,
+        };
+    });
+    Ok(Json(json!({"job": job, "countries": failed})))
+}
+
 /// Go back to the story as it was before the last refresh.
 async fn refresh_undo(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R<Json<Value>> {
     let s = admin_of(&app, &h).await?;
@@ -1222,6 +1370,49 @@ pub(crate) async fn rewrite_publish(State(app): St, h: HeaderMap, Path(id): Path
     let _ = app.db.kv_del(&format!("rewrite_draft:{id}")).await;
     tracing::info!(story = %id, "story {id} rewritten by admin {} (version {v}, merges {} additions)", util::handle(&s.sub), merged.len());
     Ok(Json(rw))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct LikelyB {
+    items: Value,
+    #[serde(default)]
+    model: String,
+}
+
+/// Keep a high-likelihood summary a reader made with their own model: the first
+/// one by any member, a new one (refresh) by an admin only.
+async fn likely_save(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<LikelyB>) -> R<Json<Value>> {
+    let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
+    let r = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
+    let key = format!("likely:{id}");
+    if app.db.kv_get(&key).await.map_err(dbe)?.is_some() && !app.db.is_admin(&s.sub).await.map_err(dbe)? {
+        return Err(err(StatusCode::CONFLICT, "hlexists", "this story already has a summary; an admin can refresh it"));
+    }
+    let n_refs = r.data["refs"].as_array().map_or(0, Vec::len);
+    // Stories built before weights were kept get them from the same rules.
+    let mut weighed = r.data.clone();
+    crate::rhetoric::enforce_weights(&mut weighed, r.data["refs"].as_array().map_or(&[][..], Vec::as_slice));
+    let high = crate::rhetoric::high_refs(&weighed);
+    if high.is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "nohigh", "no point of this story has high-likelihood evidence"));
+    }
+    let mut v = crate::rhetoric::clean_likely(&b.items, &high, n_refs)
+        .ok_or(err(StatusCode::BAD_REQUEST, "nohigh", "no line cited a source of a high-likelihood point"))?;
+    let now = crate::now();
+    v["lang"] = json!(story_lang(&r.data));
+    v["by"] = json!(util::handle(&s.sub));
+    v["model"] = json!(util::clip(b.model.trim(), 80));
+    v["at"] = json!(now);
+    app.db.kv_set(&key, &v, now).await.map_err(dbe)?;
+    tracing::info!(story = %id, "high-likelihood summary of {id} kept from {} ({})", util::handle(&s.sub), util::clip(b.model.trim(), 80));
+    Ok(Json(v))
+}
+
+/// Remove a story's high-likelihood summary (admin).
+async fn likely_drop(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R<Json<Value>> {
+    admin_of(&app, &h).await?;
+    app.db.kv_del(&format!("likely:{id}")).await.map_err(dbe)?;
+    Ok(Json(json!({"removed": true})))
 }
 
 /// Go back to the previous rewrite, or to the page as built.

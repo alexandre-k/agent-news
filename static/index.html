@@ -74,6 +74,11 @@
      <label class="ask-check"><input type="checkbox" id="askDebugCopy"> <span data-t="ask.debugCopy">Show a copy button on replies, for debugging</span></label>
      <p class="note" data-t="ask.debugNote">Copies the question, the steps, the reply and the raw answer, to paste into a bug report. Nothing is sent anywhere.</p>
     </div>
+    <div class="ask-card">
+     <button type="button" class="ghost" id="askClearAll" data-icon="trash" data-t="ask.clearAll">Clear all Research chats</button>
+     <p class="note" data-t="ask.clearAllNote">Forgets every chat and every followed job kept in this browser. Nothing published is deleted.</p>
+     <p class="note" id="askClearStatus" aria-live="polite"></p>
+    </div>
     <details id="ownAi" class="own-ai"></details>
     <div class="ask-card">
      <div data-ns-slot="header"></div>

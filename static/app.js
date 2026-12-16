@@ -164,7 +164,11 @@ function initialLang() {
 
 const NATIVE = { en: "English", ja: "日本語", fr: "Français", es: "Español", pt: "Português",
   de: "Deutsch", ru: "Русский", zh: "中文" };
-function nativeName(code) { return NATIVE[code] || code; }
+function nativeName(code) {
+  if (NATIVE[code]) return NATIVE[code];
+  // A source's language the site is not translated into (Arabic, Persian…): its own name.
+  try { return new Intl.DisplayNames([code], { type: "language" }).of(code) || code; } catch (_) { return code; }
+}
 
 function langSelect() {
   const s = el("select", { class: "lang", "aria-label": t("lang.pick"),
@@ -273,7 +277,9 @@ function refChips(story, nums) {
     if (r.rival) a.classList.add("rival");
     a.title = refTitle(r);
     a.setAttribute("aria-label", t("art.source", { n, who: r.outlet || r.site }));
-    return a;
+    // The design's origin tag: the source's language, when it is not the story's.
+    const written = story.lang || "en";
+    return r.lang && r.lang.slice(0, 2) !== written.slice(0, 2) ? [a, el("sup", { class: "otag", lang: r.lang, title: nativeName(r.lang), text: langTag(r.lang) })] : a;
   }));
   return el("span", { class: "refs" }, list.map(([, r]) => {
     const a = ext(r.url, r.outlet || r.site);
@@ -535,7 +541,18 @@ function labelled(x, kids) {
   const inspect = hasSrc || !!d;
   const n = el("span", { class: ["hl", w ? "w-" + w : k ? "k-" + k : "", v !== null ? "s" + (v + 2) : "", inspect ? "has-src" : ""].filter(Boolean).join(" "),
     title: inspect ? null : labelTip(x) || null, tabindex: inspect ? "0" : null }, ...kids);
-  if (inspect) sourceHover(n, x);
+  if (inspect) {
+    n.setAttribute("role", "button");
+    n.setAttribute("aria-expanded", "false");
+    n.addEventListener("click", (e) => {
+      if (e.target.closest("a,button")) return;
+      // Selecting words is for verifying them (selectionBar), not for this card.
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed) return;
+      toggleDossier(n, x);
+    });
+    n.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleDossier(n, x); } });
+  }
   // The dialectical category, as the design's coloured dot after the words; the
   // tactic's name shows when the passage is inspected.
   return c ? el("span", { class: "lab" }, n, el("i", { class: "cat c-" + c, role: "img", "aria-label": catName(x) })) : n;
@@ -609,90 +626,139 @@ function mdAttrs(s) {
   return x;
 }
 
-// The sources' own words for a point, untranslated, on hover (mouse) or tap (touch).
-let srcPopEl = null, srcTimer = 0, srcFor = null;
-function sourceHover(n, x) {
-  const show = () => { clearTimeout(srcTimer); srcTimer = setTimeout(() => openSourcePop(n, x), 220); };
-  const hide = () => { clearTimeout(srcTimer); srcTimer = setTimeout(closeSourcePop, 300); };
-  n.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") show(); });
-  n.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") hide(); });
-  n.addEventListener("focus", show);
-  n.addEventListener("blur", hide);
-  n.addEventListener("click", (e) => {
-    if (e.target.closest("a,button")) return;
-    // Selecting words is for verifying them (selectionBar), not for this card.
-    const sel = window.getSelection();
-    if (sel && !sel.isCollapsed) return;
-    if (srcFor === n && srcPopEl && !srcPopEl.hidden) closeSourcePop(); else openSourcePop(n, x);
-  });
-  n.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSourcePop(); });
+// Scripts written right to left.
+function rtlLang(l) { return ["ar", "fa", "he", "ur", "ps", "yi"].includes(String(l || "").slice(0, 2)); }
+// The short origin tag of the design: FR, 中文, РУ, AR…
+function langTag(l) {
+  const k = String(l || "").slice(0, 2).toLowerCase();
+  return { zh: "中文", ru: "РУ", ja: "日本", ko: "한국", ar: "AR", uk: "УК", fa: "FA", he: "HE" }[k] || k.toUpperCase();
 }
-function closeSourcePop() { if (srcPopEl) srcPopEl.hidden = true; srcFor = null; }
-function openSourcePop(anchor, x) {
+
+// The quotes a story keeps from these sources, best first for a sentence: those
+// sharing the most words with it.
+function quotesFor(st, nums, text) {
+  const want = new Set(nums), found = [];
+  const walk = (v) => {
+    if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object") {
+      // A quote's number may be stored as text ("15") by older builds.
+      for (const q of Array.isArray(v.quotes) ? v.quotes : []) if (q && want.has(Number(q.ref)) && q.text) found.push({ ...q, ref: Number(q.ref) });
+      for (const [k, x] of Object.entries(v)) if (k !== "quotes" && k !== "refs" && k !== "rewrite" && k !== "additions") walk(x);
+    }
+  };
+  walk(st);
+  const words = new Set(String(text || "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 3));
+  const score = (q) => String((q.gloss || "") + " " + q.text).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => words.has(w)).length;
+  const seen = new Set();
+  return found.sort((a, b) => score(b) - score(a)).filter((q) => !seen.has(q.ref + q.text) && seen.add(q.ref + q.text))
+    .filter((q, i, all) => all.findIndex((o) => o.ref === q.ref) === i || i < 2).slice(0, 3);
+}
+
+// The design's source dossier (design/overall_analysis): what a source printed,
+// in its own language and direction, the words around it, the literal
+// translation, and the link to the original. Shown in the page, under the
+// paragraph that cites it: never a hover card.
+function dossierCard(st, n, q, x) {
+  const r = (st.refs || [])[n - 1];
+  if (!r) return null;
+  const lang = r.lang || "", written = st.lang || S.written || "en";
+  const foreign = lang && lang.slice(0, 2) !== written.slice(0, 2);
+  const w = x ? weightOf(x) : "";
+  const dir = rtlLang(lang) ? "rtl" : "auto";
+  const words = q && q.text
+    ? el("blockquote", { class: "dos-q", lang: lang || null, dir },
+        q.before ? el("span", { class: "src-ctx", text: (/^[\s\p{P}]/u.test(q.before) ? "" : "… ") + q.before }) : null,
+        el("mark", { text: q.text }),
+        q.after ? el("span", { class: "src-ctx", text: q.after + (q.after.length > 120 ? " …" : "") }) : null)
+    : el("p", { class: "dos-q dos-title", lang: lang || null, dir, text: r.title || r.url });
+  const tr = el("p", { class: "dos-tr", lang: written, hidden: !(q && q.gloss && foreign), text: q && q.gloss ? "“" + q.gloss + "”" : "" });
+  const status = el("span", { class: "note", "aria-live": "polite" });
+  // No literal translation kept: the reader's browser or their own model makes one.
+  const trBtn = foreign && !(q && q.gloss) ? el("button", { type: "button", class: "mini", "data-icon": "globe", text: t("dos.translate"), onclick: async (ev) => {
+    const text = q && q.text ? q.text : r.title || "";
+    if ("Translator" in self) {
+      ev.target.disabled = true;
+      try { const tl = await Translator.create({ sourceLanguage: lang, targetLanguage: S.lang }); tr.textContent = "“" + await tl.translate(text) + "”"; tr.lang = S.lang; tr.hidden = false; ev.target.remove(); return; }
+      catch (_) { ev.target.disabled = false; }
+    }
+    openAssistant(t("src.trStarter", { outlet: r.outlet || r.site, text }));
+  } }) : null;
+  return el("aside", { class: "dossier" + (r.rival ? " rival" : ""), "aria-label": t("dos.label", { n }) },
+    el("div", { class: "dos-h" },
+      el("div", { class: "dos-who" },
+        el("span", { class: "dos-n", text: "[" + n + "]" + (lang ? " " + langTag(lang) : "") }),
+        el("b", { text: r.outlet || r.site }),
+        el("span", { class: "dos-c" + (r.rival ? " rival" : ""), text: [country(r.country), r.rival ? t("src.rival") : r.origin ? t("src.origin") : ""].filter(Boolean).join(" · ") })),
+      el("span", { class: "dos-r" }, w ? el("span", { class: "dos-w p-w-" + w, text: t("w." + w) }) : null, trBtn, ext(r.url, t("dos.original")))),
+    words, tr, status);
+}
+
+// The best kept quote of source n for these words, if any.
+function quoteOf(st, n, text, x) {
+  const own = ((x && x.quotes) || []).find((q) => q && Number(q.ref) === n && q.text);
+  return own || quotesFor(st, [n], text).find((q) => q.ref === n) || null;
+}
+
+// Open (or close) the dossier of a passage or a source number, under its paragraph.
+function toggleDossier(anchor, x) {
   const st = S.story;
   if (!st) return;
-  if (!srcPopEl) {
-    srcPopEl = el("div", { id: "srcPop", class: "src-pop", role: "dialog", "aria-label": t("src.title"), hidden: true });
-    srcPopEl.addEventListener("pointerenter", () => clearTimeout(srcTimer));
-    srcPopEl.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") srcTimer = setTimeout(closeSourcePop, 300); });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSourcePop(); });
-    document.addEventListener("pointerdown", (e) => { if (srcPopEl && !srcPopEl.hidden && !srcPopEl.contains(e.target) && !(srcFor && srcFor.contains(e.target))) closeSourcePop(); });
-    document.body.append(srcPopEl);
-  }
-  const refs = st.refs || [];
-  const quotes = (x.quotes || []).filter((q) => refs[q.ref - 1]);
-  const items = quotes.length ? quotes.map((q) => ({ r: refs[q.ref - 1], text: q.text, quote: true }))
-    : (x.refs || []).map((n) => refs[n - 1]).filter(Boolean).map((r) => ({ r, text: r.title, quote: false }));
+  if (anchor._dos && anchor._dos.isConnected) { anchor._dos.remove(); anchor._dos = null; anchor.setAttribute("aria-expanded", "false"); return; }
+  const block = anchor.closest(".art-tbl, .md-table, table, li, p, blockquote, .aq-arg, .rk") || anchor;
+  const at = block.matches("table") ? (block.closest(".art-tbl, .md-table") || block) : block;
+  const text = block.textContent || "";
+  const nums = [...new Set((x.refs || []).concat((x.quotes || []).map((q) => Number(q.ref))))].filter((n) => (st.refs || [])[n - 1]);
   const d = deviceOf(x), v = toneOf(x);
-  // How the passage argues: weight, category and tactic, with the question to ask.
-  const how = el("div", { class: "ins-how" },
+  const how = x.cited || (!d && !weightOf(x) && v === null) ? null : el("div", { class: "ins-how" },
     pills(x),
     d ? el("p", {}, el("b", { text: tacticName(d) + ". " }), t("dv." + d + ".what"), " ", el("span", { class: "note", text: t("dv." + d + ".src") + "." })) : null,
     d ? el("p", { class: "ins-q", text: t("dv.askIt", { q: t("dv." + d + ".ask") }) }) : null,
-    weightOf(x) ? el("p", { class: "note", text: t("w." + weightOf(x) + ".what") }) : null,
-    v !== null ? el("p", { class: "note" }, toneTag(v)) : null);
-  const status = el("p", { class: "note", "aria-live": "polite" });
-  const foreign = items.filter((it) => it.r.lang && it.r.lang !== S.lang);
-  const blocks = items.map((it) => {
-    const words = el(it.quote ? "blockquote" : "p", { class: it.quote ? "src-q" : "src-h", lang: it.r.lang || null, text: it.text });
-    return el("div", { class: "src-item" },
-      el("div", { class: "src-who" }, namePic(it.r.outlet || it.r.site, "outlet", 20), " ", el("b", { text: it.r.outlet || it.r.site }),
-        el("span", { class: "note", text: " · " + [country(it.r.country), it.r.lang ? nativeName(it.r.lang) : ""].filter(Boolean).join(" · ") })),
-      it.quote ? null : el("p", { class: "note", text: t("src.noQuote") }),
-      words,
-      el("p", {}, ext(it.r.url, t("src.open"), " ↗")));
+    weightOf(x) ? el("p", { class: "note", text: t("w." + weightOf(x) + ".what") }) : null);
+  const box = el("div", { class: "dos-open", role: "region", "aria-label": t("dos.title") },
+    el("div", { class: "dos-bar" }, el("span", { class: "dos-k", text: t(nums.length ? "dos.title" : "ins.title") }),
+      el("button", { type: "button", class: "ibtn", "aria-label": t("dos.close"), title: t("dos.close"), onclick: () => toggleDossier(anchor, x) }, ico("x"))),
+    how, nums.slice(0, 4).map((n) => dossierCard(st, n, quoteOf(st, n, text, x), x.cited ? null : x)),
+    nums.length ? null : el("p", { class: "note", text: t("src.noQuote") }));
+  if (at.matches("li")) at.append(box); else at.after(box);
+  anchor._dos = box;
+  anchor.setAttribute("aria-expanded", "true");
+  box.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+// The design's interleaved dossier: under each paragraph of prose, the sources it
+// cites that the story kept words from, each source once in the page.
+function proseDossiers(root, st) {
+  const shown = new Set();
+  let total = 0;
+  const written = (st.lang || S.written || "en").slice(0, 2);
+  // Prose and the arguments of the case for and against; not tables or lists.
+  for (const p of root.querySelectorAll(".rewrite .md > p, .art-lead > p, .art-q .argb:not(.reb)")) {
+    const nums = [...p.querySelectorAll("a.refn")].map((a) => Number((a.textContent.match(/\d+/) || [])[0])).filter(Boolean);
+    const cards = [];
+    for (const n of [...new Set(nums)]) {
+      if (shown.has(n) || cards.length >= 2 || total >= 10) continue;
+      const r = (st.refs || [])[n - 1];
+      const q = quoteOf(st, n, p.textContent);
+      // No words kept from it: a source in another language, or from a rival
+      // country, still shows as published (its own title).
+      if (!q && !(r && ((r.lang && r.lang.slice(0, 2) !== written) || r.rival))) continue;
+      shown.add(n); total++;
+      cards.push(dossierCard(st, n, q, { prose: true }));
+    }
+    if (cards.length) p.after(el("div", { class: "dos-stack" }, cards));
+  }
+}
+
+// A source number opens its dossier in place; ctrl/⌘-click still opens the page.
+function dossierClicks(root) {
+  root.addEventListener("click", (e) => {
+    const a = e.target.closest("a.refn");
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button || a.closest(".dossier, .art-srcs")) return;
+    const n = Number((a.textContent.match(/\d+/) || [])[0]);
+    if (!n) return;
+    e.preventDefault();
+    toggleDossier(a, { refs: [n], cited: true });
   });
-  const trRow = foreign.length ? el("div", { class: "row tight wrap" },
-    "Translator" in self ? el("button", { type: "button", class: "ghost", "data-icon": "globe", text: t("src.trDevice"), onclick: async (ev) => {
-      ev.target.disabled = true;
-      try {
-        for (const [k, it] of items.entries()) {
-          if (!it.r.lang || it.r.lang === S.lang) continue;
-          const tr = await Translator.create({ sourceLanguage: it.r.lang, targetLanguage: S.lang });
-          const out = await tr.translate(it.text);
-          blocks[k].querySelector(".src-q,.src-h").after(el("p", { class: "src-tr", lang: S.lang, text: out }));
-        }
-      } catch (_) { status.textContent = t("src.trFailed"); ev.target.disabled = false; }
-    } }) : null,
-    el("button", { type: "button", class: "ghost", "data-icon": "research", text: t("src.trAi"), onclick: () => {
-      closeSourcePop();
-      const it = foreign[0];
-      openAssistant(t("src.trStarter", { outlet: it.r.outlet || it.r.site, text: it.text }));
-    } })) : null;
-  clear(srcPopEl).append(...[el("p", { class: "src-h1", text: t("ins.title") }), how,
-    items.length ? el("p", { class: "src-h1", text: t(quotes.length ? "src.title" : "src.titleHead") }) : null, ...blocks, trRow, status].filter(Boolean));
-  srcPopEl.hidden = false;
-  srcFor = anchor;
-  // Below the words when there is room, else above; a sheet at the bottom on a phone.
-  if (window.matchMedia("(max-width:720px)").matches) { srcPopEl.style.left = srcPopEl.style.top = ""; srcPopEl.classList.add("sheet"); return; }
-  srcPopEl.classList.remove("sheet");
-  const r = anchor.getBoundingClientRect(), w = Math.min(440, window.innerWidth - 24);
-  srcPopEl.style.width = w + "px";
-  const h = srcPopEl.offsetHeight;
-  const left = Math.max(12, Math.min(r.left, window.innerWidth - w - 12));
-  const top = r.bottom + 8 + h < window.innerHeight ? r.bottom + 8 : Math.max(12, r.top - h - 8);
-  srcPopEl.style.left = left + "px";
-  srcPopEl.style.top = top + "px";
 }
 
 // Select words in a story (or an analysis of it) to verify them or refine how
@@ -708,7 +774,7 @@ function selectionBar() {
     const text = sel.toString().replace(/\s+/g, " ").trim();
     const r = sel.getRangeAt(0);
     const node = r.commonAncestorContainer.nodeType === 1 ? r.commonAncestorContainer : r.commonAncestorContainer.parentElement;
-    if (text.length < 4 || text.length > 1200 || !node || !node.closest("#story") || node.closest("input,textarea,#srcPop,#assistant")) return null;
+    if (text.length < 4 || text.length > 1200 || !node || !node.closest("#story") || node.closest("input,textarea,.dossier,#assistant")) return null;
     return { text, rect: r.getBoundingClientRect() };
   };
   const ask = (key) => {
@@ -733,8 +799,6 @@ function selectionBar() {
     const p = picked();
     if (!p) { selBarEl.hidden = true; if (!$("assistant") || $("assistant").hidden) mark(null); return; }
     selBarEl._last = p;
-    closeSourcePop();
-    clearTimeout(srcTimer);
     mark(window.getSelection().getRangeAt(0));
     count.textContent = t("sel.chosen", { n: p.text.split(" ").length });
     selBarEl.hidden = false;
@@ -750,63 +814,6 @@ function selectionBar() {
   document.addEventListener("selectionchange", () => { clearTimeout(timer); timer = setTimeout(update, 250); });
   window.addEventListener("scroll", () => { if (!selBarEl.hidden) update(); }, { passive: true });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") selBarEl.hidden = true; });
-}
-
-const HL_KEY = "highlight";
-function highlightOn() { try { return localStorage.getItem(HL_KEY) !== "off"; } catch (_) { return true; } }
-function setHighlight(on) {
-  try { localStorage.setItem(HL_KEY, on ? "on" : "off"); } catch (_) {}
-  const s = $("story");
-  if (s) s.classList.toggle("hl-on", on);
-}
-
-// The evidence and argument toolbar (design/color_code): a switch, a quick key,
-// and a guide to the one method, folded away until asked for.
-function legend(st) {
-  const box = el("input", { type: "checkbox", id: "hlToggle", checked: highlightOn() ? "" : null, onchange: (ev) => setHighlight(ev.target.checked) });
-  const wk = (w, key) => el("span", { class: "qk-w w-" + w, text: t(key) });
-  const dot = (c, key) => el("span", { class: "qk-c" }, el("i", { class: "cat c-" + c, "aria-hidden": "true" }), el("span", { text: t(key) }));
-  const guide = el("div", { id: "hlGuide", class: "tb-guide", hidden: true });
-  const toggle = el("button", { type: "button", class: "tb-guide-btn", "data-icon": "info", "aria-expanded": "false", "aria-controls": "hlGuide", text: t("tb.guide"),
-    onclick: () => { const open = guide.hidden; guide.hidden = !open; toggle.setAttribute("aria-expanded", String(open)); if (open && !guide.firstChild) guide.append(...guideCols(st)); } });
-  return el("section", { class: "toolbar", "aria-label": t("tb.label") },
-    el("div", { class: "tb-row" },
-      el("label", { class: "tb-toggle" }, box, t("hl.toggle")),
-      el("div", { class: "tb-key", "aria-label": t("tb.key") },
-        wk("high", "w.high"), wk("prior", "w.prior"), wk("null", "w.null"),
-        el("span", { class: "tb-sep", "aria-hidden": "true" }),
-        dot("logic", "c.logic"), dot("distortion", "c.distortion"), dot("authority", "c.authority"), dot("diversion", "c.diversion")),
-      toggle),
-    guide);
-}
-
-function guideCols(st) {
-  const close = el("button", { type: "button", class: "ghost", "data-icon": "x", text: t("assist.close"), onclick: () => { $("hlGuide").hidden = true; } });
-  const w = (k) => el("div", { class: "g-item" }, el("span", { class: "qk-w w-" + k, text: t("w." + k + "Long") }), el("span", { class: "note", text: t("w." + k + ".what") }));
-  const c = (k) => el("div", { class: "g-item" },
-    el("span", { class: "qk-c strong c-" + k }, el("i", { class: "cat c-" + k, "aria-hidden": "true" }), el("span", { text: t("c." + k + "Long") })),
-    el("span", { class: "note", text: t("c." + k + ".what") }),
-    CATS[k].length ? el("span", { class: "g-tactics" }, CATS[k].map((d) => el("span", { class: "g-tactic", tabindex: "0",
-      title: t("dv." + d + ".what") + " " + t("dv." + d + ".src") + ". " + t("dv.askIt", { q: t("dv." + d + ".ask") }), text: tacticName(d) }))) : null);
-  // The story's own overall tone, on the spectrum.
-  const sg = ((st && st.signals) || {}).sentiment || {};
-  const tones = ((st && st.refs) || []).map((r) => r.tone).filter((x) => TONES.includes(x));
-  const overall = TONES.includes(sg.overall) ? sg.overall : tones.length ? tones.reduce((a, b) => a + b, 0) / tones.length : null;
-  const spectrum = el("div", { class: "g-tone" },
-    el("span", { class: "g-h", text: t("tb.tone") }),
-    el("div", { class: "g-bar" }, overall !== null ? el("i", { class: "g-mark", style: "left:" + ((overall + 2) / 4 * 100) + "%", role: "img",
-      "aria-label": t("tb.toneNow", { tone: t("tone." + (Math.round(overall) + 2)) }) }) : null),
-    el("div", { class: "g-ends" }, el("span", { class: "t0c", text: t("tb.hostile") }), el("span", { text: t("tb.measured") }), el("span", { class: "t4c", text: t("tb.approving") })),
-    overall !== null ? el("p", { class: "row tight" }, toneTag(Math.round(overall))) : null);
-  return [
-    el("div", { class: "g-head" }, el("span", { class: "g-title", text: t("tb.guideTitle") }), close),
-    el("div", { class: "g-cols" },
-      el("div", { class: "g-col" }, el("span", { class: "g-h", text: t("w.title") }), w("high"), w("prior"), w("null")),
-      el("div", { class: "g-col" }, el("span", { class: "g-h", text: t("c.title") }), c("logic"), c("distortion"), c("authority"), c("diversion")),
-      el("div", { class: "g-col" }, spectrum, el("p", { class: "note", text: t("tb.note") }))),
-    el("p", { class: "g-method", text: t("tb.method") }),
-    el("p", { class: "note", text: t("src.hint") }),
-  ];
 }
 
 function kicker(s) {
@@ -1070,38 +1077,31 @@ function trBy(b) {
   return b.kind === "reader" ? t("tr.byReader", { handle: b.handle || "", model: b.model || t("an.noModel") }) : t("tr.bySite");
 }
 
+// One line under the title when the story is in another language than the
+// reader's: translate it (with the Research assistant's model), show the kept
+// translation or the original, or finish a partial one. Nothing else is in the way.
 function trBar(id, r) {
   const written = r.written || r.story.lang || "en";
   const shown = r.shown || written;
   if (written === S.lang && shown === written) return null;
   const status = el("span", { class: "note", "aria-live": "polite" });
+  const line = (...kids) => el("p", { class: "tr-line", role: "note" }, ico("globe"), " ", ...kids, " ", status);
+  const part = r.translationPart && r.translationPart.of ? r.translationPart : null;
+  const rest = () => el("button", { type: "button", class: "mini go", "data-icon": "research", text: t("tr.rest", { n: part.of - part.done }),
+    onclick: () => openAssistant(t("tr.restStarter", { id, lang: S.lang, n: part.of - part.done })) });
   if (shown !== written) {
-    return el("div", { class: "tr-bar", role: "note" },
-      el("p", {}, t("tr.showing", { lang: nativeName(shown), by: trBy(r.translatedBy) }), " ",
-        el("button", { class: "ghost", text: t("tr.original", { lang: nativeName(written) }), onclick: () => { S.trShown.delete(id); storyPage(id); } })));
+    return line(el("span", { text: t(part ? "tr.showingPart" : "tr.showing", { lang: nativeName(shown), by: trBy(r.translatedBy), done: part ? part.done : 0, of: part ? part.of : 0 }) }), " ",
+      el("button", { type: "button", class: "mini", text: t("tr.original", { lang: nativeName(written) }), onclick: () => { S.trShown.delete(id); storyPage(id); } }),
+      part ? [" ", rest()] : null);
   }
-  const prompt = t("tr.ownPrompt", { id, lang: S.lang });
-  const opt = (title, note, ...kids) => el("div", { class: "tr-opt" }, el("h3", { text: title }), el("p", { class: "note", text: note }), ...kids);
-  const site = r.translation === "done"
-    ? opt(t("tr.ready", { lang: nativeName(S.lang) }), trBy(r.translatedBy),
-        el("button", { class: "go", text: t("tr.show"), onclick: () => { S.trShown.add(id); storyPage(id); } }))
-    : r.translation === "pending"
-    ? opt(t("tr.site"), t("tr.siteNote"), el("button", { class: "btn-t", text: t("tr.wait"), onclick: (ev) => siteTranslate(id, ev.target, status) }))
-    : opt(t("tl.asst"), t("tl.asstNote"),
-        el("button", { class: "btn-t", "data-icon": "research", text: t("tr.siteGo", { lang: nativeName(S.lang) }),
-          onclick: (ev) => assistantTranslate(id, ev.target, status) }));
-  const hasApi = "Translator" in self;
-  const browser = opt(t("tr.browser"), hasApi ? t("tr.browserNote") : t("tr.browserNone", { lang: nativeName(written) }),
-    hasApi ? el("button", { class: "btn-t", text: t("tr.browserGo"), onclick: () => browserTranslate(written, S.lang, status) }) : null);
-  const own = opt(t("tr.own"), t("tr.ownNote"),
-    el("p", {}, el("code", { text: mcpUrl() }), " ", el("q", { text: prompt })),
-    el("div", { class: "row tight wrap" },
-      el("button", { class: "ghost", text: t("imp.copyPrompt"), onclick: () => copy(prompt, status, t("agent.copied")) }),
-      el("button", { class: "ghost", text: t("imp.how"), onclick: () => openAssistant("", { example: true }) })));
-  return el("div", { class: "tr-bar", role: "note" },
-    el("p", {}, el("b", { text: t("tr.written", { lang: nativeName(written) }) }), " ", t("tr.choose", { lang: nativeName(S.lang) })),
-    el("div", { class: "tr-opts" }, site, browser, own),
-    status);
+  const show = el("button", { type: "button", class: "mini go", text: t("tr.show"), onclick: () => { S.trShown.add(id); storyPage(id); } });
+  if (r.translation === "done") return line(el("span", { text: t("tr.ready", { lang: nativeName(S.lang) }) + " " }), show);
+  if (r.translation === "partial") return line(el("span", { text: t("tr.partial", { lang: nativeName(S.lang), done: part ? part.done : 0, of: part ? part.of : 0 }) + " " }), show, " ", part ? rest() : null);
+  if (r.translation === "pending") return line(el("span", { text: t("tr.wait") }));
+  return line(el("span", { text: t("tr.written", { lang: nativeName(written) }) + " " }),
+    el("button", { type: "button", class: "mini go", "data-icon": "research", text: t("tr.siteGo", { lang: nativeName(S.lang) }), title: t("tl.asstNote"),
+      onclick: (ev) => assistantTranslate(id, ev.target, status) }),
+    "Translator" in self ? [" ", el("button", { type: "button", class: "mini", "data-icon": "globe", text: t("tr.browserGo"), onclick: () => browserTranslate(written, S.lang, status) })] : null);
 }
 
 // The site's model, only on request; then the translation is shown.
@@ -1131,7 +1131,9 @@ function lastJson(text) {
 
 const TR_SYS = "You are a professional news translator. Translate each string faithfully and neutrally, keeping names of people, places and outlets recognisable, numbers unchanged, Markdown and {…} label attributes as they are (translate only the words), and [n] source numbers. Reply with JSON only, last: {\"t\": [one translated string per input string, same order, same count]}.";
 
-async function translateStrings(m, texts, lang, onStep) {
+// With `partial`, a part that fails leaves null for its texts instead of
+// throwing, so what worked is kept.
+async function translateStrings(m, texts, lang, onStep, partial) {
   const out = [];
   let chunk = [], chars = 0;
   const chunks = [];
@@ -1144,12 +1146,15 @@ async function translateStrings(m, texts, lang, onStep) {
     onStep && onStep(i + 1, chunks.length);
     let got = null;
     for (let a = 0; a < 2 && !got; a++) {
-      const v = lastJson(await m.ask(TR_SYS, "Target language: " + nativeName(lang) + " (" + lang + ")\nStrings (" + c.length + "): " + JSON.stringify(c)));
+      let reply = "";
+      try { reply = await m.ask(TR_SYS, "Target language: " + nativeName(lang) + " (" + lang + ")\nStrings (" + c.length + "): " + JSON.stringify(c)); }
+      catch (e) { if (!partial) throw e; break; }
+      const v = lastJson(reply);
       const arr = v && (Array.isArray(v.t) ? v.t : null);
       if (arr && arr.length === c.length) got = arr.map((x, j) => (typeof x === "string" && x.trim()) ? x : c[j]);
     }
-    if (!got) throw new Error(t("tl.badReply"));
-    out.push(...got);
+    if (!got && !partial) throw new Error(t("tl.badReply"));
+    out.push(...(got || c.map(() => null)));
   }
   return out;
 }
@@ -1165,8 +1170,11 @@ async function assistantTranslate(id, btn, status) {
     status.textContent = t("tl.withModel", { m: m.model });
     const src = await api("GET", "/api/stories/" + encodeURIComponent(id) + "/translation-source?lang=" + encodeURIComponent(lang));
     const items = src.items || src.texts || [];
-    const tr = await translateStrings(m, items.map((x) => x.text), lang, (n, of) => { status.textContent = t("tl.part", { m: m.model, n, of }); });
-    await api("POST", "/api/stories/" + encodeURIComponent(id) + "/translations", { lang, sig: src.sig, model: m.model, items: items.map((x, i) => ({ path: x.path, text: tr[i] })) });
+    const tr = await translateStrings(m, items.map((x) => x.text), lang, (n, of) => { status.textContent = t("tl.part", { m: m.model, n, of }); }, true);
+    // What was translated is kept even when a part failed; the rest is offered.
+    const done = items.map((x, i) => ({ path: x.path, text: tr[i] })).filter((x) => x.text != null);
+    if (!done.length) throw new Error(t("tl.badReply"));
+    await api("POST", "/api/stories/" + encodeURIComponent(id) + "/translations", { lang, sig: src.sig, model: m.model, items: done });
     S.trShown.add(id); storyPage(id);
   } catch (e) { btn.disabled = false; status.textContent = e.code ? why(e) : String(e.message || e); }
 }
@@ -1242,6 +1250,28 @@ function storyHead(st, r) {
       st.built ? el("time", { class: "art-date", dateTime: new Date(st.built * 1000).toISOString(), text: date(st.built) }) : null),
     el("h1", { text: st.title }),
     st.dek ? el("p", { class: "dek", text: st.dek }) : null);
+}
+
+// The design's coverage line: in which language the analysis is written, from
+// how many sources in how many languages, and the switch that shows each
+// reference's language beside its number.
+function coverageLine(st, r) {
+  const refs = st.refs || [];
+  const langs = [...new Set(refs.map((x) => String(x.lang || "").slice(0, 2)).filter(Boolean))];
+  if (refs.length < 2 || langs.length < 2) return null;
+  const on = localStorage.getItem("originTags") === "1";
+  const btn = el("button", { type: "button", class: "mini", "aria-pressed": String(on), "data-icon": "globe", text: t("art.tags"),
+    onclick: () => {
+      const now = btn.getAttribute("aria-pressed") !== "true";
+      btn.setAttribute("aria-pressed", String(now));
+      localStorage.setItem("originTags", now ? "1" : "0");
+      const art = $("story");
+      if (art) art.classList.toggle("tags-on", now);
+    } });
+  return el("p", { class: "cov-line" },
+    el("span", {}, t("art.synth", { lang: nativeName(st.lang || r.written || "en"), n: refs.length, m: langs.length }), " (",
+      el("span", { class: "cov-langs", text: langs.map(langTag).join(" · ") }), ")"),
+    btn);
 }
 
 // What happened, as prose: a few sentences to a paragraph, the first with a drop cap.
@@ -1340,9 +1370,12 @@ function unsettledBlock(st) {
 }
 
 // The rail: the story at a glance.
-function storyRail(st, r) {
+// The design's summary strip under the headline: evidence weight and tone,
+// coverage by country, provenance; three columns on a desktop, stacked on a phone.
+function storyStrip(st, r) {
   const refs = st.refs || [];
-  const blocks = [];
+  const cols = [];
+  const head = (icon, text) => el("div", { class: "strip-h" }, ico(icon), el("span", { text }));
   // Evidence weight of the key points: disputed ones first, then confirmed.
   const pts = [];
   for (const d of st.disputed || []) if (d && d.text) {
@@ -1350,21 +1383,18 @@ function storyRail(st, r) {
     pts.push({ text: d.text, w: ws.includes("high") ? "high" : ws.includes("prior") ? "prior" : ws.length ? "null" : weightOf(d) });
   }
   for (const x of (st.confirmed || []).concat(st.happened || [])) if (x && x.text) pts.push({ text: x.text, w: weightOf(x) });
-  const shown = pts.filter((p) => p.w).slice(0, 4);
-  if (shown.length) blocks.push(el("div", { class: "rail-b" }, el("h3", { text: t("art.railWeight") }),
-    shown.map((p) => el("div", { class: "meter" },
-      el("div", { class: "meter-h" }, el("span", { class: "meter-t", text: p.text.length > 70 ? p.text.slice(0, 68) + "…" : p.text, title: p.text }),
-        el("span", { class: "p-w-" + p.w, text: t("w." + p.w) })),
-      el("div", { class: "meter-bar w-" + p.w, role: "img", "aria-label": t("w." + p.w) }, ["high", "prior", "null"].map((k, i) =>
-        el("i", { class: i < ({ high: 3, prior: 2, null: 1 })[p.w] ? "on" : null })))))));
-  // Overall tone: the model's reading, else the mean of the coverage.
+  const shown = pts.filter((p) => p.w).slice(0, 3);
   const sg = (st.signals || {}).sentiment || {};
   const toned = refs.map((x) => x.tone).filter((v) => TONES.includes(v));
   const overall = TONES.includes(sg.overall) ? sg.overall : toned.length ? Math.round(toned.reduce((a, b) => a + b, 0) / toned.length) : null;
-  if (overall !== null) blocks.push(el("div", { class: "rail-b" },
-    el("div", { class: "meter-h" }, el("h3", { text: t("art.railTone") }), el("b", { class: "tone t" + (overall + 2), text: t("tone." + (overall + 2)) })),
-    el("div", { class: "tone-scale", role: "img", "aria-label": t("tone." + (overall + 2)) }, TONES.map((v) => el("i", { class: "t" + (v + 2) + (v === overall ? " on" : "") }))),
-    el("div", { class: "meter-h note" }, el("span", { text: t("tone.0") }), el("span", { text: t("tone.4") }))));
+  if (shown.length || overall !== null) cols.push(el("div", { class: "strip-c" }, head("info", t("art.railWeight")),
+    shown.map((p) => el("div", { class: "meter" },
+      el("div", { class: "meter-h" }, el("span", { class: "meter-t", text: p.text.length > 60 ? p.text.slice(0, 58) + "…" : p.text, title: p.text }),
+        el("span", { class: "p-w-" + p.w, text: t("w." + p.w) })),
+      el("div", { class: "meter-bar w-" + p.w, role: "img", "aria-label": t("w." + p.w) }, ["high", "prior", "null"].map((k, i) =>
+        el("i", { class: i < ({ high: 3, prior: 2, null: 1 })[p.w] ? "on" : null }))))),
+    overall !== null ? el("div", { class: "meter-h strip-tone" }, el("span", { class: "note", text: t("art.railTone") }),
+      el("b", { class: "tone t" + (overall + 2), text: t("tone." + (overall + 2)) })) : null));
   // Coverage by country: outlets, and the angle the first of them took.
   const by = new Map();
   for (const x of refs) {
@@ -1379,22 +1409,94 @@ function storyRail(st, r) {
     if (x && by.has(x.country) && !by.get(x.country).angle && f.angle) by.get(x.country).angle = f.angle;
   }
   const groups = [...by.values()].sort((a, b) => b.n - a.n).slice(0, 6);
-  if (groups.length > 1) blocks.push(el("div", { class: "rail-b" }, el("h3", { text: t("art.railCountries") }),
-    groups.map((g) => el("div", { class: "cgroup" },
-      el("div", { class: "meter-h" }, el("b", { class: g.rival ? "rd" : null, text: country(g.c) + (st.origin && st.origin.country === g.c ? " · " + t("src.origin") : "") }),
-        el("span", { class: "mono note", text: t("art.outlets", { n: g.n }) })),
-      g.angle ? el("p", { class: "note", text: g.angle }) : null))));
-  // Provenance: who started it, which model weighed it, refreshes and rewrites.
+  if (groups.length > 1) cols.push(el("div", { class: "strip-c" }, head("globe", t("art.railCountries")),
+    el("ul", { class: "strip-grid" }, groups.map((g) => el("li", {},
+      el("div", { class: "meter-h" }, el("b", { class: g.rival ? "rd" : null, text: country(g.c) }), el("span", { class: "mono note", text: String(g.n) })),
+      g.angle ? el("span", { class: "note", text: g.angle.length > 40 ? g.angle.slice(0, 38) + "…" : g.angle, title: g.angle }) : null)))));
+  // Provenance: who started it, which models ran each pass, refreshes and rewrites.
   const prov = [];
   if (r.kind === "discussed") prov.push(t("story.discussed"));
-  if (st.models && st.models.analysis) prov.push(t("story.models", { m: st.models.analysis }));
   if (st.refreshed) prov.push(t("rf.done", { by: st.refreshed.by, when: date(st.refreshed.at, true), n: (st.refreshed.before || {}).sources || 0, r: (st.refreshed.before || {}).rivals || 0 }));
   if ((st.additions || []).length) prov.push(t("art.additions", { n: st.additions.length }));
-  blocks.push(el("div", { class: "rail-b" }, el("h3", { text: t("art.railProv") }),
+  const passes = Object.entries(st.models || {}).filter(([, m]) => m);
+  if (st.rewrite && st.rewrite.model) passes.push(["rewrite", st.rewrite.model]);
+  if (st.likely && st.likely.model) passes.push(["likely", st.likely.model]);
+  const drawer = el("div", { class: "strip-passes", hidden: true }, passes.map(([k, m]) =>
+    el("div", { class: "meter-h" }, el("span", { text: t("art.pass." + (["analysis", "plan", "rewrite", "likely"].includes(k) ? k : "other")) }), el("span", { class: "mono note", text: m }))));
+  const tog = passes.length ? el("button", { type: "button", class: "linkish strip-tog", "aria-expanded": "false", onclick: () => {
+    drawer.hidden = !drawer.hidden;
+    tog.setAttribute("aria-expanded", String(!drawer.hidden));
+  } }, t("art.passes", { n: passes.length }), ico("more")) : null;
+  cols.push(el("div", { class: "strip-c" }, head("check", t("art.railProv")),
     prov.map((x) => el("p", { class: "note", text: x })),
+    tog, drawer,
     el("a", { class: "rail-link", href: "#checked", onclick: (e) => { e.preventDefault(); const d = $("checked"); if (d) { d.open = true; d.scrollIntoView({ behavior: "smooth", block: "start" }); } } },
       el("span", { text: t("art.howChecked") }), ico("next"))));
-  return el("aside", { class: "art-rail", "aria-label": t("art.railLabel") }, blocks);
+  return el("section", { class: "art-strip", "aria-label": t("art.railLabel") }, cols);
+}
+
+// The high-likelihood summary: only the claims the method weighs "high" (two
+// independent voices or a primary source), written by a reader's own model from
+// the Research assistant, kept for everyone. Made once by any member; refreshed
+// by an admin, with their own model too.
+function likelyBlock(id, st, auto) {
+  const high = labelledPoints(st).filter((x) => weightOf(x) === "high" && (x.refs || []).length && (x.text || x.says));
+  if (st.likely) return likelyShown(id, st, st.likely);
+  if (!high.length) return null;
+  const status = el("p", { class: "note", "aria-live": "polite" });
+  const btn = el("button", { type: "button", class: "go", "data-icon": "research", text: t("hl.make"), onclick: () => make() });
+  const box = el("section", { class: "hl-gen", "aria-labelledby": "hlGenH" },
+    el("div", { class: "hl-gen-row" },
+      el("div", {}, el("h2", { id: "hlGenH", text: t("hl.title") }), el("p", { class: "note", text: t("hl.intro") })),
+      btn),
+    status);
+  const make = async () => {
+    btn.disabled = true;
+    try {
+      const m = await assistantLlm();
+      status.textContent = t("hl.making", { model: m.model });
+      const lang = nativeName(st.lang || S.written || "en");
+      const sys = "You write the high-likelihood summary of a news story, in " + lang + ". Use only the claims given: each is already weighed 'high' (two independent sources or a primary one). Write one short paragraph of connected prose (2 to 5 sentences that follow on from each other, with transitions, as a news summary reads, not a list): merge overlapping claims, stay plain and neutral, add nothing the claims do not say, no rumours, no opinions. Give the paragraph sentence by sentence, in reading order, each with the source numbers of the claims it rests on. Reply with JSON only, last: {\"items\": [{\"text\": \"first sentence\", \"refs\": [1, 2]}, {\"text\": \"next sentence\", \"refs\": [3]}]}.";
+      const user = "Story: " + (st.title || "") + "\nClaims:\n" + high.map((x) => "- " + (x.text || x.says) + " [" + x.refs.join(", ") + "]").join("\n");
+      let v = null;
+      for (let a = 0; a < 2 && !(v && Array.isArray(v.items) && v.items.length); a++) v = lastJson(await m.ask(sys, user));
+      if (!v || !Array.isArray(v.items) || !v.items.length) throw new Error(t("hl.failed"));
+      const items = v.items.map((x) => ({ text: String(x.text || "").trim(), refs: (x.refs || []).map(Number).filter(Boolean) }));
+      let l;
+      if (S.me.signedIn) l = await api("POST", "/api/stories/" + encodeURIComponent(id) + "/likely", { items, model: m.model });
+      else {
+        // Not signed in: the same rule as the server, shown to this reader only.
+        const ok = new Set(high.flatMap((x) => x.refs));
+        const kept = items.map((x) => ({ ...x, refs: x.refs.filter((n) => ok.has(n)) })).filter((x) => x.refs.length && x.text.length >= 10);
+        if (!kept.length) throw new Error(t("hl.failed"));
+        l = { items: kept, model: m.model, local: true };
+      }
+      st.likely = l;
+      box.replaceWith(likelyShown(id, st, l));
+    } catch (e) { status.textContent = why(e); btn.disabled = false; }
+  };
+  if (auto) queueMicrotask(make);
+  return box;
+}
+function likelyShown(id, st, l) {
+  // Refresh (admin): a new summary from the admin's own model replaces this one.
+  const refresh = S.me.admin && !l.local ? el("button", { type: "button", class: "ibtn", "aria-label": t("hl.refresh"), title: t("hl.refresh"),
+    onclick: (ev) => {
+      const box = ev.currentTarget.closest(".hl-sum");
+      const gen = likelyBlock(id, { ...st, likely: null }, true);
+      if (gen) box.replaceWith(gen);
+    } }, ico("refresh")) : null;
+  const filtered = (l.filtered || []).filter((n) => (st.refs || [])[n - 1]);
+  const n = l.sources || new Set((l.items || []).flatMap((x) => x.refs)).size;
+  return el("section", { class: "hl-sum", "aria-labelledby": "hlSumH" },
+    el("div", { class: "hl-sum-h" },
+      el("h2", { id: "hlSumH", text: t("hl.title") }),
+      el("span", { class: "hl-sum-k", text: t("hl.meta", { n }) }),
+      filtered.length ? el("span", { class: "mono note", text: t("hl.filtered", { refs: filtered.slice(0, 8).map((k) => "[" + k + "]").join(", ") + (filtered.length > 8 ? "…" : "") }) }) : null,
+      refresh),
+    // One paragraph: each sentence followed by its sources.
+    el("p", { class: "hl-sum-p" }, (l.items || []).map((x, i) => [i ? " " : "", x.text, " ", compact(() => refChips(st, x.refs))])),
+    el("p", { class: "note", text: l.local ? t("hl.local") : t("hl.by", { by: l.by || "", model: l.model || "" }) }));
 }
 
 // The measured signals and the rest of the analysis, folded.
@@ -1428,18 +1530,20 @@ function renderStory(id, r) {
     checkedBlock(id, st),
   ].filter(Boolean);
   const column = el("div", { class: "art-main" },
+    compact(() => likelyBlock(id, st)),
     st.rewrite ? compact(() => rewriteBlock(id, st)) : null,
     st.rewrite ? el("details", { class: "full-analysis" }, el("summary", {}, el("span", { text: t("rw.full") }), el("span", { class: "note", text: t("rw.fullNote") })), ...analysis) : null,
     ...(st.rewrite ? [] : analysis));
-  const body = el("article", { id: "story", class: "art" + (highlightOn() ? " hl-on" : ""), lang: st.lang || r.written || null },
+  const body = el("article", { id: "story", class: "art hl-on" + (localStorage.getItem("originTags") === "1" ? " tags-on" : ""), lang: st.lang || r.written || null },
     el("p", { class: "back" }, nav("/", ico("back"), t("nav.front"))),
     storyHead(st, r),
+    coverageLine(st, r),
     trBar(id, r),
     archived ? el("p", { class: "warn" }, t("story.archived"), " ", recoverButton(id, recStatus), " ", recStatus) : null,
     st.notes && st.notes.thin ? el("p", { class: "warn", text: t("story.thin") }) : null,
-    legend(st),
     complexityBox(id, st),
-    el("div", { class: "art-grid" }, column, storyRail(st, r)),
+    storyStrip(st, r),
+    el("div", { class: "art-grid one" }, column),
     sourcesBlock(st),
     el("div", { class: "art-after" },
       askBlock(id, st),
@@ -1448,6 +1552,8 @@ function renderStory(id, r) {
       el("p", { class: "note" }, r.keptUntil ? t("story.kept", { when: date(r.keptUntil) }) : "")));
   const same = $("story") && $("story").dataset.id === id;
   body.dataset.id = id;
+  proseDossiers(body, st);
+  dossierClicks(body);
   setMain(body);
   if (same) window.scrollTo(0, scroll);
 }
@@ -1974,42 +2080,58 @@ function complexityBox(id, st) {
   const c = st.complexity;
   if (!S.me.admin || !c) return null;
   const reasons = (c.reasons || []).map((r) => t("cx.r." + r.code, { n: r.n })).join(" · ");
-  const status = el("p", { class: "note", "aria-live": "polite" });
+  const status = el("span", { class: "note", "aria-live": "polite" });
   const lang = nativeName(S.written || st.lang || "en");
-  const meter = el("div", { class: "cx-meter", role: "meter", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(c.score), "aria-label": t("cx.title") },
-    el("i", { style: "width:" + c.score + "%" }), el("b", { style: "left:" + c.threshold + "%", "aria-hidden": "true" }));
   // The draft is followed in the Research panel, as it is written.
   const start = () => { status.textContent = t("cx.drafting"); siteJobInPanel(id, st); };
-  return el("div", { class: "cx-box" + (c.suggest ? " suggest" : ""), id: "complexity" },
-    sourcesTool(id, st),
-    el("div", { class: "cx-head" }, el("b", { text: t("cx.title") }), el("span", { class: "note", text: t("cx.score", { score: c.score, threshold: c.threshold }) })),
-    meter,
-    reasons ? el("p", { class: "note", text: reasons }) : null,
-    c.suggest ? el("p", { text: t("cx.suggest", { lang }) }) : null,
-    el("div", { class: "row tight wrap" },
-      el("button", { type: "button", class: c.suggest ? "go" : "ghost", "data-icon": "research", text: t("cx.site"), onclick: start }),
-      el("button", { type: "button", class: "ghost", "data-icon": "edit", text: t("cx.self"), onclick: () => rewriteEditor(id, st, st.rewrite || null) })),
-    status);
-}
-
-// Admins: how many sources a story rests on, and a button to search again when
-// it came out thin (few sources, none from rival countries).
-function sourcesTool(id, st) {
   const refs = st.refs || [];
   const rivals = refs.filter((r) => r.rival).length;
   const thin = refs.length < 4 || !rivals;
-  const status = el("span", { class: "note", "aria-live": "polite" });
-  return el("div", { class: "cx-src" + (thin ? " thin" : "") },
-    el("p", {}, el("b", { text: t("rf.count", { n: refs.length, r: rivals }) }), " ", thin ? el("span", { class: "note", text: t("rf.thin") }) : null),
-    el("div", { class: "row tight wrap" },
-      el("button", { type: "button", class: thin ? "go" : "ghost", "data-icon": "refresh", text: t("rf.go"), onclick: () => refreshInPanel(id, st) }),
-      st.refreshed ? el("button", { type: "button", class: "ghost", "data-icon": "undo", text: t("rf.undo"), onclick: async (ev) => {
+  // One thin line for the admin's tools, so the article keeps the page; the
+  // details (why, countries, the last refresh) fold under "More".
+  return el("div", { class: "adm-bar" + (c.suggest ? " suggest" : "") + (thin ? " thin" : ""), id: "complexity" },
+    el("div", { class: "adm-row" },
+      el("span", { class: "adm-tag", text: t("adm.tag") }),
+      el("span", { class: "adm-k" + (thin ? " warnc" : ""), title: thin ? t("rf.thin") : null, text: t("rf.count", { n: refs.length, r: rivals }) }),
+      el("button", { type: "button", class: "mini" + (thin ? " go" : ""), "data-icon": "refresh", text: t("rf.go"), onclick: () => refreshInPanel(id, st) }),
+      st.refreshed ? el("button", { type: "button", class: "mini", "data-icon": "undo", text: t("rf.undo"), onclick: async (ev) => {
         if (!confirm(t("rf.undoConfirm"))) return;
         ev.target.disabled = true;
         try { await api("DELETE", "/api/stories/" + encodeURIComponent(id) + "/refresh"); storyPage(id); }
         catch (e) { status.textContent = why(e); ev.target.disabled = false; }
-      } }) : null, status),
-    st.refreshed ? el("p", { class: "note", text: t("rf.done", { by: st.refreshed.by, when: date(st.refreshed.at, true), n: (st.refreshed.before || {}).sources || 0, r: (st.refreshed.before || {}).rivals || 0 }) }) : null);
+      } }) : null,
+      el("span", { class: "adm-sep", "aria-hidden": "true" }),
+      el("span", { class: "adm-k" + (c.suggest ? " warnc" : ""), title: c.suggest ? t("cx.suggest", { lang }) : null, text: t("cx.short", { score: c.score }) }),
+      el("button", { type: "button", class: "mini" + (c.suggest ? " go" : ""), "data-icon": "research", text: t("cx.site"), onclick: start }),
+      el("button", { type: "button", class: "mini", "data-icon": "edit", text: t("cx.self"), onclick: () => rewriteEditor(id, st, st.rewrite || null) }),
+      status),
+    el("details", { class: "adm-more" }, el("summary", { text: t("adm.more") }),
+      el("p", { class: "note", text: t("cx.score", { score: c.score, threshold: c.threshold }) + (reasons ? " · " + reasons : "") }),
+      c.suggest ? el("p", { class: "note", text: t("cx.suggest", { lang }) }) : null,
+      thin ? el("p", { class: "note", text: t("rf.thin") }) : null,
+      st.refreshed ? el("p", { class: "note", text: t("rf.done", { by: st.refreshed.by, when: date(st.refreshed.at, true), n: (st.refreshed.before || {}).sources || 0, r: (st.refreshed.before || {}).rivals || 0 }) }) : null,
+      countriesLine(id, st)));
+}
+
+// Admins: how many sources a story rests on, and a button to search again when
+// it came out thin (few sources, none from rival countries).
+
+// How each country's search went in the story's last build; the ones that
+// failed can be searched again alone, without redoing the rest.
+function countriesLine(id, st) {
+  const box = el("div", { class: "rf-countries" });
+  api("GET", "/api/stories/" + encodeURIComponent(id) + "/countries").then((r) => {
+    const list = r.countries || [];
+    if (!list.length) return;
+    const name = (c) => country(c.country) || c.country;
+    const failed = list.filter((c) => c.status === "failed");
+    box.append(
+      el("p", { class: "note" }, t("rf.countries"), " ", list.map((c, i) => [i ? ", " : "",
+        el("span", { class: "rfc rfc-" + c.status, title: c.error || null, text: name(c) + (c.status === "ok" ? " (" + c.hits + ")" : c.status === "failed" ? " ✕" : " –") })])),
+      failed.length ? el("button", { type: "button", class: "go", "data-icon": "refresh", text: t("rf.retry", { c: failed.map(name).join(", ") }),
+        onclick: () => refreshInPanel(id, st, null, failed.map(name).join(", ")) }) : null);
+  }).catch(() => {});
+  return box;
 }
 
 // A long job of the site's (a source refresh, a section fetch), followed in the
@@ -2072,17 +2194,18 @@ async function followJob({ title, sub, start, stepText, finish, keep, resume }) 
 function stepName(k) { const v = t("step." + k); return v === "step." + k ? k : v; }
 
 // The refresh of one story's sources.
-function refreshInPanel(id, st, resume) {
+// With `retry`, only the countries whose search failed are searched again.
+function refreshInPanel(id, st, resume, retry) {
   return followJob({
-    title: t("rf.title"), sub: st.title, resume, keep: { key: "refresh:" + id, kind: "refresh", id },
-    start: async () => (await api("POST", "/api/stories/" + encodeURIComponent(id) + "/refresh")).job,
+    title: retry ? t("rf.retryTitle", { c: retry }) : t("rf.title"), sub: st.title, resume, keep: { key: "refresh:" + id, kind: "refresh", id },
+    start: async () => (await api("POST", "/api/stories/" + encodeURIComponent(id) + (retry ? "/countries" : "/refresh"))).job,
     stepText: stepName,
     finish: (j) => {
       if (j.status === "done" && !j.error) {
         if ($("story") && $("story").dataset.id === id) storyPage(id);
         return ["done", t("rf.ok"), [el("button", { type: "button", class: "ghost", "data-icon": "eye", text: t("rf.show"), onclick: () => storyPage(id) })]];
       }
-      if (j.error && /^nothing new/.test(j.error)) return ["done", t("rf.nothing", { why: j.error })];
+      if (j.status === "done" && j.error) return ["done", t("rf.nothing", { why: j.error })];
       return ["failed", t("rf.failed", { why: j.error || "" })];
     },
   });
@@ -2176,11 +2299,31 @@ function textLang(src, textEl, headEl) {
         ev.target.disabled = true; status.textContent = t("tl.working");
         try {
           const m = await assistantLlm();
-          status.textContent = t("tl.withModel", { m: m.model });
-          const parts = [src.title || "", src.dek || "", src.body];
-          const [title, dek, body] = await translateStrings(m, parts, S.lang);
-          const got = await api("POST", src.url, { lang: S.lang, title: src.title ? title : "", dek: src.dek ? dek : "", body, model: m.model });
-          status.textContent = ""; src.translation = got; put(got); draw(got, true);
+          // Paragraph by paragraph: a part that fails is shown as written and
+          // translated again alone, never the whole text.
+          const paras = String(src.body).split(/\n{2,}/);
+          const parts = [src.title || "", src.dek || "", ...paras];
+          const out = parts.map(() => null);
+          const run = async () => {
+            const todo = parts.map((p, i) => i).filter((i) => out[i] == null && parts[i].trim());
+            status.textContent = t("tl.withModel", { m: m.model });
+            const got = await translateStrings(m, todo.map((i) => parts[i]), S.lang, (n, of) => { status.textContent = t("tl.part", { m: m.model, n, of }); }, true);
+            todo.forEach((i, k) => { if (got[k] != null) out[i] = got[k]; });
+            parts.forEach((p, i) => { if (!p.trim()) out[i] = p; });
+            const missing = out.filter((x) => x == null).length;
+            const pick = (i) => out[i] == null ? parts[i] : out[i];
+            const mine = { title: src.title ? pick(0) : "", dek: src.dek ? pick(1) : "", body: paras.map((_, k) => pick(k + 2)).join("\n\n") };
+            if (missing) {
+              // Shown here, not published: published translations are kept once per language.
+              put(mine);
+              status.replaceChildren(t("tl.partShown", { n: missing, of: parts.filter((p) => p.trim()).length }), " ",
+                el("button", { type: "button", class: "mini go", "data-icon": "research", text: t("tl.rest"), onclick: (e2) => { e2.target.disabled = true; run().catch((e) => { status.textContent = String(e.message || e); }); } }));
+              return;
+            }
+            const pub = await api("POST", src.url, { lang: S.lang, title: mine.title, dek: mine.dek, body: mine.body, model: m.model });
+            status.textContent = ""; src.translation = pub; put(pub); draw(pub, true);
+          };
+          await run();
         } catch (e) { status.textContent = e.code ? why(e) : String(e.message || e); ev.target.disabled = false; }
       } }), " ",
       "Translator" in self ? el("button", { type: "button", class: "ghost", "data-icon": "globe", text: t("tl.device"), onclick: async (ev) => {
@@ -2627,7 +2770,7 @@ async function findDiscuss(ev) {
 
 // A story build's stages (pipeline.rs STAGES): which are done, the one running,
 // what it is doing right now in plain words, and what was saved so far.
-const BSTAGES = ["articles", "rivals", "plan", "weigh", "debate", "signals"];
+const BSTAGES = ["articles", "rivals", "plan", "more", "weigh", "debate", "signals"];
 function doingText(d) {
   if (!d || !d.what) return "";
   const list = (xs) => (xs || []).map((c) => country(c) || c).join(", ");
@@ -2650,6 +2793,7 @@ function buildView(b) {
     b.status === "running" && doingText(b.doing) ? el("p", { class: "bs-doing" }, el("span", { text: doingText(b.doing) }),
       secs !== null && secs > 20 ? el("span", { class: "note", text: " · " + t("bs.since", { n: secs }) }) : null) : null,
     b.sources ? el("p", { class: "note", text: t("bs.saved", { n: b.sources, r: b.rivalSources || 0 }) }) : null,
+    (b.countries || []).some((c) => c.status === "failed") ? el("p", { class: "note warnc", text: t("bs.failedC", { c: b.countries.filter((c) => c.status === "failed").map((c) => country(c.country) || c.country).join(", ") }) }) : null,
     b.error && b.status !== "running" ? el("p", { class: "warn", text: b.error }) : null);
 }
 async function resumeBuild(id) { return (await api("POST", "/api/builds/" + encodeURIComponent(id) + "/resume")).job; }
@@ -3472,6 +3616,24 @@ function askStatus() {
   app.classList.toggle("ask-needs-model", state === "warn");
 }
 
+// What the assistant works with: the site's tools (its MCP server, /mcp), which it
+// uses on its own; the list is read from the server, once.
+let mcpTools = null;
+function toolsNote() {
+  const list = el("ul", { class: "mcp-list" });
+  const box = el("details", { class: "mcp-note" },
+    el("summary", {}, ico("link"), " ", el("span", { text: t("ask.tools") })),
+    el("p", { class: "note", text: t("ask.toolsNote") }), list,
+    el("p", { class: "note" }, t("ask.toolsOwn"), " ", el("code", { text: mcpUrl() })));
+  const draw = (tools) => list.replaceChildren(...tools.map((x) => el("li", {}, el("code", { text: x.name }), " ", el("span", { class: "note", text: x.title || "" }),
+    x.annotations && x.annotations.readOnlyHint === false ? el("span", { class: "mcp-w", text: " · " + t("ask.toolConfirm") }) : null)));
+  if (mcpTools) draw(mcpTools);
+  else fetch("/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) })
+    .then((r) => r.json()).then((j) => { mcpTools = (j.result && j.result.tools) || []; draw(mcpTools); box.querySelector("summary span").textContent = t("ask.toolsN", { n: mcpTools.length }); })
+    .catch(() => {});
+  return box;
+}
+
 // The welcome card and three one-tap questions, at the top of the chat. They stay
 // through "New chat" (the runtime keeps welcome items) and hide once you ask.
 function askStarters() {
@@ -3493,7 +3655,7 @@ function askStarters() {
     send.click();
   };
   const card = el("div", { class: "ask-start", "data-welcome": "true" },
-    el("div", { class: "ask-welcome" }, el("p", { text: t(onStory ? "ask.welcomeStory" : "ask.welcome") })),
+    el("div", { class: "ask-welcome" }, el("p", { text: t(onStory ? "ask.welcomeStory" : "ask.welcome") }), toolsNote()),
     el("div", { class: "ask-starters" }, qs.map((q) => el("button", { type: "button", class: "ask-starter", "data-icon": q === "ask.q.ownAi" ? "link" : "research", text: t(q), onclick: () => ask(q) }))));
   const old = msgs.querySelector(".ask-start");
   if (old) old.replaceWith(card);
@@ -3883,11 +4045,25 @@ async function boot() {
   // selection bar open on the page closes first (their own Escape handlers).
   window.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.isComposing || $("assistant").hidden) return;
-    if ((srcPopEl && !srcPopEl.hidden) || (selBarEl && !selBarEl.hidden)) return;
+    if (selBarEl && !selBarEl.hidden) return;
     if (document.querySelector("#assistant dialog[open], #assistant .ns-consent:focus-within")) return;
     e.preventDefault();
     if (!$("askSheet").hidden) askSheet(false); else setAssistant(false);
   }, true);
+  // Every chat this browser kept (one per assistant network) and the followed jobs.
+  $("askClearAll").addEventListener("click", () => {
+    if (!confirm(t("ask.clearAllConfirm"))) return;
+    let n = 0;
+    try {
+      for (const k of Object.keys(localStorage)) if (k.startsWith("nsweb-chat:")) { localStorage.removeItem(k); n++; }
+      localStorage.removeItem(JOBS_KEY);
+    } catch (_) {}
+    const nc = document.getElementById("ns-newchat");
+    if (nc) nc.click();
+    document.querySelectorAll("#ns-msgs .site-job").forEach((x) => x.remove());
+    askBtnBusy();
+    $("askClearStatus").textContent = t("ask.cleared", { n });
+  });
   const dbg = $("askDebugCopy");
   dbg.checked = localStorage.getItem("askCopy") === "1";
   dbg.addEventListener("change", () => { localStorage.setItem("askCopy", dbg.checked ? "1" : "0"); debugCopies(); });

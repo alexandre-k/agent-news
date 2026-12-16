@@ -101,9 +101,18 @@ const SYS: &str = "You are a professional news translator. Translate each string
 keeping names of people, places and outlets recognisable (use their usual form in the target language), numbers unchanged. \
 Return JSON only: {\"t\": [one translated string per input string, same order, same count]}.";
 
-/// Translate a list of strings, in chunks that fit the gateway's reply cap.
+/// Translate a list of strings, in chunks that fit the gateway's reply cap;
+/// all of them, or an error.
 pub async fn strings(app: &App, texts: &[String], lang_name: &str) -> Result<Vec<String>, String> {
-    let mut out = Vec::with_capacity(texts.len());
+    let got = strings_some(app, texts, lang_name).await?;
+    got.into_iter().collect::<Option<Vec<String>>>().ok_or_else(|| "part of the translation failed".to_string())
+}
+
+/// The same, keeping the chunks that worked when others fail (None for those):
+/// an error only when nothing could be translated.
+pub async fn strings_some(app: &App, texts: &[String], lang_name: &str) -> Result<Vec<Option<String>>, String> {
+    let mut out: Vec<Option<String>> = Vec::with_capacity(texts.len());
+    let mut last_err = String::new();
     let mut chunk: Vec<&String> = vec![];
     let mut chars = 0;
     let mut chunks: Vec<Vec<&String>> = vec![];
@@ -122,7 +131,7 @@ pub async fn strings(app: &App, texts: &[String], lang_name: &str) -> Result<Vec
         let input = json!(c).to_string();
         let mut done = None;
         for _ in 0..2 {
-            let v = app
+            let v = match app
                 .llm
                 .json(
                     &Payer::House,
@@ -132,7 +141,13 @@ pub async fn strings(app: &App, texts: &[String], lang_name: &str) -> Result<Vec
                     3_800,
                 )
                 .await
-                .map_err(|e| e.to_string())?;
+            {
+                Ok(v) => v,
+                Err(e) => {
+                    last_err = e.to_string();
+                    break;
+                }
+            };
             let got: Vec<String> = v["t"]
                 .as_array()
                 .or(v.as_array())
@@ -145,9 +160,19 @@ pub async fn strings(app: &App, texts: &[String], lang_name: &str) -> Result<Vec
                 break;
             }
         }
-        let got = done.ok_or("translation came back with the wrong number of strings")?;
-        // An empty answer keeps the English text for that string.
-        out.extend(got.into_iter().zip(c).map(|(t, orig)| if t.trim().is_empty() { orig.clone() } else { t }));
+        match done {
+            // An empty answer keeps the original text for that string.
+            Some(got) => out.extend(got.into_iter().zip(c).map(|(t, orig)| Some(if t.trim().is_empty() { orig.clone() } else { t }))),
+            None => {
+                if last_err.is_empty() {
+                    last_err = "translation came back with the wrong number of strings".into();
+                }
+                out.extend(c.iter().map(|_| None));
+            }
+        }
+    }
+    if !out.iter().any(Option::is_some) {
+        return Err(last_err);
     }
     Ok(out)
 }
@@ -157,12 +182,19 @@ pub async fn story(app: App, id: String, lang: String, sig: String, data: Value)
     let Some(name) = lang_name(&lang) else { return };
     let pairs = collect(&data, &lang);
     let texts: Vec<String> = pairs.iter().map(|(_, t)| t.clone()).collect();
-    let result = match strings(&app, &texts, name).await {
+    let result = match strings_some(&app, &texts, name).await {
         Ok(tr) => {
-            let pairs: Vec<(String, String)> = pairs.into_iter().map(|(p, _)| p).zip(tr).collect();
+            // What could be translated is kept; the rest can be translated later
+            // (translation_source lists only what is missing).
+            let all = tr.iter().all(Option::is_some);
+            let pairs: Vec<(String, String)> = pairs.into_iter().map(|(p, _)| p).zip(tr).filter_map(|(p, t)| t.map(|t| (p, t))).collect();
             let mut v = apply(&data, &pairs);
             v["lang"] = json!(lang);
             v["translatedBy"] = json!({"kind": "site", "model": app.llm.route(&app.cfg.model_translate)});
+            if !all {
+                tracing::warn!("translate {id} → {lang}: {} of {} texts translated, kept as partial", pairs.len(), texts.len());
+                v["trDone"] = json!(pairs.iter().map(|(p, _)| p).collect::<Vec<_>>());
+            }
             Some(v)
         }
         Err(e) => {

@@ -30,11 +30,20 @@ failed or was cut off resumes from the first stage not yet done (`POST /api/buil
 1. `articles`: the story's coverage is searched and read. No model call.
 2. `rivals`: the press of rival countries is searched and read; the origin is guessed from where the
    sources come from (`likely_origin`), the rivals from `rivals.rs`. No model call.
-3. `plan`: the fast model reads the lead and the headlines found, then names the origin, the parties and
-   keywords in each language; gaps are filled (rivals it adds, other languages, primary material).
-4. `weigh`: the analysis model writes what happened, confirmed, disputed, perspectives, unknowns.
-5. `debate`: the case for and against, and the model's reading of the signals.
-6. `signals`: measurements finished (`signals.rs`) and the story assembled.
+3. `plan`: one call to the fast model: origin, parties, keywords in each language. Saved at once.
+4. `more`: what the plan showed is missing (rivals it adds, other languages, primary material) and every
+   country whose search failed, searched and read. No model call.
+5. `weigh`: the analysis model writes what happened, confirmed, disputed, perspectives, unknowns.
+6. `debate`: the case for and against, and the model's reading of the signals.
+7. `signals`: measurements finished (`signals.rs`) and the story assembled.
+
+Within a stage, the sources picked are saved before reading and every three pages (`state.partial`, each
+source marked `tried`), so a cut-off build goes on from the next page without searching again; pages come
+from the fetch cache, so nothing is downloaded twice. Each country's search is noted in `state.countries`
+(`ok` with its hits, `none`, or `failed`); a failure never stops the build, which goes on with what it has.
+A finished build keeps its state two weeks: an admin can search only the failed countries again
+(`POST /api/stories/{id}/countries`), and the models run again only if those found new coverage (saved
+like a refresh, with undo).
 
 `builds.rs` records who started a build and how its story is saved (`kind`: `discuss` for a reader,
 `edition` for the front page, `topic` for an admin's section fetch, `refresh` for an admin's source refresh),
@@ -74,16 +83,35 @@ one in the middle: append.
 
 1 stories, editions, translations, kv, members, usage, comments, votes · 2 claim_votes · 3 outlet_feeds,
 news_items (local index) · 4 admins, admin_codes · 5 fetch_cache · 6 analyses · 7–10 analyses columns and
-kinds (sections, incorporation, length, `method`) · 11 builds · 12 passes (guest passes; owner and pass plans)
+kinds (sections, incorporation, length, `method`) · 11 builds · 12 passes (guest passes; owner and pass plans) ·
+13 translations may be `partial` (`data.trDone` lists the texts done; the rest is sent later and merged).
+The high-likelihood summary is kv `likely:{id}` (`POST`/`DELETE /api/stories/{id}/likely`): written in the
+reader's browser by their own Research model from the points weighed "high"; the server keeps only lines
+citing sources of such points (`rhetoric::clean_likely`). Any member makes the first; only an admin replaces it
 
 kv holds settings and small records: `search_settings`, `site_model`, `trends`, `edition_status`,
 `rewrite:{id}`, `rewrite_draft:{id}`, `rewrite_prev:{id}`, `story_prev:{id}`, `tr:an:{aid}:{lang}`,
 `tr:rw:{id}:{v}:{lang}`.
 
+## The Research assistant and the site's tools
+
+The page's assistant (`static/agent/altera_news.hocon`, built into `altera_news.network.json`) has the
+page's `website_*` actions and the site's own MCP server (`{"url": "/mcp", "exclude": [...]}`: the tools the
+actions do not already cover, as `mcp_*`). Its instructions make it fetch what it needs itself: the sources'
+text in their own language (`get_sources`, from the build's record), the texts of a translation still
+missing (`translation_source`, then `add_translation` in parts). On the page `/mcp` takes the reader's
+sign-in cookie, only when the browser marks the call `Sec-Fetch-Site: same-origin`; an MCP tool that is not
+read-only goes through the same confirmation dialog as a website action (runtime/runner.js).
+
 ## The page (static/)
 
-- `app.js`: routing, story page (layout after `design/article_body/`: lead, central question, record and
-  divergence tables, a sticky side summary, "How it was checked" folded), Research panel glue, admin tools
+- `app.js`: routing, story page (layout after `design/article_body/` and `design/multilanguage_analysis/`:
+  and `design/overall_analysis/`: a three-column summary strip under the headline (evidence weight and
+  tone, coverage by country, provenance and the models of each pass), one centred column, the
+  high-likelihood summary first, then lead, central question, record and divergence tables, "How it was
+  checked" folded; source dossiers sit in the page under the paragraph that cites them: the passage in its
+  own language and direction, the words around it, the literal translation. A labelled passage or a [n]
+  opens its dossier in place on click, tap or Enter; there is no hover card), Research panel glue, admin tools
   (complexity and rewrite, refresh sources, fetch a section), selection bar, translations.
 - `agent/runtime/`: the Research assistant (shared with `tools/agentify/runtime`, a symlink). Streams replies,
   queues guidance while busy (cancellable), keeps the chat in localStorage across reloads.

@@ -119,11 +119,17 @@ fn tools() -> Value {
         {"name": "list_analyses", "title": "Readers' analyses of a story",
          "description": "What readers added to a story with their own AI models: analyses, research, sentiment readings and fact checks, each with its author's handle, the model they used, and links. These are readers' work, not the site's: weigh them like any source.",
          "inputSchema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}}, "annotations": ro},
-        {"name": "translation_source", "title": "The texts of a story to translate",
-         "description": "Every text of a story to translate into `lang`, as {path, text}, with the story's version `sig`. Translate each text with your own model, then send them all back with add_translation. Stories are shown as written until someone translates them.",
+        {"name": "get_sources", "title": "A story's sources, in their own language",
+         "description": "The text of a story's numbered sources as they were read for its analysis, in the language each was published in (not translated), with outlet, country, language and link. Ask for the numbers you need in `refs` (get_story → refs, and the [n] in each point); without refs, eight at a time from `from`. Use it to check a point against what the source says, to quote it, or to weigh it: do not ask the reader to paste sources.",
+         "inputSchema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"},
+            "refs": {"type": "array", "items": {"type": "integer", "minimum": 1}, "maxItems": 8},
+            "from": {"type": "integer", "minimum": 1}, "max_chars": {"type": "integer", "minimum": 400, "maximum": 8000}}},
+         "annotations": {"readOnlyHint": true, "openWorldHint": false}},
+        {"name": "translation_source", "title": "The texts of a story still to translate",
+         "description": "The texts of a story to translate into `lang`, as {path, text}, with the story's version `sig`. When a translation is partly done, only the texts still missing are listed (translated/of say how far it is). Translate them with your own model and send them back with add_translation, in parts if they are many: each part is kept and merged. Stories are shown as written until someone translates them.",
          "inputSchema": {"type": "object", "required": ["id", "lang"], "properties": {"id": {"type": "string"}, "lang": lang}}, "annotations": ro},
         {"name": "add_translation", "title": "Publish your translation of a story",
-         "description": "Publish a translation you made with your own model, for every reader of that language, credited to the reader and the model. Send every {path, text} from translation_source, translated, with the same `sig`. Refused when a translation into that language already exists. Costs the site nothing; needs any reader's billing key as a bearer token.",
+         "description": "Publish a translation you made with your own model, for every reader of that language, credited to the reader and the model. Send {path, text} items from translation_source, translated, with the same `sig`: all of them, or a part (it is merged with what is there, and status says partial or done, with how many are missing). Refused when a translation into that language is already complete. Costs the site nothing; needs any reader's billing key as a bearer token (on the site itself, the reader's sign-in).",
          "inputSchema": {"type": "object", "required": ["id", "lang", "sig", "items"], "properties": {
             "id": {"type": "string"}, "lang": lang, "sig": {"type": "string"},
             "items": {"type": "array", "items": {"type": "object", "required": ["path", "text"], "properties": {"path": {"type": "string"}, "text": {"type": "string"}}}},
@@ -190,12 +196,19 @@ pub async fn post(State(app): State<App>, h: HeaderMap, body: axum::body::Bytes)
         Ok(v) => v,
         Err(_) => return cors(Json(rpc_err(Value::Null, -32700, "parse error")).into_response()),
     };
-    // Only the bearer key and the client address go to the handlers.
+    // Only the bearer key and the client address go to the handlers, and the
+    // reader's sign-in cookie when the browser says the call comes from this
+    // site's own page (its Research assistant): never from another site.
     let mut hh = HeaderMap::new();
     for k in [header::AUTHORIZATION.as_str(), app.cfg.client_ip_header.as_str(), "x-real-ip"] {
         if let Some(v) = h.get(k) {
             hh.insert(header::HeaderName::from_bytes(k.as_bytes()).expect("header name"), v.clone());
         }
+    }
+    if h.get("sec-fetch-site").and_then(|v| v.to_str().ok()) == Some("same-origin")
+        && let Some(c) = h.get(header::COOKIE)
+    {
+        hh.insert(header::COOKIE, c.clone());
     }
     let out = match msg {
         Value::Array(list) if !list.is_empty() => {
@@ -429,6 +442,15 @@ async fn call(app: &App, h: &HeaderMap, name: &str, a: Value) -> Option<Value> {
             }
             done(r)
         }
+        "get_sources" => {
+            let want: Vec<usize> = a["refs"].as_array().into_iter().flatten().filter_map(|n| n.as_u64().map(|n| n as usize)).collect();
+            let from = a["from"].as_u64().unwrap_or(1) as usize;
+            let max = a["max_chars"].as_u64().unwrap_or(3_000) as usize;
+            match app::story_sources(app, &text(&a, "id"), &want, from, max).await {
+                Ok(v) => ok(v),
+                Err(e) => done(Err(e)),
+            }
+        }
         "translation_source" => match args(json!({"lang": a["lang"]})) {
             Ok(q) => done(app::translation_source(st(), Path(text(&a, "id")), Query(q)).await),
             Err(e) => e,
@@ -528,7 +550,8 @@ mod tests {
     fn tool_schemas_are_objects() {
         let t = tools();
         let list = t.as_array().unwrap();
-        assert_eq!(list.len(), 20);
+        assert_eq!(list.len(), 21);
+        assert!(list.iter().any(|x| x["name"] == "get_sources" && x["annotations"]["readOnlyHint"] == true));
         assert!(["translation_source", "add_translation", "translate_with_site"].iter().all(|n| list.iter().any(|x| x["name"] == *n)));
         assert!(list.iter().any(|x| x["name"] == "improve_story"));
         assert!(list.iter().any(|x| x["name"] == "add_analysis") && !list.iter().any(|x| x["name"] == "vote_claim"));

@@ -1,0 +1,917 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Altera News — Ledger Confirms Bitcoin Taproot Flaw (Mobile)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#E1261C',
+        'on-primary': '#FFFFFF',
+        'surface': '#121212',
+        'on-surface': '#F3F2EE',
+        'surface-container-low': '#181818',
+        'on-surface-container-low': '#F3F2EE',
+        'surface-container': '#1A1A1A',
+        'on-surface-container': '#F3F2EE',
+        'surface-container-high': '#242424',
+        'on-surface-container-high': '#F3F2EE',
+        'on-surface-variant': '#A8A6A1',
+        'outline': '#61615D',
+        'outline-variant': '#2A2A2A',
+        'inverse-surface': '#F3F2EE',
+        'inverse-on-surface': '#121212',
+        'paper': '#EFECE6',
+        'on-paper': '#161614',
+        'case-for': '#0F292D',
+        'on-case-for': '#E6F4F6',
+        'case-for-accent': '#4CC9F0',
+        'case-against': '#2B1E10',
+        'on-case-against': '#F5ECE2',
+        'case-against-accent': '#F4A261',
+        'rival-coral': '#E86D5F',
+        'member-green': '#4ADE80',
+        'rhetoric-fact': '#74D99F',
+        'rhetoric-reason': '#B8CCE4',
+        'rhetoric-emotion': '#F2A2C6',
+        'rhetoric-mixed': '#D4A5E6',
+        'tone-hostile': '#E07A5F',
+        'tone-skeptical': '#F4A261',
+        'tone-neutral': '#A8A6A1',
+        'tone-leaning': '#7FA8D4',
+        'tone-approving': '#4CC9F0',
+        'assistant-teal': '#1E7B85',
+        'on-assistant-teal': '#FFFFFF',
+        'drag-pill': '#5A5A5A',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Crimson Pro"', 'sans-serif'],
+        'headline': ['"Crimson Pro"', 'sans-serif'],
+        'title': ['"Lato"', 'sans-serif'],
+        'body': ['"Lato"', 'sans-serif'],
+        'label': ['"Lato"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['30px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['34px', { lineHeight: '40px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '700' }],
+        'body-lg': ['16px', { lineHeight: '25px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.6px', fontWeight: '700' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,400;0,600;0,700;1,400&amp;family=Lato:wght@400;600;700&amp;family=Spline+Sans+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[884px] flex flex-col max-w-md mx-auto" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Mobile Global Header -->
+    <header class="border-b border-outline-variant bg-surface">
+      <div class="px-4 py-3 flex flex-col gap-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <a href="#front-page" class="flex items-center gap-2 shrink-0">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 2L2 21H7.2L12 11.4L16.8 21H22L12 2Z" fill="#E1261C"></path>
+              <path d="M12 11.4L9.2 17H14.8L12 11.4Z" fill="#7FA8D4"></path>
+            </svg>
+            <span class="font-display text-headline-md text-on-surface" data-design-text-token="headline-md">Altera</span>
+            <span class="font-label text-label-sm uppercase text-on-surface-variant" data-design-text-token="label-sm">NEWS</span>
+          </a>
+
+          <button data-component-id="chip-with-icon" data-component-type="chip" data-component-variant="with-icon" type="button" class="inline-flex items-center gap-1.5 rounded-full border border-outline-variant bg-surface-container px-2.5 py-1 font-mono text-mono-sm text-on-surface whitespace-nowrap">
+            <span class="w-2 h-2 rounded-full bg-member-green" aria-hidden="true"></span>
+            <span data-design-text-token="mono-sm">ab9d1c</span>
+          </button>
+        </div>
+
+        <div class="flex items-center justify-between gap-2">
+          <button type="button" aria-label="Select language" class="inline-flex items-center gap-1 rounded-full border border-outline-variant bg-surface-container px-2.5 py-1.5 font-label text-label-md text-on-surface whitespace-nowrap shrink-0">
+            <span data-design-text-token="label-md">English</span>
+            <span class="material-symbols-outlined text-body-md text-on-surface-variant" aria-hidden="true">expand_more</span>
+          </button>
+
+          <div class="flex items-center gap-1.5">
+            <button data-component-id="button-tertiary" data-component-type="button" data-component-variant="tertiary" type="button" class="inline-flex items-center justify-center rounded-full border border-outline bg-surface-container text-on-surface px-3 py-1.5 font-label text-label-md whitespace-nowrap shrink-0 hover:bg-surface-container-high">
+              <span data-design-text-token="label-md">Ask the assistant</span>
+            </button>
+
+            <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center rounded-full bg-primary text-on-primary px-3 py-1.5 font-label text-label-md whitespace-nowrap shrink-0 hover:opacity-90">
+              <span data-design-text-token="label-md">Discuss a story</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sleek Category Pill Bar -->
+      <nav aria-label="Topics" class="px-4 pb-3 pt-0.5 relative">
+        <div class="relative flex items-center">
+          <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pr-10">
+            <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-3.5 py-1 font-label text-label-md whitespace-nowrap shrink-0"><span data-design-text-token="label-md">Front page</span></button>
+            <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-3.5 py-1 font-label text-label-md whitespace-nowrap shrink-0"><span data-design-text-token="label-md">World</span></button>
+            <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-3.5 py-1 font-label text-label-md whitespace-nowrap shrink-0"><span data-design-text-token="label-md">Politics</span></button>
+            <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-3.5 py-1 font-label text-label-md whitespace-nowrap shrink-0"><span data-design-text-token="label-md">Economy</span></button>
+            <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-3.5 py-1 font-label text-label-md whitespace-nowrap shrink-0"><span data-design-text-token="label-md">Security</span></button>
+            <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center rounded-full border border-outline-variant bg-surface-container text-on-surface px-3.5 py-1 font-label text-label-md whitespace-nowrap shrink-0"><span data-design-text-token="label-md">Technology</span></button>
+            <button data-component-id="chip-filter-selected" data-component-type="chip" data-component-variant="filter" aria-pressed="true" type="button" class="inline-flex items-center rounded-full bg-inverse-surface text-inverse-on-surface px-3.5 py-1 font-label text-label-md whitespace-nowrap shrink-0"><span data-design-text-token="label-md">Crypto</span></button>
+          </div>
+          <div class="pointer-events-none absolute right-0 top-0 bottom-0 w-10 bg-gradient-to-l from-surface via-surface/90 to-transparent flex items-center justify-end">
+            <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Scroll categories right" class="pointer-events-auto inline-flex items-center justify-center w-7 h-7 rounded-full border border-outline-variant bg-surface-container text-on-surface">
+              <span class="material-symbols-outlined text-body-md">chevron_right</span>
+            </button>
+          </div>
+        </div>
+      </nav>
+    </header>
+
+    <!-- Main Broadsheet Feature Article (Mobile) -->
+    <main class="flex-1 w-full px-4 py-5 flex flex-col gap-5">
+
+      <!-- Broadsheet Editorial Header & Standfirst -->
+      <header class="flex flex-col gap-3.5 border-b border-outline-variant pb-5">
+        <div>
+          <a href="#front-page" class="inline-flex items-center gap-1.5 font-label text-label-md text-on-surface-variant hover:text-on-surface underline underline-offset-4">
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">arrow_back</span>
+            <span data-design-text-token="label-md">Front page</span>
+          </a>
+        </div>
+
+        <div class="border-t border-outline-variant pt-3 flex flex-col gap-1">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-label text-label-sm uppercase tracking-wider text-on-surface" data-design-text-token="label-sm">CRYPTOCURRENCY · CROSS-CHECKED</span>
+            <time datetime="2026-12-16" class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">Dec 16, 2026</time>
+          </div>
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">Reported from France · 16 outlets across 6 countries</span>
+            <span class="font-label text-label-md text-rival-coral tabular-nums" data-design-text-token="label-md">9 from rival blocs</span>
+          </div>
+        </div>
+
+        <h1 class="font-display text-display-lg-mobile text-on-surface text-balance" data-design-text-token="display-lg-mobile">
+          Ledger Confirms Bitcoin Taproot Flaw, Urges Users to Move Funds
+        </h1>
+
+        <p class="font-display italic text-headline-sm text-on-surface-variant text-pretty" data-design-text-token="headline-sm">
+          Hardware wallet maker Ledger disclosed a vulnerability affecting Taproot-enabled Bitcoin accounts and urged immediate fund transfers. While the flaw’s existence is corroborated across independent security advisories, rival-bloc outlets diverge sharply on whether active mass exploitation has occurred.
+        </p>
+
+        <!-- Multilingual Coverage Bar -->
+        <div class="border-t border-outline-variant pt-3 flex flex-col gap-2.5">
+          <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">
+            Synthesized in <strong class="text-on-surface font-semibold">English</strong> from 16 sources across 6 languages (<span class="font-mono text-mono-sm">ZH · RU · FR · JA · AR · EN</span>)
+          </span>
+          <button id="origin-tags-toggle" type="button" aria-pressed="false" class="inline-flex items-center gap-1.5 self-start rounded-full border border-outline-variant bg-surface-container px-3 py-1 font-label text-label-sm text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-body-sm" aria-hidden="true">language</span>
+            <span data-design-text-token="label-sm">Show inline origin tags</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Stacked Broadsheet Intelligence Summary Strip -->
+      <section aria-label="Evidence and Coverage Summary" class="border-t border-b border-outline-variant py-4 flex flex-col divide-y divide-outline-variant gap-y-4">
+
+        <!-- Posterior & Tone -->
+        <div class="flex flex-col gap-2.5">
+          <div class="flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-body-md text-case-for-accent" aria-hidden="true">analytics</span>
+            <span class="font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">POSTERIOR &amp; TONE</span>
+          </div>
+
+          <div class="flex flex-col gap-2">
+            <div class="flex flex-col gap-1">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-body text-body-sm text-on-surface" data-design-text-token="body-sm">Flaw existence</span>
+                <span class="font-label text-label-sm text-rhetoric-fact tabular-nums" data-design-text-token="label-sm">High (~91%)</span>
+              </div>
+              <div class="h-1.5 w-full rounded-full bg-surface-container-high overflow-hidden">
+                <div class="h-full w-11/12 rounded-full bg-rhetoric-fact"></div>
+              </div>
+            </div>
+
+            <div class="flex flex-col gap-1">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-body text-body-sm text-on-surface" data-design-text-token="body-sm">Active mass theft</span>
+                <span class="font-label text-label-sm text-tone-skeptical tabular-nums" data-design-text-token="label-sm">Prior-Dep. (~28%)</span>
+              </div>
+              <div class="h-1.5 w-full rounded-full bg-surface-container-high overflow-hidden">
+                <div class="h-full w-1/4 rounded-full bg-tone-skeptical"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between gap-2 pt-0.5">
+            <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Overall narrative tone</span>
+            <span class="inline-flex items-center gap-1.5 font-label text-label-sm text-on-surface" data-design-text-token="label-sm">
+              <span class="w-2 h-2 rounded-full bg-tone-neutral" aria-hidden="true"></span>
+              <span>Measured</span>
+            </span>
+          </div>
+        </div>
+
+        <!-- Rival-Bloc Coverage -->
+        <div class="pt-4 flex flex-col gap-2.5">
+          <div class="flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-body-md text-rival-coral" aria-hidden="true">public</span>
+            <span class="font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">RIVAL-BLOC COVERAGE</span>
+          </div>
+
+          <ul class="grid grid-cols-2 gap-x-4 gap-y-2">
+            <li class="flex flex-col">
+              <div class="flex items-center justify-between gap-1">
+                <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Western</span>
+                <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">7</span>
+              </div>
+              <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Patch &amp; scope</span>
+            </li>
+            <li class="flex flex-col">
+              <div class="flex items-center justify-between gap-1">
+                <span class="font-label text-label-md text-rival-coral" data-design-text-token="label-md">Chinese</span>
+                <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">4</span>
+              </div>
+              <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Custody risk</span>
+            </li>
+            <li class="flex flex-col">
+              <div class="flex items-center justify-between gap-1">
+                <span class="font-label text-label-md text-rival-coral" data-design-text-token="label-md">Russian</span>
+                <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">3</span>
+              </div>
+              <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Drain rumors</span>
+            </li>
+            <li class="flex flex-col">
+              <div class="flex items-center justify-between gap-1">
+                <span class="font-label text-label-md text-rival-coral" data-design-text-token="label-md">MENA</span>
+                <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">2</span>
+              </div>
+              <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Price dip</span>
+            </li>
+          </ul>
+        </div>
+
+        <!-- Provenance -->
+        <div class="pt-4 flex flex-col gap-2">
+          <div class="flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-body-md text-rhetoric-fact" aria-hidden="true">verified_user</span>
+            <span class="font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">PROVENANCE</span>
+          </div>
+          <p class="font-body text-body-sm text-on-surface-variant text-pretty" data-design-text-token="body-sm">
+            Synthesized by <span class="text-on-surface">Altera</span> &amp; member <span class="font-mono text-mono-sm text-on-surface">ab9d1c</span> · 3 research passes
+          </p>
+          <button id="passes-toggle-btn" type="button" aria-expanded="false" aria-controls="individual-passes-drawer" class="inline-flex items-center gap-1 self-start font-label text-label-md text-case-for-accent hover:underline underline-offset-4">
+            <span data-design-text-token="label-md">View individual passes (3)</span>
+            <span id="passes-toggle-chevron" class="material-symbols-outlined text-body-md" aria-hidden="true">chevron_right</span>
+          </button>
+          <div id="individual-passes-drawer" hidden class="border-t border-outline-variant pt-2.5 flex flex-col gap-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-label text-label-sm text-case-for-accent" data-design-text-token="label-sm">Fact-Check Pass</span>
+              <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">GPT-4o</span>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-label text-label-sm text-tone-approving" data-design-text-token="label-sm">Bayesian Pass</span>
+              <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">openrouter/free</span>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-label text-label-sm text-rhetoric-emotion" data-design-text-token="label-sm">Dialectics &amp; Tone</span>
+              <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">AlteraNews-assistant</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Centered Dossier Broadsheet (Mobile) -->
+      <article class="flex flex-col gap-7 min-w-0 w-full">
+
+        <!-- 0. High-Likelihood Summary Generator -->
+        <section aria-labelledby="high-likelihood-summary-heading" class="rounded-md border border-outline-variant bg-surface-container-low p-3.5 flex flex-col gap-3">
+          <div class="flex flex-col gap-1">
+            <div class="flex items-center gap-2">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="#173828" stroke="#74D99F" stroke-width="1.5"></circle><circle cx="7" cy="8" r="1" fill="#74D99F"></circle><circle cx="13" cy="8" r="1" fill="#74D99F"></circle><path d="M6.5 12.2C7.4 13.7 8.6 14.3 10 14.3C11.4 14.3 12.6 13.7 13.5 12.2" stroke="#74D99F" stroke-width="1.5" stroke-linecap="round"></path></svg>
+              <h2 id="high-likelihood-summary-heading" class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">
+                High-likelihood summary
+              </h2>
+            </div>
+            <p class="font-body text-body-sm text-on-surface-variant text-pretty" data-design-text-token="body-sm">
+              Distill only claims corroborated across primary advisories and independent audits, filtering out unverified rumors and scope extensions.
+            </p>
+          </div>
+          <button id="generate-summary-btn" type="button" aria-expanded="false" aria-controls="high-likelihood-summary-output" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="w-full inline-flex items-center justify-center gap-2 rounded-full bg-inverse-surface text-inverse-on-surface px-4 py-2 font-label text-label-md whitespace-nowrap hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-assistant-teal">
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">auto_awesome</span>
+            <span id="generate-summary-label" data-design-text-token="label-md">Generate summary</span>
+          </button>
+
+          <div id="high-likelihood-summary-output" hidden class="border-t border-outline-variant pt-3 flex flex-col gap-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="inline-flex items-center gap-1.5 font-label text-label-sm text-rhetoric-fact" data-design-text-token="label-sm">
+                <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="#173828" stroke="#74D99F" stroke-width="1.5"></circle><circle cx="7" cy="8" r="1" fill="#74D99F"></circle><circle cx="13" cy="8" r="1" fill="#74D99F"></circle><path d="M6.5 12.2C7.4 13.7 8.6 14.3 10 14.3C11.4 14.3 12.6 13.7 13.5 12.2" stroke="#74D99F" stroke-width="1.5" stroke-linecap="round"></path></svg>
+                <span>High Likelihood (~91%) · 6 sources</span>
+              </span>
+              <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">Filtered out: [7], [8]</span>
+            </div>
+            <ul class="flex flex-col gap-2 font-body text-body-md text-on-surface list-disc pl-5">
+              <li class="text-pretty" data-design-text-token="body-md">
+                A signing-path flaw in Ledger’s Bitcoin Taproot firmware exposes multi-input transactions to nonce reuse on unpatched devices, confirmed by Ledger and three independent audits <a href="#s1" class="font-mono text-mono-sm text-case-for-accent hover:underline">[1]</a> <a href="#s3" class="font-mono text-mono-sm text-case-for-accent hover:underline">[3]</a>.
+              </li>
+              <li class="text-pretty" data-design-text-token="body-md">
+                Firmware v2.4.1 patches the key-derivation path; active Taproot holders were advised to update and rotate affected addresses <a href="#margin-s2" class="font-mono text-mono-sm text-case-for-accent hover:underline">[2]</a> <a href="#s5" class="font-mono text-mono-sm text-case-for-accent hover:underline">[5]</a>.
+              </li>
+              <li class="text-pretty" data-design-text-token="body-md">
+                Bitcoin dipped briefly in regional trading before stabilizing, with no corroborated on-chain evidence of automated mass wallet draining <a href="#margin-s10" class="font-mono text-mono-sm text-case-for-accent hover:underline">[10]</a>.
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        <!-- 1. The Synthesis: Prose + Full-Width Source Dossier Cards -->
+        <section aria-label="Editorial Synthesis with Interleaved Source Dossier" class="flex flex-col gap-6">
+
+          <!-- Paragraph 1 + Source Dossier [2] -->
+          <div class="flex flex-col gap-3.5">
+            <p class="font-body text-body-lg text-on-surface text-pretty first-letter:float-left first-letter:font-display first-letter:text-display-lg first-letter:leading-none first-letter:pr-3 first-letter:pt-1 first-letter:text-on-surface" data-design-text-token="body-lg">
+              Ledger’s engineering team confirmed late Tuesday that <span class="evidence-highlight border-b-2 border-rhetoric-fact pb-0.5"><span class="dialectic-dot inline-block w-1.5 h-1.5 rounded-full bg-rhetoric-reason align-middle mr-1" aria-hidden="true"></span>a signing-path flaw in its Bitcoin Taproot firmware module</span> exposes specific multi-input transactions to nonce reuse if users sign without updating to version 2.4.1. In an emergency bulletin issued from Paris, <span class="border-b border-dotted border-outline pb-0.5">the company urged holders with active Taproot vaults to rotate funds to fresh SegWit or patched addresses as a precaution<a href="#margin-s2" class="font-mono text-mono-sm text-case-for-accent ml-1 hover:underline">[2]</a><sup class="origin-tag hidden font-mono text-mono-sm text-rival-coral ml-0.5">FR</sup></span>.
+            </p>
+
+            <aside id="margin-s2" aria-label="Source dossier for citation 2" class="rounded-md border border-outline-variant bg-surface-container-low p-3.5 flex flex-col gap-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="rounded-sm bg-case-for px-1.5 py-0.5 font-mono text-mono-sm text-rhetoric-fact" data-design-text-token="mono-sm">[2] FR</span>
+                  <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Le Monde</span>
+                  <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">France · Primary</span>
+                </div>
+                <span class="inline-flex items-center gap-1.5 font-label text-label-sm text-rhetoric-fact" data-design-text-token="label-sm">
+                  <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="#173828" stroke="#74D99F" stroke-width="1.5"></circle><circle cx="7" cy="8" r="1" fill="#74D99F"></circle><circle cx="13" cy="8" r="1" fill="#74D99F"></circle><path d="M6.5 12.2C7.4 13.7 8.6 14.3 10 14.3C11.4 14.3 12.6 13.7 13.5 12.2" stroke="#74D99F" stroke-width="1.5" stroke-linecap="round"></path></svg>
+                  <span>High Likelihood · Primary</span>
+                </span>
+              </div>
+              <p class="font-body text-body-sm text-on-surface-variant border-l-2 border-rhetoric-fact pl-3 text-pretty leading-relaxed" data-design-text-token="body-sm">
+                “Dans un bulletin d’urgence publié depuis Paris, l’entreprise a exhorté les détenteurs de comptes Taproot actifs à transférer leurs fonds vers des adresses SegWit ou mises à jour par mesure de précaution.”
+              </p>
+              <p class="font-body text-body-md text-on-surface text-pretty leading-relaxed" data-design-text-token="body-md">
+                “In an emergency bulletin issued from Paris, the company urged holders of active Taproot accounts to transfer their funds to SegWit or patched addresses as a precaution.”
+              </p>
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-outline-variant">
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm"><strong class="font-semibold text-on-surface">Why it matters:</strong> Directly corroborates Ledger’s Paris advisory with no added speculation.</span>
+                <a href="#s2" class="font-label text-label-sm text-case-for-accent hover:underline shrink-0" data-design-text-token="label-sm">Original ↗</a>
+              </div>
+            </aside>
+          </div>
+
+          <!-- Paragraph 2 + Stacked Rival-Bloc Dossier Cards [7], [8], [10] -->
+          <div class="flex flex-col gap-3.5">
+            <p class="font-body text-body-lg text-on-surface text-pretty" data-design-text-token="body-lg">
+              Within hours, <span class="evidence-highlight border-b-2 border-rhetoric-fact pb-0.5"><span class="dialectic-dot inline-block w-1.5 h-1.5 rounded-full bg-rhetoric-reason align-middle mr-1" aria-hidden="true"></span>three independent hardware-security auditors reproduced the underlying cryptographic edge case</span> in a controlled lab environment <a href="#s3" class="font-mono text-mono-sm text-case-for-accent hover:underline">[3]</a>. Yet coverage across international desks quickly split: while European and North American technology desks emphasized the narrow technical preconditions, <span class="evidence-highlight border-b-2 border-dashed border-tone-skeptical pb-0.5"><span class="dialectic-dot inline-block w-1.5 h-1.5 rounded-full bg-tone-hostile align-middle mr-1" aria-hidden="true"></span>several state-aligned and rival-bloc outlets framed the advisory as evidence of systemic collapse across Western cold-storage infrastructure</span><a href="#margin-s7" class="font-mono text-mono-sm text-case-for-accent ml-1 hover:underline">[7]</a><sup class="origin-tag hidden font-mono text-mono-sm text-rival-coral ml-0.5">中文</sup>, citing <span class="evidence-highlight border-b-2 border-dotted border-on-surface-variant pb-0.5"><span class="dialectic-dot inline-block w-1.5 h-1.5 rounded-full bg-rhetoric-emotion align-middle mr-1" aria-hidden="true"></span>unverified social-media claims of automated mass wallet draining</span><a href="#margin-s8" class="font-mono text-mono-sm text-case-for-accent ml-1 hover:underline">[8]</a><sup class="origin-tag hidden font-mono text-mono-sm text-rival-coral ml-0.5">РУ</sup> as <span class="border-b border-dotted border-outline pb-0.5">Bitcoin slipped briefly in regional trading<a href="#margin-s10" class="font-mono text-mono-sm text-case-for-accent ml-1 hover:underline">[10]</a><sup class="origin-tag hidden font-mono text-mono-sm text-rival-coral ml-0.5">AR</sup></span>.
+            </p>
+
+            <div class="flex flex-col gap-3">
+              <aside id="margin-s7" aria-label="Source dossier for citation 7" class="rounded-md border border-outline-variant bg-surface-container-low p-3.5 flex flex-col gap-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="rounded-sm bg-case-against px-1.5 py-0.5 font-mono text-mono-sm text-tone-skeptical" data-design-text-token="mono-sm">[7] 中文</span>
+                    <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Caixin / 财新</span>
+                    <span class="font-label text-label-sm text-rival-coral" data-design-text-token="label-sm">China · Rival bloc</span>
+                  </div>
+                  <span class="inline-flex items-center gap-1.5 font-label text-label-sm text-tone-skeptical" data-design-text-token="label-sm">
+                    <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="#3B2912" stroke="#F4A261" stroke-width="1.5"></circle><path d="M6 6.8L8.2 7.5" stroke="#F4A261" stroke-width="1.3" stroke-linecap="round"></path><circle cx="7.2" cy="9" r="1" fill="#F4A261"></circle><circle cx="12.8" cy="8.5" r="1" fill="#F4A261"></circle><path d="M7 13.2L13 12.2" stroke="#F4A261" stroke-width="1.5" stroke-linecap="round"></path></svg>
+                    <span>Prior-Dependent · Scope Extension</span>
+                  </span>
+                </div>
+                <p class="font-body text-body-sm text-on-surface-variant border-l-2 border-tone-skeptical pl-3 text-pretty leading-relaxed" data-design-text-token="body-sm">
+                  「分析人士指出，此次固件漏洞不仅限于单一签名模块，更反映出西方硬件冷钱包基础设施在自托管安全上的系统性脆弱。」
+                </p>
+                <p class="font-body text-body-md text-on-surface text-pretty leading-relaxed" data-design-text-token="body-md">
+                  “Analysts note that this firmware flaw is not limited to a single signing module, but reflects the systemic fragility of Western hardware cold-wallet infrastructure in self-custody security.”
+                </p>
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-outline-variant">
+                  <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm"><strong class="font-semibold text-on-surface">Why it matters:</strong> Extends a narrow Taproot nonce bug into a broad claim of systemic Western cold-storage failure.</span>
+                  <a href="#s7" class="font-label text-label-sm text-case-for-accent hover:underline shrink-0" data-design-text-token="label-sm">Original ↗</a>
+                </div>
+              </aside>
+
+              <aside id="margin-s8" aria-label="Source dossier for citation 8" class="rounded-md border border-outline-variant bg-surface-container-low p-3.5 flex flex-col gap-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="rounded-sm bg-surface-container-high px-1.5 py-0.5 font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">[8] РУ</span>
+                    <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Kommersant / Коммерсантъ</span>
+                    <span class="font-label text-label-sm text-rival-coral" data-design-text-token="label-sm">Russia · Rival bloc</span>
+                  </div>
+                  <span class="inline-flex items-center gap-1.5 font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">
+                    <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="#252525" stroke="#A6A29A" stroke-width="1.5"></circle><circle cx="7.2" cy="8.5" r="1" fill="#A6A29A"></circle><circle cx="12.8" cy="8.5" r="1" fill="#A6A29A"></circle><circle cx="10" cy="13.2" r="1.4" stroke="#A6A29A" stroke-width="1.3"></circle></svg>
+                    <span>Unverified · Null Corroboration</span>
+                  </span>
+                </div>
+                <p class="font-body text-body-sm text-on-surface-variant border-l-2 border-outline pl-3 text-pretty leading-relaxed" data-design-text-token="body-sm">
+                  «В профильных Telegram-каналах появились неподтвержденные сообщения об автоматическом выводе средств с уязвимых кошельков, однако независимого ончейн-подтверждения пока нет.»
+                </p>
+                <p class="font-body text-body-md text-on-surface text-pretty leading-relaxed" data-design-text-token="body-md">
+                  “Unconfirmed reports of automated fund draining from vulnerable wallets have surfaced in specialist Telegram channels, though independent on-chain confirmation is not yet available.”
+                </p>
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-outline-variant">
+                  <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm"><strong class="font-semibold text-on-surface">Why it matters:</strong> Amplifies anonymous Telegram rumors while acknowledging there is no on-chain proof yet.</span>
+                  <a href="#s8" class="font-label text-label-sm text-case-for-accent hover:underline shrink-0" data-design-text-token="label-sm">Original ↗</a>
+                </div>
+              </aside>
+
+              <aside id="margin-s10" aria-label="Source dossier for citation 10" class="rounded-md border border-outline-variant bg-surface-container-low p-3.5 flex flex-col gap-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="rounded-sm bg-case-for px-1.5 py-0.5 font-mono text-mono-sm text-rhetoric-fact" data-design-text-token="mono-sm">[10] AR</span>
+                    <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Arab News / عرب نيوز</span>
+                    <span class="font-label text-label-sm text-rival-coral" data-design-text-token="label-sm">UAE · Rival bloc</span>
+                  </div>
+                  <span class="inline-flex items-center gap-1.5 font-label text-label-sm text-rhetoric-fact" data-design-text-token="label-sm">
+                    <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="#173828" stroke="#74D99F" stroke-width="1.5"></circle><circle cx="7" cy="8" r="1" fill="#74D99F"></circle><circle cx="13" cy="8" r="1" fill="#74D99F"></circle><path d="M6.5 12.2C7.4 13.7 8.6 14.3 10 14.3C11.4 14.3 12.6 13.7 13.5 12.2" stroke="#74D99F" stroke-width="1.5" stroke-linecap="round"></path></svg>
+                    <span>High Likelihood · Market Data</span>
+                  </span>
+                </div>
+                <p dir="rtl" class="font-body text-body-sm text-on-surface-variant border-r-2 border-rhetoric-fact pr-3 text-pretty leading-relaxed" data-design-text-token="body-sm">
+                  «تراجع سعر البيتكوين بشكل طفيف في التداولات الإقليمية عقب التحذير التقني، قبل أن يستقر قرب مستوياته السابقة مع صدور التحديث.»
+                </p>
+                <p class="font-body text-body-md text-on-surface text-pretty leading-relaxed" data-design-text-token="body-md">
+                  “Bitcoin dipped slightly in regional trading following the technical advisory, before stabilizing near prior levels as the firmware patch rolled out.”
+                </p>
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-outline-variant">
+                  <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm"><strong class="font-semibold text-on-surface">Why it matters:</strong> Confirms the price reaction was brief and localized rather than a broader market panic.</span>
+                  <a href="#s10" class="font-label text-label-sm text-case-for-accent hover:underline shrink-0" data-design-text-token="label-sm">Original ↗</a>
+                </div>
+              </aside>
+            </div>
+          </div>
+
+        </section>
+
+        <!-- 2. The Competing Cases (Stacked Broadsheet Columns) -->
+        <section aria-labelledby="competing-cases-heading" class="border-t border-b border-outline-variant py-5 flex flex-col gap-4">
+          <div class="flex flex-col gap-1">
+            <span class="font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">THE CENTRAL QUESTION</span>
+            <h2 id="competing-cases-heading" class="font-headline text-headline-md text-on-surface text-balance" data-design-text-token="headline-md">
+              Should Ledger users move Taproot funds immediately?
+            </h2>
+          </div>
+
+          <div class="flex flex-col divide-y divide-outline-variant">
+            <!-- Case For Urgency -->
+            <div class="pb-4 flex flex-col gap-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-label text-label-sm uppercase tracking-wider text-case-for-accent" data-design-text-token="label-sm">THE CASE FOR URGENCY</span>
+                <span class="inline-flex items-center gap-1.5 font-label text-label-sm text-rhetoric-fact" data-design-text-token="label-sm">
+                  <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="#173828" stroke="#74D99F" stroke-width="1.5"></circle><circle cx="7" cy="8" r="1" fill="#74D99F"></circle><circle cx="13" cy="8" r="1" fill="#74D99F"></circle><path d="M6.5 12.2C7.4 13.7 8.6 14.3 10 14.3C11.4 14.3 12.6 13.7 13.5 12.2" stroke="#74D99F" stroke-width="1.5" stroke-linecap="round"></path></svg>
+                  <span>High Likelihood · Direct Logic</span>
+                </span>
+              </div>
+              <p class="font-body text-body-md text-on-surface text-pretty" data-design-text-token="body-md">
+                Reproducible proof-of-concept exploits show that signing two consecutive Taproot spends on unpatched firmware leaks the derived spending key. Rotating to a patched firmware or SegWit address eliminates the attack surface immediately <a href="#s1" class="font-mono text-mono-sm text-case-for-accent hover:underline">[1]</a> <a href="#s3" class="font-mono text-mono-sm text-case-for-accent hover:underline">[3]</a>.
+              </p>
+            </div>
+
+            <!-- Case Against / Cautious View -->
+            <div class="pt-4 flex flex-col gap-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-label text-label-sm uppercase tracking-wider text-case-against-accent" data-design-text-token="label-sm">THE CAUTIOUS VIEW</span>
+                <span class="inline-flex items-center gap-1.5 font-label text-label-sm text-tone-skeptical" data-design-text-token="label-sm">
+                  <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="#3B2912" stroke="#F4A261" stroke-width="1.5"></circle><path d="M6 6.8L8.2 7.5" stroke="#F4A261" stroke-width="1.3" stroke-linecap="round"></path><circle cx="7.2" cy="9" r="1" fill="#F4A261"></circle><circle cx="12.8" cy="8.5" r="1" fill="#F4A261"></circle><path d="M7 13.2L13 12.2" stroke="#F4A261" stroke-width="1.5" stroke-linecap="round"></path></svg>
+                  <span>Prior-Dependent · Extension</span>
+                </span>
+              </div>
+              <p class="font-body text-body-md text-on-surface text-pretty" data-design-text-token="body-md">
+                Cold-storage devices that have not signed recent multi-input Taproot transactions remain unaffected, and rushed transfers during network congestion risk user error or phishing traps more than remote extraction <a href="#s4" class="font-mono text-mono-sm text-case-for-accent hover:underline">[4]</a> <a href="#s9" class="font-mono text-mono-sm text-case-for-accent hover:underline">[9]</a>.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. What the Record Establishes (Mobile Stacked Rows) -->
+        <section aria-labelledby="record-heading" class="flex flex-col gap-3">
+          <div class="flex flex-col gap-1">
+            <h2 id="record-heading" class="font-headline text-headline-md text-on-surface text-balance" data-design-text-token="headline-md">
+              What the record establishes
+            </h2>
+            <p class="font-body text-body-md text-on-surface-variant text-pretty" data-design-text-token="body-md">
+              Cross-checking the primary French security bulletin against 16 international reports separates verified cryptographic facts from uncorroborated market rumors.
+            </p>
+          </div>
+
+          <div class="border-t border-b border-outline-variant divide-y divide-outline-variant">
+            <div class="py-3.5 flex flex-col gap-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="inline-flex items-center gap-1.5 rounded-full border border-rhetoric-fact bg-case-for px-2.5 py-0.5 font-label text-label-sm text-rhetoric-fact" data-design-text-token="label-sm">
+                  <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="#173828" stroke="#74D99F" stroke-width="1.5"></circle><circle cx="7" cy="8" r="1" fill="#74D99F"></circle><circle cx="13" cy="8" r="1" fill="#74D99F"></circle><path d="M6.5 12.2C7.4 13.7 8.6 14.3 10 14.3C11.4 14.3 12.6 13.7 13.5 12.2" stroke="#74D99F" stroke-width="1.5" stroke-linecap="round"></path></svg>
+                  <span>High</span>
+                </span>
+                <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">[1], [2], [3]</span>
+              </div>
+              <p class="font-body text-body-md text-on-surface text-pretty" data-design-text-token="body-md">Taproot signing module leaks nonce on unpatched firmware</p>
+              <p class="font-body text-body-sm text-on-surface-variant text-pretty" data-design-text-token="body-sm">Confirmed by Ledger advisory and 3 independent audits.</p>
+            </div>
+
+            <div class="py-3.5 flex flex-col gap-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="inline-flex items-center gap-1.5 rounded-full border border-rhetoric-fact bg-case-for px-2.5 py-0.5 font-label text-label-sm text-rhetoric-fact" data-design-text-token="label-sm">
+                  <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="#173828" stroke="#74D99F" stroke-width="1.5"></circle><circle cx="7" cy="8" r="1" fill="#74D99F"></circle><circle cx="13" cy="8" r="1" fill="#74D99F"></circle><path d="M6.5 12.2C7.4 13.7 8.6 14.3 10 14.3C11.4 14.3 12.6 13.7 13.5 12.2" stroke="#74D99F" stroke-width="1.5" stroke-linecap="round"></path></svg>
+                  <span>High</span>
+                </span>
+                <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">[1], [4], [5]</span>
+              </div>
+              <p class="font-body text-body-md text-on-surface text-pretty" data-design-text-token="body-md">Firmware v2.4.1 patches the key-derivation path</p>
+              <p class="font-body text-body-sm text-on-surface-variant text-pretty" data-design-text-token="body-sm">Verified in open-source repository diff and release notes.</p>
+            </div>
+
+            <div class="py-3.5 flex flex-col gap-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="inline-flex items-center gap-1.5 rounded-full border border-tone-skeptical bg-case-against px-2.5 py-0.5 font-label text-label-sm text-tone-skeptical" data-design-text-token="label-sm">
+                  <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="#3B2912" stroke="#F4A261" stroke-width="1.5"></circle><path d="M6 6.8L8.2 7.5" stroke="#F4A261" stroke-width="1.3" stroke-linecap="round"></path><circle cx="7.2" cy="9" r="1" fill="#F4A261"></circle><circle cx="12.8" cy="8.5" r="1" fill="#F4A261"></circle><path d="M7 13.2L13 12.2" stroke="#F4A261" stroke-width="1.5" stroke-linecap="round"></path></svg>
+                  <span>Prior-Dep.</span>
+                </span>
+                <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">[6], [8]</span>
+              </div>
+              <p class="font-body text-body-md text-on-surface text-pretty" data-design-text-token="body-md">Automated mass draining of Taproot wallets is underway</p>
+              <p class="font-body text-body-sm text-on-surface-variant text-pretty" data-design-text-token="body-sm">Relying on unverified forum posts; no on-chain cluster yet.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. Where Coverage Diverges Across Blocs (Mobile Stacked Rows) -->
+        <section aria-labelledby="divergence-heading" class="border-t border-outline-variant pt-5 flex flex-col gap-3">
+          <div class="flex flex-col gap-1">
+            <h2 id="divergence-heading" class="font-headline text-headline-md text-on-surface text-balance" data-design-text-token="headline-md">
+              Where coverage diverges across blocs
+            </h2>
+            <p class="font-body text-body-md text-on-surface text-pretty" data-design-text-token="body-md">
+              Two rhetorical patterns explain most of the gap between technical advisories and geopolitical commentary: <strong class="font-semibold text-on-surface">single-source amplification</strong> of an unconfirmed Telegram rumor, and <strong class="font-semibold text-on-surface">scope extension</strong>—stretching a Taproot-specific bug into a blanket indictment of hardware self-custody.
+            </p>
+          </div>
+
+          <div class="border-t border-b border-outline-variant divide-y divide-outline-variant">
+            <div class="py-3.5 flex flex-col gap-1.5">
+              <p class="font-body text-body-md text-on-surface text-pretty" data-design-text-token="body-md">Update firmware and rotate active Taproot keys</p>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="inline-flex items-center gap-1.5 font-label text-label-md text-rhetoric-reason" data-design-text-token="label-md">
+                  <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="#152B36" stroke="#4CC9F0" stroke-width="1.5"></circle><circle cx="7.2" cy="8.5" r="1" fill="#4CC9F0"></circle><circle cx="12.8" cy="8.5" r="1" fill="#4CC9F0"></circle><path d="M7 12.5H13" stroke="#4CC9F0" stroke-width="1.5" stroke-linecap="round"></path></svg>
+                  <span>Direct Logic</span>
+                </span>
+                <div class="inline-flex items-center gap-2">
+                  <span class="inline-flex items-center gap-1" aria-hidden="true">
+                    <span class="w-2 h-2 rounded-full bg-outline-variant"></span>
+                    <span class="w-2 h-2 rounded-full bg-outline-variant"></span>
+                    <span class="w-2 h-2 rounded-full bg-tone-neutral"></span>
+                    <span class="w-2 h-2 rounded-full bg-outline-variant"></span>
+                    <span class="w-2 h-2 rounded-full bg-outline-variant"></span>
+                  </span>
+                  <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Measured</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="py-3.5 flex flex-col gap-1.5">
+              <p class="font-body text-body-md text-on-surface text-pretty" data-design-text-token="body-md">Western hardware wallets inherently unsafe for sovereign assets</p>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="inline-flex items-center gap-1.5 font-label text-label-md text-tone-hostile" data-design-text-token="label-md">
+                  <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="#3B1A1A" stroke="#F28482" stroke-width="1.5"></circle><path d="M6 7L8.5 8.2M14 7L11.5 8.2" stroke="#F28482" stroke-width="1.3" stroke-linecap="round"></path><circle cx="7.2" cy="9.5" r="0.9" fill="#F28482"></circle><circle cx="12.8" cy="9.5" r="0.9" fill="#F28482"></circle><path d="M7 13.8C7.8 12.6 9 12.2 10 12.2C11 12.2 12.2 12.6 13 13.8" stroke="#F28482" stroke-width="1.5" stroke-linecap="round"></path></svg>
+                  <span>Distortion · Extension</span>
+                </span>
+                <div class="inline-flex items-center gap-2">
+                  <span class="inline-flex items-center gap-1" aria-hidden="true">
+                    <span class="w-2 h-2 rounded-full bg-tone-hostile"></span>
+                    <span class="w-2 h-2 rounded-full bg-outline-variant"></span>
+                    <span class="w-2 h-2 rounded-full bg-outline-variant"></span>
+                    <span class="w-2 h-2 rounded-full bg-outline-variant"></span>
+                    <span class="w-2 h-2 rounded-full bg-outline-variant"></span>
+                  </span>
+                  <span class="font-label text-label-sm text-tone-hostile" data-design-text-token="label-sm">Alarmist</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="py-3.5 flex flex-col gap-1.5">
+              <p class="font-body text-body-md text-on-surface text-pretty" data-design-text-token="body-md">Rush-transferring without verifying addresses invites phishing</p>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="inline-flex items-center gap-1.5 font-label text-label-md text-tone-skeptical" data-design-text-token="label-md">
+                  <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="#152B36" stroke="#4CC9F0" stroke-width="1.5"></circle><circle cx="7.2" cy="8.5" r="1" fill="#4CC9F0"></circle><circle cx="12.8" cy="8.5" r="1" fill="#4CC9F0"></circle><path d="M7 12.5H13" stroke="#4CC9F0" stroke-width="1.5" stroke-linecap="round"></path></svg>
+                  <span>Direct Logic</span>
+                </span>
+                <div class="inline-flex items-center gap-2">
+                  <span class="inline-flex items-center gap-1" aria-hidden="true">
+                    <span class="w-2 h-2 rounded-full bg-outline-variant"></span>
+                    <span class="w-2 h-2 rounded-full bg-tone-skeptical"></span>
+                    <span class="w-2 h-2 rounded-full bg-outline-variant"></span>
+                    <span class="w-2 h-2 rounded-full bg-outline-variant"></span>
+                    <span class="w-2 h-2 rounded-full bg-outline-variant"></span>
+                  </span>
+                  <span class="font-label text-label-sm text-tone-skeptical" data-design-text-token="label-sm">Cautious</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. What Remains Unsettled -->
+        <section aria-labelledby="unsettled-heading" class="border-t border-outline-variant pt-5 flex flex-col gap-2.5">
+          <h2 id="unsettled-heading" class="font-headline text-headline-md text-on-surface text-balance" data-design-text-token="headline-md">
+            What remains unsettled
+          </h2>
+          <p class="font-body text-body-lg text-on-surface text-pretty tabular-nums" data-design-text-token="body-lg">
+            Updating on verified cryptographic reproductions, the posterior likelihood that unpatched Taproot signing paths carry real key-exposure risk stands near ~91%. By contrast, the probability of active, automated mass-draining in the wild remains near ~28% until independent on-chain forensics link recent outflows to the disclosed nonce flaw rather than routine phishing.
+          </p>
+        </section>
+
+      </article>
+
+      <!-- Numbered Sources List -->
+      <section aria-labelledby="sources-title" class="border-t border-outline-variant pt-5 flex flex-col gap-4">
+        <div class="flex flex-col gap-0.5">
+          <h2 id="sources-title" class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Sources</h2>
+          <span class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">16 outlets across 6 countries · 9 from rival blocs</span>
+        </div>
+
+        <ol class="flex flex-col gap-3.5">
+          <li id="s1" class="flex items-start gap-2.5">
+            <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums pt-0.5 w-5 shrink-0" data-design-text-token="mono-sm">1.</span>
+            <div class="flex flex-col gap-1">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="inline-flex items-center justify-center w-5 h-5 rounded-sm bg-case-for text-rhetoric-fact font-label text-label-sm">LD</span>
+                <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">ledger.com</span>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">France · primary advisory · English</span>
+              </div>
+              <a href="#s1" class="font-body text-body-md text-on-surface underline underline-offset-4 hover:text-case-for-accent" data-design-text-token="body-md">Security Bulletin: Taproot Bitcoin Signing Path Vulnerability &amp; Firmware 2.4.1</a>
+            </div>
+          </li>
+
+          <li id="s2" class="flex items-start gap-2.5">
+            <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums pt-0.5 w-5 shrink-0" data-design-text-token="mono-sm">2.</span>
+            <div class="flex flex-col gap-1">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="inline-flex items-center justify-center w-5 h-5 rounded-sm bg-case-for text-rhetoric-fact font-label text-label-sm">LM</span>
+                <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">lemonde.fr</span>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">France · news · French</span>
+              </div>
+              <a href="#s2" class="font-body text-body-md text-on-surface underline underline-offset-4 hover:text-case-for-accent" data-design-text-token="body-md">Ledger appelle ses utilisateurs Bitcoin à transférer leurs fonds après une faille Taproot</a>
+            </div>
+          </li>
+
+          <li id="s3" class="flex items-start gap-2.5">
+            <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums pt-0.5 w-5 shrink-0" data-design-text-token="mono-sm">3.</span>
+            <div class="flex flex-col gap-1">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="inline-flex items-center justify-center w-5 h-5 rounded-sm bg-case-for text-rhetoric-fact font-label text-label-sm">BM</span>
+                <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">bitcoinmagazine.com</span>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">United States · news · English</span>
+              </div>
+              <a href="#s3" class="font-body text-body-md text-on-surface underline underline-offset-4 hover:text-case-for-accent" data-design-text-token="body-md">Independent Auditors Reproduce Ledger Taproot Nonce Reuse Edge Case</a>
+            </div>
+          </li>
+
+          <li id="s4" class="flex items-start gap-2.5">
+            <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums pt-0.5 w-5 shrink-0" data-design-text-token="mono-sm">4.</span>
+            <div class="flex flex-col gap-1">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="inline-flex items-center justify-center w-5 h-5 rounded-sm bg-surface-container-high text-rhetoric-reason font-label text-label-sm">FT</span>
+                <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">ft.com</span>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">United Kingdom · news · English</span>
+              </div>
+              <a href="#s4" class="font-body text-body-md text-on-surface underline underline-offset-4 hover:text-case-for-accent" data-design-text-token="body-md">Crypto wallet maker Ledger urges Taproot users to move funds pending firmware fix</a>
+            </div>
+          </li>
+
+          <li id="s5" class="flex items-start gap-2.5">
+            <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums pt-0.5 w-5 shrink-0" data-design-text-token="mono-sm">5.</span>
+            <div class="flex flex-col gap-1">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="inline-flex items-center justify-center w-5 h-5 rounded-sm bg-case-for text-rhetoric-fact font-label text-label-sm">CD</span>
+                <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">coindesk.com</span>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">United States · news · English</span>
+              </div>
+              <a href="#s5" class="font-body text-body-md text-on-surface underline underline-offset-4 hover:text-case-for-accent" data-design-text-token="body-md">Ledger Ships v2.4.1 Patch as Security Researchers Detail Multi-Input Constraint</a>
+            </div>
+          </li>
+
+          <li id="s6" class="flex items-start gap-2.5">
+            <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums pt-0.5 w-5 shrink-0" data-design-text-token="mono-sm">6.</span>
+            <div class="flex flex-col gap-1">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="inline-flex items-center justify-center w-5 h-5 rounded-sm bg-surface-container-high text-rival-coral font-label text-label-sm">RB</span>
+                <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">rbc.ru</span>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Russia · news ·</span>
+                <span class="font-label text-label-sm text-rival-coral" data-design-text-token="label-sm">Rival bloc</span>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">· Russian</span>
+              </div>
+              <a href="#s6" class="font-body text-body-md text-on-surface underline underline-offset-4 hover:text-case-for-accent" data-design-text-token="body-md">Уязвимость в кошельках Ledger поставила под угрозу западное хранение биткоина</a>
+            </div>
+          </li>
+
+          <li id="s7" class="flex items-start gap-2.5">
+            <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums pt-0.5 w-5 shrink-0" data-design-text-token="mono-sm">7.</span>
+            <div class="flex flex-col gap-1">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="inline-flex items-center justify-center w-5 h-5 rounded-sm bg-surface-container-high text-rival-coral font-label text-label-sm">CX</span>
+                <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">caixin.com</span>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">China · news ·</span>
+                <span class="font-label text-label-sm text-rival-coral" data-design-text-token="label-sm">Rival bloc</span>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">· Chinese</span>
+              </div>
+              <a href="#s7" class="font-body text-body-md text-on-surface underline underline-offset-4 hover:text-case-for-accent" data-design-text-token="body-md">硬件钱包Ledger披露Taproot签名漏洞 引发自托管安全性讨论</a>
+            </div>
+          </li>
+
+          <li id="s8" class="flex items-start gap-2.5">
+            <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums pt-0.5 w-5 shrink-0" data-design-text-token="mono-sm">8.</span>
+            <div class="flex flex-col gap-1">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="inline-flex items-center justify-center w-5 h-5 rounded-sm bg-surface-container-high text-rival-coral font-label text-label-sm">KP</span>
+                <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">kommersant.ru</span>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Russia · news ·</span>
+                <span class="font-label text-label-sm text-rival-coral" data-design-text-token="label-sm">Rival bloc</span>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">· Russian</span>
+              </div>
+              <a href="#s8" class="font-body text-body-md text-on-surface underline underline-offset-4 hover:text-case-for-accent" data-design-text-token="body-md">Владельцы аппаратных кошельков сообщают о рисках вывода средств</a>
+            </div>
+          </li>
+
+          <li id="s9" class="flex items-start gap-2.5">
+            <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums pt-0.5 w-5 shrink-0" data-design-text-token="mono-sm">9.</span>
+            <div class="flex flex-col gap-1">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="inline-flex items-center justify-center w-5 h-5 rounded-sm bg-surface-container-high text-rhetoric-reason font-label text-label-sm">TD</span>
+                <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">theblock.co</span>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">United States · news · English</span>
+              </div>
+              <a href="#s9" class="font-body text-body-md text-on-surface underline underline-offset-4 hover:text-case-for-accent" data-design-text-token="body-md">Security Teams Warn Against Panic Transfers as Phishing Domains Spike</a>
+            </div>
+          </li>
+
+          <li id="s10" class="flex items-start gap-2.5">
+            <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums pt-0.5 w-5 shrink-0" data-design-text-token="mono-sm">10.</span>
+            <div class="flex flex-col gap-1">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="inline-flex items-center justify-center w-5 h-5 rounded-sm bg-surface-container-high text-rival-coral font-label text-label-sm">AN</span>
+                <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">arabnews.com</span>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">UAE · news ·</span>
+                <span class="font-label text-label-sm text-rival-coral" data-design-text-token="label-sm">Rival bloc</span>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">· English</span>
+              </div>
+              <a href="#s10" class="font-body text-body-md text-on-surface underline underline-offset-4 hover:text-case-for-accent" data-design-text-token="body-md">Bitcoin Dips Briefly Following Ledger Hardware Wallet Security Notice</a>
+            </div>
+          </li>
+        </ol>
+      </section>
+
+      <!-- Ask About This Story -->
+      <section aria-label="Story Follow-up" class="border-t border-outline-variant pt-5 flex flex-col gap-3">
+        <div class="flex flex-col gap-1">
+          <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Ask about this story</h2>
+          <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Ask a follow-up question. Answers cite the 16 cross-checked sources above.</p>
+        </div>
+        <div class="flex flex-col gap-2.5">
+          <input type="text" aria-label="Ask a follow-up question about this story" placeholder="For example: how do I check if my account uses Taproot?" class="w-full rounded-full border border-outline-variant bg-surface-container px-4 py-2.5 font-body text-body-md text-on-surface placeholder:text-on-surface-variant focus:border-assistant-teal focus:outline-none focus-visible:ring-2 focus-visible:ring-assistant-teal">
+          <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="w-full inline-flex items-center justify-center rounded-full bg-inverse-surface text-inverse-on-surface px-6 py-2.5 font-label text-label-lg whitespace-nowrap hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-assistant-teal">
+            <span data-design-text-token="label-lg">Ask</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Reader Picks & Threaded Member Commentary -->
+      <section aria-label="Reader Discussion" class="border-t border-outline-variant pt-5 pb-4 flex flex-col gap-4">
+        <div class="flex items-baseline justify-between gap-2">
+          <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Reader picks &amp; discussion</h2>
+          <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">2 comments</span>
+        </div>
+
+        <div class="flex flex-col gap-4 divide-y divide-outline-variant">
+          <article class="flex flex-col gap-2 pt-1">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-member-green" aria-hidden="true"></span>
+                <span class="font-mono text-mono-sm text-on-surface" data-design-text-token="mono-sm">member_48f2</span>
+                <span class="font-label text-label-sm uppercase tracking-wider text-case-for-accent" data-design-text-token="label-sm">Reader pick</span>
+              </div>
+              <span class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">2h ago</span>
+            </div>
+            <p class="font-body text-body-md text-on-surface text-pretty" data-design-text-token="body-md">
+              Worth noting that Legacy and Native SegWit (bc1q) accounts are not affected by the Taproot signing path—updating firmware in Ledger Live before moving anything avoids panic-click phishing links.
+            </p>
+            <div class="flex items-center gap-4 pt-1">
+              <button type="button" class="inline-flex items-center gap-1 font-label text-label-sm text-on-surface-variant hover:text-on-surface">
+                <span class="material-symbols-outlined text-body-sm" aria-hidden="true">thumb_up</span>
+                <span class="tabular-nums" data-design-text-token="label-sm">18</span>
+              </button>
+              <button type="button" class="font-label text-label-sm text-on-surface-variant hover:text-on-surface" data-design-text-token="label-sm">Reply</button>
+            </div>
+
+            <div class="pl-3.5 border-l border-outline-variant flex flex-col gap-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-mono text-mono-sm text-on-surface" data-design-text-token="mono-sm">ab9d1c</span>
+                <span class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">1h ago</span>
+              </div>
+              <p class="font-body text-body-sm text-on-surface-variant text-pretty" data-design-text-token="body-sm">
+                Confirmed in the bulletin [1]—only addresses starting with bc1p (Taproot) that signed multi-input transactions on unpatched firmware need rotation.
+              </p>
+            </div>
+          </article>
+        </div>
+
+        <div class="border-t border-outline-variant pt-4 flex flex-col gap-3">
+          <textarea rows="2" aria-label="Add a comment" placeholder="Share a sourced observation or question..." class="w-full rounded-md border border-outline-variant bg-surface-container px-4 py-3 font-body text-body-md text-on-surface placeholder:text-on-surface-variant focus:border-assistant-teal focus:outline-none focus-visible:ring-2 focus-visible:ring-assistant-teal"></textarea>
+          <div class="flex justify-end">
+            <button data-component-id="button-tertiary" data-component-type="button" data-component-variant="tertiary" type="button" class="inline-flex items-center justify-center rounded-full border border-outline bg-surface-container text-on-surface px-5 py-2 font-label text-label-md whitespace-nowrap hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-assistant-teal">
+              <span data-design-text-token="label-md">Post comment</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+  <script>
+    (function () {
+      const originToggle = document.getElementById('origin-tags-toggle');
+      if (originToggle) {
+        originToggle.addEventListener('click', function () {
+          const pressed = originToggle.getAttribute('aria-pressed') === 'true';
+          const next = !pressed;
+          originToggle.setAttribute('aria-pressed', String(next));
+          originToggle.classList.toggle('border-case-for-accent', next);
+          originToggle.classList.toggle('text-on-surface', next);
+          document.querySelectorAll('.origin-tag').forEach(function (tag) {
+            tag.classList.toggle('hidden', !next);
+          });
+        });
+      }
+
+      const passesBtn = document.getElementById('passes-toggle-btn');
+      const passesDrawer = document.getElementById('individual-passes-drawer');
+      const passesChevron = document.getElementById('passes-toggle-chevron');
+      if (passesBtn && passesDrawer) {
+        passesBtn.addEventListener('click', function () {
+          const open = passesDrawer.hidden;
+          passesDrawer.hidden = !open;
+          passesBtn.setAttribute('aria-expanded', String(open));
+          if (passesChevron) {
+            passesChevron.textContent = open ? 'expand_more' : 'chevron_right';
+          }
+        });
+      }
+
+      const summaryBtn = document.getElementById('generate-summary-btn');
+      const summaryOutput = document.getElementById('high-likelihood-summary-output');
+      const summaryLabel = document.getElementById('generate-summary-label');
+      if (summaryBtn && summaryOutput) {
+        summaryBtn.addEventListener('click', function () {
+          const open = summaryOutput.hidden;
+          summaryOutput.hidden = !open;
+          summaryBtn.setAttribute('aria-expanded', String(open));
+          if (summaryLabel) {
+            summaryLabel.textContent = open ? 'Hide summary' : 'Generate summary';
+          }
+        });
+      }
+    })();
+  </script>
+
+</body></html>
