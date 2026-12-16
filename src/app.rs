@@ -7,7 +7,7 @@
 //!   GET  /api/stories/{id}?lang=      a story (translated when ready)
 //!   POST /api/stories/{id}/translate  {lang} start translating it (house-paid, cached)
 //!   GET  /api/stories/{id}/comments
-//!   GET  /api/stories/{id}/claims     members' agreement with each truth-check verdict
+//!   GET  /api/stories/{id}/analyses   readers' own analyses, made with their own AI model
 //!   GET  /api/trends?lang=
 //!   GET  /api/archive                 stories past a year, recoverable for 30 days
 //!   GET  /api/feeds                   the feeds the edition starts from, newest items
@@ -28,7 +28,8 @@
 //!   POST /api/stories/{id}/ask {question, lang}
 //!   POST /api/stories/{id}/comments {body, lang} · DELETE /api/comments/{id}
 //!   POST /api/comments/{id}/vote {v}  1 like, -1 dislike, 0 withdraw
-//!   POST /api/stories/{id}/claims/{i}/vote {v}  agree 1 / disagree -1 / 0 with verdict i
+//!   POST /api/stories/{id}/analyses {kind,title,body,links,model,lang} · DELETE /api/analyses/{id}
+//!                                     any signed-in reader: written with their own model, free for the site
 //!   POST /api/stories/{id}/recover    keep an archived story another year
 //!
 //! Who pays for inference: the house key for the edition, translations and each
@@ -461,8 +462,8 @@ pub fn router(app: App) -> Router {
         .route("/api/stories/{id}/translate", post(translate_story))
         .route("/api/stories/{id}/comments", get(comments).post(add_comment))
         .route("/api/stories/{id}/ask", post(ask))
-        .route("/api/stories/{id}/claims", get(claims))
-        .route("/api/stories/{id}/claims/{i}/vote", post(claim_vote))
+        .route("/api/stories/{id}/analyses", get(analyses).post(add_analysis))
+        .route("/api/analyses/{id}", delete(delete_analysis))
         .route("/api/stories/{id}/recover", post(recover))
         .route("/api/comments/{id}", delete(delete_comment))
         .route("/api/comments/{id}/vote", post(vote))
@@ -747,35 +748,86 @@ async fn vote(State(app): St, h: HeaderMap, Path(id): Path<i64>, Json(b): Json<V
     }
 }
 
-/// Members' agreement with each truth-check verdict, with the viewer's own vote.
-pub(crate) async fn claims(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R<Json<Value>> {
+// Readers' own analyses: research, sentiment, fact checks and the like, written
+// with the reader's own AI model (MCP `add_analysis`, the page's assistant on
+// their own key, or by hand) and published under their handle. The site runs no
+// model for them, so any signed-in reader may add one, within limits.
+
+pub const ANALYSIS_KINDS: &[&str] = &["analysis", "research", "sentiment", "factcheck"];
+
+pub(crate) async fn analyses(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R<Json<Value>> {
     let viewer = session_of(&app, &h).await.map(|s| s.sub);
-    let list = app.db.claim_votes(&id, viewer.as_deref()).await.map_err(dbe)?;
-    Ok(Json(json!({"votes": list})))
+    let list = app.db.analyses(&id, viewer.as_deref()).await.map_err(dbe)?;
+    Ok(Json(json!({"analyses": list})))
 }
 
 #[derive(Deserialize)]
-pub(crate) struct ClaimVoteB {
-    v: i16,
+pub(crate) struct AnalysisB {
+    #[serde(default)]
+    kind: String,
+    title: String,
+    body: String,
+    #[serde(default)]
+    links: Vec<Value>,
+    #[serde(default)]
+    model: String,
+    #[serde(default)]
+    lang: String,
 }
 
-pub(crate) async fn claim_vote(State(app): St, h: HeaderMap, Path((id, idx)): Path<(String, i32)>, Json(b): Json<ClaimVoteB>) -> R<Json<Value>> {
-    let (s, _) = member(&app, &h).await?;
-    if !(-1..=1).contains(&b.v) {
-        return Err(err(StatusCode::BAD_REQUEST, "vote", "v is 1 (agree), -1 (disagree) or 0"));
+/// Links as [{url, title}], public http(s) only, at most 20.
+fn clean_links(links: &[Value]) -> Value {
+    let out: Vec<Value> = links
+        .iter()
+        .filter_map(|l| {
+            let (url, title) = match l {
+                Value::String(u) => (u.trim().to_string(), String::new()),
+                _ => (l["url"].as_str().unwrap_or("").trim().to_string(), l["title"].as_str().unwrap_or("").trim().to_string()),
+            };
+            let ok = reqwest::Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some());
+            ok.then(|| json!({"url": util::clip(&url, 600), "title": util::clip(&title, 200)}))
+        })
+        .take(20)
+        .collect();
+    json!(out)
+}
+
+pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<AnalysisB>) -> R<Json<Value>> {
+    let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
+    let kind = b.kind.trim().to_ascii_lowercase();
+    let kind = if kind.is_empty() { "analysis".to_string() } else { kind };
+    if !ANALYSIS_KINDS.contains(&kind.as_str()) {
+        return Err(err(StatusCode::BAD_REQUEST, "kind", "kind is analysis, research, sentiment or factcheck"));
     }
-    let Some(st) = app.db.story(&id).await.map_err(dbe)? else {
-        return Err(err(StatusCode::NOT_FOUND, "notfound", "no such story"));
-    };
-    let n = st.data["truthCheck"].as_array().map(|a| a.len()).unwrap_or(0) as i32;
-    if idx < 0 || idx >= n {
-        return Err(err(StatusCode::NOT_FOUND, "notfound", "no such claim"));
+    let (title, body) = (b.title.trim(), b.body.trim());
+    if title.is_empty() || title.chars().count() > 200 || body.is_empty() || body.chars().count() > 12_000 {
+        return Err(err(StatusCode::BAD_REQUEST, "length", "a title of 1 to 200 characters and a text of 1 to 12,000"));
     }
-    if !app.allow(&format!("cvote:{}", s.sub), 120, 600) {
-        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "too many votes, wait a few minutes"));
+    let now = crate::now();
+    if app.db.recent_analysis_count(&s.sub, now - 3_600).await.map_err(dbe)? >= 10 {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "ten analyses an hour at most"));
     }
-    let (agree, disagree) = app.db.claim_vote(&id, idx, &s.sub, b.v, crate::now()).await.map_err(dbe)?;
-    Ok(Json(json!({"idx": idx, "agree": agree, "disagree": disagree, "mine": b.v})))
+    let st = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
+    if st.archived.is_some() {
+        return Err(err(StatusCode::CONFLICT, "archived", "recover this story before adding to it"));
+    }
+    let lang = lang_of(Some(&b.lang));
+    let model = util::clip(b.model.trim(), 80);
+    let aid = app
+        .db
+        .add_analysis(&id, &s.sub, &kind, title, body, &clean_links(&b.links), &model, &lang, now)
+        .await
+        .map_err(dbe)?;
+    tracing::info!(story = %id, kind = %kind, model = %model, "analysis {aid} added to {id} by {} ({kind}, model {model:?})", util::handle(&s.sub));
+    Ok(Json(json!({"id": aid, "link": format!("{}/story/{}#analyses", app.cfg.public_url, id)})))
+}
+
+async fn delete_analysis(State(app): St, h: HeaderMap, Path(id): Path<i64>) -> R<Json<Value>> {
+    let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
+    if !app.db.delete_analysis(id, &s.sub).await.map_err(dbe)? {
+        return Err(err(StatusCode::NOT_FOUND, "notfound", "no such analysis of yours"));
+    }
+    Ok(Json(json!({"deleted": true})))
 }
 
 #[derive(Deserialize)]

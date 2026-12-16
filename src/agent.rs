@@ -307,7 +307,8 @@ pub async fn llms_txt(State(app): St) -> Response {
     let body = format!(
         "# Altera News\n\n\
 > Balanced news: what is confirmed, what is disputed, the strongest case on each side, \
-how rival countries report it, and a truth check on the key claims, with a link on every point.\n\n\
+how rival countries report it, with every point labelled by sentiment and by whether it reads as fact, claim or opinion, \
+and a link on every point. Readers add their own analyses and fact checks with their own AI models over MCP.\n\n\
 Each story is written in our own words from many outlets and always links to them. \
 Do not treat a summary as the outlets' full text.\n\n\
 ## For agents\n\n\
@@ -348,6 +349,21 @@ fn cite(refs: &[Value], nums: &Value) -> String {
     if links.is_empty() { String::new() } else { format!(" ({})", links.join(", ")) }
 }
 
+/// How a point reads: " [reads as fact; tone -1]". Says nothing about truth.
+fn label_note(v: &Value) -> String {
+    let kind = match v["kind"].as_str() {
+        Some("fact") => Some("reads as fact"),
+        Some("claim") => Some("a claim"),
+        Some("opinion") => Some("opinion"),
+        _ => None,
+    };
+    let tone = v["tone"].as_i64().map(|t| format!("tone {t:+}"));
+    match (kind, tone) {
+        (None, None) => String::new(),
+        (k, t) => format!(" [{}]", [k.map(str::to_string), t].into_iter().flatten().collect::<Vec<_>>().join("; ")),
+    }
+}
+
 fn appeal_note(v: &Value) -> String {
     match (v["appeal"].as_str(), v["emotion"].as_str().filter(|e| !e.is_empty())) {
         (Some("emotion"), Some(e)) => format!(" [appeals to emotion: {e}]"),
@@ -377,22 +393,23 @@ pub fn story_md(story: &Value, public: &str) -> String {
         }
         o.push_str(&format!("## {title}\n\n"));
         for it in items {
-            o.push_str(&format!("- {}{}\n", md_escape(it["text"].as_str().unwrap_or("")), cite(&refs, &it["refs"])));
+            o.push_str(&format!("- {}{}{}\n", md_escape(it["text"].as_str().unwrap_or("")), label_note(&it), cite(&refs, &it["refs"])));
         }
         o.push('\n');
     };
-    list(&mut o, "What happened (fact)", "happened");
-    list(&mut o, "Confirmed by rival sources (fact)", "confirmed");
+    list(&mut o, "What happened", "happened");
+    list(&mut o, "Confirmed by rival sources", "confirmed");
     if let Some(d) = story["disputed"].as_array().filter(|a| !a.is_empty()) {
         o.push_str("## Disputed\n\n");
         for it in d {
             o.push_str(&format!("- {}\n", md_escape(it["text"].as_str().unwrap_or(""))));
             for c in it["claims"].as_array().into_iter().flatten() {
                 o.push_str(&format!(
-                    "  - {}: {}{}{}\n",
+                    "  - {}: {}{}{}{}\n",
                     md_escape(c["by"].as_str().unwrap_or("")),
                     md_escape(c["says"].as_str().unwrap_or("")),
                     appeal_note(c),
+                    label_note(c),
                     cite(&refs, &c["refs"])
                 ));
             }
@@ -408,37 +425,25 @@ pub fn story_md(story: &Value, public: &str) -> String {
         for it in items {
             let by = md_escape(it["by"].as_str().unwrap_or(""));
             o.push_str(&format!(
-                "- {}{}{}{}\n",
+                "- {}{}{}{}{}\n",
                 md_escape(it["text"].as_str().unwrap_or("")),
                 if by.is_empty() { String::new() } else { format!(" ({by})") },
                 appeal_note(&it),
+                label_note(&it),
                 cite(&refs, &it["refs"])
             ));
             let rb = &it["rebuttal"];
             if rb["text"].as_str().is_some_and(|t| !t.is_empty()) {
                 let rby = md_escape(rb["by"].as_str().unwrap_or(""));
                 o.push_str(&format!(
-                    "  - Reply{}: {}{}{}\n",
+                    "  - Reply{}: {}{}{}{}\n",
                     if rby.is_empty() { String::new() } else { format!(", {rby}") },
                     md_escape(rb["text"].as_str().unwrap_or("")),
                     appeal_note(rb),
+                    label_note(rb),
                     cite(&refs, &rb["refs"])
                 ));
             }
-        }
-        o.push('\n');
-    }
-    if let Some(t) = story["truthCheck"].as_array().filter(|a| !a.is_empty()) {
-        o.push_str("## Truth check\n\n");
-        for c in t {
-            o.push_str(&format!(
-                "- **{}:** {} ({}). {}{}\n",
-                md_escape(c["verdict"].as_str().unwrap_or("")),
-                md_escape(c["claim"].as_str().unwrap_or("")),
-                md_escape(c["by"].as_str().unwrap_or("")),
-                md_escape(c["why"].as_str().unwrap_or("")),
-                cite(&refs, &c["refs"])
-            ));
         }
         o.push('\n');
     }

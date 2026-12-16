@@ -12,13 +12,13 @@ function page() {
 
 export class AssistantMount {
   /** The first chat message once the assistant can answer. */
-  static GREETING = "I can read any story with you: what is fact and what appeals to emotion, how rival countries report it, and which claims hold up. Ask about this page, a word you highlighted, or any news link.";
+  static GREETING = "I can read any story with you: what is fact and what appeals to emotion, how rival countries report it, and which points read as fact or opinion. Ask about this page, a word you highlighted, or any news link.";
 
   /** The confirmation dialog's words for each irreversible action. */
   static DIALOGS = {
     discuss_story: {
       title: "Weigh this story for everyone?",
-      sentence: "Altera News will gather coverage from rival and non-aligned countries, write the debate and check each claim. The story becomes public.",
+      sentence: "Altera News will gather coverage from rival and non-aligned countries, write the debate and label each point. The story becomes public.",
       confirm: "Weigh the story",
       decline: "Don't weigh it",
     },
@@ -34,16 +34,19 @@ export class AssistantMount {
       confirm: "Post the comment",
       decline: "Don't post",
     },
-    vote_claim: {
-      title: "Record your vote on this verdict?",
-      sentence: "Other readers will see the count of members who agree or disagree.",
-      confirm: "Record the vote",
-      decline: "Don't vote",
+    add_analysis: {
+      title: "Publish this analysis?",
+      sentence: "It will be public on the story under your handle, with the model named. You can delete it later.",
+      confirm: "Publish it",
+      decline: "Don't publish",
     },
   };
 
   /** Members-only actions, refused before any dialog when the visitor is not one. */
-  static MEMBERS = ["discuss_story", "ask_story", "post_comment", "vote_claim"];
+  static MEMBERS = ["discuss_story", "ask_story", "post_comment"];
+
+  /** Actions for any signed-in reader: they cost the site nothing. */
+  static SIGNED_IN = ["add_analysis"];
 
   /**
    * Boot the runtime in the drawer and report the result in the status line.
@@ -223,6 +226,9 @@ export class AssistantMount {
           : "The visitor is not signed in. Members sign in on the Settings page.",
       };
     }
+    if (AssistantMount.SIGNED_IN.includes(action) && !p.signedIn) {
+      return { refusal: "The visitor is not signed in. Readers sign in on the Settings page." };
+    }
     const story = p.story && args && p.story.id === args.id ? p.story : null;
     const storyLabel = story ? story.title : (args && args.id) || "";
     const cost = "One of your monthly allowance, then your credit";
@@ -235,17 +241,17 @@ export class AssistantMount {
     if (action === "post_comment") {
       return { "Story": storyLabel, "Comment": args.body, "Shown as": p.handle ? `Member ${p.handle}` : "Your member handle" };
     }
-    if (action === "vote_claim") {
-      const claim = story && story.truthCheck && story.truthCheck[args.index];
-      if (story && !claim) {
-        return { refusal: "That story has no claim with this number." };
-      }
-      const word = { 1: "Agree with the verdict", "-1": "Disagree with the verdict", 0: "Withdraw my vote" }[String(args.vote)];
+    if (action === "add_analysis") {
+      const kinds = { analysis: "Analysis", research: "Research", sentiment: "Sentiment reading", factcheck: "Fact check" };
+      const links = (args.links || []).map((l) => l.url).join("\n");
       return {
         "Story": storyLabel,
-        "Claim": claim ? claim.claim : `Claim ${args.index + 1}`,
-        "Verdict": claim ? claim.verdict : "",
-        "Your vote": word,
+        "Kind": kinds[args.kind || "analysis"] || args.kind,
+        "Title": args.title,
+        "Text": args.body,
+        "Links": links || "None",
+        "Model": args.model || "Not named",
+        "Shown as": p.handle ? `Reader ${p.handle}` : "Your handle",
       };
     }
     return {};

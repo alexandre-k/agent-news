@@ -176,6 +176,23 @@ CREATE TABLE fetch_cache (
     fetched       BIGINT NOT NULL
 );
 CREATE INDEX fetch_cache_fetched ON fetch_cache (fetched);
+"#, r#"
+-- Readers' own analyses of a story, written with their own AI model (over MCP,
+-- the page's assistant, or by hand) and published under their handle. The site
+-- pays nothing for them. claim_votes stays for old stories but is no longer used.
+CREATE TABLE analyses (
+    id        BIGSERIAL PRIMARY KEY,
+    story_id  TEXT NOT NULL REFERENCES stories (id) ON DELETE CASCADE,
+    subject   TEXT NOT NULL,
+    kind      TEXT NOT NULL CHECK (kind IN ('analysis', 'research', 'sentiment', 'factcheck')),
+    title     TEXT NOT NULL CHECK (char_length(title) BETWEEN 1 AND 200),
+    body      TEXT NOT NULL CHECK (char_length(body) BETWEEN 1 AND 12000),
+    links     JSONB NOT NULL DEFAULT '[]',
+    model     TEXT NOT NULL DEFAULT '',
+    lang      TEXT NOT NULL DEFAULT '',
+    created   BIGINT NOT NULL
+);
+CREATE INDEX analyses_story ON analyses (story_id, created);
 "#];
 
 /// One kept answer in fetch_cache; `body` is gzipped.
@@ -889,48 +906,68 @@ impl Db {
         Ok(Some((r.get(0), r.get(1))))
     }
 
-    /// Per claim of a story's truth check: agree / disagree counts and the viewer's vote.
-    pub async fn claim_votes(&self, story_id: &str, viewer: Option<&str>) -> Result<Vec<Value>> {
+    // ── readers' analyses ─────────────────────────────────────────────────────
+
+    pub async fn analyses(&self, story_id: &str, viewer: Option<&str>) -> Result<Vec<Value>> {
         let c = self.pool.get().await.map_err(e)?;
         let rows = c
             .query(
-                "SELECT idx, COUNT(*) FILTER (WHERE v = 1), COUNT(*) FILTER (WHERE v = -1),
-                        COALESCE(MAX(v) FILTER (WHERE subject = $2), 0)::SMALLINT
-                 FROM claim_votes WHERE story_id = $1 GROUP BY idx ORDER BY idx",
-                &[&story_id, &viewer.unwrap_or("")],
+                "SELECT id, subject, kind, title, body, links, model, lang, created
+                 FROM analyses WHERE story_id = $1 ORDER BY created ASC LIMIT 200",
+                &[&story_id],
             )
             .await
             .map_err(e)?;
         Ok(rows
             .iter()
-            .map(|r| json!({"idx": r.get::<_, i32>(0), "agree": r.get::<_, i64>(1), "disagree": r.get::<_, i64>(2), "mine": r.get::<_, i16>(3)}))
+            .map(|r| {
+                let sub: String = r.get(1);
+                json!({
+                    "id": r.get::<_, i64>(0),
+                    "author": crate::util::handle(&sub),
+                    "yours": viewer == Some(sub.as_str()),
+                    "kind": r.get::<_, String>(2),
+                    "title": r.get::<_, String>(3),
+                    "body": r.get::<_, String>(4),
+                    "links": r.get::<_, Value>(5),
+                    "model": r.get::<_, String>(6),
+                    "lang": r.get::<_, String>(7),
+                    "created": r.get::<_, i64>(8),
+                })
+            })
             .collect())
     }
 
-    /// 1 agree, -1 disagree, 0 withdraw. Returns the claim's new (agree, disagree).
-    pub async fn claim_vote(&self, story_id: &str, idx: i32, subject: &str, v: i16, now: i64) -> Result<(i64, i64)> {
+    #[allow(clippy::too_many_arguments)]
+    pub async fn add_analysis(&self, story_id: &str, subject: &str, kind: &str, title: &str, body: &str, links: &Value, model: &str, lang: &str, now: i64) -> Result<i64> {
         let c = self.pool.get().await.map_err(e)?;
-        if v == 0 {
-            c.execute("DELETE FROM claim_votes WHERE story_id = $1 AND idx = $2 AND subject = $3", &[&story_id, &idx, &subject])
-                .await
-                .map_err(e)?;
-        } else {
-            c.execute(
-                "INSERT INTO claim_votes (story_id, idx, subject, v, at) VALUES ($1,$2,$3,$4,$5)
-                 ON CONFLICT (story_id, idx, subject) DO UPDATE SET v = EXCLUDED.v, at = EXCLUDED.at",
-                &[&story_id, &idx, &subject, &v, &now],
-            )
-            .await
-            .map_err(e)?;
-        }
         let r = c
             .query_one(
-                "SELECT COUNT(*) FILTER (WHERE v = 1), COUNT(*) FILTER (WHERE v = -1) FROM claim_votes WHERE story_id = $1 AND idx = $2",
-                &[&story_id, &idx],
+                "INSERT INTO analyses (story_id, subject, kind, title, body, links, model, lang, created)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id",
+                &[&story_id, &subject, &kind, &title, &body, links, &model, &lang, &now],
             )
             .await
             .map_err(e)?;
-        Ok((r.get(0), r.get(1)))
+        Ok(r.get(0))
+    }
+
+    pub async fn recent_analysis_count(&self, subject: &str, since: i64) -> Result<i64> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_one("SELECT COUNT(*) FROM analyses WHERE subject = $1 AND created >= $2", &[&subject, &since])
+            .await
+            .map_err(e)?;
+        Ok(r.get(0))
+    }
+
+    pub async fn delete_analysis(&self, id: i64, subject: &str) -> Result<bool> {
+        let c = self.pool.get().await.map_err(e)?;
+        let n = c
+            .execute("DELETE FROM analyses WHERE id = $1 AND subject = $2", &[&id, &subject])
+            .await
+            .map_err(e)?;
+        Ok(n == 1)
     }
 
     // ── jobs (reader-started story builds) ─────────────────────────────────────
@@ -1180,7 +1217,7 @@ pub(crate) mod pg_tests {
         let db = Db::connect(&url, 4).await.expect("connect");
         let c = db.pool.get().await.unwrap();
         c.batch_execute(
-            "DROP TABLE IF EXISTS fetch_cache, admin_codes, admins, news_items, outlet_feeds, claim_votes, votes, comments, usage, members, kv, translations, editions, jobs, stories, schema_version CASCADE",
+            "DROP TABLE IF EXISTS analyses, fetch_cache, admin_codes, admins, news_items, outlet_feeds, claim_votes, votes, comments, usage, members, kv, translations, editions, jobs, stories, schema_version CASCADE",
         )
         .await
         .unwrap();
@@ -1222,16 +1259,14 @@ pub(crate) mod pg_tests {
         assert_eq!(list[0]["yours"], false);
         assert!(!db.delete_comment(cid, "sub2").await.unwrap());
 
-        // Agreeing or disagreeing with a truth-check verdict, one vote per member.
-        assert_eq!(db.claim_vote("a", 0, "sub1", 1, 1_002).await.unwrap(), (1, 0));
-        assert_eq!(db.claim_vote("a", 0, "sub2", -1, 1_002).await.unwrap(), (1, 1));
-        assert_eq!(db.claim_vote("a", 0, "sub2", 1, 1_003).await.unwrap(), (2, 0));
-        assert_eq!(db.claim_vote("a", 2, "sub2", -1, 1_003).await.unwrap(), (0, 1));
-        assert_eq!(db.claim_vote("a", 2, "sub2", 0, 1_004).await.unwrap(), (0, 0));
-        assert!(db.claim_vote("a", 99, "sub2", 1, 1_004).await.is_err(), "index out of range");
-        let cv = db.claim_votes("a", Some("sub1")).await.unwrap();
-        assert_eq!(cv, vec![json!({"idx": 0, "agree": 2, "disagree": 0, "mine": 1})]);
-        assert_eq!(db.claim_votes("a", None).await.unwrap()[0]["mine"], 0);
+        // A reader's own analysis, listed with its author, deletable by them only.
+        let aid = db.add_analysis("a", "sub1", "research", "Who funds it", "Body", &json!([{"url": "https://x.example", "title": "X"}]), "my-model", "en", 1_002).await.unwrap();
+        let an = db.analyses("a", Some("sub1")).await.unwrap();
+        assert_eq!((an[0]["kind"].as_str(), an[0]["yours"].as_bool(), an[0]["model"].as_str()), (Some("research"), Some(true), Some("my-model")));
+        assert!(db.add_analysis("a", "sub1", "rumour", "t", "b", &json!([]), "", "en", 1_002).await.is_err(), "unknown kind");
+        assert_eq!(db.recent_analysis_count("sub1", 1_000).await.unwrap(), 1);
+        assert!(!db.delete_analysis(aid, "sub2").await.unwrap());
+        assert!(db.delete_analysis(aid, "sub1").await.unwrap());
 
         // Allowance stops at the limit and refunds.
         for _ in 0..2 {
@@ -1250,7 +1285,7 @@ pub(crate) mod pg_tests {
         assert_eq!(db.retention(2_200, 50, 10_000).await.unwrap(), (0, 1));
         assert!(db.story("a").await.unwrap().is_none());
         assert!(db.comments("a", None).await.unwrap().is_empty(), "comments go with the story");
-        assert!(db.claim_votes("a", None).await.unwrap().is_empty(), "so do verdict votes");
+        assert!(db.analyses("a", None).await.unwrap().is_empty(), "so do readers' analyses");
     }
 
     #[tokio::test]

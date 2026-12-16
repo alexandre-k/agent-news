@@ -28,10 +28,10 @@ pub fn lang_name(code: &str) -> Option<&'static str> {
 
 /// Text fields the analysis writes, relative to each list item.
 const ITEM_FIELDS: &[&str] = &["text", "by", "says", "who", "view", "side", "omits", "angle", "claim", "why"];
-const TOP_FIELDS: &[&str] = &["title", "dek", "question", "crossVerdict", "insight"];
+const TOP_FIELDS: &[&str] = &["title", "dek", "question", "crossVerdict"];
 const LISTS: &[&str] = &[
     "happened", "confirmed", "disputed", "perspectives", "unknowns", "caseFor", "caseAgainst",
-    "crossCheck", "blindSpots", "framing", "truthCheck",
+    "crossCheck", "blindSpots", "framing",
 ];
 
 /// (JSON pointer, text) of everything to translate into `lang`.
@@ -46,7 +46,6 @@ pub fn collect(story: &Value, lang: &str) -> Vec<(String, String)> {
         push(format!("/{f}"), &story[*f]);
     }
     push("/why/text".into(), &story["why"]["text"]);
-    push("/reliability/verdict".into(), &story["reliability"]["verdict"]);
     for l in LISTS {
         for (i, item) in story[*l].as_array().into_iter().flatten().enumerate() {
             for f in ITEM_FIELDS {
@@ -204,13 +203,12 @@ mod tests {
     }
 
     #[test]
-    fn truth_check_is_translated() {
-        let st = json!({"truthCheck": [{"claim": "c", "by": "b", "why": "w", "verdict": "false"}], "reliability": {"score": 20, "verdict": "v"}, "insight": "i"});
+    fn labels_and_old_truth_check_stay_untranslated() {
+        // Older stories still carry a truth check, no longer shown: not worth translating.
+        let st = json!({"truthCheck": [{"claim": "c", "verdict": "false"}], "reliability": {"verdict": "v"}, "insight": "i",
+                        "happened": [{"text": "t", "tone": -1, "kind": "fact"}]});
         let p: Vec<String> = collect(&st, "fr").into_iter().map(|(p, _)| p).collect();
-        for k in ["/truthCheck/0/claim", "/truthCheck/0/by", "/truthCheck/0/why", "/reliability/verdict", "/insight"] {
-            assert!(p.iter().any(|x| x == k), "{k}");
-        }
-        assert!(!p.iter().any(|x| x.ends_with("/verdict") && x.starts_with("/truthCheck")), "verdict codes stay");
+        assert_eq!(p, vec!["/happened/0/text".to_string()]);
     }
 
     #[test]

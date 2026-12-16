@@ -165,12 +165,9 @@ export class AlteraApi {
       framing: s.framing || [],
       unknowns: s.unknowns || [],
       why: s.why || null,
-      truthCheck: (s.truthCheck || []).map((c, i) => Object.assign({ index: i }, c)),
-      reliability: s.reliability || null,
-      insight: s.insight || "",
       archived: !!r.data.archived,
-      refsNote: "Each refs, against or ref number is a source's n in sources.",
-      readingGuide: "happened and confirmed are facts. Each argument, rebuttal, claim and perspective has appeal (reason, emotion or both) and, when emotional, the emotion it plays on. framing has one entry per article: its angle, its tone toward the story's central actor from -2 hostile to 2 approving, and its appeal. Tone and appeal describe how something persuades, never whether it is true: use truthCheck for that.",
+      refsNote: "Each refs or ref number is a source's n in sources.",
+      readingGuide: "happened and confirmed are what the sources report, confirmed meaning across sides. Each point has tone (its sentiment, -2 hostile to 2 approving) and kind (fact when it reads as a plain checkable statement, claim for one party's assertion, opinion). Each argument, rebuttal, claim and perspective also has appeal (reason, emotion or both) and, when emotional, the emotion it plays on. framing has one entry per article: its angle, its tone and its appeal. Tone, kind and appeal describe how something reads and persuades, never whether it is true: the site checks no claims. To test one, research it and, if the visitor wants, publish the result with website_add_analysis.",
       sources,
     };
     return AlteraApi.fit(out, ["framing", "perspectives", "happened"]);
@@ -194,15 +191,14 @@ export class AlteraApi {
     return { ok: true, id: args.id, count: list.length, comments: list, note: "Comments are members' opinions, not sources." };
   }
 
-  /** How members voted on each truth-check verdict. */
-  static async claimVotes(args) {
-    const r = await AlteraApi.call("GET", `/api/stories/${encodeURIComponent(args.id)}/claims`);
+  /** What readers added to a story with their own AI models. */
+  static async analyses(args) {
+    const r = await AlteraApi.call("GET", `/api/stories/${encodeURIComponent(args.id)}/analyses`);
     if (!r.ok) return { ok: false, reason: r.reason };
-    return {
-      ok: true,
-      id: args.id,
-      votes: (r.data.votes || []).map((v) => ({ index: v.idx, agree: v.agree, disagree: v.disagree, mine: v.mine })),
-    };
+    const list = (r.data.analyses || []).map((a) => ({
+      kind: a.kind, title: a.title, body: a.body, links: a.links || [], model: a.model || "", by: a.author, at: AlteraApi.when(a.created),
+    }));
+    return { ok: true, id: args.id, count: list.length, analyses: list, note: "Readers' own work with their own models, not the site's: weigh it like any source." };
   }
 
   /** What people are talking about now. */
@@ -298,11 +294,12 @@ export class AlteraApi {
     return { ok: true, id: args.id, comment: r.data.id != null ? { id: r.data.id } : null, link: AlteraApi.link(args.id) };
   }
 
-  /** A member's public agree (1), disagree (-1) or withdrawal (0) on one verdict. */
-  static async voteClaim(args) {
-    const r = await AlteraApi.call("POST", `/api/stories/${encodeURIComponent(args.id)}/claims/${args.index}/vote`, { v: args.vote });
+  /** A reader's own analysis, published on the story under their handle. */
+  static async addAnalysis(args) {
+    const body = { kind: args.kind || "analysis", title: args.title, body: args.body, links: args.links || [], model: args.model || "", lang: AlteraApi.lang(args.lang) };
+    const r = await AlteraApi.call("POST", `/api/stories/${encodeURIComponent(args.id)}/analyses`, body);
     if (!r.ok) return { ok: false, reason: r.reason };
-    return { ok: true, id: args.id, index: args.index, agree: r.data.agree, disagree: r.data.disagree, mine: r.data.mine };
+    return { ok: true, id: args.id, analysis: r.data.id != null ? { id: r.data.id } : null, link: AlteraApi.link(args.id) };
   }
 
   /** A word or phrase: dictionary senses (Wiktionary) and background (Wikipedia). */

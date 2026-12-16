@@ -85,7 +85,7 @@ class SiteActions {
       },
       {
         name: "get_story",
-        description: "Read one story's whole analysis: facts (happened, confirmed), what is disputed and by whom, the debated question with the case for and against and the reply to each point, how each article covers it (tone and appeal to reason or emotion), the cross-check against rival countries' media, blind spots, unknowns, and the truth check of each claim with its verdict. Every point cites sources by number; sources carry outlet, country, bloc and link. Call it before you summarise, judge or quote a story.",
+        description: "Read one story's whole analysis: facts (happened, confirmed), what is disputed and by whom, the debated question with the case for and against and the reply to each point, how each article covers it (tone and appeal to reason or emotion), the cross-check against rival countries' media, blind spots and unknowns. Every point carries `tone` (-2 hostile to 2 approving: its sentiment) and `kind` (fact, claim or opinion: how it reads, not whether it is true; the site checks no claims). Every point cites sources by number; sources carry outlet, country, bloc and link. Call it before you summarise, judge or quote a story.",
         effect: "read",
         inputSchema: { type: "object", required: ["id"], properties: { id: ID, lang: LANG }, additionalProperties: false },
         execute: checked((args) => AlteraApi.story(args)),
@@ -98,11 +98,11 @@ class SiteActions {
         execute: checked((args) => AlteraApi.comments(args)),
       },
       {
-        name: "get_claim_votes",
-        description: "Read how many members agree or disagree with each truth-check verdict of a story, by claim index.",
+        name: "get_analyses",
+        description: "Read what readers added to a story with their own AI models: analyses, research, sentiment readings and fact checks, with the author's handle, the model and links. Readers' work, not the site's.",
         effect: "read",
         inputSchema: { type: "object", required: ["id"], properties: { id: ID }, additionalProperties: false },
-        execute: checked((args) => AlteraApi.claimVotes(args)),
+        execute: checked((args) => AlteraApi.analyses(args)),
       },
       {
         name: "get_trends",
@@ -200,14 +200,22 @@ class SiteActions {
         execute: checked((args) => AlteraApi.comment(args)),
       },
       {
-        name: "vote_claim",
-        description: "Members only. Record publicly that the member agrees (1) or disagrees (-1) with one truth-check verdict, or withdraw their vote (0). Use the claim index from website_get_story. The browser asks the visitor to confirm.",
+        name: "add_analysis",
+        description: "Signed-in readers. Publish an analysis you made for the visitor, on their own model, on one story, under their handle: kind factcheck (claims tested against evidence), research (background found), sentiment (how coverage reads) or analysis. Only when the visitor asks to publish it. Keep facts apart from opinion, cite every source in links, and name the model. Costs the site nothing. The browser shows it and asks the visitor to confirm.",
         effect: "irreversible",
         inputSchema: {
-          type: "object", required: ["id", "index", "vote"], additionalProperties: false,
-          properties: { id: ID, index: { type: "integer", minimum: 0, maximum: 20 }, vote: { type: "integer", enum: [-1, 0, 1] } },
+          type: "object", required: ["id", "title", "body"], additionalProperties: false,
+          properties: {
+            id: ID,
+            kind: { type: "string", enum: ["analysis", "research", "sentiment", "factcheck"] },
+            title: { type: "string", minLength: 1, maxLength: 200 },
+            body: { type: "string", minLength: 1, maxLength: 12000 },
+            links: { type: "array", maxItems: 20, items: { type: "object", required: ["url"], properties: { url: { type: "string" }, title: { type: "string" } }, additionalProperties: false } },
+            model: { type: "string", maxLength: 80 },
+            lang: LANG,
+          },
         },
-        execute: checked((args) => AlteraApi.voteClaim(args)),
+        execute: checked((args) => AlteraApi.addAnalysis(args)),
       },
     ];
   }

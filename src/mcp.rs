@@ -25,13 +25,17 @@ const VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const INSTRUCTIONS: &str = "Altera News is a balanced news site. Each story lists what happened, what is confirmed, \
 what is disputed, who says what, the strongest case for and against with the strongest reply to each, a \
-cross-check against media from rival or non-aligned countries, blind spots and framing, and a truth check: \
-each main claim with a verdict (supported, mixed, unsupported, false, unverifiable), weighed with agreement \
-across rival blocs as the strongest evidence, plus members' agreement with each verdict. Every point cites \
-numbered sources in `refs`; `refs` at the top level of a story maps each number to an outlet, country and \
-link. Quote the outlet and give the link when you rely on a point. Summaries are written by a language model, \
-so check the linked reporting before treating a point as fact. Reading is free; find_story, discuss_story, \
-ask_story, post_comment and vote_claim need a member's billing key as a bearer token.";
+cross-check against media from rival or non-aligned countries, blind spots and framing. Every point carries \
+two labels about how it reads, not whether it is true: `tone` (-2 hostile to 2 approving, its sentiment) and \
+`kind` (\"fact\" when it reads as a plain checkable statement, \"claim\" for one party's assertion, \"opinion\"). \
+The site does not fact-check claims itself. Readers do, with their own model: read a story with get_story, \
+follow its links and do your own research, then publish your analysis, research, sentiment reading or fact \
+check with add_analysis, citing links; list_analyses shows what readers added. The prompt `weigh_story` \
+gives a ready-made method. Every point cites numbered sources in `refs`; `refs` at the top level of a story \
+maps each number to an outlet, country and link. Quote the outlet and give the link when you rely on a point. \
+Summaries are written by a language model, so check the linked reporting before treating a point as fact. \
+Reading is free. add_analysis needs any reader's billing key as a bearer token and costs nothing; find_story, \
+discuss_story, ask_story and post_comment need a member's key.";
 
 fn tools() -> Value {
     let lang = json!({"type": "string", "enum": ["en", "ja", "fr", "es", "pt", "de", "ru", "zh"],
@@ -49,7 +53,7 @@ fn tools() -> Value {
             "trend": {"type": "string"}, "query": {"type": "string", "maxLength": 200},
             "before": {"type": "integer"}, "lang": lang}}, "annotations": ro},
         {"name": "get_story", "title": "Read a story's full analysis",
-         "description": "The whole brief of one story: facts, disputes, perspectives, case for and against with rebuttals, rival-country cross-check, blind spots, framing, unknowns, the truth check (`truthCheck` claims with verdicts, `reliability` score 0-100, `insight`) and the numbered sources with links. If `translation` is \"pending\", call again in a minute for the translated text; \"unavailable\" means it stays in English.",
+         "description": "The whole brief of one story: facts, disputes, perspectives, case for and against with rebuttals, rival-country cross-check, blind spots, framing, unknowns, each point labelled with `tone` (-2..2 sentiment) and `kind` (fact, claim or opinion: how it reads, not a verdict), and the numbered sources with links. If `translation` is \"pending\", call again in a minute for the translated text; \"unavailable\" means it stays in English.",
          "inputSchema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}, "lang": lang}}, "annotations": ro},
         {"name": "trends", "title": "Trending topics",
          "description": "What people are discussing now, clustered from Google Trends, Hacker News, Reddit, Wikipedia, Mastodon and Bluesky, with the signals behind each trend.",
@@ -79,14 +83,20 @@ fn tools() -> Value {
          "description": "Without `url`: the feeds the front page starts from, newest items first. With `url`: any public RSS or Atom feed, or a news site whose feed is found for you. Each item that has already been weighed carries its `story` id for get_story; pass the others to discuss_story.",
          "inputSchema": {"type": "object", "properties": {"url": {"type": "string", "maxLength": 2000}}},
          "annotations": {"readOnlyHint": true, "openWorldHint": true}},
-        {"name": "claim_votes", "title": "Members' view of each verdict",
-         "description": "For each claim in a story's truth check (by `idx`, its position in `truthCheck`), how many members agree and disagree with the verdict.",
+        {"name": "list_analyses", "title": "Readers' analyses of a story",
+         "description": "What readers added to a story with their own AI models: analyses, research, sentiment readings and fact checks, each with its author's handle, the model they used, and links. These are readers' work, not the site's: weigh them like any source.",
          "inputSchema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}}, "annotations": ro},
-        {"name": "vote_claim", "title": "Agree or disagree with a verdict (members)",
-         "description": "Record the member's public agreement (1) or disagreement (-1) with the verdict on claim `idx` of a story's truth check, or withdraw it (0). One vote per member per claim.",
-         "inputSchema": {"type": "object", "required": ["id", "idx", "v"], "properties": {
-            "id": {"type": "string"}, "idx": {"type": "integer", "minimum": 0, "maximum": 15}, "v": {"type": "integer", "enum": [1, -1, 0]}}},
-         "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}},
+        {"name": "add_analysis", "title": "Publish your analysis of a story",
+         "description": "Publish analysis or research you did with your own model on a story, for every reader, under the reader's handle and with the model named. Use kind \"factcheck\" to test claims against evidence, \"research\" for background you found, \"sentiment\" for how coverage feels, \"analysis\" for anything else. Write plainly in the reader's language, keep facts apart from opinion, and cite every source in `links`. Costs nothing; needs any reader's billing key as a bearer token. At most ten an hour.",
+         "inputSchema": {"type": "object", "required": ["id", "title", "body"], "properties": {
+            "id": {"type": "string"},
+            "kind": {"type": "string", "enum": crate::app::ANALYSIS_KINDS, "description": "default analysis"},
+            "title": {"type": "string", "minLength": 1, "maxLength": 200},
+            "body": {"type": "string", "minLength": 1, "maxLength": 12000, "description": "plain text; blank lines separate paragraphs"},
+            "links": {"type": "array", "maxItems": 20, "items": {"type": "object", "required": ["url"], "properties": {"url": {"type": "string"}, "title": {"type": "string"}}}},
+            "model": {"type": "string", "maxLength": 80, "description": "the model that wrote it, such as claude-opus-5-5"},
+            "lang": lang}},
+         "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}},
         {"name": "post_comment", "title": "Comment on a story (members)",
          "description": "Post a public comment under the member's pseudonym. Visible to everyone. At most ten per ten minutes.",
          "inputSchema": {"type": "object", "required": ["id", "body"], "properties": {
@@ -165,13 +175,18 @@ async fn one(app: &App, h: &HeaderMap, m: Value) -> Option<Value> {
             let v = if VERSIONS.contains(&asked) { asked } else { VERSIONS[0] };
             json!({
                 "protocolVersion": v,
-                "capabilities": {"tools": {"listChanged": false}},
+                "capabilities": {"tools": {"listChanged": false}, "prompts": {"listChanged": false}},
                 "serverInfo": {"name": "altera-news", "title": "Altera News", "version": env!("CARGO_PKG_VERSION")},
                 "instructions": INSTRUCTIONS,
             })
         }
         "ping" => json!({}),
         "tools/list" => json!({"tools": tools()}),
+        "prompts/list" => json!({"prompts": prompts()}),
+        "prompts/get" => match prompt(p["name"].as_str().unwrap_or(""), &p["arguments"]) {
+            Some(r) => r,
+            None => return Some(rpc_err(id, -32602, "unknown prompt")),
+        },
         "tools/call" => {
             let name = p["name"].as_str().unwrap_or("");
             let args = if p["arguments"].is_object() { p["arguments"].clone() } else { json!({}) };
@@ -183,6 +198,42 @@ async fn one(app: &App, h: &HeaderMap, m: Value) -> Option<Value> {
         _ => return Some(rpc_err(id, -32601, "method not found")),
     };
     Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
+}
+
+fn prompts() -> Value {
+    json!([{
+        "name": "weigh_story",
+        "title": "Weigh a story with your own model",
+        "description": "Read an Altera News story, research it, and publish your own analysis or fact check on it.",
+        "arguments": [
+            {"name": "id", "description": "the story id (from front_page or list_stories)", "required": true},
+            {"name": "focus", "description": "what to look at: factcheck, research, sentiment or analysis (default factcheck)", "required": false},
+        ],
+    }])
+}
+
+fn prompt(name: &str, a: &Value) -> Option<Value> {
+    if name != "weigh_story" {
+        return None;
+    }
+    let id = a["id"].as_str().unwrap_or("").trim();
+    let focus = a["focus"].as_str().map(|f| f.trim().to_ascii_lowercase()).filter(|f| crate::app::ANALYSIS_KINDS.contains(&f.as_str())).unwrap_or_else(|| "factcheck".into());
+    let text = format!(
+        "Weigh the Altera News story `{id}` with your own judgement, then publish what you found.\n\n\
+1. Read it with get_story (id `{id}`), and what readers already added with list_analyses.\n\
+2. Its points carry `kind` (fact, claim, opinion) and `tone` (-2..2): how they read, not whether they hold. \
+Pick the claims that matter most, especially those labelled fact or claim.\n\
+3. Check them: open the numbered sources' links, look for primary material (records, data, documents) and for \
+reporting from different countries and camps. Agreement across rival camps is strong evidence; one camp, or one \
+government's media, counts as one voice; a claimant is not evidence for itself.\n\
+4. Publish with add_analysis: id `{id}`, kind `{focus}`, a short title, a plain-text body that keeps what is \
+established apart from what is not, and every source you used in `links`. Name your model in `model`.\n\
+Do not invent sources, numbers or quotes. Say plainly what you could not check."
+    );
+    Some(json!({
+        "description": "Weigh a story with your own model",
+        "messages": [{"role": "user", "content": {"type": "text", "text": text}}],
+    }))
 }
 
 fn ok(v: Value) -> Value {
@@ -296,11 +347,13 @@ async fn call(app: &App, h: &HeaderMap, name: &str, a: Value) -> Option<Value> {
                 Err(e) => e,
             },
         },
-        "claim_votes" => done(app::claims(st(), hh(), Path(text(&a, "id"))).await),
-        "vote_claim" => {
-            let idx = a["idx"].as_i64().unwrap_or(-1).clamp(-1, 15) as i32;
-            match args(json!({"v": a["v"]})) {
-                Ok(b) => done(app::claim_vote(st(), hh(), Path((text(&a, "id"), idx)), Json(b)).await),
+        "list_analyses" => done(app::analyses(st(), hh(), Path(text(&a, "id"))).await),
+        "add_analysis" => {
+            let b = json!({"kind": a["kind"].as_str().unwrap_or("analysis"), "title": a["title"], "body": a["body"],
+                           "links": if a["links"].is_array() { a["links"].clone() } else { json!([]) },
+                           "model": a["model"].as_str().unwrap_or(""), "lang": a["lang"].as_str().unwrap_or("en")});
+            match args(b) {
+                Ok(b) => done(app::add_analysis(st(), hh(), Path(text(&a, "id")), Json(b)).await),
                 Err(e) => e,
             }
         }
@@ -317,10 +370,20 @@ mod tests {
         let t = tools();
         let list = t.as_array().unwrap();
         assert_eq!(list.len(), 13);
+        assert!(list.iter().any(|x| x["name"] == "add_analysis") && !list.iter().any(|x| x["name"] == "vote_claim"));
         for x in list {
             assert!(x["name"].as_str().unwrap().chars().all(|c| c.is_ascii_lowercase() || c == '_'));
             assert_eq!(x["inputSchema"]["type"], "object");
         }
+    }
+
+    #[test]
+    fn weigh_prompt_names_the_story() {
+        let p = prompt("weigh_story", &json!({"id": "d-1", "focus": "research"})).unwrap();
+        let t = p["messages"][0]["content"]["text"].as_str().unwrap();
+        assert!(t.contains("`d-1`") && t.contains("kind `research`") && t.contains("add_analysis"));
+        assert!(prompt("weigh_story", &json!({"id": "x", "focus": "nonsense"})).unwrap()["messages"][0]["content"]["text"].as_str().unwrap().contains("kind `factcheck`"));
+        assert!(prompt("other", &json!({})).is_none());
     }
 
     #[test]

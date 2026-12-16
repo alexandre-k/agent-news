@@ -61,7 +61,8 @@ test("every action has a description, an effect and an allowed schema", () => {
     checkSchema(d.inputSchema, d.name);
   }
   assert.equal(byName.open_page.effect, "write");
-  for (const n of ["discuss_story", "ask_story", "post_comment", "vote_claim"]) assert.equal(byName[n].effect, "irreversible", n);
+  for (const n of ["discuss_story", "ask_story", "post_comment", "add_analysis"]) assert.equal(byName[n].effect, "irreversible", n);
+  assert.equal(byName.vote_claim, undefined, "verdict votes are gone with the truth check");
 });
 
 test("each irreversible action has its own dialog words", () => {
@@ -86,13 +87,12 @@ test("the bridge shares only public reads, with every site", async () => {
   assert.ok(!shared.some((d) => ["get_current_view", "find_coverage", "read_feed"].includes(d.name)));
 });
 
-test("get_story passes on facts, appeal, tone and links", async () => {
+test("get_story passes on facts, labels, appeal, tone and links", async () => {
   ROUTES = {
     "GET /api/stories/s1": [200, { translation: "done", story: {
-      id: "s1", title: "T", happened: [{ text: "x", refs: [1] }],
+      id: "s1", title: "T", happened: [{ text: "x", refs: [1], tone: -1, kind: "fact" }],
       caseFor: [{ text: "a", appeal: "emotion", emotion: "fear", refs: [1] }],
       framing: [{ ref: 1, angle: "alarmed", tone: -2, appeal: "emotion", emotion: "fear" }],
-      truthCheck: [{ claim: "c", verdict: "supported" }],
       refs: [{ n: 1, outlet: "Outlet", country: "China", bloc: "china", rival: true, url: "https://o.example/a", tone: -2 }],
     } }],
   };
@@ -101,7 +101,9 @@ test("get_story passes on facts, appeal, tone and links", async () => {
   assert.equal(r.language, "fr");
   assert.equal(r.caseFor[0].appeal, "emotion");
   assert.equal(r.framing[0].tone, -2);
-  assert.equal(r.truthCheck[0].index, 0);
+  assert.equal(r.happened[0].kind, "fact");
+  assert.equal(r.happened[0].tone, -1);
+  assert.equal(r.truthCheck, undefined);
   assert.equal(r.sources[0].url, "https://o.example/a");
   assert.match(r.link, /\/story\/s1$/);
   assert.match(r.readingGuide, /emotion/);
@@ -111,16 +113,17 @@ test("get_story passes on facts, appeal, tone and links", async () => {
 test("member writes send the site's CSRF header and read its answers", async () => {
   ROUTES = {
     "POST /api/stories/s1/comments": [200, { id: 42 }],
-    "POST /api/stories/s1/claims/2/vote": [200, { agree: 3, disagree: 1, mine: 1 }],
+    "POST /api/stories/s1/analyses": [200, { id: 7 }],
   };
   calls.length = 0;
   const c = await byName.post_comment.execute({ id: "s1", body: "Hello", lang: "en" });
   assert.deepEqual(c.comment, { id: 42 });
   assert.equal(calls[0].headers["X-News"], "1");
   assert.deepEqual(calls[0].body, { body: "Hello", lang: "en" });
-  const v = await byName.vote_claim.execute({ id: "s1", index: 2, vote: 1 });
-  assert.equal(v.agree, 3);
-  assert.deepEqual(calls[1].body, { v: 1 });
+  const a = await byName.add_analysis.execute({ id: "s1", kind: "factcheck", title: "Checked", body: "Holds up.", links: [{ url: "https://x.example" }], model: "m1" });
+  assert.deepEqual(a.analysis, { id: 7 });
+  assert.equal(calls[1].headers["X-News"], "1");
+  assert.deepEqual(calls[1].body, { kind: "factcheck", title: "Checked", body: "Holds up.", links: [{ url: "https://x.example" }], model: "m1", lang: "en" });
 });
 
 test("refusals come back as reasons, and bad input never reaches the site", async () => {
@@ -154,15 +157,21 @@ test("open_page navigates through the page's own router", async () => {
   delete globalThis.window;
 });
 
-test("the confirmation refuses non-members and shows what a vote is about", () => {
+test("the confirmation refuses non-members and shows what an analysis says", () => {
   globalThis.window = { AlteraPage: { member: false, signedIn: true } };
   assert.match(AssistantMount.reviewDetails("post_comment", { id: "s1", body: "x" }).refusal, /membership/);
   globalThis.window = { AlteraPage: { member: true, signedIn: true, handle: "a1b2c3",
-    story: { id: "s1", title: "Story", truthCheck: [{ claim: "The bank failed", verdict: "mixed" }] } } };
-  const d = AssistantMount.reviewDetails("vote_claim", { id: "s1", index: 0, vote: -1 });
-  assert.equal(d.Claim, "The bank failed");
-  assert.equal(d["Your vote"], "Disagree with the verdict");
-  assert.match(AssistantMount.reviewDetails("vote_claim", { id: "s1", index: 5, vote: 1 }).refusal, /no claim/);
+    story: { id: "s1", title: "Story" } } };
+  const d = AssistantMount.reviewDetails("add_analysis", { id: "s1", kind: "factcheck", title: "T", body: "B", links: [{ url: "https://x.example" }], model: "m1" });
+  assert.equal(d.Story, "Story");
+  assert.equal(d.Kind, "Fact check");
+  assert.equal(d.Links, "https://x.example");
+  assert.equal(d.Model, "m1");
+  globalThis.window = { AlteraPage: { member: false, signedIn: false } };
+  assert.match(AssistantMount.reviewDetails("add_analysis", { id: "s1", title: "T", body: "B" }).refusal, /not signed in/);
+  globalThis.window = { AlteraPage: { member: false, signedIn: true, handle: "a1b2c3" } };
+  assert.equal(AssistantMount.reviewDetails("add_analysis", { id: "s1", title: "T", body: "B" }).refusal, undefined, "no membership needed");
+  globalThis.window = { AlteraPage: { member: true, signedIn: true, handle: "a1b2c3", story: { id: "s1", title: "Story" } } };
   assert.equal(AssistantMount.reviewDetails("post_comment", { id: "s1", body: "Hi" })["Shown as"], "Member a1b2c3");
   delete globalThis.window;
 });

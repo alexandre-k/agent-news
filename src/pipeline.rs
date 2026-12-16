@@ -1,6 +1,5 @@
 //! Building one story: plan → find coverage (including rival-country press) →
-//! read it → weigh it in two passes → check its claims → keep only links that
-//! were really found.
+//! read it → weigh it in two passes → keep only links that were really found.
 //!
 //! 1. plan (fast model): neutral headline, topic, where the story comes from,
 //!    search words, who the parties are.
@@ -14,16 +13,17 @@
 //! 5. weigh B (big model): the strongest case for and against the motion, each
 //!    point paired with its strongest rebuttal; the rival press cross-check; what
 //!    each side leaves out.
-//! 6. truth check (big model): the main factual claims, those of the source under
-//!    review first (the reader's link or the feed article), each given a verdict.
-//!    The frame of reference: only the numbered sources count; agreement across
-//!    rival blocs is the strongest evidence, one bloc or one government's state
-//!    media counts as one voice, primary material beats commentary. Members then
-//!    agree or disagree with each verdict, in public.
-//! 7. normalise: every point carries `refs` (numbers into `refs[]`), and every ref
+//!    Both passes also label each point: its sentiment (`tone`, -2 hostile to 2
+//!    approving, read from its wording) and its kind (`kind`: "fact" when it reads
+//!    as a plain, checkable statement of what happened, "claim" when it is one
+//!    party's assertion, "opinion" for judgements and predictions). The page
+//!    highlights text by these labels. They say how a point reads, not whether it
+//!    is true: no claim is fact-checked here, which would cost a model pass per
+//!    story. Readers check claims with their own models over MCP (`add_analysis`).
+//! 6. normalise: every point carries `refs` (numbers into `refs[]`), and every ref
 //!    is a search hit or the reader's link, so every link on the page is real.
 //!
-//! Three model passes because llm-gateway caps a reply at 4,096 tokens.
+//! Two model passes after the plan, because llm-gateway caps a reply at 4,096 tokens.
 //! Stories keep headlines, links and summaries in our own words, never article text.
 
 use crate::app::App;
@@ -139,18 +139,23 @@ never invent sources, numbers or quotes. \
 \"appeal\" says how a point persuades, as its side puts it: \"reason\" when it rests on evidence, data, documents or logic; \
 \"emotion\" when it rests on fear, anger, pride, pity, outrage, hope, disgust, loyalty or loaded words, imagery and anecdotes; \
 \"both\" when it does both. When it is emotion or both, name the main emotion in \"emotion\" (one word), else \"\". \
-Judge the persuasion, not whether it is true. Return JSON only.";
+Judge the persuasion, not whether it is true. \
+Every point also gets \"tone\" and \"kind\": \"tone\" is the sentiment of the point's own wording toward the story's central actor or development: \
+-2 hostile or alarmed, -1 critical or worried, 0 neutral or matter-of-fact, 1 sympathetic or hopeful, 2 approving or celebratory. \
+\"kind\" is \"fact\" when the point reads as a plain, checkable statement of what happened (who, what, when, numbers, documents), \
+\"claim\" when it is one party's assertion, and \"opinion\" for judgements, interpretations and predictions. \
+Label how it reads, not whether it is true. Return JSON only.";
 
 const WEIGH_A_SHAPE: &str = r#"{
  "title": "neutral headline",
  "dek": "one-sentence summary",
  "question": "the debatable motion at the heart of the story, as a yes/no question",
  "sources": [{"n": 1, "outlet": "outlet name", "type": "news|official|blog|social|forum|research", "state": false, "titleEn": "English title if the original is not English, else \"\""}],
- "happened": [{"text": "", "refs": [1]}],
- "confirmed": [{"text": "", "refs": [1, 4]}],
- "disputed": [{"text": "the contested claim", "claims": [{"by": "who", "says": "their version", "refs": [2], "appeal": "reason|emotion|both", "emotion": ""}]}],
- "perspectives": [{"who": "party", "view": "their position", "refs": [3], "appeal": "reason|emotion|both", "emotion": ""}],
- "unknowns": [{"text": "what nobody has established yet", "refs": []}],
+ "happened": [{"text": "", "refs": [1], "tone": 0, "kind": "fact|claim|opinion"}],
+ "confirmed": [{"text": "", "refs": [1, 4], "tone": 0, "kind": "fact"}],
+ "disputed": [{"text": "the contested claim", "tone": 0, "kind": "claim", "claims": [{"by": "who", "says": "their version", "refs": [2], "appeal": "reason|emotion|both", "emotion": "", "tone": -1, "kind": "claim"}]}],
+ "perspectives": [{"who": "party", "view": "their position", "refs": [3], "appeal": "reason|emotion|both", "emotion": "", "tone": 1, "kind": "opinion"}],
+ "unknowns": [{"text": "what nobody has established yet", "refs": [], "tone": 0, "kind": "fact"}],
  "why": {"text": "why this matters, for whom", "refs": []}
 }"#;
 
@@ -165,68 +170,21 @@ toward the story's central actor or development (named in \"toward\"): -2 hostil
 \"appeal\" says how a point persuades, as its side puts it: \"reason\" when it rests on evidence, data, documents or logic; \
 \"emotion\" when it rests on fear, anger, pride, pity, outrage, hope, disgust, loyalty or loaded words, imagery and anecdotes; \
 \"both\" when it does both. When it is emotion or both, name the main emotion in \"emotion\" (one word), else \"\". \
-Judge the persuasion, not whether it is true. Return JSON only.";
+Judge the persuasion, not whether it is true. \
+Every argument and rebuttal also gets \"tone\" and \"kind\": \"tone\" is the sentiment of the point's own wording toward the story's central actor or development: \
+-2 hostile or alarmed, -1 critical or worried, 0 neutral or matter-of-fact, 1 sympathetic or hopeful, 2 approving or celebratory. \
+\"kind\" is \"fact\" when the point reads as a plain, checkable statement of what happened (who, what, when, numbers, documents), \
+\"claim\" when it is one party's assertion, and \"opinion\" for judgements, interpretations and predictions. \
+Label how it reads, not whether it is true. Return JSON only.";
 
 const WEIGH_B_SHAPE: &str = r#"{
- "caseFor": [{"text": "argument for the motion", "by": "who argues it", "refs": [1], "appeal": "reason|emotion|both", "emotion": "", "rebuttal": {"text": "strongest reply", "by": "who", "refs": [5], "appeal": "reason", "emotion": ""}}],
- "caseAgainst": [{"text": "argument against", "by": "", "refs": [], "appeal": "emotion", "emotion": "fear", "rebuttal": {"text": "", "by": "", "refs": [], "appeal": "both", "emotion": "anger"}}],
+ "caseFor": [{"text": "argument for the motion", "by": "who argues it", "refs": [1], "appeal": "reason|emotion|both", "emotion": "", "tone": 1, "kind": "claim", "rebuttal": {"text": "strongest reply", "by": "who", "refs": [5], "appeal": "reason", "emotion": "", "tone": -1, "kind": "fact"}}],
+ "caseAgainst": [{"text": "argument against", "by": "", "refs": [], "appeal": "emotion", "emotion": "fear", "tone": -2, "kind": "opinion", "rebuttal": {"text": "", "by": "", "refs": [], "appeal": "both", "emotion": "anger", "tone": 0, "kind": "claim"}}],
  "crossCheck": [{"ref": 5, "stance": "agrees|differs|contradicts", "says": "what this outlet reports or claims differently"}],
  "crossVerdict": "one paragraph: what survives the cross-check, what does not",
  "blindSpots": [{"side": "which camp or outlet group", "omits": "what it leaves out", "refs": [2]}],
  "framing": [{"ref": 3, "angle": "how this outlet frames the story", "tone": 0, "toward": "who or what that tone is about", "appeal": "reason|emotion|both", "emotion": ""}]
 }"#;
-
-const TRUTH_SYS: &str = "You are a fact-checker who tests a story's claims against rival camps, to tell readers what holds up. \
-Frame of reference: evidence counts only from the numbered sources, each labelled with its country and geopolitical bloc. \
-List the 4 to 8 most consequential checkable factual claims: first those made by the source under review (marked \"the reader's link\") \
-when there is one, then the main factual claims of the other camps. Opinions, predictions and value judgements are not claims: leave them out. \
-Verdicts: \"supported\" when sources from different blocs, or primary material, confirm it; \"mixed\" when it is partly confirmed, \
-or confirmed only within one camp; \"unsupported\" when nothing beyond the claimant backs it; \"false\" when sources from different blocs, \
-or primary material, contradict it; \"unverifiable\" when these sources cannot settle it. \
-Weighing: agreement between outlets of rival blocs is the strongest evidence; outlets of one bloc, or state media of one government, \
-count as a single voice; primary material (official records, data, research, documents) beats commentary; a claimant never counts as \
-evidence for its own claim; judge each claim on this evidence, never on an outlet's reputation alone, in either direction. \
-Rules: English, your own words, at most 12 words quoted; \"refs\" are sources that support the claim, \"against\" those that contradict it; \
-never invent sources, numbers or quotes. Return JSON only.";
-
-const TRUTH_SHAPE: &str = r#"{
- "truthCheck": [{"claim": "the claim, stated neutrally", "by": "who makes it", "verdict": "supported|mixed|unsupported|false|unverifiable", "why": "the reason, in one or two sentences", "refs": [2, 5], "against": [3]}],
- "reliability": {"score": 0, "verdict": "one sentence: how far the source under review (or, without one, the main account) holds up"},
- "insight": "one paragraph: what a careful reader can take as established from all of this, and what stays open"
-}"#;
-
-pub const VERDICTS: &[&str] = &["supported", "mixed", "unsupported", "false", "unverifiable"];
-
-/// Keep well-formed truth-check items only, with refs pointing at real sources.
-fn clean_truth(t: &Value, n: usize) -> (Value, Value, String) {
-    let claims: Vec<Value> = t["truthCheck"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|c| {
-            let claim = util::clip(&s(&c["claim"]), 400);
-            let verdict = s(&c["verdict"]).to_lowercase();
-            if claim.is_empty() || !VERDICTS.contains(&verdict.as_str()) {
-                return None;
-            }
-            Some(json!({
-                "claim": claim,
-                "by": util::clip(&s(&c["by"]), 120),
-                "verdict": verdict,
-                "why": util::clip(&s(&c["why"]), 600),
-                "refs": clean_refs(&c["refs"], n),
-                "against": clean_refs(&c["against"], n),
-            }))
-        })
-        .take(8)
-        .collect();
-    let score = t["reliability"]["score"].as_f64().or_else(|| t["reliability"]["score"].as_str().and_then(|x| x.parse().ok()));
-    let rel = match (score, s(&t["reliability"]["verdict"])) {
-        (Some(sc), v) if !claims.is_empty() => json!({"score": sc.clamp(0.0, 100.0).round() as i64, "verdict": util::clip(&v, 400)}),
-        _ => Value::Null,
-    };
-    (json!(claims), rel, util::clip(&s(&t["insight"]), 1_200))
-}
 
 #[derive(Debug, Clone)]
 struct Src {
@@ -444,6 +402,8 @@ fn clean(v: &Value, n: usize) -> Value {
                     }
                     "appeal" => appeal(x),
                     "emotion" => json!(util::clip(&s(x).to_lowercase(), 24)),
+                    "tone" => json!(tone(x)),
+                    "kind" => kind(x),
                     _ => clean(x, n),
                 };
                 o.insert(k.clone(), x);
@@ -453,6 +413,16 @@ fn clean(v: &Value, n: usize) -> Value {
         Value::Array(a) => Value::Array(a.iter().map(|x| clean(x, n)).collect()),
         Value::String(t) => Value::String(t.trim().to_string()),
         other => other.clone(),
+    }
+}
+
+/// How a point reads: "fact", "claim" or "opinion"; null when unclear.
+pub fn kind(v: &Value) -> Value {
+    match s(v).to_ascii_lowercase().as_str() {
+        "fact" | "factual" | "facts" => json!("fact"),
+        "claim" | "assertion" | "allegation" => json!("claim"),
+        "opinion" | "judgement" | "judgment" | "prediction" | "interpretation" => json!("opinion"),
+        _ => Value::Null,
     }
 }
 
@@ -590,33 +560,7 @@ pub async fn build(app: &App, seed: &Seed, payer: &Payer, progress: Progress<'_>
         .await?;
     let b = clean(&b, n);
 
-    // 6. truth check: claim by claim, cross-bloc corroboration first. A failure
-    // here leaves the rest of the story intact.
-    progress("truth");
-    let reader = srcs.iter().position(|x| x.from_reader).map(|i| format!("Source under review: [{}]\n", i + 1)).unwrap_or_default();
-    let t = match app
-        .llm
-        .json(
-            payer,
-            &cfg.model_analysis,
-            TRUTH_SYS,
-            &format!(
-                "{frame}{reader}Confirmed so far: {}\nDisputed so far: {}\nCross-check verdict: {}\nReturn JSON with this shape:\n{TRUTH_SHAPE}",
-                a["confirmed"], a["disputed"], b["crossVerdict"]
-            ),
-            2_400,
-        )
-        .await
-    {
-        Ok(v) => v,
-        Err(e) => {
-            tracing::warn!("truth check failed: {e}");
-            Value::Null
-        }
-    };
-    let (truth, reliability, insight) = clean_truth(&t, n);
-
-    // 7. normalise refs: facts from search, labels from the model.
+    // 6. normalise refs: facts from search, labels from the model.
     let meta: HashMap<u64, &Value> = a["sources"]
         .as_array()
         .into_iter()
@@ -691,9 +635,6 @@ pub async fn build(app: &App, seed: &Seed, payer: &Payer, progress: Progress<'_>
         "crossVerdict": s(&b["crossVerdict"]),
         "blindSpots": list(&b["blindSpots"], 6),
         "framing": framing,
-        "truthCheck": truth,
-        "reliability": reliability,
-        "insight": insight,
         "refs": refs,
         "notes": {
             "thin": n < 4,
@@ -817,27 +758,14 @@ mod tests {
     }
 
     #[test]
-    fn truth_check_is_cleaned() {
-        let t = json!({
-            "truthCheck": [
-                {"claim": " A happened ", "by": "Site X", "verdict": "Supported", "why": "two blocs agree", "refs": [1, 9, "2"], "against": [3]},
-                {"claim": "", "verdict": "false"},
-                {"claim": "B", "verdict": "probably"},
-            ],
-            "reliability": {"score": "140", "verdict": "holds up"},
-            "insight": "A is established."
-        });
-        let (c, r, i) = clean_truth(&t, 3);
-        assert_eq!(c.as_array().unwrap().len(), 1);
-        assert_eq!(c[0]["claim"], "A happened");
-        assert_eq!(c[0]["verdict"], "supported");
-        assert_eq!(c[0]["refs"], json!([1, 2]));
-        assert_eq!(c[0]["against"], json!([3]));
-        assert_eq!(r["score"], 100);
-        assert_eq!(i, "A is established.");
-        let (c, r, _) = clean_truth(&Value::Null, 3);
-        assert!(c.as_array().unwrap().is_empty());
-        assert!(r.is_null());
+    fn labels_are_cleaned() {
+        let v = clean(&json!({"happened": [{"text": "x", "tone": "+3", "kind": "Factual"}, {"text": "y", "tone": -1.4, "kind": "rumour"}]}), 3);
+        assert_eq!(v["happened"][0]["tone"], 2);
+        assert_eq!(v["happened"][0]["kind"], "fact");
+        assert_eq!(v["happened"][1]["tone"], -1);
+        assert!(v["happened"][1]["kind"].is_null());
+        assert!(tone(&json!("n/a")).is_none());
+        assert_eq!(kind(&json!("prediction")), "opinion");
     }
 
     #[test]
