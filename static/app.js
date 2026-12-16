@@ -690,6 +690,7 @@ function dossierCard(st, n, q, x) {
         el("b", { text: r.outlet || r.site }),
         el("span", { class: "dos-c" + (r.rival ? " rival" : ""), text: [country(r.country), r.rival ? t("src.rival") : r.origin ? t("src.origin") : ""].filter(Boolean).join(" · ") })),
       el("span", { class: "dos-r" }, w ? el("span", { class: "dos-w p-w-" + w, text: t("w." + w) }) : null, trBtn, ext(r.url, t("dos.original")))),
+    q && q.text ? null : el("p", { class: "note dos-lab", text: t("src.noQuote") }),
     words, tr, status);
 }
 
@@ -718,7 +719,7 @@ function toggleDossier(anchor, x) {
     el("div", { class: "dos-bar" }, el("span", { class: "dos-k", text: t(nums.length ? "dos.title" : "ins.title") }),
       el("button", { type: "button", class: "ibtn", "aria-label": t("dos.close"), title: t("dos.close"), onclick: () => toggleDossier(anchor, x) }, ico("x"))),
     how, nums.slice(0, 4).map((n) => dossierCard(st, n, quoteOf(st, n, text, x), x.cited ? null : x)),
-    nums.length ? null : el("p", { class: "note", text: t("src.noQuote") }));
+    nums.length ? null : el("p", { class: "note", text: t("dos.none") }));
   if (at.matches("li")) at.append(box); else at.after(box);
   anchor._dos = box;
   anchor.setAttribute("aria-expanded", "true");

@@ -1090,5 +1090,6 @@
 "art.pass.plan": "Plan",
 "art.pass.rewrite": "Rewrite",
 "art.pass.likely": "High-likelihood summary",
-"art.pass.other": "Other"
+"art.pass.other": "Other",
+"dos.none": "This passage cites no source: weigh it as unsupported."
 }

@@ -1090,5 +1090,6 @@
 "art.pass.plan": "Plan",
 "art.pass.rewrite": "Neufassung",
 "art.pass.likely": "Zusammenfassung hoher Wahrscheinlichkeit",
-"art.pass.other": "Sonstige"
+"art.pass.other": "Sonstige",
+"dos.none": "Diese Passage nennt keine Quelle: gewichte sie als unbelegt."
 }

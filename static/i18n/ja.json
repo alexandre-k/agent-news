@@ -1090,5 +1090,6 @@
 "art.pass.plan": "計画",
 "art.pass.rewrite": "書き直し",
 "art.pass.likely": "高確度サマリー",
-"art.pass.other": "その他"
+"art.pass.other": "その他",
+"dos.none": "この箇所は出典を挙げていません。裏付けのない主張として扱ってください。"
 }

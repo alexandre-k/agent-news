@@ -1090,5 +1090,6 @@
 "art.pass.plan": "Plano",
 "art.pass.rewrite": "Reescrita",
 "art.pass.likely": "Resumo de alta verossimilhança",
-"art.pass.other": "Outro"
+"art.pass.other": "Outro",
+"dos.none": "Este trecho não cita nenhuma fonte: considere-o sem respaldo."
 }

@@ -1090,5 +1090,6 @@
 "art.pass.plan": "计划",
 "art.pass.rewrite": "改写",
 "art.pass.likely": "高可能性摘要",
-"art.pass.other": "其他"
+"art.pass.other": "其他",
+"dos.none": "这段文字没有引用任何来源：请视为缺乏支持。"
 }

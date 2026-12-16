@@ -1090,5 +1090,6 @@
 "art.pass.plan": "Plan",
 "art.pass.rewrite": "Réécriture",
 "art.pass.likely": "Synthèse à forte vraisemblance",
-"art.pass.other": "Autre"
+"art.pass.other": "Autre",
+"dos.none": "Ce passage ne cite aucune source : considérez-le comme non étayé."
 }

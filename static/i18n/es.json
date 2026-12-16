@@ -1090,5 +1090,6 @@
 "art.pass.plan": "Plan",
 "art.pass.rewrite": "Reescritura",
 "art.pass.likely": "Resumen de alta verosimilitud",
-"art.pass.other": "Otro"
+"art.pass.other": "Otro",
+"dos.none": "Este pasaje no cita ninguna fuente: tómalo como no respaldado."
 }
