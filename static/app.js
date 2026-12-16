@@ -170,12 +170,59 @@ function nativeName(code) {
   try { return new Intl.DisplayNames([code], { type: "language" }).of(code) || code; } catch (_) { return code; }
 }
 
-function langSelect() {
+// A flag for each language of the site, as the picker's icon (emoji: no images).
+const FLAGS = { en: "🇬🇧", de: "🇩🇪", es: "🇪🇸", fr: "🇫🇷", ja: "🇯🇵", pt: "🇵🇹", ru: "🇷🇺", zh: "🇨🇳" };
+// Whether this device draws flag emoji (Windows does not: it shows two letters).
+function flagsDrawn() {
+  if (flagsDrawn.v !== undefined) return flagsDrawn.v;
+  try {
+    const c = document.createElement("canvas");
+    c.width = c.height = 20;
+    const x = c.getContext("2d", { willReadFrequently: true });
+    x.font = '16px "Noto Color Emoji","Apple Color Emoji","Segoe UI Emoji",sans-serif';
+    x.fillText("🇯🇵", 0, 16);
+    const d = x.getImageData(0, 0, 20, 20).data;
+    let red = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 100 && d[i] > 150 && d[i + 1] < 90 && d[i + 2] < 90) red++;
+    flagsDrawn.v = red > 3;
+  } catch (_) { flagsDrawn.v = false; }
+  return flagsDrawn.v;
+}
+// The flags drawn (3:2), so they show on every device, emoji font or not.
+function flagPic(code) {
+  const r = (x, y, w, h, f) => svg("rect", { x, y, width: w, height: h, fill: f });
+  const star = (cx, cy, R, f) => svg("polygon", { fill: f, points: [...Array(10)].map((_, i) => {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5, d = i % 2 ? R * 0.38 : R;
+    return (cx + d * Math.cos(a)).toFixed(2) + "," + (cy + d * Math.sin(a)).toFixed(2); }).join(" ") });
+  const k = {
+    ja: [r(0, 0, 30, 20, "#fff"), svg("circle", { cx: 15, cy: 10, r: 6, fill: "#bc002d" })],
+    fr: [r(0, 0, 10, 20, "#0055a4"), r(10, 0, 10, 20, "#fff"), r(20, 0, 10, 20, "#ef4135")],
+    de: [r(0, 0, 30, 7, "#000"), r(0, 7, 30, 6, "#dd0000"), r(0, 13, 30, 7, "#ffce00")],
+    ru: [r(0, 0, 30, 7, "#fff"), r(0, 7, 30, 6, "#0039a6"), r(0, 13, 30, 7, "#d52b1e")],
+    es: [r(0, 0, 30, 20, "#c60b1e"), r(0, 5, 30, 10, "#ffc400")],
+    pt: [r(0, 0, 30, 20, "#da291c"), r(0, 0, 12, 20, "#046a38"), svg("circle", { cx: 12, cy: 10, r: 4.2, fill: "#ffe900", stroke: "#fff", "stroke-width": 0.6 })],
+    zh: [r(0, 0, 30, 20, "#de2910"), star(6, 6, 3.6, "#ffde00"), star(12, 2.6, 1.2, "#ffde00"), star(14, 5, 1.2, "#ffde00"), star(14, 8.4, 1.2, "#ffde00"), star(12, 10.6, 1.2, "#ffde00")],
+    en: [r(0, 0, 30, 20, "#012169"),
+      svg("path", { d: "M0,0 30,20 M30,0 0,20", stroke: "#fff", "stroke-width": 4 }),
+      svg("path", { d: "M0,0 30,20 M30,0 0,20", stroke: "#c8102e", "stroke-width": 1.4 }),
+      svg("path", { d: "M15,0 V20 M0,10 H30", stroke: "#fff", "stroke-width": 6 }),
+      svg("path", { d: "M15,0 V20 M0,10 H30", stroke: "#c8102e", "stroke-width": 3.4 })],
+  }[code];
+  if (!k) return null;
+  return svg("svg", { viewBox: "0 0 30 20", class: "flag", "aria-hidden": "true" }, ...k);
+}
+function langSelect(flag) {
+  flag = flag && flagsDrawn() ? "emoji" : flag ? "code" : "";
   const s = el("select", { class: "lang", "aria-label": t("lang.pick"),
     onchange: (ev) => setLang(ev.target.value, true) });
-  for (const l of S.cfg.languages) s.append(el("option", { value: l.code, text: nativeName(l.code) }));
+  for (const l of S.cfg.languages) s.append(el("option", { value: l.code, text: (flag === "emoji" && FLAGS[l.code] ? FLAGS[l.code] + " " : "") + nativeName(l.code) }));
   s.value = S.lang;
-  return s;
+  if (!flag) return s;
+  // The top bar: only the flag shows; the native list (flag and name) opens over it.
+  const pic = flagPic(S.lang);
+  const face = el("span", { class: "lang-face" + (pic ? "" : " code"), "aria-hidden": "true" }, pic || S.lang.toUpperCase());
+  s.title = nativeName(S.lang);
+  return el("span", { class: "lang-flag" }, face, s);
 }
 
 // Text that lives in index.html.
@@ -2940,44 +2987,123 @@ async function feedPage() {
 async function settingsPage() {
   renderTopics("");
   await loadMe();
-  const c = S.cfg;
+  const c = S.cfg, me = S.me;
   const status = el("p", { class: "note", "aria-live": "polite" });
+  const out = me.signedIn ? el("button", { type: "button", class: "ghost", "data-icon": "back", text: t("set.signout"), onclick: async () => { await api("POST", "/api/logout"); await settingsPage(); } }) : null;
+  const head = el("section", { class: "set-head" },
+    el("p", { class: "back" }, nav("/", ico("back"), t("nav.front"))),
+    el("div", { class: "set-title" }, el("h1", { text: t("set.pageTitle") }), out));
 
-  const langBox = section(t("set.lang"), el("p", { class: "note", text: t("set.langIntro") }), langSelect());
+  // Only an admin sees this card; becoming one is on /admin, with a code.
+  const admin = me.signedIn && me.admin ? el("section", { class: "set-card set-admin" },
+    el("div", { class: "set-admin-id" }, el("span", { class: "set-badge", "aria-hidden": "true" }, ico("key")),
+      el("div", {}, el("h2", {}, t("set.adminTitle"), " ", el("span", { class: "set-chip", text: t("set.adminTag") })),
+        el("p", { class: "note", text: t("set.adminIntro") }))),
+    nav("/admin", el("span", { class: "set-go" }, t("adm.open"), ico("next")))) : null;
 
-  const acct = section(t("set.member"),
-    el("p", { class: "price", text: t("set.price", { month: money(c.plans.month.micros), year: money(c.plans.year.micros) }) }),
-    el("ul", { class: "points" },
-      el("li", { text: t("set.inc.read") }),
-      el("li", { text: t("set.inc.comment") }),
-      el("li", { text: t("set.inc.discuss", { n: c.allowance.discuss }) }),
-      el("li", { text: t("set.inc.ask", { n: c.allowance.ask }) }),
-      el("li", { text: t("set.inc.keep") }),
-      el("li", { text: t("set.inc.credit") })));
-  if (S.me.signedIn) acct.append(memberPanel(status));
-  else if (c.billing.enabled || c.signIn) acct.append(signIn(status));
-  else acct.append(el("p", { class: "warn", text: t("set.billingOff") }));
-  acct.append(status);
+  const member = el("section", { class: "set-card" },
+    el("div", { class: "set-card-h" }, el("h2", { text: t("set.member") }),
+      me.member && me.member.active ? el("span", { class: "note", text: t("set.untilShort", { when: date(me.member.paidUntil) }) }) : null),
+    el("div", { class: "set-split" }, memberLeft(status), memberRight(status)),
+    status);
 
-  const row = (k, v) => [el("dt", { text: t(k) }), el("dd", { text: v })];
-  const models = section(t("set.models"),
-    el("p", { class: "note", text: t("set.modelsIntro") }),
-    el("dl", { class: "kv" },
-      row("set.m.house", c.house ? t("set.on") : t("set.off")),
-      row("set.m.search", (c.search || []).join(", ") || "—"),
-      row("set.m.trends", (c.trendSources || []).join(", ")),
-      row("set.m.edition", c.edition.enabled ? t("set.every", { n: Math.max(1, Math.round(c.edition.everyMinutes / 60)) }) : t("set.off")),
-      row("set.m.retention", t("set.keep", { days: c.retention.days, grace: c.retention.graceDays })),
-      c.stats ? row("set.m.stats", t("set.stats", { stories: c.stats.stories ?? 0, comments: c.stats.comments ?? 0, members: c.stats.members ?? 0 })) : null),
-    el("p", { class: "note", text: t("set.modelsHow") }));
+  const langBox = el("section", { class: "set-card" },
+    el("div", { class: "set-card-h" }, el("h2", { text: t("set.lang") }), langSelect()),
+    el("p", { class: "note", text: t("set.langIntro") }));
 
-  const mcp = section(t("set.mcp"),
-    el("p", { class: "note", text: t("set.mcpIntro") }),
-    el("dl", { class: "kv" }, row("set.mcpUrl", c.mcp || location.origin + "/mcp")),
-    el("p", { class: "note", text: t("set.mcpAuth") }));
+  const chips = (xs) => el("div", { class: "set-chips" }, (xs || []).map((x) => el("span", { class: "set-chip", text: x })));
+  const cell = (k, v, on) => el("div", { class: "set-cell" }, el("span", { class: "set-k", text: t(k) }),
+    el("span", { class: "set-v" + (on ? " on" : "") }, on ? el("i", { class: "set-dot", "aria-hidden": "true" }) : null, v));
+  const site = el("section", { class: "set-card" },
+    el("div", { class: "set-card-h" }, el("h2", { text: t("set.site") }),
+      c.stats ? el("span", { class: "mono note", text: t("set.stats", { stories: c.stats.stories ?? 0, comments: c.stats.comments ?? 0, members: c.stats.members ?? 0 }) }) : null),
+    el("div", { class: "set-cells" },
+      cell("set.m.house", c.house ? t("set.on") : t("set.off"), c.house),
+      cell("set.m.edition", c.edition.enabled ? t("set.every", { n: Math.max(1, Math.round(c.edition.everyMinutes / 60)) }) : t("set.off"), c.edition.enabled),
+      cell("set.m.retention", t("set.keep", { days: c.retention.days, grace: c.retention.graceDays }))),
+    el("div", { class: "set-rows" },
+      el("div", { class: "set-row" }, el("span", { class: "set-k", text: t("set.m.search") }), chips(c.search)),
+      el("div", { class: "set-row" }, el("span", { class: "set-k", text: t("set.m.trends") }), chips(c.trendSources))),
+    el("p", { class: "note", text: t("set.modelsIntro") }));
 
-  setMain(el("div", { class: "secthd" }, el("h2", { text: t("set.title") })), langBox, acct, models, mcp,
-    S.me.signedIn ? adminBox() : null);
+  const foot = el("footer", { class: "set-foot" }, el("p", { class: "note", text: t("set.method") }), el("span", { class: "mono note" }, ...versionLine()));
+  setMain(el("div", { class: "set-page" }, head, admin, member, langBox, site, foot));
+}
+
+// Membership, left: who you are, your credit, this month's use, renewal; or sign in.
+function memberLeft(status) {
+  const me = S.me, m = me.member, c = S.cfg;
+  if (!me.signedIn) {
+    if ((c.billing && c.billing.enabled) || c.signIn) return el("div", { class: "set-col" }, signIn(status));
+    return el("div", { class: "set-col" }, el("p", { class: "warn", text: t("set.billingOff") }));
+  }
+  const local = me.kind === "owner" || me.kind === "pass";
+  const plan = local ? t("set.plan." + me.kind) : m ? t("set.plan." + m.plan) : "";
+  const state = !m && !local ? el("span", { class: "set-pill", text: t("set.notMember") })
+    : local || m.active ? el("span", { class: "set-pill on" }, el("i", { class: "set-dot", "aria-hidden": "true" }), t("set.activePlan", { plan }))
+    : el("span", { class: "set-pill", text: t("set.ended", { when: date(m.paidUntil) }) });
+  const bar = (label, n, of) => el("div", { class: "set-use" },
+    el("div", { class: "set-use-h" }, el("span", { text: label }), el("span", { class: "mono note", text: t("set.usedOf", { n, of }) })),
+    (() => { const i = el("i"); i.style.width = Math.min(100, of ? (100 * n) / of : 0) + "%";
+      return el("div", { class: "set-bar", role: "progressbar", "aria-label": label, "aria-valuenow": String(n), "aria-valuemin": "0", "aria-valuemax": String(of) }, i); })());
+  const col = el("div", { class: "set-col" },
+    el("div", { class: "set-who" }, el("div", { class: "set-id" }, memberPic(me.handle, 40),
+      el("div", {}, el("b", { class: "mono", text: me.handle }), el("div", { class: "note", text: t("set.handle") }))), state),
+    local ? el("p", { class: "note", text: t("set.local." + me.kind) }) : el("div", { class: "set-credit" },
+      el("div", {}, el("span", { class: "set-k", text: t("set.balance") }), el("b", { class: "set-money", text: money(me.balanceMicros) })),
+      ext(me.topup, t("acct.topup"))),
+    (m && m.active) || local ? el("div", { class: "set-uses" },
+      bar(t("set.u.discuss"), (me.usage || {}).discuss || 0, (me.allowance || {}).discuss || 0),
+      bar(t("set.u.ask"), (me.usage || {}).ask || 0, (me.allowance || {}).ask || 0),
+      me.usage ? el("p", { class: "note", text: t("set.resets", { when: date(me.usage.resets) }) }) : null) : null);
+  if (m && !local) {
+    const cb = el("input", { type: "checkbox", id: "auto", checked: m.autoRenew ? true : null, onchange: async (ev) => {
+      try {
+        await api("POST", "/api/subscribe/auto", { on: ev.target.checked });
+        status.textContent = ev.target.checked ? t("set.autoOn") : t("set.autoOff");
+      } catch (e) { status.textContent = why(e); ev.target.checked = !ev.target.checked; }
+    } });
+    col.append(el("div", { class: "set-auto" }, cb, el("label", { for: "auto" }, el("b", { text: t("set.auto") }), el("span", { class: "note", text: t("set.creditHow") }))));
+  }
+  return col;
+}
+
+// Membership, right: add time (one month or one year) and what membership includes.
+function memberRight(status) {
+  const me = S.me, c = S.cfg, m = me.member;
+  const local = me.kind === "owner" || me.kind === "pass";
+  const al = c.allowance || me.allowance || {};
+  const inc = el("div", { class: "set-inc" }, el("h3", { class: "set-k", text: t("set.included") }),
+    el("ul", {}, [t("set.inc.read"), t("set.inc.comment"), t("set.inc.discuss", { n: al.discuss ?? "–" }), t("set.inc.ask", { n: al.ask ?? "–" }), t("set.inc.keep"), t("set.inc.credit")]
+      .map((x) => el("li", {}, ico("check"), el("span", { text: x })))));
+  if (local || !(c.billing && c.billing.enabled) || !c.plans) return el("div", { class: "set-col" }, inc);
+  let pick = "month";
+  const month = c.plans.month.micros, year = c.plans.year.micros;
+  const save = month ? Math.round(100 - (100 * year) / (12 * month)) : 0;
+  const go = el("button", { type: "button", class: "go set-wide" });
+  const label = () => { go.textContent = t(m && m.active ? "set.extendBy" : "set.joinBy", { plan: t("set.plan." + pick), price: money(c.plans[pick].micros) }); };
+  const opts = ["month", "year"].map((p) => el("button", { type: "button", role: "radio", class: "set-plan", "data-noicon": "", "aria-checked": String(p === pick), onclick: () => {
+    pick = p;
+    for (const o of opts) o.setAttribute("aria-checked", String(o === opts[p === "month" ? 0 : 1]));
+    label();
+  } }, el("span", { class: "set-plan-h" }, el("span", { text: t("set.one." + p) }), p === "year" && save > 0 ? el("span", { class: "set-save", text: t("set.save", { n: save }) }) : null),
+    el("b", { class: "set-money", text: money(c.plans[p].micros) })));
+  label();
+  go.onclick = async () => {
+    if (!me.signedIn) { status.textContent = t("member.signin"); return; }
+    const price = money(c.plans[pick].micros);
+    if (!confirm(t("set.confirmBuy", { price, plan: t("set.plan." + pick) }))) return;
+    go.disabled = true;
+    try {
+      const r = await api("POST", "/api/subscribe", { plan: pick });
+      await settingsPage();
+      $("main").prepend(el("p", { class: "ok", text: t("set.bought", { when: date(r.paidUntil) }) }));
+    } catch (e) { status.replaceChildren(why(e), " ", fundsLink(e) || ""); go.disabled = false; }
+  };
+  return el("div", { class: "set-col" },
+    el("div", { class: "set-ext" }, el("h3", { class: "set-k", text: t(m && m.active ? "set.extend" : "set.join") }),
+      el("div", { class: "set-plans", role: "radiogroup", "aria-label": t("set.extend") }, opts), go),
+    inc);
 }
 
 // Settings: a link to the admin page, or the box to enter an admin code.
@@ -3007,7 +3133,8 @@ async function adminPage() {
   catch (e) { return setMain(el("p", { class: "warn", text: why(e) })); }
   if (!d.admin) {
     return setMain(el("div", { class: "secthd" }, el("h2", { text: t("adm.title") })),
-      el("p", { class: "note" }, t(d.signedIn ? "adm.notAdmin" : "member.signin"), " ", nav("/settings", t("adm.toSettings"))));
+      el("p", { class: "note" }, t(d.signedIn ? "adm.notAdmin" : "member.signin"), " ", nav("/settings", t("adm.toSettings"))),
+      d.signedIn ? adminBox() : null);
   }
   const status = el("p", { class: "note", "aria-live": "polite" });
   const cur = d.settings;
@@ -3384,47 +3511,6 @@ async function login(cred, status) {
   status.textContent = t("set.checking");
   try { await api("POST", "/api/login", { credential: cred }); await settingsPage(); }
   catch (e) { status.textContent = why(e); }
-}
-
-function memberPanel(status) {
-  const me = S.me;
-  const m = me.member;
-  // The owner and guest passes are paid by the house: no balance, plans or renewal.
-  const local = me.kind === "owner" || me.kind === "pass";
-  const dl = el("dl", { class: "kv" },
-    el("dt", { text: t("set.handle") }), el("dd", {}, memberPic(me.handle, 40), " ", me.handle),
-    local ? null : [el("dt", { text: t("set.balance") }), el("dd", {}, money(me.balanceMicros), " · ", ext(me.topup, t("acct.topup")))],
-    el("dt", { text: t("set.status") }), el("dd", { text: !m ? t("set.notMember")
-      : m.active ? t("set.activeUntil", { when: date(m.paidUntil), plan: t("set.plan." + m.plan) }) : t("set.ended", { when: date(m.paidUntil) }) }),
-    m && m.active ? [el("dt", { text: t("set.used") }), el("dd", { text: t("set.usage", {
-      d: me.usage.discuss, dn: me.allowance.discuss, a: me.usage.ask, an: me.allowance.ask, when: date(me.usage.resets) }) })] : null);
-  const out = el("button", { class: "ghost", text: t("set.signout"), onclick: async () => { await api("POST", "/api/logout"); await settingsPage(); } });
-  if (local) return el("div", {}, dl, el("p", { class: "note", text: t("set.local." + me.kind) }), out);
-  const plans = el("div", { class: "row" });
-  for (const plan of ["month", "year"]) {
-    const price = money(S.cfg.plans[plan].micros);
-    plans.append(el("button", { class: plan === "year" ? "go" : null, text: t("set.buy." + plan, { price }), onclick: async (ev) => {
-      if (!confirm(t("set.confirmBuy", { price, plan: t("set.plan." + plan) }))) return;
-      ev.target.disabled = true;
-      try {
-        const r = await api("POST", "/api/subscribe", { plan });
-        await settingsPage();
-        $("main").prepend(el("p", { class: "ok", text: t("set.bought", { when: date(r.paidUntil) }) }));
-      } catch (e) { status.replaceChildren(why(e), " ", fundsLink(e) || ""); ev.target.disabled = false; }
-    } }));
-  }
-  const box = el("div", {}, dl, el("h3", { class: "sub", text: m && m.active ? t("set.extend") : t("set.join") }), plans);
-  if (m) {
-    const cb = el("input", { type: "checkbox", id: "auto", checked: m.autoRenew ? true : null, onchange: async (ev) => {
-      try {
-        await api("POST", "/api/subscribe/auto", { on: ev.target.checked });
-        status.textContent = ev.target.checked ? t("set.autoOn") : t("set.autoOff");
-      } catch (e) { status.textContent = why(e); ev.target.checked = !ev.target.checked; }
-    } });
-    box.append(el("p", {}, el("label", { for: "auto" }, cb, " ", t("set.auto"))));
-  }
-  box.append(el("p", { class: "note", text: t("set.creditHow") }), out);
-  return box;
 }
 
 // ── router ─────────────────────────────────────────────────────────────────────
@@ -4029,7 +4115,7 @@ async function boot() {
   catch (_) { $("main").textContent = "The news service is not reachable right now. Please try again in a minute."; return; }
   S.en = await loadDict("en");
   await setLang(initialLang(), false);
-  $("langTop").replaceChildren(langSelect());
+  $("langTop").replaceChildren(langSelect(true));
   $("disc").hidden = false;
   $("disc").addEventListener("click", () => openDiscuss());
   $("discX").addEventListener("click", () => { $("discP").hidden = true; });

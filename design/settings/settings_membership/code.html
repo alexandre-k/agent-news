@@ -1,0 +1,428 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Settings &amp; Membership — Altera News</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#E1261C',
+        'on-primary': '#FFFFFF',
+        'surface': '#121212',
+        'on-surface': '#F3F2EE',
+        'surface-container-low': '#181818',
+        'on-surface-container-low': '#F3F2EE',
+        'surface-container': '#1A1A1A',
+        'on-surface-container': '#F3F2EE',
+        'surface-container-high': '#242424',
+        'on-surface-container-high': '#F3F2EE',
+        'on-surface-variant': '#A8A6A1',
+        'outline': '#61615D',
+        'outline-variant': '#2A2A2A',
+        'inverse-surface': '#F3F2EE',
+        'inverse-on-surface': '#121212',
+        'paper': '#EFECE6',
+        'on-paper': '#161614',
+        'case-for': '#0F292D',
+        'on-case-for': '#E6F4F6',
+        'case-for-accent': '#4CC9F0',
+        'case-against': '#2B1E10',
+        'on-case-against': '#F5ECE2',
+        'case-against-accent': '#F4A261',
+        'rival-coral': '#E86D5F',
+        'member-green': '#4ADE80',
+        'rhetoric-fact': '#74D99F',
+        'rhetoric-reason': '#B8CCE4',
+        'rhetoric-emotion': '#F2A2C6',
+        'rhetoric-mixed': '#D4A5E6',
+        'tone-hostile': '#E07A5F',
+        'tone-skeptical': '#F4A261',
+        'tone-neutral': '#A8A6A1',
+        'tone-leaning': '#7FA8D4',
+        'tone-approving': '#4CC9F0',
+        'assistant-teal': '#1E7B85',
+        'on-assistant-teal': '#FFFFFF',
+        'drag-pill': '#5A5A5A',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Crimson Pro"', 'sans-serif'],
+        'headline': ['"Crimson Pro"', 'sans-serif'],
+        'title': ['"Lato"', 'sans-serif'],
+        'body': ['"Lato"', 'sans-serif'],
+        'label': ['"Lato"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['30px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['34px', { lineHeight: '40px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '700' }],
+        'body-lg': ['16px', { lineHeight: '25px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.6px', fontWeight: '700' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,400;0,600;0,700;1,400&amp;family=Lato:wght@400;600;700&amp;family=Spline+Sans+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Top Masthead Strip -->
+    <header class="border-b border-outline-variant bg-surface">
+      <div class="max-w-4xl mx-auto px-page-margin py-4 flex items-center justify-between gap-4">
+        <a href="#front-page" class="flex items-center gap-2.5 shrink-0">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 2L2 21H7.2L12 11.4L16.8 21H22L12 2Z" fill="#E1261C"></path>
+            <path d="M12 11.4L9.2 17H14.8L12 11.4Z" fill="#7FA8D4"></path>
+          </svg>
+          <span class="font-display text-headline-md text-on-surface" data-design-text-token="headline-md">Altera</span>
+          <span class="font-label text-label-sm uppercase text-on-surface-variant" data-design-text-token="label-sm">NEWS</span>
+        </a>
+
+        <div class="flex items-center gap-3">
+          <span data-component-id="chip-with-icon" data-component-type="chip" data-component-variant="with-icon" class="inline-flex items-center gap-2 rounded-full border border-outline-variant bg-surface-container px-3.5 py-1.5 font-mono text-mono-sm text-on-surface whitespace-nowrap">
+            <span class="w-2 h-2 rounded-full bg-member-green" aria-hidden="true"></span>
+            <span data-design-text-token="mono-sm">Member ab9d1c</span>
+          </span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Settings & Membership Dashboard -->
+    <main class="flex-1 max-w-4xl w-full mx-auto px-page-margin py-8 flex flex-col gap-gutter-xl">
+
+      <!-- 1. Page Title & Quick Navigation -->
+      <section aria-labelledby="settings-page-title" class="flex flex-col gap-3 border-b border-outline-variant pb-6">
+        <div>
+          <a href="#front-page" class="inline-flex items-center gap-1.5 font-label text-label-md text-on-surface-variant hover:text-on-surface underline underline-offset-4">
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">arrow_back</span>
+            <span data-design-text-token="label-md">Back to Front Page</span>
+          </a>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <h1 id="settings-page-title" class="font-headline text-headline-lg text-on-surface text-balance" data-design-text-token="headline-lg">
+            Settings &amp; Membership
+          </h1>
+          <button data-component-id="button-tertiary" data-component-type="button" data-component-variant="tertiary" type="button" class="inline-flex items-center gap-1.5 rounded-full border border-outline bg-surface-container text-on-surface px-4 py-2 font-label text-label-md whitespace-nowrap transition-colors duration-state-change hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-assistant-teal">
+            <span class="material-symbols-outlined text-body-md text-on-surface-variant" aria-hidden="true">logout</span>
+            <span data-design-text-token="label-md">Sign out</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 2. Administrator Quick-Access Card -->
+      <section aria-labelledby="admin-access-heading" class="rounded-lg border border-outline-variant bg-surface-container-low p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex items-start sm:items-center gap-4">
+          <div class="w-10 h-10 rounded-md bg-case-for border border-assistant-teal/40 flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-headline-sm text-case-for-accent" aria-hidden="true">admin_panel_settings</span>
+          </div>
+          <div class="flex flex-col gap-0.5">
+            <div class="flex items-center gap-2">
+              <h2 id="admin-access-heading" class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">
+                Administrator Access
+              </h2>
+              <span class="rounded-full bg-surface-container-high border border-outline-variant px-2 py-0.5 font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">Operator</span>
+            </div>
+            <p class="font-body text-body-sm text-on-surface-variant text-pretty" data-design-text-token="body-sm">
+              Manage site models, gateways, sources, and member moderation.
+            </p>
+          </div>
+        </div>
+
+        <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-2 rounded-full bg-inverse-surface text-inverse-on-surface px-5 py-2.5 font-label text-label-lg whitespace-nowrap shrink-0 transition-opacity duration-state-change hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-assistant-teal">
+          <span data-design-text-token="label-lg">Open Admin Console</span>
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">arrow_forward</span>
+        </button>
+      </section>
+
+      <!-- 3. Membership & Credit Overview (Two-Column Split Card) -->
+      <section aria-labelledby="membership-heading" class="rounded-lg border border-outline-variant bg-surface-container-low p-6 flex flex-col gap-6">
+        <div class="flex items-center justify-between gap-3 border-b border-outline-variant pb-4">
+          <h2 id="membership-heading" class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">
+            Your Membership
+          </h2>
+          <span class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">
+            Active until Jan 15, 2027
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-8 md:divide-x md:divide-outline-variant">
+
+          <!-- Left Column: Active Status, Balance & Usage Meters -->
+          <div class="flex flex-col gap-6 md:pr-4">
+            <!-- Identity & Status Header -->
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-center gap-3">
+                <!-- Geometric Pixel Avatar Badge -->
+                <div class="w-10 h-10 rounded-md bg-surface-container-high border border-outline-variant flex items-center justify-center shrink-0" aria-hidden="true">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                    <rect x="4" y="4" width="4" height="4" fill="#4ADE80"></rect>
+                    <rect x="16" y="4" width="4" height="4" fill="#4ADE80"></rect>
+                    <rect x="8" y="8" width="8" height="4" fill="#1E7B85"></rect>
+                    <rect x="4" y="12" width="4" height="4" fill="#1E7B85"></rect>
+                    <rect x="16" y="12" width="4" height="4" fill="#1E7B85"></rect>
+                    <rect x="8" y="16" width="8" height="4" fill="#4ADE80"></rect>
+                  </svg>
+                </div>
+                <div class="flex flex-col">
+                  <span class="font-mono text-body-md text-on-surface" data-design-text-token="body-md">Member ab9d1c</span>
+                  <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Personal Research Account</span>
+                </div>
+              </div>
+
+              <span class="inline-flex items-center gap-1.5 rounded-full border border-rhetoric-fact/40 bg-case-for px-3 py-1 font-label text-label-sm text-rhetoric-fact whitespace-nowrap" data-design-text-token="label-sm">
+                <span class="w-1.5 h-1.5 rounded-full bg-member-green" aria-hidden="true"></span>
+                <span>Active · Monthly Plan</span>
+              </span>
+            </div>
+
+            <!-- Credit Balance Callout -->
+            <div class="rounded-md border border-outline-variant bg-surface-container p-4 flex items-center justify-between gap-4">
+              <div class="flex flex-col gap-0.5">
+                <span class="font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">Available Credit</span>
+                <span class="font-headline text-headline-lg text-on-surface tabular-nums" data-design-text-token="headline-lg">$5.96</span>
+              </div>
+              <button type="button" class="inline-flex items-center gap-1.5 rounded-full bg-assistant-teal text-on-assistant-teal px-4 py-2 font-label text-label-md whitespace-nowrap transition-opacity duration-state-change hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-on-surface">
+                <span class="material-symbols-outlined text-body-md" aria-hidden="true">add</span>
+                <span data-design-text-token="label-md">Add Credit</span>
+              </button>
+            </div>
+
+            <!-- Visual Monthly Usage Bars -->
+            <div class="flex flex-col gap-4">
+              <div class="flex flex-col gap-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Stories Brought</span>
+                  <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">2 of 30 used</span>
+                </div>
+                <div class="h-2 w-full rounded-full bg-surface-container-high overflow-hidden" role="progressbar" aria-valuenow="2" aria-valuemin="0" aria-valuemax="30" aria-label="Stories brought this month">
+                  <div class="h-full w-2 rounded-full bg-assistant-teal"></div>
+                </div>
+              </div>
+
+              <div class="flex flex-col gap-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Follow-up Questions</span>
+                  <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">0 of 200 used</span>
+                </div>
+                <div class="h-2 w-full rounded-full bg-surface-container-high overflow-hidden" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="200" aria-label="Follow-up questions this month">
+                  <div class="h-full w-0 rounded-full bg-assistant-teal"></div>
+                </div>
+              </div>
+
+              <p class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">
+                Resets automatically on Jan 1, 2027.
+              </p>
+            </div>
+
+            <!-- Auto-Renewal Toggle -->
+            <div class="border-t border-outline-variant pt-4 flex items-start gap-3">
+              <input id="auto-renew-toggle" type="checkbox" checked class="mt-0.5 h-4 w-4 rounded-sm border-outline bg-surface-container text-assistant-teal focus:ring-assistant-teal focus:ring-offset-surface">
+              <label for="auto-renew-toggle" class="flex flex-col gap-1 cursor-pointer">
+                <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Renew automatically from my credit</span>
+                <span class="font-body text-body-sm text-on-surface-variant text-pretty" data-design-text-token="body-sm">
+                  Credit also covers extra analysis beyond your monthly allowance, billed at raw token cost.
+                </span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Right Column: Extend Membership & Plan Perks -->
+          <div class="flex flex-col gap-6 md:pl-8">
+            <div class="flex flex-col gap-3">
+              <h3 class="font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">
+                Extend Membership
+              </h3>
+              <div class="grid grid-cols-2 gap-3" role="radiogroup" aria-label="Membership extension duration">
+                <button type="button" role="radio" aria-checked="true" data-plan-option="month" class="plan-option rounded-md border border-assistant-teal bg-case-for p-3.5 text-left flex flex-col gap-1 transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-assistant-teal">
+                  <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">1 Month</span>
+                  <span class="font-headline text-headline-md text-on-surface tabular-nums" data-design-text-token="headline-md">$4.00</span>
+                </button>
+
+                <button type="button" role="radio" aria-checked="false" data-plan-option="year" class="plan-option rounded-md border border-outline-variant bg-surface-container p-3.5 text-left flex flex-col gap-1 transition-colors duration-state-change hover:border-outline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-assistant-teal">
+                  <div class="flex items-center justify-between gap-1">
+                    <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">1 Year</span>
+                    <span class="rounded-full bg-case-for border border-rhetoric-fact/30 px-2 py-0.5 font-label text-label-sm text-rhetoric-fact whitespace-nowrap" data-design-text-token="label-sm">Save 17%</span>
+                  </div>
+                  <span class="font-headline text-headline-md text-on-surface tabular-nums" data-design-text-token="headline-md">$40.00</span>
+                </button>
+              </div>
+              <button type="button" id="extend-plan-btn" class="w-full inline-flex items-center justify-center rounded-full border border-outline bg-surface-container text-on-surface px-4 py-2 font-label text-label-md whitespace-nowrap transition-colors duration-state-change hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-assistant-teal">
+                <span id="extend-plan-label" data-design-text-token="label-md">Extend by 1 Month ($4.00)</span>
+              </button>
+            </div>
+
+            <!-- What's Included Checklist -->
+            <div class="border-t border-outline-variant pt-5 flex flex-col gap-3">
+              <h3 class="font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">
+                What’s Included
+              </h3>
+              <ul class="flex flex-col gap-2.5">
+                <li class="flex items-center gap-2.5">
+                  <span class="material-symbols-outlined text-body-md text-rhetoric-fact shrink-0" aria-hidden="true">check</span>
+                  <span class="font-body text-body-md text-on-surface" data-design-text-token="body-md">Reading is free for everyone</span>
+                </li>
+                <li class="flex items-center gap-2.5">
+                  <span class="material-symbols-outlined text-body-md text-rhetoric-fact shrink-0" aria-hidden="true">check</span>
+                  <span class="font-body text-body-md text-on-surface" data-design-text-token="body-md">Comment &amp; vote on discussions</span>
+                </li>
+                <li class="flex items-center gap-2.5">
+                  <span class="material-symbols-outlined text-body-md text-rhetoric-fact shrink-0" aria-hidden="true">check</span>
+                  <span class="font-body text-body-md text-on-surface tabular-nums" data-design-text-token="body-md">30 new stories &amp; 200 AI questions/month</span>
+                </li>
+                <li class="flex items-center gap-2.5">
+                  <span class="material-symbols-outlined text-body-md text-rhetoric-fact shrink-0" aria-hidden="true">check</span>
+                  <span class="font-body text-body-md text-on-surface tabular-nums" data-design-text-token="body-md">1-year story retention before archival</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- 4. Language & Reading Preferences Card -->
+      
+
+      <!-- 5. Site & Coverage Transparency Card -->
+      <section aria-labelledby="transparency-heading" class="rounded-lg border border-outline-variant bg-surface-container-low p-6 flex flex-col gap-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant pb-3.5">
+          <h2 id="transparency-heading" class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">
+            Site &amp; Coverage Transparency
+          </h2>
+          <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">
+            12 stories · 0 comments · 1 member
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="flex flex-col gap-1">
+            <span class="font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">Site-paid analysis</span>
+            <span class="inline-flex items-center gap-1.5 font-label text-label-lg text-rhetoric-fact" data-design-text-token="label-lg">
+              <span class="w-2 h-2 rounded-full bg-member-green" aria-hidden="true"></span>
+              <span>On</span>
+            </span>
+          </div>
+
+          <div class="flex flex-col gap-1">
+            <span class="font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">New edition</span>
+            <span class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">Off</span>
+          </div>
+
+          <div class="flex flex-col gap-1">
+            <span class="font-label text-label-sm uppercase tracking-wider text-on-surface-variant" data-design-text-token="label-sm">Story retention</span>
+            <span class="font-body text-body-md text-on-surface tabular-nums" data-design-text-token="body-md">365 days before archival</span>
+          </div>
+        </div>
+
+        <div class="border-t border-outline-variant pt-4 flex flex-col gap-4">
+          <div class="flex flex-col sm:flex-row sm:items-center gap-2.5">
+            <span class="font-label text-label-sm uppercase tracking-wider text-on-surface-variant w-32 shrink-0" data-design-text-token="label-sm">News search</span>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="rounded-full border border-outline-variant bg-surface-container-high px-3 py-1 font-label text-label-sm text-on-surface" data-design-text-token="label-sm">Google News</span>
+              <span class="rounded-full border border-outline-variant bg-surface-container-high px-3 py-1 font-label text-label-sm text-on-surface" data-design-text-token="label-sm">GDELT</span>
+              <span class="rounded-full border border-outline-variant bg-surface-container-high px-3 py-1 font-label text-label-sm text-on-surface" data-design-text-token="label-sm">Currents</span>
+              <span class="rounded-full border border-outline-variant bg-surface-container-high px-3 py-1 font-label text-label-sm text-on-surface" data-design-text-token="label-sm">NewsMCP</span>
+            </div>
+          </div>
+
+          <div class="flex flex-col sm:flex-row sm:items-center gap-2.5">
+            <span class="font-label text-label-sm uppercase tracking-wider text-on-surface-variant w-32 shrink-0" data-design-text-token="label-sm">Trend sources</span>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="rounded-full border border-outline-variant bg-surface-container-high px-3 py-1 font-label text-label-sm text-on-surface" data-design-text-token="label-sm">Bluesky</span>
+              <span class="rounded-full border border-outline-variant bg-surface-container-high px-3 py-1 font-label text-label-sm text-on-surface" data-design-text-token="label-sm">Mastodon</span>
+              <span class="rounded-full border border-outline-variant bg-surface-container-high px-3 py-1 font-label text-label-sm text-on-surface" data-design-text-token="label-sm">Reddit</span>
+              <span class="rounded-full border border-outline-variant bg-surface-container-high px-3 py-1 font-label text-label-sm text-on-surface" data-design-text-token="label-sm">Wikipedia</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Quiet Editorial Footer -->
+      <footer class="border-t border-outline-variant pt-5 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <p class="font-body text-body-sm text-on-surface-variant text-pretty" data-design-text-token="body-sm">
+          Altera News cross-checks international reporting using Bayesian likelihood and dialectical analysis.
+        </p>
+        <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0" data-design-text-token="mono-sm">
+          Altera News 0.1.0 · a0adf4d
+        </span>
+      </footer>
+
+    </main>
+  </div>
+  <script>
+    (function () {
+      const options = document.querySelectorAll('.plan-option');
+      const extendLabel = document.getElementById('extend-plan-label');
+      options.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          options.forEach(function (other) {
+            other.setAttribute('aria-checked', 'false');
+            other.classList.remove('border-assistant-teal', 'bg-case-for');
+            other.classList.add('border-outline-variant', 'bg-surface-container');
+          });
+          btn.setAttribute('aria-checked', 'true');
+          btn.classList.remove('border-outline-variant', 'bg-surface-container');
+          btn.classList.add('border-assistant-teal', 'bg-case-for');
+          if (extendLabel) {
+            const plan = btn.getAttribute('data-plan-option');
+            extendLabel.textContent = plan === 'year'
+              ? 'Extend by 1 Year ($40.00)'
+              : 'Extend by 1 Month ($4.00)';
+          }
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

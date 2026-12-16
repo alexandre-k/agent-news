@@ -23,6 +23,9 @@
   are finished later with only what is missing. The Research assistant uses the site's MCP tools by default.
 - Story page after `design/overall_analysis`: summary strip, centred column, in-page source dossiers (no
   hover cards), the high-likelihood summary (made with the reader's own model; admins refresh it).
+- Settings after `design/settings`: title row, admin card (admins only; the admin-code form is on /admin),
+  two-column membership card, site and coverage; no MCP section (the Research panel lists the tools).
+  The top bar's language picker shows a drawn flag.
 
 ## Open
 
