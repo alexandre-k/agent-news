@@ -32,6 +32,7 @@ mod llm;
 mod lookup;
 mod mcp;
 mod newsdata;
+mod oauth;
 mod pipeline;
 mod polite;
 mod qlog;

@@ -4,9 +4,10 @@
 //! (or a batch, for older clients) and answers with JSON. No session id, no
 //! server-sent events; every tool answers in one response.
 //!
-//! Reading needs nothing. The member tools (find, discuss, ask, comment) take
-//! `Authorization: Bearer <billing key>`, the same key a member connects on the
-//! site, and cost exactly what they cost on the site: the monthly allowance
+//! Reading needs nothing. The member tools (find, discuss, ask, comment) need a
+//! signed-in member: an OAuth access token (src/oauth.rs; `/mcp/member` asks for
+//! the sign-in up front) or `Authorization: Bearer <billing key>`, the same key a
+//! member connects on the site, and cost exactly what they cost on the site: the monthly allowance
 //! first, then the member's own credit. Cookies are ignored here, so a web page
 //! on another site cannot act for a signed-in reader.
 //!
@@ -51,8 +52,9 @@ with rewrite_story (`rewrite` is the current one, in the story's language); tran
 published once per language with add_text_translation and kept; a story's `additions` are those made part of the story itself, by its author or an editor. The prompt `weigh_story` weighs a whole story. Every point cites numbered sources in `refs`; `refs` at the top level of a story \
 maps each number to an outlet, country and link. Quote the outlet and give the link when you rely on a point. \
 Summaries are written by a language model, so check the linked reporting before treating a point as fact. \
-Reading is free. add_analysis and improve_story need any reader's billing key as a bearer token and costs nothing; find_story, \
-discuss_story, ask_story and post_comment need a member's key (or a guest pass code) as a bearer token.";
+Reading is free. add_analysis and improve_story need any signed-in reader and cost nothing; find_story, \
+discuss_story, ask_story and post_comment need a signed-in member (or a guest pass). Sign in with OAuth by connecting the address \
+/mcp/member (the same server, which asks for the sign-in), or send a billing key as a bearer token.";
 
 fn tools() -> Value {
     let lang = json!({"type": "string", "enum": ["en", "ja", "fr", "es", "pt", "de", "ru", "zh"],
@@ -191,7 +193,46 @@ pub async fn get() -> Response {
     cors((StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, "POST, OPTIONS")]).into_response())
 }
 
+/// `/mcp/member`: the same server, but it asks for an OAuth sign-in first, which
+/// is how ChatGPT, Claude and Grok connectors know to show their sign-in button.
+/// A member's billing key as a bearer token is accepted here too.
+pub async fn post_member(State(app): State<App>, h: HeaderMap, body: axum::body::Bytes) -> Response {
+    if let Some(r) = needs_sign_in(&app, &h, true).await {
+        return r;
+    }
+    serve(app, h, body).await
+}
+
+pub async fn get_member(State(app): State<App>, h: HeaderMap) -> Response {
+    if let Some(r) = needs_sign_in(&app, &h, true).await {
+        return r;
+    }
+    get().await
+}
+
+/// The OAuth challenge when it applies: on `/mcp/member` without a token, and on
+/// either address for one of our access tokens that expired or was disconnected
+/// (so the assistant refreshes it instead of failing quietly).
+async fn needs_sign_in(app: &App, h: &HeaderMap, member: bool) -> Option<Response> {
+    let path = if member { "/mcp/member" } else { "/mcp" };
+    match crate::oauth::bearer(h) {
+        None if member => Some(crate::oauth::challenge(app, path, false)),
+        Some(b) if crate::oauth::is_ours(&b) => match crate::oauth::access(app, &b).await {
+            Some(Ok(_)) => None,
+            _ => Some(crate::oauth::challenge(app, path, true)),
+        },
+        _ => None,
+    }
+}
+
 pub async fn post(State(app): State<App>, h: HeaderMap, body: axum::body::Bytes) -> Response {
+    if let Some(r) = needs_sign_in(&app, &h, false).await {
+        return r;
+    }
+    serve(app, h, body).await
+}
+
+async fn serve(app: App, h: HeaderMap, body: axum::body::Bytes) -> Response {
     let msg: Value = match serde_json::from_slice(&body) {
         Ok(v) => v,
         Err(_) => return cors(Json(rpc_err(Value::Null, -32700, "parse error")).into_response()),
@@ -392,7 +433,7 @@ fn done(r: Result<Json<Value>, ApiError>) -> Value {
             let code = v["error"].as_str().unwrap_or("error");
             let mut msg = format!("{} ({code}, HTTP {})", v["message"].as_str().unwrap_or("failed"), st.as_u16());
             if code == "signin" {
-                msg.push_str(": send a member's billing key as `Authorization: Bearer <key>`");
+                msg.push_str(": sign in first (connect the server at /mcp/member, which signs in with OAuth), or send a member's billing key as `Authorization: Bearer <key>`");
             }
             if let Some(u) = v["topup_url"].as_str() {
                 msg.push_str(&format!("; credit can be added at {u}"));

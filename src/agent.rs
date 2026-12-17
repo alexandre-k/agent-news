@@ -159,6 +159,11 @@ pub async fn well_known_agent(State(app): St) -> Response {
 pub fn csp_for(path: &str) -> &'static str {
     if path == "/agent/runtime/sandbox-worker.js" {
         "default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'"
+    } else if path.starts_with("/oauth/") {
+        // The sign-in page for AI assistants: no scripts, and its form ends in a
+        // redirect to the assistant's own address, which form-action would block.
+        "default-src 'none'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; \
+         frame-ancestors 'none'"
     } else if path.starts_with("/agent/bridge/") {
         "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'"
     } else {
@@ -395,6 +400,7 @@ to the MCP server above: tools front_page, list_stories, find_story, get_story (
 and, with any reader's billing key, add_analysis, improve_story and add_translation.\n\n\
 - Claude Code: `claude mcp add --transport http altera-news {u}/mcp`\n\
 - Other clients: streamable HTTP at {u}/mcp, optional header `Authorization: Bearer YOUR_BILLING_KEY`\n\
+- ChatGPT, Claude and other apps with custom connectors: {u}/mcp/member signs in with OAuth (dynamic client registration, PKCE)\n\
 - Languages: en, ja, fr, es, pt, de, ru, zh\n"
     );
     ([(header::CONTENT_TYPE, "text/plain; charset=utf-8"), (header::CACHE_CONTROL, "public, max-age=3600")], body)

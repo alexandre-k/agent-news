@@ -259,6 +259,24 @@ ALTER TABLE members ADD CONSTRAINT members_plan_check CHECK (plan IN ('month', '
 -- (data.trDone lists their paths), and the rest is sent later and merged.
 ALTER TABLE translations DROP CONSTRAINT IF EXISTS translations_status_check;
 ALTER TABLE translations ADD CONSTRAINT translations_status_check CHECK (status IN ('pending', 'done', 'failed', 'partial'));
+"#, r#"
+CREATE TABLE oauth_clients (
+    id            TEXT PRIMARY KEY,
+    name          TEXT NOT NULL,
+    redirect_uris JSONB NOT NULL,
+    secret_hash   TEXT,
+    created       BIGINT NOT NULL
+);
+CREATE TABLE oauth_grants (
+    id        TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL REFERENCES oauth_clients (id) ON DELETE CASCADE,
+    subject   TEXT NOT NULL,
+    gen       INT NOT NULL DEFAULT 0,
+    created   BIGINT NOT NULL,
+    used      BIGINT NOT NULL,
+    expires   BIGINT NOT NULL
+);
+CREATE INDEX oauth_grants_subject ON oauth_grants (subject);
 "#];
 
 /// One kept answer in fetch_cache; `body` is gzipped.
@@ -794,6 +812,101 @@ impl Db {
         let c = self.pool.get().await.map_err(e)?;
         c.execute("DELETE FROM kv WHERE k = $1", &[&k]).await.map_err(e)?;
         Ok(())
+    }
+
+    // ── OAuth (src/oauth.rs) ─────────────────────────────────────────────────────
+
+    pub async fn oauth_client_add(&self, id: &str, name: &str, redirect_uris: &Value, secret_hash: Option<&str>, now: i64) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute(
+            "INSERT INTO oauth_clients (id, name, redirect_uris, secret_hash, created) VALUES ($1, $2, $3, $4, $5)",
+            &[&id, &name, redirect_uris, &secret_hash, &now],
+        )
+        .await
+        .map_err(e)?;
+        Ok(())
+    }
+
+    /// (name, redirect_uris, secret_hash)
+    pub async fn oauth_client(&self, id: &str) -> Result<Option<(String, Vec<String>, Option<String>)>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c.query_opt("SELECT name, redirect_uris, secret_hash FROM oauth_clients WHERE id = $1", &[&id]).await.map_err(e)?;
+        Ok(r.map(|r| {
+            let uris: Value = r.get(1);
+            let uris = uris.as_array().into_iter().flatten().filter_map(|u| u.as_str().map(String::from)).collect();
+            (r.get(0), uris, r.get(2))
+        }))
+    }
+
+    /// Clients registered more than a day ago that never got a grant.
+    pub async fn oauth_prune(&self, now: i64) -> Result<u64> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute("DELETE FROM oauth_grants WHERE expires < $1", &[&now]).await.map_err(e)?;
+        c.execute(
+            "DELETE FROM oauth_clients cl WHERE created < $1 AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_id = cl.id)",
+            &[&(now - 86_400)],
+        )
+        .await
+        .map_err(e)
+    }
+
+    pub async fn oauth_grant_add(&self, id: &str, client_id: &str, subject: &str, now: i64, expires: i64) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute(
+            "INSERT INTO oauth_grants (id, client_id, subject, gen, created, used, expires) VALUES ($1, $2, $3, 0, $4, $4, $5)",
+            &[&id, &client_id, &subject, &now, &expires],
+        )
+        .await
+        .map_err(e)?;
+        Ok(())
+    }
+
+    /// (client_id, subject, gen) of a grant that has not expired.
+    pub async fn oauth_grant(&self, id: &str, now: i64) -> Result<Option<(String, String, i32)>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_opt("SELECT client_id, subject, gen FROM oauth_grants WHERE id = $1 AND expires > $2", &[&id, &now])
+            .await
+            .map_err(e)?;
+        Ok(r.map(|r| (r.get(0), r.get(1), r.get(2))))
+    }
+
+    /// Moves a grant to its next refresh token, only from generation `gen`: false when
+    /// another refresh got there first (the old token was used twice).
+    pub async fn oauth_grant_turn(&self, id: &str, generation: i32, now: i64, expires: i64) -> Result<bool> {
+        let c = self.pool.get().await.map_err(e)?;
+        let n = c
+            .execute(
+                "UPDATE oauth_grants SET gen = gen + 1, used = $3, expires = $4 WHERE id = $1 AND gen = $2",
+                &[&id, &generation, &now, &expires],
+            )
+            .await
+            .map_err(e)?;
+        Ok(n == 1)
+    }
+
+    pub async fn oauth_grant_delete(&self, id: &str, subject: Option<&str>) -> Result<bool> {
+        let c = self.pool.get().await.map_err(e)?;
+        let n = match subject {
+            Some(s) => c.execute("DELETE FROM oauth_grants WHERE id = $1 AND subject = $2", &[&id, &s]).await,
+            None => c.execute("DELETE FROM oauth_grants WHERE id = $1", &[&id]).await,
+        }
+        .map_err(e)?;
+        Ok(n > 0)
+    }
+
+    /// A member's connected apps: (grant id, client name, created, last used).
+    pub async fn oauth_grants_of(&self, subject: &str, now: i64) -> Result<Vec<(String, String, i64, i64)>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let rows = c
+            .query(
+                "SELECT g.id, cl.name, g.created, g.used FROM oauth_grants g JOIN oauth_clients cl ON cl.id = g.client_id
+                 WHERE g.subject = $1 AND g.expires > $2 ORDER BY g.used DESC LIMIT 50",
+                &[&subject, &now],
+            )
+            .await
+            .map_err(e)?;
+        Ok(rows.iter().map(|r| (r.get(0), r.get(1), r.get(2), r.get(3))).collect())
     }
 
     // ── fetch cache ──────────────────────────────────────────────────────────────
@@ -1637,7 +1750,7 @@ pub(crate) mod pg_tests {
         let db = Db::connect(&url, 4).await.expect("connect");
         let c = db.pool.get().await.unwrap();
         c.batch_execute(
-            "DROP TABLE IF EXISTS passes, builds, analyses, fetch_cache, admin_codes, admins, news_items, outlet_feeds, claim_votes, votes, comments, usage, members, kv, translations, editions, jobs, stories, schema_version CASCADE",
+            "DROP TABLE IF EXISTS oauth_grants, oauth_clients, passes, builds, analyses, fetch_cache, admin_codes, admins, news_items, outlet_feeds, claim_votes, votes, comments, usage, members, kv, translations, editions, jobs, stories, schema_version CASCADE",
         )
         .await
         .unwrap();
