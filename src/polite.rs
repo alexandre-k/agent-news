@@ -415,7 +415,7 @@ pub fn decode(bytes: &[u8], content_type: &str) -> String {
         let i = s.to_ascii_lowercase().find("charset=")?;
         let v = s[i + 8..].trim_start_matches(['"', '\'', ' ']);
         let end = v.find(|c: char| !(c.is_ascii_alphanumeric() || "-_.:".contains(c))).unwrap_or(v.len());
-        Encoding::for_label(v[..end].as_bytes())
+        Encoding::for_label(&v.as_bytes()[..end])
     };
     let declared = label(content_type)
         .or_else(|| Encoding::for_bom(bytes).map(|(e, _)| e))

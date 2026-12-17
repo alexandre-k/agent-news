@@ -382,9 +382,24 @@ impl Db {
         Ok(Db { pool })
     }
 
+    /// For /readyz, which the kubelet gives one second. When every pooled connection is
+    /// busy (the feed reader at work), the database is plainly reachable, so a short
+    /// wait that runs out still counts as ready; only a failed connect or query doesn't.
     pub async fn ping(&self) -> Result<()> {
-        let c = self.pool.get().await.map_err(e)?;
-        c.query_one("SELECT 1", &[]).await.map_err(e)?;
+        let wait = deadpool_postgres::Timeouts {
+            wait: Some(std::time::Duration::from_millis(300)),
+            create: Some(std::time::Duration::from_millis(600)),
+            recycle: Some(std::time::Duration::from_millis(300)),
+        };
+        let c = match self.pool.timeout_get(&wait).await {
+            Ok(c) => c,
+            Err(deadpool_postgres::PoolError::Timeout(deadpool_postgres::TimeoutType::Wait)) => return Ok(()),
+            Err(err) => return Err(e(err)),
+        };
+        tokio::time::timeout(std::time::Duration::from_millis(600), c.query_one("SELECT 1", &[]))
+            .await
+            .map_err(|_| "database did not answer in time".to_string())?
+            .map_err(e)?;
         Ok(())
     }
 

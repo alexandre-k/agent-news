@@ -1,4 +1,4 @@
-import { test, expect } from "bun:test";
+import { test, expect } from "./expect.mjs";
 import { TurnControl, applyPendingSteering } from "../static/agent/runtime/turn-control.js";
 
 test("a queued message can be cancelled until the agent reads it", () => {

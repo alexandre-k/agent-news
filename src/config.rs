@@ -166,7 +166,7 @@ impl Config {
                 .trim_end_matches('/')
                 .to_string(),
             database_url: opt("DATABASE_URL").ok_or("DATABASE_URL is required")?,
-            db_pool_size: n("DB_POOL_SIZE", 6),
+            db_pool_size: n("DB_POOL_SIZE", 16),
             session_key,
             session_ttl_secs: n("SESSION_TTL_SECS", 30 * 86_400),
             client_ip_header: s("CLIENT_IP_HEADER", "cf-connecting-ip").to_ascii_lowercase(),

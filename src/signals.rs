@@ -203,7 +203,7 @@ pub fn wording(text: &str, lang: &str) -> Value {
         let low = text.to_lowercase();
         let found = |list: &[&str]| -> (usize, Vec<String>) {
             let mut hits: Vec<(usize, &str)> = list.iter().map(|m| (count_marker(&low, m), *m)).filter(|(n, _)| *n > 0).collect();
-            hits.sort_by(|a, b| b.0.cmp(&a.0));
+            hits.sort_by_key(|h| std::cmp::Reverse(h.0));
             (hits.iter().map(|h| h.0).sum(), hits.iter().take(5).map(|h| h.1.to_string()).collect())
         };
         let (h, hm) = found(hedges);
@@ -665,7 +665,7 @@ pub fn measure(inputs: &[Input], now: i64) -> Value {
         }
     }
     let mut primary: Vec<(String, &str, Vec<usize>)> = primary.into_iter().map(|(u, (k, r))| (u, k, r)).collect();
-    primary.sort_by(|a, b| b.2.len().cmp(&a.2.len()));
+    primary.sort_by_key(|p| std::cmp::Reverse(p.2.len()));
     // Per source
     let sources: Vec<Value> = inputs
         .iter()
@@ -1118,7 +1118,8 @@ pub async fn finish(app: &App, inputs: &[Input<'_>], mut m: Value, read: Option<
     m["centralClaim"] = json!(util::clip(&s(&r["centralClaim"]), 300));
     // Sentiment
     let emotions: Vec<Value> = r["sentiment"]["emotions"].as_array().into_iter().flatten().take(6)
-        .filter_map(|e| Some(json!({"emotion": util::clip(&s(&e["emotion"]).to_lowercase(), 30), "refs": refs(&e["refs"], n)})).filter(|_| !s(&e["emotion"]).is_empty()))
+        .filter(|e| !s(&e["emotion"]).is_empty())
+        .map(|e| json!({"emotion": util::clip(&s(&e["emotion"]).to_lowercase(), 30), "refs": refs(&e["refs"], n)}))
         .collect();
     let toward: Vec<Value> = r["sentiment"]["toward"].as_array().into_iter().flatten().take(8)
         .filter(|e| !s(&e["entity"]).is_empty())
