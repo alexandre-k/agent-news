@@ -1,5 +1,5 @@
-import { test, expect } from "bun:test";
-import { contextLimitFrom, fitMessages, CHARS_PER_TOKEN } from "../static/agent/runtime/context-fit.js";
+import { test, expect } from "./expect.mjs";
+import { contextLimitFrom, fitMessages, fitTools, budgetFor, learnBudget, CHARS_PER_TOKEN } from "../static/agent/runtime/context-fit.js";
 
 const big = (n) => "x".repeat(n);
 const size = (ms) => ms.reduce((a, m) => a + String(m.content || "").length + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0) + 16, 0);
@@ -36,7 +36,6 @@ test("llama.cpp's refusal without numbers lowers the budget a step", () => {
 });
 
 test("tool descriptions are shortened only when they take much of the budget", () => {
-  const { fitTools } = require("../static/agent/runtime/context-fit.js");
   const tools = Array.from({ length: 30 }, (_, i) => ({ type: "function", function: { name: "t" + i,
     description: "Reads one story with its sources. " + "More words about it. ".repeat(30),
     parameters: { type: "object", properties: { id: { type: "string", description: "The id. ".repeat(20) } } } } }));
@@ -48,7 +47,6 @@ test("tool descriptions are shortened only when they take much of the budget", (
 });
 
 test("a learnt budget is kept, then forgotten after 12 hours", () => {
-  const { budgetFor, learnBudget } = require("../static/agent/runtime/context-fit.js");
   const mem = new Map();
   globalThis.localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
   learnBudget("m", 9000);

@@ -99,10 +99,10 @@ pub const CATEGORIES: &[(&str, &[&str])] = &[
 
 #[allow(dead_code)] // the same grouping as app.js catOf; for tools and tests
 pub fn category(v: &Value) -> Option<&'static str> {
-    if let Some(d) = v["device"].as_str() {
-        if let Some((c, _)) = CATEGORIES.iter().find(|(_, ds)| ds.contains(&d)) {
-            return Some(c);
-        }
+    if let Some(d) = v["device"].as_str()
+        && let Some((c, _)) = CATEGORIES.iter().find(|(_, ds)| ds.contains(&d))
+    {
+        return Some(c);
     }
     match v["appeal"].as_str() {
         Some("reason") => Some("logic"),
