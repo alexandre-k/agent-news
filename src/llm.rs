@@ -67,7 +67,7 @@ pub const TIMED_OUT: &str = "the model did not answer in time";
 /// Say in the log which key the gateway refused, for which model, and why.
 fn log_refused(who: &str, model: &str, status: u16, v: &Value) {
     let why = v["error"]["message"].as_str().or(v["error"].as_str()).unwrap_or("no reason given");
-    tracing::warn!("llm {model}: llm-gateway refused {who} (HTTP {status}: {why})");
+    tracing::error!("llm {model}: llm-gateway refused {who} (HTTP {status}: {why})");
 }
 
 #[derive(Clone)]
@@ -230,7 +230,6 @@ impl Llm {
                             if finish.is_empty() { "unknown" } else { &finish },
                             if shown.is_empty() { String::new() } else { format!(": {shown}") }
                         );
-                        tracing::warn!("llm {model}: {last}");
                         if finish == "length" {
                             max_tokens = (max_tokens * 3).min(16_000);
                             if !nudged {
@@ -355,6 +354,8 @@ impl Llm {
         }
         progress(&text, &thinking);
         // Like `chat`: a reasoning model may leave its answer in the reasoning.
+        tracing::debug!(model, finish = %finish, "llm {model}: streamed {} characters of answer and {} of thinking (finish {})",
+            text.chars().count(), thinking.chars().count(), if finish.is_empty() { "unknown" } else { &finish });
         let out = if text.trim().is_empty() { thinking } else { text };
         Ok((out, finish))
     }
@@ -413,6 +414,9 @@ impl Llm {
             .or(msg["reasoning"].as_str())
             .unwrap_or("")
             .to_string();
+        tracing::debug!(model, finish = %finish, "llm {model}: answered {} characters (finish {}, {} tokens in, {} out)",
+            text.chars().count(), if finish.is_empty() { "unknown" } else { &finish },
+            v["usage"]["prompt_tokens"].as_u64().unwrap_or(0), v["usage"]["completion_tokens"].as_u64().unwrap_or(0));
         Ok((text, finish))
     }
 }

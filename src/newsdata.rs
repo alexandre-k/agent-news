@@ -306,9 +306,9 @@ pub async fn run_loop(app: App) {
     tokio::time::sleep(Duration::from_secs(30)).await;
     loop {
         match tick(&app).await {
-            Ok(Some(v)) => tracing::warn!("newsdata: {v}"),
+            Ok(Some(v)) => tracing::info!("newsdata: {v}"),
             Ok(None) => {}
-            Err(e) => tracing::warn!("newsdata: {e}"),
+            Err(e) => tracing::error!("newsdata: {e}"),
         }
         tokio::time::sleep(Duration::from_secs(60)).await;
     }

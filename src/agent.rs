@@ -8,6 +8,7 @@
 //!   GET  /.well-known/nsdeploy-agent.json
 //!   POST /agent/llm/v1/chat/completions  the publisher-funded model (members, optional free tier)
 //!   GET  /agent/llm/v1/models
+//!   POST /api/agent/log                  one Research turn, for the server's log
 //!   GET  /llms.txt                       what this site is, for language models
 //!   GET  /robots.txt                     crawl nothing but MCP (see bots.rs)
 //!   GET  /md/{id}?lang=                  a story as plain Markdown, own words and links
@@ -168,6 +169,49 @@ pub fn csp_for(path: &str) -> &'static str {
     }
 }
 
+// ── the Research assistant's record of each turn ──────────────────────────────
+
+/// Sent by the page itself: its Origin names the host it was served from.
+fn from_this_page(app: &App, h: &HeaderMap) -> bool {
+    let Some(o) = h.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else { return false };
+    let host = h.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
+    same_origin(app, h) || o.split_once("://").is_some_and(|(_, r)| !host.is_empty() && r.trim_end_matches('/') == host)
+}
+
+/// One Research turn as the reader's page saw it (question, steps, reply, raw
+/// answer), so a problem can be found in the log without a copy from the reader:
+/// INFO when it answered, ERROR when it failed. The page never sends a key.
+pub async fn turn_log(State(app): St, h: HeaderMap, body: axum::body::Bytes) -> Response {
+    if !from_this_page(&app, &h) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if !app.allow(&format!("turnlog:{}", client_ip(&app, &h)), 60, 60) {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
+    let Ok(v) = serde_json::from_slice::<Value>(&body) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let text = |k: &str, n: usize| crate::util::clip(v[k].as_str().unwrap_or(""), n);
+    let who = match session_of(&app, &h).await {
+        Some(s) => crate::util::handle(&s.sub),
+        None => "a visitor".into(),
+    };
+    let steps: Vec<String> = v["steps"].as_array().map(|a| a.iter().take(200).filter_map(|x| x.as_str().map(|s| crate::util::clip(s, 400))).collect()).unwrap_or_default();
+    let (question, page, model, error) = (text("question", 2000), text("page", 300), text("model", 200), text("error", 10000));
+    let secs = v["seconds"].as_f64().unwrap_or(0.0);
+    let steps_shown = if steps.is_empty() { String::new() } else { format!("\n  steps:\n    {}", steps.join("\n    ")) };
+    if !error.is_empty() {
+        tracing::error!(target: "assistant", page = %page, model = %model, seconds = secs,
+            "assistant: failed after {secs} s for {who} on {page} ({model}): {error}\n  question: {question}{steps_shown}");
+    } else {
+        let (reply, raw) = (text("reply", 20_000), text("raw", 20_000));
+        let raw_shown = if raw.is_empty() || raw == reply { String::new() } else { format!("\n  raw answer:\n{raw}") };
+        tracing::info!(target: "assistant", page = %page, model = %model, seconds = secs,
+            "assistant: answered in {secs} s for {who} on {page} ({model})\n  question: {question}{steps_shown}\n  reply:\n{reply}{raw_shown}");
+    }
+    StatusCode::NO_CONTENT.into_response()
+}
+
 // ── the publisher-funded model ────────────────────────────────────────────────
 
 fn plain(st: StatusCode, msg: String) -> Response {
@@ -283,6 +327,7 @@ pub async fn chat(State(app): St, h: HeaderMap, body: axum::body::Bytes) -> Resp
         }
     };
 
+    tracing::debug!("agent: assistant model call ({}, {} messages), paid by {}", req["model"].as_str().unwrap_or("?"), req["messages"].as_array().map_or(0, Vec::len), payer.who());
     let upstream = app.llm.passthrough(&payer, &req).await;
     let r = match upstream {
         Ok(r) => r,
@@ -295,7 +340,7 @@ pub async fn chat(State(app): St, h: HeaderMap, body: axum::body::Bytes) -> Resp
                 LlmErr::Denied => plain(StatusCode::FORBIDDEN, "Your account key may not use the model. Sign in again, or add your own model key in the assistant's settings.".into()),
                 LlmErr::NoHouseKey => plain(StatusCode::SERVICE_UNAVAILABLE, "The site's model is switched off. Add your own model key in the assistant's settings.".into()),
                 LlmErr::Failed(m) => {
-                    tracing::warn!("agent llm: {m}");
+                    tracing::error!("agent llm: {m}");
                     plain(StatusCode::BAD_GATEWAY, "The site's model is unavailable right now. Try again shortly, or add your own model key.".into())
                 }
             };

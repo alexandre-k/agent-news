@@ -7,6 +7,13 @@
 //!   per line with every field, for Loki or any log shipper reading stdout.
 //! * LOG_LEVEL (or RUST_LOG): which lines, such as `info` (the default),
 //!   `debug`, or `info,altera_news::search=debug`.
+//!   Levels: ERROR when something failed: any request answered or received
+//!   with a 4xx or 5xx (with who asked, their User-Agent and why), a model
+//!   call, a job, a build, storage; WARN when the work goes on degraded (a
+//!   source skipped, a partial translation, a slow answer); INFO for
+//!   what happened (jobs and build stages, changes made, passes done); DEBUG for
+//!   each step (model answers, build progress, ordinary requests); TRACE for
+//!   what an open page polls every few seconds (/api/admin/activity, jobs).
 //! * LOG_QUERIES: `on` (default), `full` or `off`: each request this server
 //!   sends to another service (qlog.rs).
 //! * OTEL_EXPORTER_OTLP_ENDPOINT, such as

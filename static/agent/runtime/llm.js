@@ -73,7 +73,7 @@ export class LlmClient {
     // happens e.g. when a shared/reloaded URL keeps the proxy router but no saved
     // BYOK profile/key is available in this browser.
     if (!this.mock && !this.publisherFunded && (!this.apiKey || this.apiKey === "demo")) {
-      throw new Error(`An AI provider key is required for ${hostOf(this.baseUrl) || "the configured provider"}. Open ⚙ AI model settings, paste your key, then select Save and start. Your key stays in this browser and is sent only to the configured provider.`);
+      throw new Error(`An AI provider key is required for ${hostOf(this.baseUrl) || "the configured provider"}. Open ⚙ Assistant settings, paste your key, then select Test & save. Your key stays in this browser and is sent only to the configured provider.`);
     }
     assertModelForRouter(model, this.mock, hostOf(this.baseUrl));
     const span = this.trace?.start("model_call", {
@@ -93,7 +93,15 @@ export class LlmClient {
       stream: true,
     };
     if (tools && tools.length) {
-      body.tools = tools;
+      // A tool that takes nothing goes without a schema: Gemini (Vertex, also through
+      // LiteLLM) refuses an object schema with no properties ("should be non-empty for
+      // OBJECT type"), and OpenAI-style APIs treat parameters as optional.
+      body.tools = tools.map((t) => {
+        const p = t && t.function && t.function.parameters;
+        if (!p || p.type !== "object" || (p.properties && Object.keys(p.properties).length)) return t;
+        const { parameters, ...fn } = t.function;
+        return { ...t, function: fn };
+      });
       body.tool_choice = "auto";
     }
 

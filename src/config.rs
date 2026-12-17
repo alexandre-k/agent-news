@@ -143,6 +143,9 @@ pub struct Config {
     // ── retention ──
     pub retention_days: i64,
     pub archive_grace_days: i64,
+    /// How long a high-likelihood summary is kept, per story and language, before
+    /// a reader may make a new one.
+    pub likely_keep_days: i64,
 }
 
 impl Config {
@@ -235,6 +238,7 @@ impl Config {
             owner_key: opt("OWNER_KEY"),
             retention_days: n("RETENTION_DAYS", 365),
             archive_grace_days: n("ARCHIVE_GRACE_DAYS", 30),
+            likely_keep_days: n("LIKELY_KEEP_DAYS", 30),
         };
         if cfg.owner_key.as_ref().is_some_and(|k| k.len() < 24) {
             return Err("OWNER_KEY must be at least 24 characters (try: openssl rand -hex 24)".into());

@@ -24,17 +24,9 @@
   </div>
   <div id="langTop" class="langtop"></div>
   <div id="acct" class="acct"></div>
-  <button id="askBtn" class="btn-t askbtn" hidden aria-controls="assistant" aria-expanded="false" data-icon="research" data-t="assist.open">Research</button>
-  <button id="disc" class="hot" hidden data-t="disc.button">Discuss a story</button>
+  <button id="askBtn" class="btn-t askbtn" hidden aria-controls="assistant" aria-expanded="false" data-icon="research" data-t="assist.open">Explore &amp; discuss</button>
  </div>
 </header>
-<section class="disc" id="discP" hidden aria-labelledby="discH"><div class="wrap">
- <h2 id="discH" data-t="disc.title">Discuss a story</h2>
- <p class="note" data-t="disc.intro"></p>
- <form id="discF"><input id="discQ" maxlength="500" autocomplete="off" data-tp="disc.placeholder" data-ta="disc.title"><span class="disc-btns"><button class="go" data-t="disc.find">Find it</button><button type="button" id="discX" class="btn-t" data-t="disc.close">Close</button></span></form>
- <p class="note" id="discS" aria-live="polite"></p>
- <div id="discM"></div>
-</div></section>
 <nav class="topics" data-ta="nav.topics"><div class="wrap fadebar"><div class="scroll" id="topics"></div><button type="button" class="scroll-btn" id="topicsMore" hidden data-ta="nav.more"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div></nav>
 <nav class="trendbar" id="trendBar" hidden data-ta="nav.trending"><div class="wrap scroll" id="trends"></div></nav>
 <main class="wrap" id="main" tabindex="-1"></main>
@@ -58,33 +50,45 @@
    <button type="button" class="ask-gear only-wide" data-ask-gear aria-controls="askSheet" aria-expanded="false" data-ta="ask.settings"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   </div>
  </header>
+ <section class="disc ask-disc" id="discP" hidden aria-labelledby="discH"><div class="disc-in">
+  <h2 id="discH" data-t="disc.title">Discuss a story</h2>
+  <p class="note" data-t="disc.intro"></p>
+  <form id="discF"><input id="discQ" maxlength="500" autocomplete="off" data-tp="disc.placeholder" data-ta="disc.title"><span class="disc-btns"><button class="go" data-t="disc.find">Find it</button><button type="button" id="discX" class="btn-t" data-t="disc.close">Close</button></span></form>
+  <p class="note" id="discS" aria-live="polite"></p>
+  <div id="discM"></div>
+ </div></section>
  <div id="agent-app">
   <div class="ask-body"><div data-ns-slot="chat"></div></div>
   <div id="askSheet" class="ask-sheet" hidden role="region" aria-labelledby="askSheetH">
    <div class="ask-sheet-head">
-    <h3 id="askSheetH" data-t="ask.settings">Assistant settings</h3>
-    <button type="button" id="askDone" class="ask-btn" data-icon="check" data-t="ask.done">Done</button>
+    <div class="ask-sheet-titles">
+     <h3 id="askSheetH"><span class="ask-spark" data-icon="research" aria-hidden="true"></span><span data-t="ask.settings">Assistant settings</span></h3>
+     <p class="note" data-t="ask.choose">Choose your AI helper.</p>
+    </div>
+    <button type="button" id="askDone" class="ask-done" data-icon="check" data-t="ask.done">Done</button>
    </div>
    <div class="ask-sheet-body">
-    <p class="note" data-t="assist.privacy">Members use the site's model. You can also pick your own model and key in the assistant's settings below; your messages and this page's data then go to that provider.</p>
-    <div data-ns-slot="settings"></div>
-    <div id="askActions" class="ask-card"></div>
+    <div data-ns-slot="settings" data-ns-bare></div>
     <div id="askSiteModel" class="ask-card" hidden></div>
-    <div class="ask-card">
-     <label class="ask-check"><input type="checkbox" id="askDebugCopy"> <span data-t="ask.debugCopy">Show a copy button on replies, for debugging</span></label>
-     <p class="note" data-t="ask.debugNote">Copies the question, the steps, the reply and the raw answer, to paste into a bug report. Nothing is sent anywhere.</p>
-    </div>
-    <div class="ask-card">
-     <button type="button" class="ghost" id="askClearAll" data-icon="trash" data-t="ask.clearAll">Clear all Research chats</button>
-     <p class="note" data-t="ask.clearAllNote">Forgets every chat and every followed job kept in this browser. Nothing published is deleted.</p>
-     <p class="note" id="askClearStatus" aria-live="polite"></p>
-    </div>
-    <details id="ownAi" class="own-ai"></details>
-    <div class="ask-card">
-     <div data-ns-slot="header"></div>
-     <p class="note" data-t="ask.devWhy">Developer shows what the assistant does: the model and router, every site it contacts, each action and your confirmations.</p>
-     <div data-ns-slot="agents"></div>
-    </div>
+    <p class="note ask-privacy" data-t="assist.privacy">Members use the built-in helper, which this site pays for. With your own AI endpoint, your messages and this page's data go to that provider.</p>
+    <p class="note ask-privacy" data-t="assist.logged">Each question, its steps and the reply are also kept in this site's logs, to find problems. Your key never is.</p>
+    <details id="askAdv" class="ask-card ask-adv">
+     <summary><span class="ask-adv-ico" data-icon="gear" aria-hidden="true"></span><span data-t="ask.advanced">Advanced &amp; developer tools</span></summary>
+     <div class="ask-adv-body">
+      <div class="ask-chips">
+       <button type="button" id="askInstr" class="ask-chip" data-icon="info" data-t="ask.instructions">View instructions</button>
+       <button type="button" id="askClearAll" class="ask-chip danger" data-icon="trash" data-t="ask.clearAll">Clear all Research chats</button>
+      </div>
+      <p class="note" data-t="ask.clearAllNote">Forgets every chat and every followed job kept in this browser. Nothing published is deleted.</p>
+      <p class="note" id="askClearStatus" aria-live="polite"></p>
+      <div class="ask-dev">
+       <div data-ns-slot="header"></div>
+       <p class="note" data-t="ask.devWhy">Developer shows what the assistant does: the model and router, every site it contacts, each action and your confirmations.</p>
+       <div data-ns-slot="agents"></div>
+      </div>
+      <details id="ownAi" class="own-ai"></details>
+     </div>
+    </details>
    </div>
   </div>
  </div>

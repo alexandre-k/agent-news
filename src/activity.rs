@@ -107,6 +107,7 @@ impl Drop for Guard {
                 let ms = now_ms() - l.started;
                 let v = json!({"kind": l.kind, "what": l.what, "label": l.label, "ms": ms, "ok": ok, "attempts": l.attempt, "error": err, "at": now_ms() / 1000});
                 if !ok {
+                    tracing::error!(target: "activity", "{} {} · {} failed after {} ms: {}", l.kind, l.label, l.what, ms, err);
                     push(&mut r.errors, json!({"label": format!("{} · {}", l.label, l.what), "error": err, "at": now_ms() / 1000}), 60);
                 }
                 push(&mut r.recent, v, 60);
@@ -117,6 +118,7 @@ impl Drop for Guard {
 
 /// An error worth an admin's eye (a failed job, a source that refused).
 pub fn error(label: &str, msg: &str) {
+    tracing::error!(target: "activity", "{label}: {msg}");
     let v = json!({"label": label, "error": crate::util::clip(msg, 300), "at": now_ms() / 1000});
     with(|r| push(&mut r.errors, v, 60));
 }

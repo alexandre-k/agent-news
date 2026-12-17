@@ -509,13 +509,13 @@ function iconize(root) {
   const list = root.matches && root.matches("button") ? [root] : root.querySelectorAll ? root.querySelectorAll("button") : [];
   for (const b of list) {
     if (b.querySelector("svg") || b.dataset.noicon !== undefined) continue;
-    const text = (b.textContent || "").replace(/^[⚙✕×]\s*/, "").trim();
+    const text = (b.textContent || "").replace(/^[⚙✕×✓+]\s*/, "").trim();
     if (text.length <= 2) continue;
     const name = b.dataset.icon || iconForText(text);
     if (!ICONS[name]) continue;
     // A leading ⚙ or ✕ in the text is the icon already: drop it.
     const first = b.firstChild;
-    if (first && first.nodeType === 3 && /^[⚙✕×]\s*/.test(first.data)) first.data = first.data.replace(/^[⚙✕×]\s*/, "");
+    if (first && first.nodeType === 3 && /^[⚙✕×✓+]\s*/.test(first.data)) first.data = first.data.replace(/^[⚙✕×✓+]\s*/, "");
     const i = ico(name);
     i.classList.add("bico");
     b.prepend(i);
@@ -1135,8 +1135,9 @@ function trBar(id, r) {
   const status = el("span", { class: "note", "aria-live": "polite" });
   const line = (...kids) => el("p", { class: "tr-line", role: "note" }, ico("globe"), " ", ...kids, " ", status);
   const part = r.translationPart && r.translationPart.of ? r.translationPart : null;
+  // The rest is translated here, with the reader's model, part by part (only what is missing).
   const rest = () => el("button", { type: "button", class: "mini go", "data-icon": "research", text: t("tr.rest", { n: part.of - part.done }),
-    onclick: () => openAssistant(t("tr.restStarter", { id, lang: S.lang, n: part.of - part.done })) });
+    onclick: (ev) => assistantTranslate(id, ev.currentTarget, status) });
   if (shown !== written) {
     return line(el("span", { text: t(part ? "tr.showingPart" : "tr.showing", { lang: nativeName(shown), by: trBy(r.translatedBy), done: part ? part.done : 0, of: part ? part.of : 0 }) }), " ",
       el("button", { type: "button", class: "mini", text: t("tr.original", { lang: nativeName(written) }), onclick: () => { S.trShown.delete(id); storyPage(id); } }),
@@ -1146,7 +1147,11 @@ function trBar(id, r) {
   if (r.translation === "done") return line(el("span", { text: t("tr.ready", { lang: nativeName(S.lang) }) + " " }), show);
   if (r.translation === "partial") return line(el("span", { text: t("tr.partial", { lang: nativeName(S.lang), done: part ? part.done : 0, of: part ? part.of : 0 }) + " " }), show, " ", part ? rest() : null);
   if (r.translation === "pending") return line(el("span", { text: t("tr.wait") }));
-  return line(el("span", { text: t("tr.written", { lang: nativeName(written) }) + " " }),
+  // The language it is written in, as its flag (the words stay for screen readers and on hover).
+  const said = t("tr.written", { lang: nativeName(written) });
+  const pic = flagPic(written);
+  if (pic) pic.classList.add("tr-flag");
+  return line(pic ? el("span", { class: "tr-written", role: "img", "aria-label": said, title: said }, pic) : el("span", { text: said }), " ",
     el("button", { type: "button", class: "mini go", "data-icon": "research", text: t("tr.siteGo", { lang: nativeName(S.lang) }), title: t("tl.asstNote"),
       onclick: (ev) => assistantTranslate(id, ev.target, status) }),
     "Translator" in self ? [" ", el("button", { type: "button", class: "mini", "data-icon": "globe", text: t("tr.browserGo"), onclick: () => browserTranslate(written, S.lang, status) })] : null);
@@ -1196,7 +1201,7 @@ async function translateStrings(m, texts, lang, onStep, partial) {
     for (let a = 0; a < 2 && !got; a++) {
       let reply = "";
       try { reply = await m.ask(TR_SYS, "Target language: " + nativeName(lang) + " (" + lang + ")\nStrings (" + c.length + "): " + JSON.stringify(c)); }
-      catch (e) { if (!partial) throw e; break; }
+      catch (e) { if (!partial) throw e; translateStrings.lastError = e; break; }
       const v = lastJson(reply);
       const arr = v && (Array.isArray(v.t) ? v.t : null);
       if (arr && arr.length === c.length) got = arr.map((x, j) => (typeof x === "string" && x.trim()) ? x : c[j]);
@@ -1208,7 +1213,9 @@ async function translateStrings(m, texts, lang, onStep, partial) {
 }
 
 // A story, translated with the assistant's model, then published for every reader
-// of that language (kept once per language).
+// of that language (kept once per language). Each part is kept as soon as it is
+// translated, so nothing done is lost; a part that fails is tried again in halves
+// (shorter answers fit a small model's limit), and what still fails is offered again.
 async function assistantTranslate(id, btn, status) {
   if (!S.me.signedIn) { status.textContent = t("tl.signin"); return; }
   btn.disabled = true;
@@ -1218,12 +1225,43 @@ async function assistantTranslate(id, btn, status) {
     status.textContent = t("tl.withModel", { m: m.model });
     const src = await api("GET", "/api/stories/" + encodeURIComponent(id) + "/translation-source?lang=" + encodeURIComponent(lang));
     const items = src.items || src.texts || [];
-    const tr = await translateStrings(m, items.map((x) => x.text), lang, (n, of) => { status.textContent = t("tl.part", { m: m.model, n, of }); }, true);
-    // What was translated is kept even when a part failed; the rest is offered.
-    const done = items.map((x, i) => ({ path: x.path, text: tr[i] })).filter((x) => x.text != null);
-    if (!done.length) throw new Error(t("tl.badReply"));
-    await api("POST", "/api/stories/" + encodeURIComponent(id) + "/translations", { lang, sig: src.sig, model: m.model, items: done });
-    S.trShown.add(id); storyPage(id);
+    const parts = [];
+    let part = [], chars = 0;
+    for (const x of items) {
+      if (part.length && (part.length >= 20 || chars + x.text.length > 3000)) { parts.push(part); part = []; chars = 0; }
+      part.push(x); chars += x.text.length;
+    }
+    if (part.length) parts.push(part);
+    let kept = 0, failed = 0;
+    translateStrings.lastError = null;
+    const one = async (p) => {
+      const tr = await translateStrings(m, p.map((x) => x.text), lang, null, true);
+      return p.map((x, i) => ({ path: x.path, text: tr[i] }));
+    };
+    for (const [n, p] of parts.entries()) {
+      status.textContent = t("tl.part", { m: m.model, n: n + 1, of: parts.length });
+      let got = await one(p);
+      const miss = p.filter((_, i) => got[i].text == null);
+      if (miss.length > 1) {
+        const half = Math.ceil(miss.length / 2);
+        const again = [...await one(miss.slice(0, half)), ...await one(miss.slice(half))];
+        const byPath = new Map(again.filter((x) => x.text != null).map((x) => [x.path, x.text]));
+        got = got.map((x) => x.text == null && byPath.has(x.path) ? { ...x, text: byPath.get(x.path) } : x);
+      }
+      const done = got.filter((x) => x.text != null);
+      failed += got.length - done.length;
+      if (!done.length) continue;
+      await api("POST", "/api/stories/" + encodeURIComponent(id) + "/translations", { lang, sig: src.sig, model: m.model, items: done });
+      kept += done.length;
+    }
+    if (!kept) throw translateStrings.lastError || new Error(t("tl.badReply"));
+    S.trShown.add(id);
+    await storyPage(id);
+    if (failed) {
+      const bar = document.querySelector(".tr-line .note[aria-live]");
+      const e = translateStrings.lastError;
+      if (bar) bar.textContent = t("tl.someFailed", { n: failed }) + (e ? " " + (e.code ? why(e) : String(e.message || e)) : "");
+    }
   } catch (e) { btn.disabled = false; status.textContent = e.code ? why(e) : String(e.message || e); }
 }
 
@@ -1298,28 +1336,6 @@ function storyHead(st, r) {
       st.built ? el("time", { class: "art-date", dateTime: new Date(st.built * 1000).toISOString(), text: date(st.built) }) : null),
     el("h1", { text: st.title }),
     st.dek ? el("p", { class: "dek", text: st.dek }) : null);
-}
-
-// The design's coverage line: in which language the analysis is written, from
-// how many sources in how many languages, and the switch that shows each
-// reference's language beside its number.
-function coverageLine(st, r) {
-  const refs = st.refs || [];
-  const langs = [...new Set(refs.map((x) => String(x.lang || "").slice(0, 2)).filter(Boolean))];
-  if (refs.length < 2 || langs.length < 2) return null;
-  const on = localStorage.getItem("originTags") === "1";
-  const btn = el("button", { type: "button", class: "mini", "aria-pressed": String(on), "data-icon": "globe", text: t("art.tags"),
-    onclick: () => {
-      const now = btn.getAttribute("aria-pressed") !== "true";
-      btn.setAttribute("aria-pressed", String(now));
-      localStorage.setItem("originTags", now ? "1" : "0");
-      const art = $("story");
-      if (art) art.classList.toggle("tags-on", now);
-    } });
-  return el("p", { class: "cov-line" },
-    el("span", {}, t("art.synth", { lang: nativeName(st.lang || r.written || "en"), n: refs.length, m: langs.length }), " (",
-      el("span", { class: "cov-langs", text: langs.map(langTag).join(" · ") }), ")"),
-    btn);
 }
 
 // What happened, as prose: a few sentences to a paragraph, the first with a drop cap.
@@ -1418,9 +1434,9 @@ function unsettledBlock(st) {
 }
 
 // The rail: the story at a glance.
-// The design's summary strip under the headline: evidence weight and tone,
-// coverage by country, provenance; three columns on a desktop, stacked on a phone.
-function storyStrip(st, r) {
+// The summary strip under the headline: evidence weight and tone, then the
+// sentiment of each country's coverage; side by side on a desktop, stacked on a phone.
+function storyStrip(st) {
   const refs = st.refs || [];
   const cols = [];
   const head = (icon, text) => el("div", { class: "strip-h" }, ico(icon), el("span", { text }));
@@ -1443,43 +1459,26 @@ function storyStrip(st, r) {
         el("i", { class: i < ({ high: 3, prior: 2, null: 1 })[p.w] ? "on" : null }))))),
     overall !== null ? el("div", { class: "meter-h strip-tone" }, el("span", { class: "note", text: t("art.railTone") }),
       el("b", { class: "tone t" + (overall + 2), text: t("tone." + (overall + 2)) })) : null));
-  // Coverage by country: outlets, and the angle the first of them took.
+  // Sentiment by country, or by perspective for a story researched case by case
+  // (its sides are not nations): the mean tone of each group's sources (the
+  // method's -2..+2 scale), the largest groups first. Colour is the tone's only.
+  const byCase = st.lens === "case" && refs.some((x) => x.angle);
   const by = new Map();
   for (const x of refs) {
-    const k = x.country || "";
-    if (!k) continue;
-    if (!by.has(k)) by.set(k, { c: k, n: 0, rival: false, angle: "" });
-    const g = by.get(k);
-    g.n++; g.rival = g.rival || !!x.rival;
+    const k = byCase ? x.angle : x.country;
+    if (!k || !TONES.includes(x.tone)) continue;
+    if (!by.has(k)) by.set(k, { c: k, tones: [] });
+    by.get(k).tones.push(x.tone);
   }
-  for (const f of st.framing || []) {
-    const x = refs[f.ref - 1];
-    if (x && by.has(x.country) && !by.get(x.country).angle && f.angle) by.get(x.country).angle = f.angle;
-  }
-  const groups = [...by.values()].sort((a, b) => b.n - a.n).slice(0, 6);
-  if (groups.length > 1) cols.push(el("div", { class: "strip-c" }, head("globe", t("art.railCountries")),
-    el("ul", { class: "strip-grid" }, groups.map((g) => el("li", {},
-      el("div", { class: "meter-h" }, el("b", { class: g.rival ? "rd" : null, text: country(g.c) }), el("span", { class: "mono note", text: String(g.n) })),
-      g.angle ? el("span", { class: "note", text: g.angle.length > 40 ? g.angle.slice(0, 38) + "…" : g.angle, title: g.angle }) : null)))));
-  // Provenance: who started it, which models ran each pass, refreshes and rewrites.
-  const prov = [];
-  if (r.kind === "discussed") prov.push(t("story.discussed"));
-  if (st.refreshed) prov.push(t("rf.done", { by: st.refreshed.by, when: date(st.refreshed.at, true), n: (st.refreshed.before || {}).sources || 0, r: (st.refreshed.before || {}).rivals || 0 }));
-  if ((st.additions || []).length) prov.push(t("art.additions", { n: st.additions.length }));
-  const passes = Object.entries(st.models || {}).filter(([, m]) => m);
-  if (st.rewrite && st.rewrite.model) passes.push(["rewrite", st.rewrite.model]);
-  if (st.likely && st.likely.model) passes.push(["likely", st.likely.model]);
-  const drawer = el("div", { class: "strip-passes", hidden: true }, passes.map(([k, m]) =>
-    el("div", { class: "meter-h" }, el("span", { text: t("art.pass." + (["analysis", "plan", "rewrite", "likely"].includes(k) ? k : "other")) }), el("span", { class: "mono note", text: m }))));
-  const tog = passes.length ? el("button", { type: "button", class: "linkish strip-tog", "aria-expanded": "false", onclick: () => {
-    drawer.hidden = !drawer.hidden;
-    tog.setAttribute("aria-expanded", String(!drawer.hidden));
-  } }, t("art.passes", { n: passes.length }), ico("more")) : null;
-  cols.push(el("div", { class: "strip-c" }, head("check", t("art.railProv")),
-    prov.map((x) => el("p", { class: "note", text: x })),
-    tog, drawer,
-    el("a", { class: "rail-link", href: "#checked", onclick: (e) => { e.preventDefault(); const d = $("checked"); if (d) { d.open = true; d.scrollIntoView({ behavior: "smooth", block: "start" }); } } },
-      el("span", { text: t("art.howChecked") }), ico("next"))));
+  const groups = [...by.values()].sort((a, b) => b.tones.length - a.tones.length).slice(0, 6);
+  if (groups.length > 1) cols.push(el("div", { class: "strip-c" }, head(byCase ? "chat" : "globe", t(byCase ? "art.railPerspective" : "art.railSentiment")),
+    el("ul", { class: "strip-grid" }, groups.map((g) => {
+      const m = meanTone(g.tones);
+      return el("li", {},
+        el("b", { text: byCase ? g.c : country(g.c) }),
+        toneDots(Math.max(-2, Math.min(2, Math.round(m.m)))),
+        el("span", { class: "note strip-avg", text: t("sent.avg", { v: (m.m > 0 ? "+" : "") + m.m.toFixed(1), n: m.n }) }));
+    }))));
   return el("section", { class: "art-strip", "aria-label": t("art.railLabel") }, cols);
 }
 
@@ -1487,6 +1486,22 @@ function storyStrip(st, r) {
 // independent voices or a primary source), written by a reader's own model from
 // the Research assistant, kept for everyone. Made once by any member; refreshed
 // by an admin, with their own model too.
+// A language's English name, for prompts ("Japanese", not "日本語").
+function langEnglishName(code) {
+  try { return new Intl.DisplayNames(["en"], { type: "language" }).of(code) || code; } catch (_) { return code; }
+}
+// Whether a text is mostly in the script its language is written in: a summary
+// asked in English must not come back in Japanese because the sources were.
+function inScript(text, code) {
+  const letters = [...String(text).replace(/\[\d,\s]*\]/g, "")].filter((c) => /\p{L}/u.test(c));
+  if (letters.length < 20) return true;
+  const share = (re) => letters.filter((c) => re.test(c)).length / letters.length;
+  if (code === "ja") return share(/[\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}]/u) > 0.5;
+  if (code === "zh") return share(/\p{sc=Han}/u) > 0.5;
+  if (code === "ru") return share(/\p{sc=Cyrillic}/u) > 0.5;
+  return share(/\p{sc=Latin}/u) > 0.7;
+}
+
 function likelyBlock(id, st, auto) {
   const high = labelledPoints(st).filter((x) => weightOf(x) === "high" && (x.refs || []).length && (x.text || x.says));
   if (st.likely) return likelyShown(id, st, st.likely);
@@ -1503,15 +1518,24 @@ function likelyBlock(id, st, auto) {
     try {
       const m = await assistantLlm();
       status.textContent = t("hl.making", { model: m.model });
-      const lang = nativeName(st.lang || S.written || "en");
-      const sys = "You write the high-likelihood summary of a news story, in " + lang + ". Use only the claims given: each is already weighed 'high' (two independent sources or a primary one). Write one paragraph of connected prose (5 to 8 sentences that follow on from each other, with transitions, as a news summary reads, not a list): merge overlapping claims, stay plain and neutral, add nothing the claims do not say, no rumours, no opinions. Give the paragraph sentence by sentence, in reading order, each with the source numbers of the claims it rests on. Reply with JSON only, last: {\"items\": [{\"text\": \"first sentence\", \"refs\": [1, 2]}, {\"text\": \"next sentence\", \"refs\": [3]}]}.";
-      const user = "Story: " + (st.title || "") + "\nClaims:\n" + high.map((x) => "- " + (x.text || x.says) + " [" + x.refs.join(", ") + "]").join("\n");
+      // The language chosen at the top: one summary per language, kept for everyone
+      // (the claims are quoted in the story's language and their sources').
+      const code = S.lang || "en";
+      const lang = langEnglishName(code);
+      const sys = "You write the high-likelihood summary of a news story, in " + lang + " only. Some claims quote sources in other languages: translate them into " + lang + "; never answer in the language of a quote. Use only the claims given: each is already weighed 'high' (two independent sources or a primary one). Write one paragraph of connected prose (5 to 8 sentences that follow on from each other, with transitions, as a news summary reads, not a list): merge overlapping claims, stay plain and neutral, add nothing the claims do not say, no rumours, no opinions. Give the paragraph sentence by sentence, in reading order, each with the source numbers of the claims it rests on. Reply with JSON only, last: {\"items\": [{\"text\": \"first sentence\", \"refs\": [1, 2]}, {\"text\": \"next sentence\", \"refs\": [3]}]}.";
+      const user = "Write every sentence in " + lang + ".\nStory: " + (st.title || "") + "\nClaims:\n" + high.map((x) => "- " + (x.text || x.says) + " [" + x.refs.join(", ") + "]").join("\n");
       let v = null;
-      for (let a = 0; a < 2 && !(v && Array.isArray(v.items) && v.items.length); a++) v = lastJson(await m.ask(sys, user));
+      const good = (x) => x && Array.isArray(x.items) && x.items.length && inScript(x.items.map((i) => String(i.text || "")).join(" "), code);
+      for (let a = 0; a < 2 && !good(v); a++) {
+        // The second try says what went wrong when the first came back in another language.
+        const again = a && v && Array.isArray(v.items) && v.items.length ? "\n\nYour last answer was not in " + lang + ". Write it again, in " + lang + " only." : "";
+        v = lastJson(await m.ask(sys, user + again));
+      }
+      if (v && Array.isArray(v.items) && v.items.length && !good(v)) throw new Error(t("hl.wrongLang", { lang: nativeName(code) }));
       if (!v || !Array.isArray(v.items) || !v.items.length) throw new Error(t("hl.failed"));
       const items = v.items.map((x) => ({ text: String(x.text || "").trim(), refs: (x.refs || []).map(Number).filter(Boolean) }));
       let l;
-      if (S.me.signedIn) l = await api("POST", "/api/stories/" + encodeURIComponent(id) + "/likely", { items, model: m.model });
+      if (S.me.signedIn) l = await api("POST", "/api/stories/" + encodeURIComponent(id) + "/likely", { items, model: m.model, lang: code });
       else {
         // Not signed in: the same rule as the server, shown to this reader only.
         const ok = new Set(high.flatMap((x) => x.refs));
@@ -1536,7 +1560,7 @@ function likelyShown(id, st, l) {
     } }, ico("refresh")) : null;
   const filtered = (l.filtered || []).filter((n) => (st.refs || [])[n - 1]);
   const n = l.sources || new Set((l.items || []).flatMap((x) => x.refs)).size;
-  return el("section", { class: "hl-sum", "aria-labelledby": "hlSumH" },
+  return el("section", { class: "hl-sum", "aria-labelledby": "hlSumH", lang: l.lang || S.lang || null },
     el("div", { class: "hl-sum-h" },
       el("h2", { id: "hlSumH", text: t("hl.title") }),
       el("span", { class: "hl-sum-k", text: t("hl.meta", { n }) }),
@@ -1547,9 +1571,26 @@ function likelyShown(id, st, l) {
     el("p", { class: "note", text: l.local ? t("hl.local") : t("hl.by", { by: l.by || "", model: l.model || "" }) }));
 }
 
+// Who made the story and with which models: inside "How it was checked", not
+// above the article (too much for a first look).
+function madeByBlock(st, r) {
+  const prov = [];
+  if (r.kind === "discussed") prov.push(t("story.discussed"));
+  if (st.refreshed) prov.push(t("rf.done", { by: st.refreshed.by, when: date(st.refreshed.at, true), n: (st.refreshed.before || {}).sources || 0, r: (st.refreshed.before || {}).rivals || 0 }));
+  if ((st.additions || []).length) prov.push(t("art.additions", { n: st.additions.length }));
+  const passes = Object.entries(st.models || {}).filter(([, m]) => m);
+  if (st.rewrite && st.rewrite.model) passes.push(["rewrite", st.rewrite.model]);
+  if (st.likely && st.likely.model) passes.push(["likely", st.likely.model]);
+  if (!prov.length && !passes.length) return null;
+  return el("section", { class: "made-by" }, el("h3", { text: t("art.railProv") }),
+    prov.map((x) => el("p", { class: "note", text: x })),
+    passes.length ? el("div", { class: "strip-passes" }, passes.map(([k, m]) =>
+      el("div", { class: "meter-h" }, el("span", { text: t("art.pass." + (["analysis", "plan", "rewrite", "likely"].includes(k) ? k : "other")) }), el("span", { class: "mono note", text: m })))) : null);
+}
+
 // The measured signals and the rest of the analysis, folded.
-function checkedBlock(id, st) {
-  const parts = [sentimentBlock(id, st), languageBlock(id, st), crossBlock(st), triangulationBlock(id, st), provenanceBlock(id, st),
+function checkedBlock(id, st, r) {
+  const parts = [madeByBlock(st, r || {}), adminDetails(id, st), sentimentBlock(id, st), languageBlock(id, st), crossBlock(st), triangulationBlock(id, st), provenanceBlock(id, st),
     temporalBlock(id, st), mediaBlock(id, st), coverageBlock(st)].filter(Boolean);
   if (!parts.length) return null;
   return el("details", { class: "art-checked", id: "checked" },
@@ -1575,22 +1616,21 @@ function renderStory(id, r) {
     compact(() => recordBlock(st)),
     compact(() => divergeBlock(st)),
     compact(() => unsettledBlock(st)),
-    checkedBlock(id, st),
+    checkedBlock(id, st, r),
   ].filter(Boolean);
   const column = el("div", { class: "art-main" },
     compact(() => likelyBlock(id, st)),
     st.rewrite ? compact(() => rewriteBlock(id, st)) : null,
     st.rewrite ? el("details", { class: "full-analysis" }, el("summary", {}, el("span", { text: t("rw.full") }), el("span", { class: "note", text: t("rw.fullNote") })), ...analysis) : null,
     ...(st.rewrite ? [] : analysis));
-  const body = el("article", { id: "story", class: "art hl-on" + (localStorage.getItem("originTags") === "1" ? " tags-on" : ""), lang: st.lang || r.written || null },
+  const body = el("article", { id: "story", class: "art hl-on", lang: st.lang || r.written || null },
     el("p", { class: "back" }, nav("/", ico("back"), t("nav.front"))),
     storyHead(st, r),
-    coverageLine(st, r),
     trBar(id, r),
     archived ? el("p", { class: "warn" }, t("story.archived"), " ", recoverButton(id, recStatus), " ", recStatus) : null,
     st.notes && st.notes.thin ? el("p", { class: "warn", text: t("story.thin") }) : null,
     complexityBox(id, st),
-    storyStrip(st, r),
+    storyStrip(st),
     el("div", { class: "art-grid one" }, column),
     sourcesBlock(st),
     el("div", { class: "art-after" },
@@ -2127,20 +2167,21 @@ function rewriteBlock(id, st) {
 function complexityBox(id, st) {
   const c = st.complexity;
   if (!S.me.admin || !c) return null;
-  const reasons = (c.reasons || []).map((r) => t("cx.r." + r.code, { n: r.n })).join(" · ");
   const status = el("span", { class: "note", "aria-live": "polite" });
   const lang = nativeName(S.written || st.lang || "en");
   // The draft is followed in the Research panel, as it is written.
   const start = () => { status.textContent = t("cx.drafting"); siteJobInPanel(id, st); };
   const refs = st.refs || [];
   const rivals = refs.filter((r) => r.rival).length;
-  const thin = refs.length < 4 || !rivals;
+  // A story researched case by case has no rival countries: thin means few sources.
+  const byCase = st.lens === "case";
+  const thin = refs.length < 4 || (!rivals && !byCase);
   // One thin line for the admin's tools, so the article keeps the page; the
-  // details (why, countries, the last refresh) fold under "More".
+  // details (why, countries searched) are in "How it was checked" (adminDetails).
   return el("div", { class: "adm-bar" + (c.suggest ? " suggest" : "") + (thin ? " thin" : ""), id: "complexity" },
     el("div", { class: "adm-row" },
       el("span", { class: "adm-tag", text: t("adm.tag") }),
-      el("span", { class: "adm-k" + (thin ? " warnc" : ""), title: thin ? t("rf.thin") : null, text: t("rf.count", { n: refs.length, r: rivals }) }),
+      el("span", { class: "adm-k" + (thin ? " warnc" : ""), title: thin ? t("rf.thin") : null, text: byCase ? t("rf.countCase", { n: refs.length, a: (st.angles || []).length }) : t("rf.count", { n: refs.length, r: rivals }) }),
       el("button", { type: "button", class: "mini" + (thin ? " go" : ""), "data-icon": "refresh", text: t("rf.go"), onclick: () => refreshInPanel(id, st) }),
       st.refreshed ? el("button", { type: "button", class: "mini", "data-icon": "undo", text: t("rf.undo"), onclick: async (ev) => {
         if (!confirm(t("rf.undoConfirm"))) return;
@@ -2152,13 +2193,22 @@ function complexityBox(id, st) {
       el("span", { class: "adm-k" + (c.suggest ? " warnc" : ""), title: c.suggest ? t("cx.suggest", { lang }) : null, text: t("cx.short", { score: c.score }) }),
       el("button", { type: "button", class: "mini" + (c.suggest ? " go" : ""), "data-icon": "research", text: t("cx.site"), onclick: start }),
       el("button", { type: "button", class: "mini", "data-icon": "edit", text: t("cx.self"), onclick: () => rewriteEditor(id, st, st.rewrite || null) }),
-      status),
-    el("details", { class: "adm-more" }, el("summary", { text: t("adm.more") }),
-      el("p", { class: "note", text: t("cx.score", { score: c.score, threshold: c.threshold }) + (reasons ? " · " + reasons : "") }),
-      c.suggest ? el("p", { class: "note", text: t("cx.suggest", { lang }) }) : null,
-      thin ? el("p", { class: "note", text: t("rf.thin") }) : null,
-      st.refreshed ? el("p", { class: "note", text: t("rf.done", { by: st.refreshed.by, when: date(st.refreshed.at, true), n: (st.refreshed.before || {}).sources || 0, r: (st.refreshed.before || {}).rivals || 0 }) }) : null,
-      countriesLine(id, st)));
+      status));
+}
+
+// Admins: the details behind that bar (why the score, the countries searched and
+// a retry of the failed ones), in "How it was checked" rather than above the article.
+function adminDetails(id, st) {
+  const c = st.complexity;
+  if (!S.me.admin) return null;
+  const refs = st.refs || [];
+  const thin = refs.length < 4 || (!refs.some((r) => r.rival) && st.lens !== "case");
+  const reasons = c ? (c.reasons || []).map((r) => t("cx.r." + r.code, { n: r.n })).join(" · ") : "";
+  return el("section", { class: "made-by adm-details" }, el("h3", { text: t("adm.details") }),
+    c ? el("p", { class: "note", text: t("cx.score", { score: c.score, threshold: c.threshold }) + (reasons ? " · " + reasons : "") }) : null,
+    c && c.suggest ? el("p", { class: "note", text: t("cx.suggest", { lang: nativeName(S.written || st.lang || "en") }) }) : null,
+    thin ? el("p", { class: "note", text: t("rf.thin") }) : null,
+    countriesLine(id, st));
 }
 
 // Admins: how many sources a story rests on, and a button to search again when
@@ -2177,7 +2227,7 @@ function countriesLine(id, st) {
       el("p", { class: "note" }, t("rf.countries"), " ", list.map((c, i) => [i ? ", " : "",
         el("span", { class: "rfc rfc-" + c.status, title: c.error || null, text: name(c) + (c.status === "ok" ? " (" + c.hits + ")" : c.status === "failed" ? " ✕" : " –") })])),
       failed.length ? el("button", { type: "button", class: "go", "data-icon": "refresh", text: t("rf.retry", { c: failed.map(name).join(", ") }),
-        onclick: () => refreshInPanel(id, st, null, failed.map(name).join(", ")) }) : null);
+        onclick: () => refreshInPanel(id, st, null, failed.map(name).join(", ")) }) : "");
   }).catch(() => {});
   return box;
 }
@@ -2566,7 +2616,7 @@ function agentPrompt(id, st) {
 // text selected for Ctrl+C.
 async function copy(text, status, done) {
   try { await navigator.clipboard.writeText(text); status.textContent = done; return; } catch (_) {}
-  const ta = el("textarea", { readonly: "", class: "copy-fallback", "aria-label": t("ask.copyDebug") });
+  const ta = el("textarea", { readonly: "", class: "copy-fallback", "aria-label": t("ex.copy") });
   ta.value = text;
   document.body.append(ta);
   ta.select();
@@ -2770,7 +2820,9 @@ function comment(c, reload) {
 
 // ── Discuss: a link or a few words, found, then weighed for everyone ───────────
 
+// The form lives in the Research panel ("Explore & discuss"), above the chat.
 function openDiscuss(seed) {
+  if ($("assistant").hidden) openAssistant("");
   $("discP").hidden = false;
   clear($("discM"));
   $("discS").textContent = "";
@@ -2826,6 +2878,7 @@ function doingText(d) {
     case "search": return t("do.search", { q: d.q || "" });
     case "read": return t("do.read", { n: d.n || 0, of: d.of || 0, site: d.site || "" });
     case "rivals": return t("do.rivals", { c: list(d.countries) || "–" });
+    case "angles": return t("do.angles", { a: (d.angles || []).join(", ") || "–" });
     case "languages": return t("do.languages", { l: (d.langs || []).map(nativeName).join(", ") });
     case "web": return t("do.web", { q: d.q || "" });
     case "model": return t("do.model", { pass: t("bs." + d.pass), m: d.model || "?", n: d.sources || 0 });
@@ -3766,6 +3819,7 @@ function drawerResizing() {
 function askSheet(open, focusIn) {
   const sh = $("askSheet");
   sh.hidden = !open;
+  if (open) builtinCard();
   for (const g of document.querySelectorAll("[data-ask-gear]")) g.setAttribute("aria-expanded", String(open));
   if (open) siteModelCard();
   if (open) (focusIn || $("askDone")).focus();
@@ -3821,29 +3875,33 @@ function askStarters() {
   // The story page's "improve this analysis" and "use your own agent" boxes live
   // here now, as suggestions like the others.
   const title = (S.current && S.current.title) || "";
-  const qs = (onStory ? ["ask.q.summary", "ask.q.confirmed", "ask.q.rivals", "ask.q.fake", "ask.q.improve"] : ["ask.q.today", "ask.q.differ", "ask.q.how"]).concat(["ask.q.ownAi"]);
+  const qs = (onStory ? ["ask.q.summary", "ask.q.confirmed", "ask.q.rivals", "ask.q.fake", "ask.q.improve"] : ["ask.q.today", "ask.q.differ", "ask.q.how"]).concat(["ask.q.discuss", "ask.q.ownAi"]);
   const prompts = { "ask.q.improve": () => t("imp.oursStarter", { title }) };
   const ask = (q) => {
     if (q === "ask.q.ownAi") { ownAiExample(true); askSheet(true, $("ownAi").querySelector("summary")); return; }
-    if ($("agent-app").classList.contains("ask-needs-model")) { askSheet(true, $("ns-key") || null); return; }
+    // Finding and weighing a story needs no model: the site does it.
+    if (q === "ask.q.discuss") { openDiscuss(); return; }
     const input = $("ns-input"), send = $("ns-send");
     if (!input || !send) return;
     input.value = prompts[q] ? prompts[q]() : t(q);
     input.dispatchEvent(new Event("input", { bubbles: true }));
+    // Without a model the question is kept in the chat, to continue once one is set up.
+    const needs = $("agent-app").classList.contains("ask-needs-model");
     send.click();
+    if (needs) askSheet(true, $("ns-key") || null);
   };
   const card = el("div", { class: "ask-start", "data-welcome": "true" },
     el("div", { class: "ask-welcome" }, el("p", { text: t(onStory ? "ask.welcomeStory" : "ask.welcome") }), toolsNote()),
-    el("div", { class: "ask-starters" }, qs.map((q) => el("button", { type: "button", class: "ask-starter", "data-icon": q === "ask.q.ownAi" ? "link" : "research", text: t(q), onclick: () => ask(q) }))));
+    el("div", { class: "ask-starters" }, qs.map((q) => el("button", { type: "button", class: "ask-starter", "data-icon": q === "ask.q.ownAi" ? "link" : q === "ask.q.discuss" ? "chat" : "research", text: t(q), onclick: () => ask(q) }))));
   const old = msgs.querySelector(".ask-start");
   if (old) old.replaceWith(card);
   else msgs.prepend(card);
   // The runtime's own first message names the agent network: the card says it plainly.
   const intro = [...msgs.children].find((m) => m.classList.contains("ns-msg") && m.classList.contains("bot"));
   if (intro && !intro.classList.contains("ns-turn-status")) intro.classList.add("ask-intro");
-  // "17 website actions connected" belongs with the settings, not above the chat.
+  // The runtime's "17 website actions connected" list is not shown: the tools note says it plainly.
   const acts = $("agent-app").querySelector(".ns-chat > .ns-action-status");
-  if (acts) { acts.style.maxHeight = "none"; acts.style.padding = "0"; $("askActions").append(acts); }
+  if (acts) acts.remove();
   const bar = $("agent-app").querySelector(".ns-inputbar");
   if (bar && !bar.querySelector(".ask-hint")) bar.append(el("span", { class: "ask-hint", text: t("ask.dragH") }));
   const input = $("ns-input");
@@ -3857,35 +3915,22 @@ function askWatch() {
   new MutationObserver(() => {
     if (queued) return;
     queued = true;
-    requestAnimationFrame(() => { queued = false; askStatus(); debugCopies(); if (!$("ns-msgs").querySelector(".ask-start")) askStarters(); });
+    requestAnimationFrame(() => { queued = false; askStatus(); askBtnBusy(); if (!$("ns-msgs").querySelector(".ask-start")) askStarters(); });
   }).observe($("agent-app"), { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "data-turn-active"] });
 }
 
-// With "copy for debugging" on (assistant settings), each reply gets a button
-// that copies what is needed for a bug report: the question, the steps with their
-// times, the reply as shown and the model's raw answer. Nothing leaves the page.
-function debugCopies() {
-  const msgs = $("ns-msgs");
-  if (!msgs) return;
-  const on = localStorage.getItem("askCopy") === "1";
-  for (const b of msgs.querySelectorAll(".dbg-copy")) if (!on) b.remove();
-  if (!on) return;
-  for (const m of msgs.querySelectorAll(".ns-msg.bot:not(.ns-turn-status):not(.ns-streaming)")) {
-    if (m.nextElementSibling && m.nextElementSibling.classList.contains("dbg-copy")) continue;
-    if (m.closest("[data-welcome]") || m.classList.contains("ask-intro")) continue;
-    const status = el("span", { class: "note", "aria-live": "polite" });
-    m.after(el("div", { class: "dbg-copy" }, el("button", { type: "button", class: "ghost", "data-icon": "copy", text: t("ask.copyDebug"), onclick: () => {
-      let d = {};
-      try { d = JSON.parse(m.dataset.debug || "{}"); } catch (_) {}
-      const badge = ($("agent-app").querySelector(".ns-llmbadge") || {}).textContent || "";
-      const lines = ["Altera News Research: debug copy", "When: " + new Date().toISOString(), "Page: " + location.href, "Model: " + badge.trim(),
-        d.question ? "Question: " + d.question : "", d.seconds ? "Took: " + d.seconds + " s" : "",
-        (d.steps || []).length ? "Steps:\n" + d.steps.map((x) => "  " + x).join("\n") : "", d.error ? "Error: " + d.error : "",
-        "Reply as shown:\n" + m.innerText.trim(), d.raw && d.raw.trim() !== m.innerText.trim() ? "Raw answer:\n" + d.raw : "",
-        d.job ? "Job:\n" + JSON.stringify(d.job, null, 2) : ""].filter(Boolean);
-      copy(lines.join("\n\n"), status, t("ask.copied"));
-    } }), " ", status));
-  }
+// Each Research turn, with its steps, reply and raw answer, goes to the site's
+// log (POST /api/agent/log): an ERROR when it failed. Never the reader's key.
+let turnLogging = false;
+function turnLogs() {
+  if (turnLogging) return;
+  turnLogging = true;
+  document.addEventListener("ns-turn-log", (ev) => {
+    const d = ev.detail || {};
+    const badge = (($("agent-app") && $("agent-app").querySelector(".ns-llmbadge")) || {}).textContent || "";
+    const body = JSON.stringify(Object.assign({}, d, { page: location.pathname + location.search, model: badge.trim() }));
+    fetch("/api/agent/log", { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: body.length < 60000 }).catch(() => {});
+  });
 }
 
 // Admins: the model chosen in the Research assistant for every model call of the
@@ -3895,6 +3940,24 @@ function assistantModel() {
   const f = document.getElementById("ns-model");
   return ((f && f.value) || (S.engine && S.engine.modelOverride) || "").trim();
 }
+// The built-in helper card (the runtime's): who may use it. Members, the owner and
+// guest passes; anyone else is told to sign in, or to use their own endpoint.
+function builtinCard() {
+  const badge = document.getElementById("ns-site-badge"), desc = document.getElementById("ns-site-desc");
+  if (!badge || !desc) return;
+  const can = isMember() || S.me.kind === "owner" || S.me.kind === "pass";
+  const say = (id, key) => { const n = document.getElementById(id); if (n) n.textContent = t(key); };
+  say("ns-site-name", "ask.siteName");
+  say("ns-own-name", "ask.ownName");
+  say("ns-own-desc", "ask.ownDesc");
+  badge.textContent = can ? t("ask.siteIncluded") : t("ask.siteMembers");
+  badge.classList.toggle("off", !can);
+  desc.textContent = can ? t("ask.siteReady") : t("ask.siteJoin");
+  // "Active and ready" only for someone it serves.
+  const note = document.getElementById("ns-site-note");
+  if (note) { note.textContent = "✓ " + t("ask.siteActive"); if (!can) note.hidden = true; }
+}
+
 function siteModelCard() {
   const box = $("askSiteModel");
   if (!box) return;
@@ -3952,7 +4015,15 @@ function jobKeep(j) {
 }
 function askBtnBusy() {
   const b = $("askBtn");
-  if (b) b.classList.toggle("has-job", jobsSaved().some((j) => j.state === "running" && Date.now() - j.started < 30 * 60000));
+  if (b) b.classList.toggle("has-job", jobsSaved().some((j) => j.state === "running" && Date.now() - j.started < 30 * 60000) || chatUnanswered());
+}
+// A question kept in the Research chat that has no answer yet (asked before a
+// model was set up, or cut off by a reload): the Research button says so.
+function chatUnanswered() {
+  try {
+    return Object.keys(localStorage).some((k) => /^nsweb-chat:[^:]*$/.test(k) &&
+      (JSON.parse(localStorage.getItem(k) || "{}").log || []).some((e) => e.role === "user" && !e.steering && (e.state === "waiting" || e.state === "pending")));
+  } catch (_) { return false; }
 }
 let jobsResumed = false;
 function resumeJobs() {
@@ -4196,6 +4267,7 @@ function ownAiExample(open) {
     el("p", { class: "note", text: t("ex.ours") }),
     status);
   if (open) {
+    if ($("askAdv")) $("askAdv").open = true;
     box.open = true;
     box.scrollIntoView({ block: "start" });
   }
@@ -4207,8 +4279,6 @@ async function boot() {
   S.en = await loadDict("en");
   await setLang(initialLang(), false);
   $("langTop").replaceChildren(langSelect(true));
-  $("disc").hidden = false;
-  $("disc").addEventListener("click", () => openDiscuss());
   $("discX").addEventListener("click", () => { $("discP").hidden = true; });
   $("discF").addEventListener("submit", findDiscuss);
   $("topicsMore").addEventListener("click", () => $("topics").scrollBy({ left: 200, behavior: "smooth" }));
@@ -4242,9 +4312,13 @@ async function boot() {
     askBtnBusy();
     $("askClearStatus").textContent = t("ask.cleared", { n });
   });
-  const dbg = $("askDebugCopy");
-  dbg.checked = localStorage.getItem("askCopy") === "1";
-  dbg.addEventListener("change", () => { localStorage.setItem("askCopy", dbg.checked ? "1" : "0"); debugCopies(); });
+  turnLogs();
+  // Settings icons that are not buttons (the sheet's title and Advanced).
+  for (const sp of document.querySelectorAll("#askSheet span[data-icon]")) if (!sp.firstChild) sp.append(ico(sp.dataset.icon));
+  // The front agent's instructions, shown by the assistant's own viewer.
+  $("askInstr").addEventListener("click", () => { const a = $("agent-app"); if (a) a.dispatchEvent(new CustomEvent("ns-show-instructions")); });
+  // The assistant wants its settings (no model yet, a key refused): open the sheet.
+  document.addEventListener("ns-open-settings", () => { if ($("askSheet").hidden) askSheet(true, document.getElementById("ns-key") || null); });
   $("assistantX").addEventListener("click", () => setAssistant(false));
   drawerResizing();
   document.addEventListener("keydown", (ev) => {

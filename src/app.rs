@@ -112,15 +112,22 @@ type R<T> = Result<T, ApiError>;
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.0, Json(self.1)).into_response()
+        let why = format!("{}: {}", self.1["error"].as_str().unwrap_or("error"), self.1["message"].as_str().unwrap_or(""));
+        let mut r = (self.0, Json(self.1)).into_response();
+        r.extensions_mut().insert(Why(why));
+        r
     }
 }
+
+/// Why a request was refused or failed, for the request's log line (trace_request).
+#[derive(Clone)]
+pub struct Why(pub String);
 
 fn err(st: StatusCode, code: &str, msg: &str) -> ApiError {
     ApiError(st, json!({"error": code, "message": msg}))
 }
 fn dbe(e: String) -> ApiError {
-    tracing::warn!("db: {e}");
+    tracing::error!("db: {e}");
     err(StatusCode::SERVICE_UNAVAILABLE, "db", "storage unavailable, try again shortly")
 }
 fn bill_err(app: &App, e: BillErr) -> ApiError {
@@ -136,7 +143,7 @@ fn bill_err(app: &App, e: BillErr) -> ApiError {
             json!({"error": "funds", "message": "not enough credit", "balance_micros": balance_micros, "topup_url": topup}),
         ),
         BillErr::Unavailable(m) => {
-            tracing::warn!("billing: {m}");
+            tracing::error!("billing: {m}");
             err(StatusCode::SERVICE_UNAVAILABLE, "billing", "payments are unavailable right now")
         }
     }
@@ -150,7 +157,7 @@ fn build_err(app: &App, e: BuildErr) -> ApiError {
         BuildErr::Llm(LlmErr::Denied) => err(StatusCode::FORBIDDEN, "scope", "your key may not use inference: connect again with news and llm"),
         BuildErr::NoSources => err(StatusCode::NOT_FOUND, "nosources", "no coverage found for this story yet"),
         other => {
-            tracing::warn!("build: {other}");
+            tracing::error!("build: {other}");
             err(StatusCode::BAD_GATEWAY, "failed", "the analysis failed, try again later")
         }
     }
@@ -442,8 +449,19 @@ async fn guard(req: Request<axum::body::Body>, next: Next) -> Response {
 
 /// One span per request answered, joined to the caller's trace when it sends one.
 /// Requests that fail, or are slow, are also logged.
-async fn trace_request(req: axum::extract::Request, next: middleware::Next) -> Response {
+async fn trace_request(State(app): St, mut req: axum::extract::Request, next: middleware::Next) -> Response {
     let path = req.uri().path().to_string();
+    // Without a proxy in front, the caller's address is the connection's own.
+    let peer = req.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>().map(|c| c.0.ip().to_string());
+    if let Some(p) = &peer
+        && !req.headers().contains_key(app.cfg.client_ip_header.as_str())
+        && !req.headers().contains_key("x-real-ip")
+        && let Ok(v) = HeaderValue::from_str(p)
+    {
+        req.headers_mut().insert("x-real-ip", v);
+    }
+    let from = client_ip(&app, req.headers());
+    let ua = util::clip(req.headers().get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or("none"), 160);
     let span = tracing::info_span!("http", method = %req.method(), path = %path, status = tracing::field::Empty, ms = tracing::field::Empty);
     crate::telemetry::join_trace(&span, req.headers());
     let method = req.method().clone();
@@ -454,14 +472,45 @@ async fn trace_request(req: axum::extract::Request, next: middleware::Next) -> R
     span.record("status", status);
     span.record("ms", ms);
     let _e = span.enter();
-    if status >= 500 {
-        tracing::warn!(%method, %path, status, ms, "answered {method} {path} with {status} in {ms} ms");
-    } else if ms > 5_000 || status == 429 {
-        tracing::info!(%method, %path, status, ms, "answered {method} {path} with {status} in {ms} ms");
+    let reads = method == axum::http::Method::GET || method == axum::http::Method::HEAD;
+    macro_rules! answered {
+        ($lvl:ident) => {
+            tracing::$lvl!(%method, %path, status, ms, "answered {method} {path} with {status} in {ms} ms")
+        };
+    }
+    if status >= 400 {
+        // Who asked, with what, and why it was refused or failed.
+        let mut why = r.extensions().get::<Why>().map(|w| w.0.clone()).unwrap_or_else(|| match status {
+            404 => "no such page or route on this server".into(),
+            405 => "this route does not take that method".into(),
+            _ => String::new(),
+        });
+        if path.starts_with("/v1/") {
+            why.push_str(" · a model client (OpenAI-style) is pointed at this news site instead of a model server; this site's own model route is /agent/llm/v1");
+        }
+        // The span already names method, path, status and time: the line says the rest.
+        tracing::error!(client = %from, "{status} to {from} (User-Agent {ua:?}) for {method} {path}: {why}");
+    } else if ms > 5_000 {
+        answered!(warn);
+    } else if !reads && path != "/api/agent/log" {
+        // What readers and admins changed: a discuss, a comment, a setting.
+        // (A Research turn's record is its own INFO line, in agent.rs.)
+        answered!(info);
+    } else if polled(&path) {
+        // Asked every few seconds by an open page: only with LOG_LEVEL=trace.
+        answered!(trace);
     } else {
-        tracing::debug!(%method, %path, status, ms, "answered {method} {path} with {status} in {ms} ms");
+        answered!(debug);
     }
     r
+}
+
+/// Requests an open page repeats every few seconds, and the page's own files.
+fn polled(path: &str) -> bool {
+    const POLLED: &[&str] = &["/api/admin/activity", "/api/jobs/", "/api/builds", "/api/version", "/api/me", "/api/trends"];
+    const FILES: &[&str] = &["/fonts/", "/agent/", "/i18n/", "/brand/", "/app.js", "/style.css", "/favicon"];
+    POLLED.iter().any(|p| path == *p || (p.ends_with('/') && path.starts_with(p)) || path.starts_with(&format!("{p}/")))
+        || FILES.iter().any(|p| path.starts_with(p))
 }
 
 pub fn router(app: App) -> Router {
@@ -535,6 +584,7 @@ pub fn router(app: App) -> Router {
         .route("/api/admin/codes", post(admin_code))
         .route("/api/admin/claim", post(admin_claim))
         .route("/api/admin/admins/{handle}", delete(admin_remove))
+        .route("/api/agent/log", post(crate::agent::turn_log).layer(axum::extract::DefaultBodyLimit::max(128 * 1024)))
         .route("/agent/llm/v1/chat/completions", post(crate::agent::chat).layer(axum::extract::DefaultBodyLimit::max(512 * 1024)))
         .route("/agent/llm/v1/models", get(crate::agent::models))
         .route("/agent/{*path}", get(crate::agent::file))
@@ -547,7 +597,7 @@ pub fn router(app: App) -> Router {
         .route("/mcp", post(crate::mcp::post).get(crate::mcp::get).options(crate::mcp::options))
         .layer(middleware::from_fn(guard))
         .layer(middleware::from_fn_with_state(app.clone(), crate::bots::gate))
-        .layer(middleware::from_fn(trace_request))
+        .layer(middleware::from_fn_with_state(app.clone(), trace_request))
         .layer(axum::extract::DefaultBodyLimit::max(32 * 1024))
         .with_state(app)
 }
@@ -746,7 +796,7 @@ pub(crate) async fn story(State(app): St, Path(id): Path<String>, Query(q): Quer
     if let Some(rw) = rewrite {
         data["rewrite"] = rw;
     }
-    if let Some((l, _)) = app.db.kv_get(&format!("likely:{id}")).await.map_err(dbe)? {
+    if let Some(l) = likely_in(&app, &id, &lang).await? {
         data["likely"] = l;
     }
     if !additions.is_empty() {
@@ -1233,7 +1283,7 @@ async fn refresh_sources(State(app): St, h: HeaderMap, Path(id): Path<String>) -
             Ok(crate::builds::Ended::Story(id)) => a.db.job_end(&jid, Some(&id), None, crate::now()).await,
             Ok(crate::builds::Ended::Kept(id, msg)) => a.db.job_end(&jid, Some(&id), Some(&msg), crate::now()).await,
             Err(e) => {
-                tracing::warn!(story = %id, "refresh of {id} failed: {e}");
+                tracing::error!(story = %id, "refresh of {id} failed: {e}");
                 a.db.job_end(&jid, None, Some(&e.to_string()), crate::now()).await
             }
         };
@@ -1379,15 +1429,33 @@ pub(crate) struct LikelyB {
     items: Value,
     #[serde(default)]
     model: String,
+    /// The language it is written in: the one the reader chose at the top.
+    #[serde(default)]
+    lang: String,
 }
 
-/// Keep a high-likelihood summary a reader made with their own model: the first
-/// one by any member, a new one (refresh) by an admin only.
+/// A story's high-likelihood summary in one language, while it is kept
+/// (LIKELY_KEEP_DAYS). Summaries made before there was one per language sit
+/// under `likely:{id}` and count for the language they were written in.
+async fn likely_in(app: &App, id: &str, lang: &str) -> R<Option<Value>> {
+    let fresh = |at: i64| crate::now() - at < app.cfg.likely_keep_days.max(1) * 86_400;
+    if let Some((v, at)) = app.db.kv_get(&format!("likely:{id}:{lang}")).await.map_err(dbe)? {
+        return Ok(fresh(at).then_some(v));
+    }
+    Ok(app.db.kv_get(&format!("likely:{id}")).await.map_err(dbe)?
+        .filter(|(v, at)| fresh(*at) && v["lang"].as_str().unwrap_or("en") == lang)
+        .map(|(v, _)| v))
+}
+
+/// Keep a high-likelihood summary a reader made with their own model, one per
+/// language: the first one by any member, a new one (refresh) by an admin only;
+/// once it is past LIKELY_KEEP_DAYS any member may make it again.
 async fn likely_save(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<LikelyB>) -> R<Json<Value>> {
     let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
     let r = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
-    let key = format!("likely:{id}");
-    if app.db.kv_get(&key).await.map_err(dbe)?.is_some() && !app.db.is_admin(&s.sub).await.map_err(dbe)? {
+    let lang = if b.lang.is_empty() { story_lang(&r.data) } else { lang_of(Some(&b.lang)) };
+    let key = format!("likely:{id}:{lang}");
+    if likely_in(&app, &id, &lang).await?.is_some() && !app.db.is_admin(&s.sub).await.map_err(dbe)? {
         return Err(err(StatusCode::CONFLICT, "hlexists", "this story already has a summary; an admin can refresh it"));
     }
     let n_refs = r.data["refs"].as_array().map_or(0, Vec::len);
@@ -1401,19 +1469,26 @@ async fn likely_save(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(
     let mut v = crate::rhetoric::clean_likely(&b.items, &high, n_refs)
         .ok_or(err(StatusCode::BAD_REQUEST, "nohigh", "no line cited a source of a high-likelihood point"))?;
     let now = crate::now();
-    v["lang"] = json!(story_lang(&r.data));
+    v["lang"] = json!(lang);
     v["by"] = json!(util::handle(&s.sub));
     v["model"] = json!(util::clip(b.model.trim(), 80));
     v["at"] = json!(now);
     app.db.kv_set(&key, &v, now).await.map_err(dbe)?;
-    tracing::info!(story = %id, "high-likelihood summary of {id} kept from {} ({})", util::handle(&s.sub), util::clip(b.model.trim(), 80));
+    // The summary from before there was one per language is replaced by this one.
+    if app.db.kv_get(&format!("likely:{id}")).await.map_err(dbe)?.is_some_and(|(o, _)| o["lang"].as_str().unwrap_or("en") == lang) {
+        app.db.kv_del(&format!("likely:{id}")).await.map_err(dbe)?;
+    }
+    tracing::info!(story = %id, "high-likelihood summary of {id} in {lang} kept from {} ({})", util::handle(&s.sub), util::clip(b.model.trim(), 80));
     Ok(Json(v))
 }
 
-/// Remove a story's high-likelihood summary (admin).
+/// Remove a story's high-likelihood summaries, in every language (admin).
 async fn likely_drop(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R<Json<Value>> {
     admin_of(&app, &h).await?;
     app.db.kv_del(&format!("likely:{id}")).await.map_err(dbe)?;
+    for (l, _) in LANGS {
+        app.db.kv_del(&format!("likely:{id}:{l}")).await.map_err(dbe)?;
+    }
     Ok(Json(json!({"removed": true})))
 }
 
@@ -1999,7 +2074,7 @@ pub(crate) async fn discuss_find(State(app): St, h: HeaderMap, Json(b): Json<Fin
     // With nothing found, say why (a source that failed, or one that had no match),
     // so an empty list isn't mistaken for a site that doesn't search at all.
     if cands.is_empty() && !errors.is_empty() {
-        tracing::warn!("discuss find: nothing for {input:?}: {}", errors.join("; "));
+        tracing::info!("discuss find: nothing for {input:?}: {}", errors.join("; "));
         return Ok(Json(json!({"candidates": cands, "query": input, "errors": errors})));
     }
     Ok(Json(json!({"candidates": cands, "query": input})))
@@ -2091,7 +2166,7 @@ async fn end_build_job(a: &App, jid: &str, sub: &str, counted: bool, started: i6
                 BuildErr::NoSources => "nosources",
                 _ => "failed",
             };
-            tracing::warn!("discuss {jid}: {e}");
+            tracing::error!("discuss {jid}: {e}");
             a.db.job_end(jid, None, Some(code), crate::now()).await
         }
     };

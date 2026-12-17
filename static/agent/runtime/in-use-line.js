@@ -1,8 +1,8 @@
-// in-use-line.js — the "In use" line at the top of ⚙ AI model settings.
+// in-use-line.js — the "In use" line at the top of ⚙ Assistant settings.
 // Added by agentic-web. See README.md in this folder.
 //
 // The line names the provider, model and key the chat uses now, for any provider. It is
-// built from the applied setup, so it changes after Save and start, not while the visitor
+// built from the applied setup, so it changes after Test & save, not while the visitor
 // edits the form.
 
 import { isPlaceholderModel, normalizeModelName } from "./model.js";

@@ -1,0 +1,586 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Altera News — Ask Altera News (Mobile Sheet)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#E1261C',
+        'on-primary': '#FFFFFF',
+        'surface': '#121212',
+        'on-surface': '#F3F2EE',
+        'surface-container-low': '#181818',
+        'on-surface-container-low': '#F3F2EE',
+        'surface-container': '#1A1A1A',
+        'on-surface-container': '#F3F2EE',
+        'surface-container-high': '#242424',
+        'on-surface-container-high': '#F3F2EE',
+        'on-surface-variant': '#A8A6A1',
+        'outline': '#61615D',
+        'outline-variant': '#2A2A2A',
+        'inverse-surface': '#F3F2EE',
+        'inverse-on-surface': '#121212',
+        'paper': '#EFECE6',
+        'on-paper': '#161614',
+        'case-for': '#0F292D',
+        'on-case-for': '#E6F4F6',
+        'case-for-accent': '#4CC9F0',
+        'case-against': '#2B1E10',
+        'on-case-against': '#F5ECE2',
+        'case-against-accent': '#F4A261',
+        'rival-coral': '#E86D5F',
+        'member-green': '#4ADE80',
+        'rhetoric-fact': '#74D99F',
+        'rhetoric-reason': '#B8CCE4',
+        'rhetoric-emotion': '#F2A2C6',
+        'rhetoric-mixed': '#D4A5E6',
+        'tone-hostile': '#E07A5F',
+        'tone-skeptical': '#F4A261',
+        'tone-neutral': '#A8A6A1',
+        'tone-leaning': '#7FA8D4',
+        'tone-approving': '#4CC9F0',
+        'assistant-teal': '#1E7B85',
+        'on-assistant-teal': '#FFFFFF',
+        'drag-pill': '#5A5A5A',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Crimson Pro"', 'sans-serif'],
+        'headline': ['"Crimson Pro"', 'sans-serif'],
+        'title': ['"Lato"', 'sans-serif'],
+        'body': ['"Lato"', 'sans-serif'],
+        'label': ['"Lato"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['30px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['34px', { lineHeight: '40px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '700' }],
+        'body-lg': ['16px', { lineHeight: '25px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.6px', fontWeight: '700' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,400;0,600;0,700;1,400&amp;family=Lato:wght@400;600;700&amp;family=Spline+Sans+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[884px] flex flex-col justify-between bg-surface" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Readable Article Context Above the Bottom Sheet -->
+    <div class="px-gutter-md pt-4 pb-5 flex flex-col gap-3">
+      <header class="flex items-center justify-between gap-2 pb-2 border-b border-outline-variant">
+        <div class="flex items-center gap-2">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 2L2 21H7.2L12 11.4L16.8 21H22L12 2Z" fill="#E1261C"></path>
+            <path d="M12 11.4L9.2 17H14.8L12 11.4Z" fill="#7FA8D4"></path>
+          </svg>
+          <span class="font-display text-headline-sm text-on-surface" data-design-text-token="headline-sm">Altera</span>
+          <span class="font-label text-label-sm uppercase text-on-surface-variant" data-design-text-token="label-sm">NEWS</span>
+        </div>
+        <span class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">Dec 15, 2026</span>
+      </header>
+
+      <div class="flex flex-col gap-1.5">
+        <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">World · 1 source</span>
+        <h1 class="font-display text-headline-lg-mobile text-on-surface text-balance" data-design-text-token="headline-lg-mobile">
+          Western leaders confront Putin over Ukraine war at Trump’s G20 summit
+        </h1>
+      </div>
+
+      <div class="rounded-md bg-paper text-on-paper p-3.5 border border-outline-variant">
+        <p class="font-body text-body-md font-semibold text-on-paper" data-design-text-token="body-md">
+          Is the main account of the summit confrontation right?
+        </p>
+      </div>
+    </div>
+
+    <!-- Mobile Resizable Bottom Sheet (65vh default, 35vh-92vh draggable) -->
+    <aside id="mobile-sheet" aria-label="Ask Altera News" style="min-height: 65vh;" class="relative w-full rounded-t-lg border-t border-outline bg-surface-container-low flex flex-col">
+      <!-- Top-Edge Horizontal Drag Pill -->
+      <div id="mobile-drag-handle" role="separator" aria-orientation="horizontal" aria-label="Drag up or down to resize assistant" class="pt-2.5 pb-1.5 px-4 flex flex-col items-center gap-1 cursor-ns-resize select-none">
+        <div class="w-11 h-1.5 rounded-full bg-drag-pill" aria-hidden="true"></div>
+        <div class="flex items-center gap-1 text-on-surface-variant">
+          <span class="material-symbols-outlined text-body-sm" aria-hidden="true">unfold_more</span>
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">Drag up or down</span>
+        </div>
+      </div>
+
+      <!-- Grandpa-Simple Mobile Header -->
+      <header id="mobile-chat-header" hidden class="px-gutter-md pb-3 border-b border-outline-variant flex flex-col gap-2.5 shrink-0">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">Ask Altera News</h2>
+
+          <div class="flex items-center gap-2 shrink-0">
+            <button id="mobile-settings-btn" type="button" aria-label="Assistant settings" class="inline-flex items-center justify-center w-11 h-11 rounded-full border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface">
+              <span class="material-symbols-outlined text-body-lg" aria-hidden="true">settings</span>
+            </button>
+
+            <button type="button" aria-label="Close assistant" class="inline-flex items-center justify-center gap-1 min-h-11 rounded-full border border-outline bg-surface-container text-on-surface px-3.5 font-label text-label-md whitespace-nowrap">
+              <span data-design-text-token="label-md">Close</span>
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">close</span>
+            </button>
+          </div>
+        </div>
+
+        <p class="font-body text-body-md text-on-surface-variant text-pretty" data-design-text-token="body-md">
+          Ask a question about this story in plain words.
+        </p>
+
+        <!-- Quiet Single-Line Status -->
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-member-green shrink-0" aria-hidden="true"></span>
+          <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Ready · Reading this story with you</span>
+        </div>
+      </header>
+
+      <!-- Scrollable Conversation + Full-Width Starter Prompts -->
+      <div id="mobile-chat-body" hidden class="flex-1 px-gutter-md py-4 flex flex-col gap-4 overflow-y-auto">
+        <div class="rounded-md border border-outline-variant bg-surface-container p-4">
+          <p class="font-body text-body-lg text-on-surface text-pretty" data-design-text-token="body-lg">
+            I&#39;m reading this story with you. Ask me anything, or tap a question below to start:
+          </p>
+        </div>
+
+        <div class="flex flex-col gap-2.5">
+          <button type="button" class="starter-prompt w-full inline-flex items-center justify-start min-h-11 rounded-full border border-outline bg-surface-container text-on-surface px-4 py-2.5 font-label text-label-lg text-left hover:border-assistant-teal">
+            <span data-design-text-token="label-lg">Summarize this story simply</span>
+          </button>
+          <button type="button" class="starter-prompt w-full inline-flex items-center justify-start min-h-11 rounded-full border border-outline bg-surface-container text-on-surface px-4 py-2.5 font-label text-label-lg text-left hover:border-assistant-teal">
+            <span data-design-text-token="label-lg">What is confirmed vs. disputed?</span>
+          </button>
+          <button type="button" class="starter-prompt w-full inline-flex items-center justify-start min-h-11 rounded-full border border-outline bg-surface-container text-on-surface px-4 py-2.5 font-label text-label-lg text-left hover:border-assistant-teal">
+            <span data-design-text-token="label-lg">How do other countries report this?</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Thumb-Friendly Pinned Bottom Input Bar -->
+      <footer id="mobile-chat-footer" hidden class="border-t border-outline-variant bg-surface-container px-gutter-md py-3.5 flex flex-col gap-2 shrink-0">
+        <div class="flex items-center gap-2">
+          <input id="mobile-chat-input" type="text" aria-label="Type your question here" placeholder="Type your question here..." class="min-w-0 flex-1 min-h-11 rounded-full border border-outline bg-surface px-4 py-2 font-body text-body-lg text-on-surface placeholder:text-on-surface-variant focus:border-assistant-teal focus:outline-none focus-visible:ring-2 focus-visible:ring-assistant-teal">
+          <button type="button" class="inline-flex items-center justify-center min-w-20 min-h-11 rounded-full bg-assistant-teal text-on-assistant-teal px-4 font-label text-label-lg whitespace-nowrap shrink-0">
+            <span data-design-text-token="label-lg">Send</span>
+          </button>
+        </div>
+        <div class="flex justify-end">
+          <button type="button" class="inline-flex items-center justify-center min-h-11 px-2 font-label text-label-md text-on-surface-variant">
+            <span data-design-text-token="label-md">New chat</span>
+          </button>
+        </div>
+      </footer>
+
+      <!-- Assistant Settings Sheet (Open by default to preview settings; Done returns to chat) -->
+      <div id="mobile-settings-sheet" class="rounded-t-lg bg-surface z-30 flex flex-col p-4 gap-3.5">
+        <!-- 1. Clean Header -->
+        <header class="flex flex-col gap-1.5 border-b border-outline-variant pb-3.5 shrink-0">
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="material-symbols-outlined text-body-lg text-case-for-accent shrink-0" aria-hidden="true">auto_awesome</span>
+              <h3 class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">Assistant Settings</h3>
+            </div>
+            <button id="mobile-close-settings" type="button" class="inline-flex items-center justify-center gap-1.5 min-h-11 rounded-full bg-inverse-surface text-inverse-on-surface px-4 font-label text-label-md whitespace-nowrap hover:opacity-90 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-assistant-teal">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">check</span>
+              <span data-design-text-token="label-md">Done</span>
+            </button>
+          </div>
+          <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">
+            Choose your AI helper.
+          </p>
+        </header>
+
+        <!-- 2. Visual AI Selector (Two Clear Icon Cards) -->
+        <section aria-labelledby="mobile-helper-choice-heading" class="flex flex-col gap-2.5">
+          <span id="mobile-helper-choice-heading" class="sr-only">Choose your AI helper</span>
+
+          <!-- CARD 1: Built-in Altera Helper -->
+          <div id="mobile-option-builtin-card" class="rounded-md border border-outline-variant bg-surface-container-low p-3.5 flex flex-col gap-2.5">
+            <label class="cursor-pointer flex items-center gap-3">
+              <input id="mobile-radio-builtin" type="radio" name="mobile-assistant-provider" value="builtin" class="h-4 w-4 border-outline bg-surface-container text-assistant-teal focus:ring-assistant-teal focus:ring-offset-0 shrink-0">
+              <span class="flex-1 flex flex-col gap-1 min-w-0">
+                <span class="flex flex-wrap items-center gap-2">
+                  <span class="material-symbols-outlined text-body-lg text-rhetoric-fact shrink-0" aria-hidden="true">auto_awesome</span>
+                  <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Built-in Altera Helper</span>
+                  <span class="inline-flex items-center gap-1.5 rounded-full border border-rhetoric-fact/40 bg-case-for px-2.5 py-0.5 font-label text-label-sm text-rhetoric-fact" data-design-text-token="label-sm">
+                    <span class="w-1.5 h-1.5 rounded-full bg-member-green" aria-hidden="true"></span>
+                    <span>Included</span>
+                  </span>
+                </span>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">
+                  Works right away—no setup.
+                </span>
+              </span>
+            </label>
+
+            <div id="mobile-builtin-active-note" hidden class="border-t border-outline-variant pt-2 flex items-center gap-2 text-rhetoric-fact">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">check_circle</span>
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">Active and ready</span>
+            </div>
+          </div>
+
+          <!-- CARD 2 (Expanded to show API/Model setup): Use My Own AI Endpoint -->
+          <div id="mobile-option-custom-card" class="rounded-md border-2 border-assistant-teal bg-surface-container-low p-3.5 flex flex-col gap-3">
+            <label class="cursor-pointer flex items-center gap-3">
+              <input id="mobile-radio-custom" type="radio" name="mobile-assistant-provider" value="custom" checked class="h-4 w-4 border-outline bg-surface-container text-assistant-teal focus:ring-assistant-teal focus:ring-offset-0 shrink-0">
+              <span class="flex-1 flex flex-col gap-0.5 min-w-0">
+                <span class="flex items-center gap-2">
+                  <span class="material-symbols-outlined text-body-lg text-case-for-accent shrink-0" aria-hidden="true">settings_ethernet</span>
+                  <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Use My Own AI Endpoint</span>
+                </span>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">
+                  OpenRouter, llama-swap, or a local server.
+                </span>
+              </span>
+            </label>
+
+            <!-- Endpoint, Model & Key Setup Form -->
+            <div id="mobile-custom-ai-form" class="border-t border-outline-variant pt-3 flex flex-col gap-3">
+              <div class="flex flex-col gap-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <label for="mobile-saved-profile" class="inline-flex items-center gap-1.5 font-label text-label-md text-on-surface" data-design-text-token="label-md">
+                    <span class="material-symbols-outlined text-body-md text-on-surface-variant" aria-hidden="true">bookmark</span>
+                    <span>Saved profile</span>
+                  </label>
+                  <div class="flex items-center gap-1.5">
+                    <button type="button" class="inline-flex items-center gap-1 rounded-full border border-outline-variant bg-surface-container px-2.5 py-1 font-label text-label-sm text-case-for-accent" data-design-text-token="label-sm">
+                      <span class="material-symbols-outlined text-body-sm" aria-hidden="true">add</span>
+                      <span>New</span>
+                    </button>
+                    <button type="button" aria-label="Delete saved profile" class="inline-flex items-center justify-center w-7 h-7 rounded-full border border-outline-variant bg-surface-container text-on-surface-variant">
+                      <span class="material-symbols-outlined text-body-sm" aria-hidden="true">delete</span>
+                    </button>
+                  </div>
+                </div>
+                <select id="mobile-saved-profile" class="w-full min-h-11 rounded-md border border-outline bg-surface-container px-3 py-2 font-body text-body-md text-on-surface focus:border-assistant-teal focus:outline-none focus-visible:ring-2 focus-visible:ring-assistant-teal">
+                  <option value="k3s">Home k3s · qwen3.6-35b</option>
+                  <option value="openrouter">OpenRouter · openrouter/free</option>
+                </select>
+              </div>
+
+              <div class="flex flex-col gap-1">
+                <label for="mobile-server-url" class="inline-flex items-center gap-1.5 font-label text-label-md text-on-surface" data-design-text-token="label-md">
+                  <span class="material-symbols-outlined text-body-md text-on-surface-variant" aria-hidden="true">public</span>
+                  <span>Endpoint URL</span>
+                </label>
+                <input id="mobile-server-url" type="url" value="https://llm.home.arpa/v1" placeholder="https://api.openai.com/v1" class="w-full min-h-11 rounded-md border border-outline bg-surface-container px-3 py-2 font-mono text-mono-sm text-on-surface focus:border-assistant-teal focus:outline-none focus-visible:ring-2 focus-visible:ring-assistant-teal">
+              </div>
+
+              <div class="flex flex-col gap-1">
+                <label for="mobile-model-name" class="inline-flex items-center gap-1.5 font-label text-label-md text-on-surface" data-design-text-token="label-md">
+                  <span class="material-symbols-outlined text-body-md text-on-surface-variant" aria-hidden="true">psychology</span>
+                  <span>Model</span>
+                </label>
+                <input id="mobile-model-name" type="text" value="llama-swap/qwen3.6-35b-a3b-ud-iq3_xxs" class="w-full min-h-11 rounded-md border border-outline bg-surface-container px-3 py-2 font-mono text-mono-sm text-on-surface focus:border-assistant-teal focus:outline-none focus-visible:ring-2 focus-visible:ring-assistant-teal">
+              </div>
+
+              <div class="flex flex-col gap-1">
+                <label for="mobile-api-key-input" class="inline-flex items-center gap-1.5 font-label text-label-md text-on-surface" data-design-text-token="label-md">
+                  <span class="material-symbols-outlined text-body-md text-on-surface-variant" aria-hidden="true">key</span>
+                  <span>API Key</span>
+                </label>
+                <div class="relative flex items-center">
+                  <input id="mobile-api-key-input" type="password" value="sk-or-v1-92f8a4c1d0e3b7" class="w-full min-h-11 rounded-md border border-outline bg-surface-container pl-3 pr-11 py-2 font-mono text-mono-sm text-on-surface focus:border-assistant-teal focus:outline-none focus-visible:ring-2 focus-visible:ring-assistant-teal">
+                  <button id="mobile-toggle-key-visibility" type="button" aria-label="Show API key" class="absolute right-1.5 inline-flex items-center justify-center w-9 h-9 rounded-full text-on-surface-variant hover:text-on-surface">
+                    <span id="mobile-key-visibility-icon" class="material-symbols-outlined text-body-lg" aria-hidden="true">visibility</span>
+                  </button>
+                </div>
+                <span class="inline-flex items-center gap-1 font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">
+                  <span class="material-symbols-outlined text-body-sm" aria-hidden="true">lock</span>
+                  <span>Stored only in this browser.</span>
+                </span>
+              </div>
+
+              <div class="flex flex-col gap-1">
+                <label for="mobile-profile-name" class="inline-flex items-center gap-1.5 font-label text-label-md text-on-surface" data-design-text-token="label-md">
+                  <span class="material-symbols-outlined text-body-md text-on-surface-variant" aria-hidden="true">label</span>
+                  <span>Nickname (optional)</span>
+                </label>
+                <input id="mobile-profile-name" type="text" value="Home k3s Server" class="w-full min-h-11 rounded-md border border-outline bg-surface-container px-3 py-2 font-body text-body-md text-on-surface focus:border-assistant-teal focus:outline-none focus-visible:ring-2 focus-visible:ring-assistant-teal">
+              </div>
+
+              <div class="flex flex-col gap-2 pt-1">
+                <button id="mobile-test-save-btn" type="button" class="w-full inline-flex items-center justify-center gap-1.5 min-h-11 rounded-full bg-assistant-teal text-on-assistant-teal px-5 font-label text-label-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-assistant-teal">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">check</span>
+                  <span data-design-text-token="label-md">Test &amp; Save</span>
+                </button>
+                <span class="inline-flex items-center justify-center gap-1.5 font-label text-label-sm text-on-surface-variant tabular-nums" data-design-text-token="label-sm">
+                  <span id="mobile-connection-status-dot" class="w-2 h-2 rounded-full bg-tone-skeptical" aria-hidden="true"></span>
+                  <span id="mobile-connection-status-text">Waiting to test</span>
+                </span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. Clean "Site-Wide Sync" Toggle Card -->
+        
+
+        <!-- 4. Concise Safety & Permissions Card -->
+        
+
+        <!-- 5. Tucked-Away "Advanced & Developer" Footer Accordion -->
+        <section aria-label="Advanced and developer tools" class="rounded-md border border-outline-variant bg-surface-container-low p-3.5 flex flex-col gap-3">
+          <button id="mobile-advanced-drawer-toggle" type="button" aria-expanded="false" aria-controls="mobile-advanced-drawer-panel" class="flex items-center justify-between gap-2 w-full text-left font-label text-label-md text-on-surface-variant hover:text-on-surface">
+            <span class="inline-flex items-center gap-2">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">build</span>
+              <span data-design-text-token="label-md">Advanced &amp; Developer Tools</span>
+            </span>
+            <span id="mobile-advanced-drawer-arrow" aria-hidden="true">▸</span>
+          </button>
+
+          <div id="mobile-advanced-drawer-panel" hidden class="border-t border-outline-variant pt-3 flex flex-col gap-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="mobile-open-instructions-btn" type="button" class="inline-flex items-center gap-1.5 rounded-full border border-outline-variant bg-surface-container px-3 py-1.5 font-label text-label-sm text-on-surface">
+                <span class="material-symbols-outlined text-body-sm text-case-for-accent" aria-hidden="true">description</span>
+                <span data-design-text-token="label-sm">View instructions</span>
+              </button>
+
+              <button type="button" class="inline-flex items-center gap-1.5 rounded-full border border-outline-variant bg-surface-container px-3 py-1.5 font-label text-label-sm text-on-surface-variant">
+                <span class="material-symbols-outlined text-body-sm" aria-hidden="true">content_copy</span>
+                <span data-design-text-token="label-sm">Copy debug info</span>
+              </button>
+
+              <button type="button" class="inline-flex items-center gap-1.5 rounded-full border border-outline-variant bg-surface-container px-3 py-1.5 font-label text-label-sm text-tone-hostile">
+                <span class="material-symbols-outlined text-body-sm" aria-hidden="true">delete_sweep</span>
+                <span data-design-text-token="label-sm">Clear research chats</span>
+              </button>
+            </div>
+
+            <a href="#mcp-guide" class="flex items-center justify-between gap-2 font-label text-label-sm text-case-for-accent hover:underline underline-offset-4 pt-1">
+              <span data-design-text-token="label-sm">Use your own AI (MCP worked example)</span>
+              <span aria-hidden="true">→</span>
+            </a>
+          </div>
+        </section>
+
+        <!-- Quiet Status Footer -->
+        
+
+        <!-- Dark-Mode System Instructions Modal -->
+        <div id="mobile-instructions-modal" hidden role="dialog" aria-modal="true" aria-labelledby="mobile-instructions-modal-title" class="fixed inset-0 z-50 bg-surface/80 flex items-center justify-center p-4">
+          <div class="w-full max-w-sm rounded-lg border border-outline-variant bg-surface-container-low p-4 flex flex-col gap-3">
+            <div class="flex items-center justify-between gap-3 border-b border-outline-variant pb-3">
+              <h4 id="mobile-instructions-modal-title" class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">System Instructions</h4>
+              <button id="mobile-close-instructions-btn" type="button" class="inline-flex items-center gap-1 rounded-full border border-outline-variant bg-surface-container px-3 py-1 font-label text-label-sm text-on-surface">
+                <span data-design-text-token="label-sm">Close</span>
+                <span class="material-symbols-outlined text-body-sm" aria-hidden="true">close</span>
+              </button>
+            </div>
+            <div class="rounded-md border border-outline-variant bg-surface-container p-3 font-mono text-mono-sm text-on-surface flex flex-col gap-2">
+              <p>Role: Altera News Editorial &amp; Cross-Check Researcher.</p>
+              <p>1. Ground every factual claim in cited sources from the current story.</p>
+              <p>2. Report Bayesian likelihoods without binary truth labels.</p>
+              <p>3. Confirm explicitly before posting comments, votes, or re-analyses.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+  </div>
+
+  <script>
+    (function () {
+      var sheet = document.getElementById('mobile-sheet');
+      var handle = document.getElementById('mobile-drag-handle');
+      var settingsBtn = document.getElementById('mobile-settings-btn');
+      var closeSettings = document.getElementById('mobile-close-settings');
+      var settingsSheet = document.getElementById('mobile-settings-sheet');
+      var chatInput = document.getElementById('mobile-chat-input');
+
+      var radioBuiltin = document.getElementById('mobile-radio-builtin');
+      var radioCustom = document.getElementById('mobile-radio-custom');
+      var builtinCard = document.getElementById('mobile-option-builtin-card');
+      var customCard = document.getElementById('mobile-option-custom-card');
+      var builtinActiveNote = document.getElementById('mobile-builtin-active-note');
+      var customForm = document.getElementById('mobile-custom-ai-form');
+      var resetDefaultBtn = document.getElementById('mobile-reset-default-btn');
+      var testSaveBtn = document.getElementById('mobile-test-save-btn');
+      var connectionStatusDot = document.getElementById('mobile-connection-status-dot');
+      var connectionStatusText = document.getElementById('mobile-connection-status-text');
+
+      var toggleKeyBtn = document.getElementById('mobile-toggle-key-visibility');
+      var keyInput = document.getElementById('mobile-api-key-input');
+      var keyIcon = document.getElementById('mobile-key-visibility-icon');
+
+      var serverToggle = document.getElementById('mobile-server-details-toggle');
+      var serverPanel = document.getElementById('mobile-server-details-panel');
+      var serverChevron = document.getElementById('mobile-server-details-chevron');
+
+      var techToggle = document.getElementById('mobile-tech-list-toggle');
+      var techPanel = document.getElementById('mobile-tech-list-panel');
+      var techArrow = document.getElementById('mobile-tech-list-arrow');
+
+      var advToggle = document.getElementById('mobile-advanced-drawer-toggle');
+      var advPanel = document.getElementById('mobile-advanced-drawer-panel');
+      var advArrow = document.getElementById('mobile-advanced-drawer-arrow');
+
+      var openInstructionsBtn = document.getElementById('mobile-open-instructions-btn');
+      var closeInstructionsBtn = document.getElementById('mobile-close-instructions-btn');
+      var instructionsModal = document.getElementById('mobile-instructions-modal');
+
+      if (handle && sheet) {
+        var dragging = false;
+        handle.addEventListener('pointerdown', function () { dragging = true; });
+        window.addEventListener('pointermove', function (e) {
+          if (!dragging) return;
+          var vh = ((window.innerHeight - e.clientY) / window.innerHeight) * 100;
+          var clamped = Math.min(92, Math.max(35, vh));
+          sheet.style.minHeight = clamped + 'vh';
+        });
+        window.addEventListener('pointerup', function () { dragging = false; });
+      }
+
+      if (settingsBtn && closeSettings && settingsSheet) {
+        var chatHeader = document.getElementById('mobile-chat-header');
+        var chatBody = document.getElementById('mobile-chat-body');
+        var chatFooter = document.getElementById('mobile-chat-footer');
+        function showSettings(open) {
+          settingsSheet.hidden = !open;
+          if (chatHeader) chatHeader.hidden = open;
+          if (chatBody) chatBody.hidden = open;
+          if (chatFooter) chatFooter.hidden = open;
+        }
+        settingsBtn.addEventListener('click', function () { showSettings(true); });
+        closeSettings.addEventListener('click', function () { showSettings(false); });
+      }
+
+      function syncProviderChoice() {
+        var isCustom = radioCustom && radioCustom.checked;
+        if (customForm) customForm.hidden = !isCustom;
+        if (builtinActiveNote) builtinActiveNote.hidden = isCustom;
+        if (builtinCard) {
+          builtinCard.classList.toggle('border-2', !isCustom);
+          builtinCard.classList.toggle('border-assistant-teal', !isCustom);
+          builtinCard.classList.toggle('border', isCustom);
+          builtinCard.classList.toggle('border-outline-variant', isCustom);
+        }
+        if (customCard) {
+          customCard.classList.toggle('border-2', isCustom);
+          customCard.classList.toggle('border-assistant-teal', isCustom);
+          customCard.classList.toggle('border', !isCustom);
+          customCard.classList.toggle('border-outline-variant', !isCustom);
+        }
+      }
+
+      if (radioBuiltin) radioBuiltin.addEventListener('change', syncProviderChoice);
+      if (radioCustom) radioCustom.addEventListener('change', syncProviderChoice);
+      if (resetDefaultBtn && radioBuiltin) {
+        resetDefaultBtn.addEventListener('click', function () {
+          radioBuiltin.checked = true;
+          syncProviderChoice();
+        });
+      }
+
+      if (testSaveBtn && connectionStatusDot && connectionStatusText) {
+        testSaveBtn.addEventListener('click', function () {
+          connectionStatusDot.classList.remove('bg-tone-skeptical');
+          connectionStatusDot.classList.add('bg-member-green');
+          connectionStatusText.textContent = 'Connected · 42ms';
+          connectionStatusText.classList.remove('text-on-surface-variant');
+          connectionStatusText.classList.add('text-rhetoric-fact');
+        });
+      }
+
+      if (toggleKeyBtn && keyInput && keyIcon) {
+        toggleKeyBtn.addEventListener('click', function () {
+          var isPassword = keyInput.type === 'password';
+          keyInput.type = isPassword ? 'text' : 'password';
+          keyIcon.textContent = isPassword ? 'visibility_off' : 'visibility';
+          toggleKeyBtn.setAttribute('aria-label', isPassword ? 'Hide API key' : 'Show API key');
+        });
+      }
+
+      if (serverToggle && serverPanel) {
+        serverToggle.addEventListener('click', function () {
+          var open = serverPanel.hidden;
+          serverPanel.hidden = !open;
+          serverToggle.setAttribute('aria-expanded', String(open));
+          if (serverChevron) serverChevron.textContent = open ? 'expand_less' : 'expand_more';
+        });
+      }
+
+      if (techToggle && techPanel) {
+        techToggle.addEventListener('click', function () {
+          var open = techPanel.hidden;
+          techPanel.hidden = !open;
+          techToggle.setAttribute('aria-expanded', String(open));
+          if (techArrow) techArrow.textContent = open ? '▾' : '▸';
+        });
+      }
+
+      if (advToggle && advPanel) {
+        advToggle.addEventListener('click', function () {
+          var open = advPanel.hidden;
+          advPanel.hidden = !open;
+          advToggle.setAttribute('aria-expanded', String(open));
+          if (advArrow) advArrow.textContent = open ? '▾' : '▸';
+        });
+      }
+
+      if (openInstructionsBtn && closeInstructionsBtn && instructionsModal) {
+        openInstructionsBtn.addEventListener('click', function () { instructionsModal.hidden = false; });
+        closeInstructionsBtn.addEventListener('click', function () { instructionsModal.hidden = true; });
+      }
+
+      document.querySelectorAll('.starter-prompt').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          if (chatInput) {
+            chatInput.value = btn.textContent.trim();
+            chatInput.focus();
+          }
+        });
+      });
+    })();
+  </script>
+
+
+<iframe data-snapdom-internal aria-hidden="true" style="position: absolute; left: -9999px; top: 0px; width: 0px; height: 0px; border: 0px; visibility: hidden; pointer-events: none;"></iframe></body></html>

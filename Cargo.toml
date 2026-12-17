@@ -7,6 +7,7 @@ license = "Apache-2.0"
 
 [dependencies]
 flate2 = "1"
+encoding_rs = "0.8"
 aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc", "getrandom"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query"] }
 base64 = "0.22"

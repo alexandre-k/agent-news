@@ -448,7 +448,7 @@ impl Search {
             match &r {
                 Ok(h) => tracing::info!(target: "search", source = b, q = %q.q, native, country, lang, span = %q.span, hits = h.len(), ms,
                     "search {b}: {:?} (native {native:?}, country {country}, language {lang}, span {}) → {} hits in {ms} ms", q.q, q.span, h.len()),
-                Err(e) => tracing::warn!(target: "search", source = b, q = %q.q, native, country, lang, span = %q.span, ms, error = %e,
+                Err(e) => tracing::error!(target: "search", source = b, q = %q.q, native, country, lang, span = %q.span, ms, error = %e,
                     "search {b}: {:?} (native {native:?}, country {country}, language {lang}, span {}) → failed in {ms} ms: {e}", q.q, q.span),
             }
         }

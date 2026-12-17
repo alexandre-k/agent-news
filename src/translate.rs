@@ -27,7 +27,7 @@ pub fn lang_name(code: &str) -> Option<&'static str> {
 }
 
 /// Text fields the analysis writes, relative to each list item.
-const ITEM_FIELDS: &[&str] = &["text", "by", "says", "who", "view", "side", "omits", "angle", "claim", "why"];
+const ITEM_FIELDS: &[&str] = &["text", "by", "says", "who", "view", "side", "omits", "angle", "claim", "why", "toward"];
 const TOP_FIELDS: &[&str] = &["title", "dek", "question", "crossVerdict"];
 const LISTS: &[&str] = &[
     "happened", "confirmed", "disputed", "perspectives", "unknowns", "caseFor", "caseAgainst",
@@ -70,6 +70,13 @@ pub fn collect(story: &Value, _lang: &str) -> Vec<(String, String)> {
     for (i, c) in sg["claims"].as_array().into_iter().flatten().enumerate() {
         push(format!("/signals/claims/{i}/text"), &c["text"]);
         push(format!("/signals/claims/{i}/by"), &c["by"]);
+        push(format!("/signals/claims/{i}/primary"), &c["primary"]);
+    }
+    for (i, a) in sg["media"]["authenticity"].as_array().into_iter().flatten().enumerate() {
+        push(format!("/signals/media/authenticity/{i}/sign"), &a["sign"]);
+    }
+    for (i, e) in sg["sentiment"]["toward"].as_array().into_iter().flatten().enumerate() {
+        push(format!("/signals/sentiment/toward/{i}/entity"), &e["entity"]);
     }
     for (i, c) in sg["language"]["sources"].as_array().into_iter().flatten().enumerate() {
         push(format!("/signals/language/sources/{i}/stanceNote"), &c["stanceNote"]);
@@ -195,10 +202,13 @@ pub async fn story(app: App, id: String, lang: String, sig: String, data: Value)
                 tracing::warn!("translate {id} → {lang}: {} of {} texts translated, kept as partial", pairs.len(), texts.len());
                 v["trDone"] = json!(pairs.iter().map(|(p, _)| p).collect::<Vec<_>>());
             }
+            if all {
+                tracing::info!("translate {id} → {lang}: all {} texts translated", texts.len());
+            }
             Some(v)
         }
         Err(e) => {
-            tracing::warn!("translate {id} → {lang}: {e}");
+            tracing::error!("translate {id} → {lang}: {e}");
             None
         }
     };

@@ -105,6 +105,12 @@ fn refuse(public: &str, path: &str, why: &str, retry: u32) -> Response {
     r
 }
 
+/// The refusal, with the reason for the request's log line.
+fn gated(mut r: Response, why: String) -> Response {
+    r.extensions_mut().insert(crate::app::Why(why));
+    r
+}
+
 /// Middleware: answer bots, and clients faster than any reader, with 429 and the MCP address.
 pub async fn gate(State(app): State<App>, req: Request<Body>, next: Next) -> Response {
     let path = req.uri().path();
@@ -113,16 +119,16 @@ pub async fn gate(State(app): State<App>, req: Request<Body>, next: Next) -> Res
     }
     let ua = req.headers().get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or("");
     if let Some(w) = bot_word(ua, &app.cfg.bot_allow) {
-        tracing::debug!(path, ua, word = w, "bot asked to use MCP");
         let why = "Automated clients are not served here, so that people reading are not slowed down.";
-        return refuse(&app.cfg.public_url, path, why, 3600);
+        return gated(refuse(&app.cfg.public_url, path, why, 3600),
+            format!("bot gate (BOT_GATE): the User-Agent looks automated ({w}); let it through with BOT_ALLOW, or use /mcp"));
     }
     if app.cfg.bot_rate > 0 && !asset(path) {
         let ip = crate::app::client_ip(&app, req.headers());
         if !app.allow(&format!("gate:{ip}"), app.cfg.bot_rate, 300) {
-            tracing::info!(path, ip, "client over {} requests in five minutes asked to use MCP", app.cfg.bot_rate);
             let why = "This address sent more requests than a person reading could, so it looks automated.";
-            return refuse(&app.cfg.public_url, path, why, 300);
+            return gated(refuse(&app.cfg.public_url, path, why, 300),
+                format!("bot gate (BOT_RATE): {ip} sent over {} requests in five minutes", app.cfg.bot_rate));
         }
     }
     next.run(req).await

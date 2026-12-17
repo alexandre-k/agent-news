@@ -146,7 +146,8 @@ async fn serve(app: app::App) -> Result<(), String> {
         .await
         .map_err(|e| format!("{}: {e}", app.cfg.listen))?;
     tracing::info!("altera-news {} listening on {}", util::version(), app.cfg.listen);
-    axum::serve(listener, app::router(app))
+    // The peer address, for the log and for clients that come without a proxy.
+    axum::serve(listener, app::router(app).into_make_service_with_connect_info::<std::net::SocketAddr>())
         .with_graceful_shutdown(async {
             let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM handler");
             tokio::select! {

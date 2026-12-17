@@ -261,6 +261,8 @@ async fn one(app: &App, h: &HeaderMap, m: Value) -> Option<Value> {
         "tools/call" => {
             let name = p["name"].as_str().unwrap_or("");
             let args = if p["arguments"].is_object() { p["arguments"].clone() } else { json!({}) };
+            // Which tool and on what (a story id), never the texts sent.
+            tracing::info!(tool = name, "mcp: {name} called{}", args["id"].as_str().map(|i| format!(" on {i}")).unwrap_or_default());
             match call(app, h, name, args).await {
                 Some(r) => r,
                 None => return Some(rpc_err(id, -32602, &format!("unknown tool: {name}"))),

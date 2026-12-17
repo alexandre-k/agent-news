@@ -120,7 +120,14 @@ Given a story lead, return JSON only: {\"headline\": neutral English headline (n
 \"query\": 3 to 6 English keywords that find coverage of this exact story in a news index (names, places, the event; no dates, no quotes), \
 \"web\": up to 3 web searches for primary material: official statements, company advisories, research papers, expert blogs, forum threads, \
 \"parties\": up to 5 actors whose side must be heard, \
-\"extraRivals\": up to 2 more countries whose press would see this very differently (English names), or []";
+\"lens\": how to research it: \"geopolitical\" when governments, countries or their press would see it differently \
+(conflict, diplomacy, elections, sanctions, trade, national policy), otherwise \"case\" (a technology, a science result, a company, \
+a market, health, a local matter: where it is read the same in every country and the sides are not nations), \
+\"angles\": for a \"case\" story, 3 to 5 perspectives this very case needs heard (for example the researchers, the company, \
+independent experts, critics, users or practitioners), each {\"who\": a short name, \"query\": 3 to 6 keywords that find their own \
+coverage or writing, \"web\": one web search for their own material (papers, advisories, docs, blogs, forums, mailing lists), \
+\"lang\": the code of the language their material is mostly in, usually \"en\"}; [] for a geopolitical story, \
+\"extraRivals\": for a geopolitical story, up to 2 more countries whose press would see this very differently (English names), or []";
 
 /// The plan prompt, asking for the keywords in each search language too.
 fn plan_sys(langs: &[String]) -> String {
@@ -134,6 +141,67 @@ fn plan_sys(langs: &[String]) -> String {
 (names in their usual local spelling and script; for zh use simplified Chinese; for hi use Devanagari)}}.",
         other.join(", ")
     )
+}
+
+/// Whether the plan researches the story case by case (perspectives) rather than
+/// by country (rival presses).
+fn by_case(plan: &Value) -> bool {
+    plan["lens"].as_str().is_some_and(|l| l.eq_ignore_ascii_case("case")) && !angles_of(plan).is_empty()
+}
+
+/// The plan's perspectives for a case-by-case story: (who, news keywords, web search, language).
+fn angles_of(plan: &Value) -> Vec<(String, String, String, String)> {
+    plan["angles"].as_array().into_iter().flatten().take(5).filter_map(|a| {
+        let who = util::clip(s(&a["who"]).trim(), 60);
+        let q = util::clip(s(&a["query"]).trim(), 160);
+        if who.is_empty() || q.is_empty() {
+            return None;
+        }
+        let lang = lang_code(&s(&a["lang"]));
+        Some((who, q, util::clip(s(&a["web"]).trim(), 200), if lang.is_empty() { "en".into() } else { lang }))
+    }).collect()
+}
+
+/// The plan: the model reads the lead and the coverage found first, and says how
+/// to research the story (by country or case by case), its origin, parties and keywords.
+async fn make_plan(app: &App, seed: &Seed, srcs: &[Src], payer: &Payer, ck: &Ck<'_>) -> Result<Value, BuildErr> {
+    let cfg = &app.cfg;
+    ck.doing(json!({"what": "model", "pass": "plan", "model": app.llm.route(&cfg.model_fast), "sources": srcs.len()}));
+    let found: String = srcs.iter().take(14).map(|s| format!("- {} ({})\n", s.hit.title, s.hit.domain())).collect();
+    let lead = format!(
+        "Lead: {}\nLink: {}\nContext: {}\nHeadlines found so far:\n{found}",
+        seed.title,
+        seed.url.as_deref().unwrap_or("none"),
+        util::clip(&seed.context, 1_500)
+    );
+    let plan = app.llm.json(payer, &cfg.model_fast, &plan_sys(&app.search.langs()), &lead, 1_600).await?;
+    tracing::info!("plan: lens {} ({} perspectives) for {}", s(&plan["lens"]), angles_of(&plan).len(), util::clip(&seed.title, 80));
+    Ok(plan)
+}
+
+/// Each perspective's own coverage and material: its news, in its language, and
+/// one web search; a few from each, so every perspective is heard.
+async fn search_angles(app: &App, angles: &[(String, String, String, String)]) -> (Vec<Bucket>, HashMap<String, String>, Vec<String>) {
+    let runs = angles.iter().map(|(who, q, web, lang)| async move {
+        let nq = Query { q: q.clone(), country: None, span: "1m".into(), lang: (lang != "en").then(|| lang.clone()), native: (lang != "en").then(|| q.clone()) };
+        let ((news, e1), (webs, e2)) = futures_util::join!(app.search.news(&nq, 5), async {
+            if web.is_empty() { (vec![], vec![]) } else { app.search.web(web, 4).await }
+        });
+        (who, news, webs, e1.into_iter().chain(e2).map(|e| format!("{who}: {e}")).collect::<Vec<_>>())
+    });
+    let mut buckets = vec![];
+    let mut from = HashMap::new();
+    let mut errors = vec![];
+    for (who, news, webs, e) in futures_util::future::join_all(runs).await {
+        for h in news.iter().chain(webs.iter()) {
+            from.entry(h.url.clone()).or_insert_with(|| who.clone());
+        }
+        // Their own material first (papers, advisories, forums), then the press about them.
+        buckets.push((webs, false, 2));
+        buckets.push((news, false, 1));
+        errors.extend(e);
+    }
+    (buckets, from, errors)
 }
 
 /// Keywords for one language from the plan, when the plan gave some.
@@ -202,6 +270,9 @@ struct Src {
     /// Its page was asked for already (read or not): a resumed build does not ask again.
     #[serde(default)]
     tried: bool,
+    /// For a story researched case by case: the perspective whose search found it.
+    #[serde(default)]
+    angle: String,
 }
 
 /// One bucket of search results: (hits, from a rival country's press, how many to take per round).
@@ -239,6 +310,7 @@ fn pick(picked: &mut Vec<Src>, buckets: &[Bucket], rivals: &[String], max: usize
                     origin: false,
                     from_reader: false,
                     tried: false,
+                    angle: String::new(),
                 });
                 took += 1;
                 progressed = true;
@@ -419,7 +491,7 @@ impl<'a> Ck<'a> {
         if let Some(id) = &self.id
             && let Err(e) = self.app.db.build_stage(id, last, &self.state, crate::now()).await
         {
-            tracing::warn!("build {id}: could not keep the sources read so far: {e}");
+            tracing::error!("build {id}: could not keep the sources read so far: {e}");
         }
     }
 
@@ -431,7 +503,9 @@ impl<'a> Ck<'a> {
         if let Some(id) = &self.id
             && let Err(e) = self.app.db.build_stage(id, stage, &self.state, crate::now()).await
         {
-            tracing::warn!("build {id}: could not save stage {stage}: {e}");
+            tracing::error!("build {id}: could not save stage {stage}: {e}");
+        } else if let Some(id) = &self.id {
+            tracing::info!(build = %id, stage, "build {id}: stage '{stage}' done and saved");
         }
     }
 
@@ -497,11 +571,13 @@ fn sources_text(srcs: &[Src]) -> String {
     let mut out = String::new();
     for (i, s) in srcs.iter().enumerate() {
         let role = if s.from_reader {
-            " | the reader's link (source under review)"
+            " | the reader's link (source under review)".to_string()
         } else if s.rival {
-            " | rival or non-aligned press"
+            " | rival or non-aligned press".to_string()
+        } else if !s.angle.is_empty() {
+            format!(" | found for the perspective: {}", s.angle)
         } else {
-            ""
+            String::new()
         };
         out.push_str(&format!(
             "[{}] site: {} | country: {} | bloc: {} | language: {}{} | title: {}\n{}\n\n",
@@ -713,6 +789,7 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
                         origin: true,
                         from_reader: true,
                         tried: false,
+                        angle: String::new(),
                     });
                 }
                 // Room is left for the rival countries' press.
@@ -731,14 +808,38 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
     let mut srcs: Vec<Src> = from_state(&ck.state["srcs"]);
     let mut errors: Vec<String> = from_state(&ck.state["errors"]);
 
-    // 2. rivals: the press of countries rival to where it comes from; no model yet.
+    // 2. rivals: the plan first (the model reads the lead and the first coverage and
+    // says how to research it), then, for a geopolitical story, the press of countries
+    // rival to where it comes from; for any other story, the perspectives this case
+    // needs heard (researchers, the company, critics…), each searched on its own.
     if !ck.has("rivals") {
+        if !ck.state["plan"].is_object() {
+            progress("plan");
+            let plan = make_plan(app, seed, &srcs, payer, &ck).await?;
+            ck.state["plan"] = plan;
+        }
+        let plan = ck.state["plan"].clone();
+        let case = by_case(&plan);
         let origin = likely_origin(&srcs);
         let topic = if TOPICS.contains(&seed.topic.as_str()) { seed.topic.clone() } else { "world".into() };
-        let rival_list = rivals::rivals(&origin, &topic, 3);
+        let rival_list = if case { vec![] } else { rivals::rivals(&origin, &topic, 3) };
         let from = if let Some(p) = ck.resumed("rivals") {
             let from = srcs.len();
             srcs = p;
+            from
+        } else if case {
+            let angles = angles_of(&plan);
+            progress("angles");
+            ck.doing(json!({"what": "angles", "angles": angles.iter().map(|a| &a.0).collect::<Vec<_>>()}));
+            let (buckets, from_angle, e) = search_angles(app, &angles).await;
+            errors.extend(e);
+            ck.state["errors"] = json!(errors);
+            let from = srcs.len();
+            pick(&mut srcs, &buckets, &[], max);
+            for s in srcs[from..].iter_mut() {
+                s.angle = from_angle.get(&s.hit.url).cloned().unwrap_or_default();
+            }
+            ck.partial("rivals", &srcs).await;
             from
         } else {
             progress("rivals");
@@ -757,6 +858,7 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
         ck.state["origin"] = json!(origin);
         ck.state["rivals"] = json!(rival_list);
         ck.state["searched"] = json!(rival_list);
+        ck.state["lens"] = json!(if case { "case" } else { "geopolitical" });
         ck.save("rivals").await;
     }
     if srcs.is_empty() {
@@ -766,16 +868,13 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
     // 3. plan: the model reads the lead and what was found, and names the
     // origin, the parties and the keywords in each language. Saved at once.
     if !ck.has("plan") {
-        progress("plan");
-        ck.doing(json!({"what": "model", "pass": "plan", "model": app.llm.route(&cfg.model_fast), "sources": srcs.len()}));
-        let found: String = srcs.iter().take(14).map(|s| format!("- {} ({})\n", s.hit.title, s.hit.domain())).collect();
-        let lead = format!(
-            "Lead: {}\nLink: {}\nContext: {}\nHeadlines found so far:\n{found}",
-            seed.title,
-            seed.url.as_deref().unwrap_or("none"),
-            util::clip(&seed.context, 1_500)
-        );
-        let plan = app.llm.json(payer, &cfg.model_fast, &plan_sys(&app.search.langs()), &lead, 1_000).await?;
+        // Made at stage 2 by builds since the lens was added; older ones make it here.
+        let plan = if ck.state["plan"].is_object() {
+            ck.state["plan"].clone()
+        } else {
+            progress("plan");
+            make_plan(app, seed, &srcs, payer, &ck).await?
+        };
         let topic = s(&plan["topic"]).to_lowercase();
         let topic = if TOPICS.contains(&topic.as_str()) {
             topic
@@ -789,8 +888,10 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
             let o = s(&plan["origin"]["country"]);
             if o.is_empty() || o.eq_ignore_ascii_case("global") && !guessed.is_empty() { guessed.clone() } else { o }
         };
-        let mut rival_list = rivals::rivals(&origin, &topic, 3);
-        for c in plan["extraRivals"].as_array().into_iter().flatten().filter_map(|c| c.as_str()).take(2) {
+        // A story researched case by case has no rival countries: its sides are not nations.
+        let case = ck.state["lens"] == "case";
+        let mut rival_list = if case { vec![] } else { rivals::rivals(&origin, &topic, 3) };
+        for c in plan["extraRivals"].as_array().into_iter().flatten().filter_map(|c| c.as_str()).take(if case { 0 } else { 2 }) {
             let c = rivals::canon(c);
             if !c.is_empty() && c != rivals::canon(&origin) && !rival_list.contains(&c) {
                 rival_list.push(c);
@@ -830,7 +931,9 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
             let have_langs: HashSet<String> = srcs.iter().map(|s| lang_code(&s.hit.lang)).filter(|l| !l.is_empty()).collect();
             let all_langs = app.search.langs();
             // A retry looks again only where it failed.
-            let langs: Vec<&String> = if retry { vec![] } else { all_langs.iter().filter(|l| l.as_str() != "en" && !have_langs.contains(*l)).collect() };
+            // A case-by-case story was searched in its perspectives' own languages already.
+            let case = ck.state["lens"] == "case";
+            let langs: Vec<&String> = if retry || case { vec![] } else { all_langs.iter().filter(|l| l.as_str() != "en" && !have_langs.contains(*l)).collect() };
             let web: Vec<String> = if retry { vec![] } else { plan["web"].as_array().into_iter().flatten().filter_map(|q| q.as_str()).take(3).map(str::to_string).collect() };
             let mut buckets: Vec<Bucket> = vec![];
             if !new_rivals.is_empty() {
@@ -910,13 +1013,25 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
     let parties = plan["parties"].to_string();
     let lang = if crate::translate::lang_name(&seed.lang).is_some() { seed.lang.clone() } else { cfg.site_lang.clone() };
     let lang_name = crate::translate::lang_name(&lang).unwrap_or("English");
+    let case = ck.state["lens"] == "case";
+    let angle_names: Vec<String> = angles_of(&plan).into_iter().map(|a| a.0).collect();
+    // A story researched case by case: its sides are perspectives, not countries.
+    let checked = if case {
+        format!(
+            "Researched case by case, not by country. Perspectives searched: {}. The sources' countries do not make sides here: \
+judge independence by who the sources are (the parties themselves, independent researchers, critics, practitioners), and \
+read \"rival\" below as a source from another perspective.",
+            angle_names.join(", ")
+        )
+    } else {
+        format!("Rival / non-aligned countries checked: {}", rival_list.join(", "))
+    };
     let frame = format!(
         "Write every text field of your answer in {lang_name}, whatever the sources' languages: titles, points, \
 arguments, notes. Keep JSON keys, source numbers and the fixed labels (fact, claim, opinion, reason, emotion, both, \
 supports, opposes, hedged, certain and the like) exactly as shown. Quotes stay in the words printed.\n\
-Story: {headline}\nComes mainly from: {}\nRival / non-aligned countries checked: {}\nParties: {parties}\n\nSources:\n{text}",
+Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSources:\n{text}",
         if origin.is_empty() { "unclear" } else { &origin },
-        rival_list.join(", "),
     );
 
     // Signals: measured from the pages, then looked up, while the model weighs.
@@ -1048,6 +1163,7 @@ Story: {headline}\nComes mainly from: {}\nRival / non-aligned countries checked:
                 "rival": src.rival || (!country.is_empty() && rival_list.contains(&country)),
                 "origin": src.origin || (!country.is_empty() && country == origin_c),
                 "reader": src.from_reader,
+                "angle": src.angle,
                 "type": ty,
                 "state": m["state"].as_bool().unwrap_or(false),
                 "tone": tones.get(&(i as u64 + 1)).cloned().unwrap_or(Value::Null),
@@ -1097,6 +1213,8 @@ Story: {headline}\nComes mainly from: {}\nRival / non-aligned countries checked:
         "question": question,
         "origin": {"country": origin_c, "bloc": rivals::bloc(&origin_c)},
         "rivals": rival_list,
+        "lens": if case { "case" } else { "geopolitical" },
+        "angles": if case { json!(angle_names) } else { json!([]) },
         "parties": list(&plan["parties"], 5),
         "happened": list(&a["happened"], 8),
         "confirmed": list(&a["confirmed"], 8),
@@ -1203,6 +1321,22 @@ mod tests {
         quote_context(&mut v, &[text.to_string()], &[json!({"lang": "ru"})]);
         assert_eq!(v["happened"][0]["quotes"][0]["lang"], "ru");
         assert!(v["happened"][0]["quotes"][0]["before"].as_str().unwrap().contains("каналах"));
+    }
+
+    #[test]
+    fn lens_and_angles_from_the_plan() {
+        let plan = json!({"lens": "case", "angles": [
+            {"who": "Cryptographers", "query": "quantum attack elliptic curve secp256k1", "web": "arXiv quantum ECDLP block time", "lang": "en"},
+            {"who": "Bitcoin developers", "query": "SHRINCS bitcoin post-quantum signatures", "web": "bitcoin-dev mailing list SHRINCS"},
+            {"who": "", "query": "nameless"},
+            {"who": "日本の取引所", "query": "ビットコイン 量子", "lang": "Japanese"}]});
+        assert!(by_case(&plan));
+        let a = angles_of(&plan);
+        assert_eq!(a.len(), 3, "an angle without a name is dropped");
+        assert_eq!(a[1].3, "en", "no language: English");
+        assert_eq!(a[2].3, "ja");
+        assert!(!by_case(&json!({"lens": "geopolitical", "angles": plan["angles"]})));
+        assert!(!by_case(&json!({"lens": "case", "angles": []})), "case without perspectives falls back to countries");
     }
 
     #[test]

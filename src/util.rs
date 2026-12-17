@@ -121,6 +121,40 @@ pub fn story_key(url: Option<&str>, title: &str) -> String {
     hash(&format!("t:{}", words.join(" ")))[..24].to_string()
 }
 
+/// The same JSON without NUL characters, which Postgres cannot keep in jsonb.
+pub fn no_nul(v: &serde_json::Value) -> std::borrow::Cow<'_, serde_json::Value> {
+    fn has(v: &serde_json::Value) -> bool {
+        match v {
+            serde_json::Value::String(s) => s.contains('\0'),
+            serde_json::Value::Array(a) => a.iter().any(has),
+            serde_json::Value::Object(o) => o.iter().any(|(k, v)| k.contains('\0') || has(v)),
+            _ => false,
+        }
+    }
+    fn clean(v: &mut serde_json::Value) {
+        match v {
+            serde_json::Value::String(s) => s.retain(|c| c != '\0'),
+            serde_json::Value::Array(a) => a.iter_mut().for_each(clean),
+            serde_json::Value::Object(o) => {
+                let bad: Vec<String> = o.keys().filter(|k| k.contains('\0')).cloned().collect();
+                for k in bad {
+                    if let Some(x) = o.remove(&k) {
+                        o.insert(k.replace('\0', ""), x);
+                    }
+                }
+                o.values_mut().for_each(clean);
+            }
+            _ => {}
+        }
+    }
+    if !has(v) {
+        return std::borrow::Cow::Borrowed(v);
+    }
+    let mut c = v.clone();
+    clean(&mut c);
+    std::borrow::Cow::Owned(c)
+}
+
 pub fn clip(s: &str, n: usize) -> String {
     let s = s.trim();
     if s.chars().count() <= n {
@@ -148,6 +182,15 @@ pub fn code_norm(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn no_nul_cleans_strings_and_keys() {
+        let v = serde_json::json!({"a\u{0000}": ["x\u{0000}y", 1], "b": "ok"});
+        let c = super::no_nul(&v);
+        assert_eq!(*c, serde_json::json!({"a": ["xy", 1], "b": "ok"}));
+        let ok = serde_json::json!({"b": "ok"});
+        assert!(matches!(super::no_nul(&ok), std::borrow::Cow::Borrowed(_)));
+    }
+
     use super::*;
 
     #[test]

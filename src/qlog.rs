@@ -156,7 +156,7 @@ async fn go(service: &str, detail: &str, rb: reqwest::RequestBuilder, peek: bool
         Err(e) => {
             let err = crate::search::error_chain(&e);
             if lvl > Level::Off {
-                tracing::warn!(target: "query", service, method = %method, url = %url, detail, why = %why, ms, error = %err,
+                tracing::error!(target: "query", service, method = %method, url = %url, detail, why = %why, ms, error = %err,
                     "{service}: {method} {url}{shown} → failed after {ms} ms: {err} [for {why}]");
             }
             Err(e)
@@ -182,8 +182,9 @@ async fn go(service: &str, detail: &str, rb: reqwest::RequestBuilder, peek: bool
                 (resp, None)
             };
             let tail = answer.as_deref().map(|a| format!(": {a}")).unwrap_or_default();
+            // Any 4xx or 5xx answer is an ERROR, whoever sent it.
             if status >= 400 {
-                tracing::warn!(target: "query", service, method = %method, url = %url, detail, why = %why, status, ms, answer = answer.as_deref(),
+                tracing::error!(target: "query", service, method = %method, url = %url, detail, why = %why, status, ms, answer = answer.as_deref(),
                     "{service}: {method} {url}{shown} → {status} in {ms} ms [for {why}]{tail}");
             } else {
                 tracing::info!(target: "query", service, method = %method, url = %url, detail, why = %why, status, ms, answer = answer.as_deref(),

@@ -336,7 +336,7 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
                 Run::save(app, &v).await;
             }
             Err(e) => {
-                tracing::warn!("edition: '{title}' failed: {e}");
+                tracing::error!("edition: '{title}' failed: {e}");
                 run.update(|v| {
                     if let Some(a) = v["failed"].as_array_mut() {
                         a.push(json!({"title": title, "error": util::clip(&e.to_string(), 240)}));
@@ -510,7 +510,7 @@ pub async fn fetch_topic(app: &App, topic: &str, n: usize, step: &(dyn Fn(&str) 
         match crate::polite::why(format!("section {topic}: story {} of {total} \"{}\"", i + 1, util::clip(&title, 60)), crate::builds::run(app, &row, &Payer::House, &progress)).await {
             Ok(crate::builds::Ended::Story(id)) | Ok(crate::builds::Ended::Kept(id, _)) => ids.push(id),
             Err(e) => {
-                tracing::warn!("section {topic}: '{title}' failed: {e}");
+                tracing::error!("section {topic}: '{title}' failed: {e}");
                 failed.push(util::clip(&e.to_string(), 120));
             }
         }
@@ -578,9 +578,9 @@ pub async fn run_loop(app: App) {
             continue;
         }
         match run_once(&app).await {
-            Ok(v) => tracing::warn!("edition: {v}"),
+            Ok(v) => tracing::info!("edition: {v}"),
             Err(e) => {
-                tracing::warn!("edition: {e}");
+                tracing::error!("edition: {e}");
                 if let Ok(Some((mut v, _))) = app.db.kv_get("edition_status").await
                     && v["step"] == "failed"
                 {
@@ -602,9 +602,9 @@ pub async fn retention_loop(app: App) {
             .retention(now, app.cfg.archive_grace_days * 86_400, app.cfg.retention_days * 86_400)
             .await
         {
-            Ok((a, d)) if a + d > 0 => tracing::warn!("retention: archived {a}, deleted {d}"),
+            Ok((a, d)) if a + d > 0 => tracing::info!("retention: archived {a}, deleted {d}"),
             Ok(_) => {}
-            Err(e) => tracing::warn!("retention: {e}"),
+            Err(e) => tracing::error!("retention: {e}"),
         }
         app.search.polite.prune().await;
         tokio::time::sleep(Duration::from_secs(3_600)).await;

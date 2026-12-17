@@ -195,7 +195,7 @@ export class OpenRouterConnect {
       if (expired) return null;
       return {
         status: "cancelled",
-        message: "The OpenRouter sign-in was not finished. To try again, select Connect with OpenRouter in ⚙ AI model settings.",
+        message: "The OpenRouter sign-in was not finished. To try again, select Connect with OpenRouter in ⚙ Assistant settings.",
       };
     }
     if (state !== pending.state) {
@@ -214,7 +214,7 @@ export class OpenRouterConnect {
       message: "Connected to OpenRouter. Your new key is saved in this browser for this site. "
         + `It uses the free model ${OpenRouterConnect.MODEL}, which allows a limited number of `
         + "requests a day. To see or revoke the key, use Manage this key on OpenRouter in "
-        + "⚙ AI model settings.",
+        + "⚙ Assistant settings.",
     };
   }
 
@@ -227,7 +227,7 @@ export class OpenRouterConnect {
   static failure(reason) {
     return {
       status: "failed",
-      message: `The OpenRouter sign-in failed: ${reason}. To try again, select Connect with OpenRouter in ⚙ AI model settings.`,
+      message: `The OpenRouter sign-in failed: ${reason}. To try again, select Connect with OpenRouter in ⚙ Assistant settings.`,
     };
   }
 
@@ -328,7 +328,7 @@ export class OpenRouterConnect {
   }
 
   /**
-   * Save the key as the selected setup and apply it to this tab, as Save and start does.
+   * Save the key as the selected setup and apply it to this tab, as Test & save does.
    *
    * A setup that an earlier sign-in or a pasted OpenRouter key made is updated, so
    * connecting again does not add another one.

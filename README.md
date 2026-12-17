@@ -267,6 +267,7 @@ Settings come from the environment. The main ones:
 | `SIGNALS` | Signals for stories: `full` (the default: measurements, RDAP, Wikidata and photo checks, and one extra model reading per story), `measure` (no model reading), or `off`. |
 | `BOT_GATE`, `BOT_ALLOW`, `BOT_RATE` | Bots get 429 and the MCP address: `on` (the default) or `off`; User-Agent words let through anyway, such as `Googlebot,bingbot` (none by default, so search engines are kept out too); requests per address per five minutes before anyone gets 429, `600` by default, `0` for no limit. Behind a proxy, set `CLIENT_IP_HEADER` so addresses are told apart. |
 | `RETENTION_DAYS`, `ARCHIVE_GRACE_DAYS` | Stories are kept a year, then archived and recoverable for 30 days. |
+| `LIKELY_KEEP_DAYS` | A story's high-likelihood summary is kept 30 days per language; then any member can make it again. |
 
 ## Where coverage comes from
 

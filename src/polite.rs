@@ -379,6 +379,63 @@ fn random_unit() -> f64 {
     u32::from_le_bytes(b) as f64 / u32::MAX as f64
 }
 
+/// A page's bytes as text. Some sites compress their answer although this client
+/// never asks for it (no Accept-Encoding): gzip and deflate are opened here; other
+/// encodings and binary answers (a NUL byte) are refused, as they are not pages.
+/// The text is decoded in the page's own charset (see `decode`).
+fn body_text(raw: &[u8], encoding: &str, content_type: &str, cap: usize) -> Result<String, String> {
+    use std::io::Read;
+    let gz = raw.starts_with(&[0x1f, 0x8b]);
+    let bytes: std::borrow::Cow<[u8]> = if gz || encoding.contains("gzip") {
+        let mut out = Vec::new();
+        flate2::read::MultiGzDecoder::new(raw).take(cap as u64).read_to_end(&mut out).map_err(|e| format!("a gzipped answer that could not be opened ({e})"))?;
+        out.into()
+    } else if encoding.contains("deflate") {
+        let mut out = Vec::new();
+        flate2::read::ZlibDecoder::new(raw).take(cap as u64).read_to_end(&mut out).map_err(|e| format!("a deflated answer that could not be opened ({e})"))?;
+        out.into()
+    } else if !encoding.is_empty() && encoding != "identity" {
+        return Err(format!("an answer compressed as {encoding}, which this client cannot open"));
+    } else {
+        raw.into()
+    };
+    if bytes.contains(&0) {
+        return Err("a binary answer, not a page".into());
+    }
+    Ok(decode(&bytes, content_type))
+}
+
+/// Bytes as text in their charset: the Content-Type header's, else a byte-order
+/// mark, else the page's own `<meta charset>`; with none, UTF-8 when the bytes are
+/// valid UTF-8 and Windows-1252 (the web's Latin-1) when they are not, so a French
+/// page served without a charset keeps its accents.
+pub fn decode(bytes: &[u8], content_type: &str) -> String {
+    use encoding_rs::{Encoding, UTF_8, WINDOWS_1252};
+    let label = |s: &str| -> Option<&'static Encoding> {
+        let i = s.to_ascii_lowercase().find("charset=")?;
+        let v = s[i + 8..].trim_start_matches(['"', '\'', ' ']);
+        let end = v.find(|c: char| !(c.is_ascii_alphanumeric() || "-_.:".contains(c))).unwrap_or(v.len());
+        Encoding::for_label(v[..end].as_bytes())
+    };
+    let declared = label(content_type)
+        .or_else(|| Encoding::for_bom(bytes).map(|(e, _)| e))
+        .or_else(|| {
+            // <meta charset="…"> or <meta http-equiv="Content-Type" content="…; charset=…">, near the top.
+            let head = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]).to_ascii_lowercase();
+            let at = head.find("<meta charset=").map(|i| i + 6).or_else(|| head.find("charset=").filter(|i| head[..*i].contains("<meta")))?;
+            label(&head[at..])
+        });
+    // A page that claims UTF-8 but is not: read it as Latin-1 rather than lose its letters.
+    let enc = match declared {
+        Some(e) if e == UTF_8 && std::str::from_utf8(bytes).is_err() => WINDOWS_1252,
+        Some(e) => e,
+        None if std::str::from_utf8(bytes).is_ok() => UTF_8,
+        None => WINDOWS_1252,
+    };
+    // UTF-16 labels in a <meta> mean the bytes were already read as ASCII: decode() handles both.
+    enc.decode_with_bom_removal(bytes).0.into_owned()
+}
+
 fn shown(url: &reqwest::Url) -> String {
     let mut s = format!("{}{}", url.host_str().unwrap_or(""), url.path());
     if let Some(q) = url.query() {
@@ -533,7 +590,7 @@ impl Polite {
     fn log(&self, lane: &str, failure: bool, line: impl FnOnce() -> String) {
         let mode = self.settings().log;
         if failure {
-            tracing::warn!(target: "fetch", lane, why = %current_why(), "fetch {lane}: {}", line());
+            tracing::error!(target: "fetch", lane, why = %current_why(), "fetch {lane}: {}", line());
         } else if mode == "each" {
             tracing::info!(target: "fetch", lane, why = %current_why(), "fetch {lane}: {}", line());
         }
@@ -639,6 +696,11 @@ impl Polite {
         }
         let mut text = String::new();
         std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(&row.body[..]), &mut text).ok()?;
+        // A copy kept before compressed or binary answers were refused, or before
+        // charsets were read (a Latin-1 page shown as "d\u{FFFD}une"): fetch it again.
+        if text.contains('\0') || text.contains('\u{FFFD}') {
+            return None;
+        }
         let e = Kept {
             fetched: row.fetched,
             checked: row.fetched,
@@ -839,6 +901,7 @@ impl Polite {
             }
             let fin = r.url().to_string();
             let content_type = r.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+            let encoding = r.headers().get(reqwest::header::CONTENT_ENCODING).and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
             let etag = r.headers().get(reqwest::header::ETAG).and_then(|v| v.to_str().ok()).map(String::from);
             let modified = r.headers().get(reqwest::header::LAST_MODIFIED).and_then(|v| v.to_str().ok()).map(String::from);
             let mut body = Vec::with_capacity(64 * 1024);
@@ -853,7 +916,18 @@ impl Polite {
                     break;
                 }
             }
-            let body = Arc::new(String::from_utf8_lossy(&body).into_owned());
+            let body = match body_text(&body, &encoding, &content_type, cap) {
+                Ok(t) => Arc::new(t),
+                Err(why_not) => {
+                    self.count(lane, |s| {
+                        s.errors += 1;
+                        s.window[4] += 1;
+                        s.last = Some((Instant::now(), why_not.clone()));
+                    });
+                    self.log(lane, true, || format!("GET {} for {why} → {code}, but {why_not} ({})", shown(&url), secs(started.elapsed())));
+                    return Err(why_not);
+                }
+            };
             self.log(lane, false, || {
                 format!(
                     "GET {} for {why} → {code}, {} KB ({}; next request to {host} in {}; {in_10} in the last 10 min)",
@@ -930,8 +1004,8 @@ impl Polite {
         let Some(db) = self.db.get() else { return };
         match db.fetch_cache_prune(before).await {
             Ok(0) => {}
-            Ok(n) => tracing::warn!("fetch cache: deleted {n} answers fetched more than {} days ago", s.store_days),
-            Err(e) => tracing::warn!("fetch cache: {e}"),
+            Ok(n) => tracing::info!("fetch cache: deleted {n} answers fetched more than {} days ago", s.store_days),
+            Err(e) => tracing::error!("fetch cache: {e}"),
         }
     }
 
@@ -999,7 +1073,7 @@ impl Polite {
             if req + reused == 0 || mode == "off" {
                 continue;
             }
-            tracing::warn!(
+            tracing::info!(
                 "fetch {lane}: last 10 min: {req} requests ({:.1} a minute), {reused} answers reused, {unchanged} unchanged (304), {limited} asked to slow down, {failed} failed",
                 req as f64 / 10.0
             );
@@ -1010,6 +1084,32 @@ impl Polite {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A gzipped answer sent without being asked for is opened; binary is refused.
+    #[test]
+    fn compressed_and_binary_answers() {
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        std::io::Write::write_all(&mut gz, b"<html>Bitcoin</html>").unwrap();
+        let packed = gz.finish().unwrap();
+        assert_eq!(body_text(&packed, "", "", 1 << 20).unwrap(), "<html>Bitcoin</html>");
+        assert_eq!(body_text(&packed, "gzip", "", 1 << 20).unwrap(), "<html>Bitcoin</html>");
+        assert_eq!(body_text(b"plain", "", "", 1 << 20).unwrap(), "plain");
+        assert!(body_text(b"PNG\0\x01", "", "", 1 << 20).is_err());
+        assert!(body_text(b"xx", "br", "", 1 << 20).is_err());
+    }
+
+    #[test]
+    fn pages_in_their_own_charset() {
+        // "C'est ce qui ressort d'une étude" in Windows-1252: ' is 0x92, é is 0xE9.
+        let latin = b"C\x92est d\x92une \xe9tude";
+        assert_eq!(decode(latin, "text/html; charset=ISO-8859-1"), "C\u{2019}est d\u{2019}une \u{e9}tude");
+        assert_eq!(decode(latin, "text/html"), "C\u{2019}est d\u{2019}une \u{e9}tude");
+        assert_eq!(decode(latin, "text/html; charset=utf-8"), "C\u{2019}est d\u{2019}une \u{e9}tude");
+        let meta = b"<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=windows-1251\"></head>\xcf\xf0\xe8\xe2\xe5\xf2";
+        assert!(decode(meta, "text/html").ends_with("Привет"));
+        assert_eq!(decode("déjà".as_bytes(), ""), "déjà");
+        assert_eq!(decode(b"<meta charset=\"shift_jis\">\x93\xfa\x96\x7b", ""), "<meta charset=\"shift_jis\">日本");
+    }
 
     #[test]
     fn robots_rules() {

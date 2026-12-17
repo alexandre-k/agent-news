@@ -704,13 +704,18 @@ pub fn next_record<R: std::io::BufRead>(r: &mut R) -> std::io::Result<Option<War
 
 /// A news item from one crawled page: its title and description, nothing more.
 pub fn item_from_record(rec: &WarcRecord, outlets_by_host: &HashMap<String, (String, String, String)>, now: i64) -> Option<NewsItem> {
-    let text = String::from_utf8_lossy(&rec.payload);
-    let (head, body) = text.split_once("\r\n\r\n").or_else(|| text.split_once("\n\n"))?;
+    // The HTTP head is ASCII; the page after it is decoded in its own charset.
+    let raw = &rec.payload[..];
+    let cut = raw.windows(4).position(|w| w == b"\r\n\r\n").map(|i| (i, i + 4)).or_else(|| raw.windows(2).position(|w| w == b"\n\n").map(|i| (i, i + 2)))?;
+    let head = String::from_utf8_lossy(&raw[..cut.0]).into_owned();
+    let ct = head.lines().find_map(|l| l.split_once(':').filter(|(k, _)| k.trim().eq_ignore_ascii_case("content-type")).map(|(_, v)| v.trim().to_string())).unwrap_or_default();
     let status_ok = head.lines().next().is_some_and(|l| l.contains(" 200"));
     let html = head.to_ascii_lowercase().contains("content-type: text/html");
     if !status_ok || !html {
         return None;
     }
+    let body_s = crate::polite::decode(&raw[cut.1..], &ct);
+    let body = body_s.as_str();
     let u = reqwest::Url::parse(&rec.url).ok()?;
     if u.path().len() < 12 {
         return None; // home and section pages
@@ -743,9 +748,9 @@ pub async fn ccnews_loop(app: App) {
     tokio::time::sleep(Duration::from_secs(600)).await;
     loop {
         match ccnews_pass(&app, app.cfg.ccnews_files).await {
-            Ok(v) => tracing::warn!("ccnews: {v}"),
+            Ok(v) => tracing::info!("ccnews: {v}"),
             Err(e) if e.contains("another CC-NEWS") => {}
-            Err(e) => tracing::warn!("ccnews: {e}"),
+            Err(e) => tracing::error!("ccnews: {e}"),
         }
         tokio::time::sleep(Duration::from_secs(86_400)).await;
     }

@@ -434,7 +434,8 @@ impl Db {
 
     pub async fn insert_story(&self, s: NewStory<'_>, now: i64, keep_secs: i64) -> Result<()> {
         let c = self.pool.get().await.map_err(e)?;
-        let sig = crate::util::sig(s.data);
+        let data = crate::util::no_nul(s.data);
+        let sig = crate::util::sig(&data);
         c.execute(
             "INSERT INTO stories (id, kind, topic, trend, skey, title, data, sig, by_subject, created, kept_until)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
@@ -442,7 +443,7 @@ impl Db {
                title = EXCLUDED.title, topic = EXCLUDED.topic, trend = EXCLUDED.trend,
                archived = NULL, kept_until = GREATEST(stories.kept_until, EXCLUDED.kept_until)",
             &[
-                &s.id, &s.kind, &s.topic, &s.trend, &s.skey, &s.title, s.data, &sig, &s.by,
+                &s.id, &s.kind, &s.topic, &s.trend, &s.skey, &s.title, &*data, &sig, &s.by,
                 &now, &(now + keep_secs),
             ],
         )
@@ -455,8 +456,9 @@ impl Db {
     /// sources). Its id, kind, readers' additions and comments stay.
     pub async fn replace_story_data(&self, id: &str, title: &str, topic: &str, data: &Value) -> Result<()> {
         let c = self.pool.get().await.map_err(e)?;
-        let sig = crate::util::sig(data);
-        c.execute("UPDATE stories SET data = $2, sig = $3, title = $4, topic = $5 WHERE id = $1", &[&id, data, &sig, &title, &topic]).await.map_err(e)?;
+        let data = crate::util::no_nul(data);
+        let sig = crate::util::sig(&data);
+        c.execute("UPDATE stories SET data = $2, sig = $3, title = $4, topic = $5 WHERE id = $1", &[&id, &*data, &sig, &title, &topic]).await.map_err(e)?;
         Ok(())
     }
 
@@ -1264,13 +1266,16 @@ impl Db {
         )
         .await
         .map_err(e)?;
+        tracing::info!(build = %b.id, "build {} ({}) running from stage '{}': {}", b.id, b.kind, b.stage, crate::util::clip(&b.title, 80));
         Ok(())
     }
 
     /// A stage ended: keep what it produced.
     pub async fn build_stage(&self, id: &str, stage: &str, state: &Value, now: i64) -> Result<()> {
         let c = self.pool.get().await.map_err(e)?;
-        c.execute("UPDATE builds SET stage = $2, state = $3, updated = $4 WHERE id = $1", &[&id, &stage, state, &now]).await.map_err(e)?;
+        let state = crate::util::no_nul(state);
+        c.execute("UPDATE builds SET stage = $2, state = $3, updated = $4 WHERE id = $1", &[&id, &stage, &*state, &now]).await.map_err(e)?;
+        tracing::debug!(build = %id, stage, "build {id}: saved (last stage done: '{stage}')");
         Ok(())
     }
 
@@ -1278,6 +1283,7 @@ impl Db {
     pub async fn build_doing(&self, id: &str, doing: &Value, now: i64) -> Result<()> {
         let c = self.pool.get().await.map_err(e)?;
         c.execute("UPDATE builds SET doing = $2, updated = $3 WHERE id = $1 AND status = 'running'", &[&id, doing, &now]).await.map_err(e)?;
+        tracing::debug!(build = %id, "build {id}: {doing}");
         Ok(())
     }
 
@@ -1297,6 +1303,10 @@ impl Db {
         )
         .await
         .map_err(e)?;
+        // A failure is logged where it happened (builds.rs, as an ERROR).
+        if err.is_none() {
+            tracing::info!(build = %id, "build {id} done: story {}", story.unwrap_or("-"));
+        }
         Ok(())
     }
 
@@ -1350,6 +1360,7 @@ impl Db {
         )
         .await
         .map_err(e)?;
+        tracing::info!(job = %id, kind, "job {id} started ({kind})");
         Ok(())
     }
 
@@ -1358,6 +1369,7 @@ impl Db {
         c.execute("UPDATE jobs SET step = $2, updated = $3 WHERE id = $1", &[&id, &step, &now])
             .await
             .map_err(e)?;
+        tracing::debug!(job = %id, step, "job {id}: {step}");
         Ok(())
     }
 
@@ -1373,6 +1385,10 @@ impl Db {
         )
         .await
         .map_err(e)?;
+        // A failure is an ERROR through activity::error above.
+        if err.is_none() {
+            tracing::info!(job = %id, "job {id} done: story {}", story.unwrap_or("-"));
+        }
         Ok(())
     }
 

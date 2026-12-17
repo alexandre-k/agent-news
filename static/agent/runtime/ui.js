@@ -32,7 +32,9 @@ import { EnterKey } from "./enter-key.js";
 import { isPublisherFundedRouter } from "./engine.js";
 import { trustedHtml } from "./trusted-types.js";
 
-export const AI_MODEL_SETTINGS_LABEL = "AI model settings";
+export const AI_MODEL_SETTINGS_LABEL = "Assistant settings";
+/** The last successful endpoint test in this tab, shown again after the reload that applies it. */
+const TEST_ITEM = "nsweb-byok-tested";
 export const API_KEY_HELP_URL = "https://ai.google.dev/gemini-api/docs/api-key";
 export const API_KEY_PROVIDERS = [
   // First, because sites built with the agentify-website skill use hosted Otari by default.
@@ -236,6 +238,10 @@ fieldset.ns-w-row{min-width:0;margin:0;padding:0;border:0}
 .ns-msg{max-width:85%;padding:8px 12px;border-radius:var(--ns-radius,12px);white-space:pre-wrap;line-height:1.4}
 .ns-msg.user{align-self:flex-end;background:var(--ns-user-bg,var(--ns-primary,#2563eb));color:var(--ns-user-fg,#fff)}
 .ns-msg.bot{align-self:flex-start;background:var(--ns-msgbg,#f1f3f5)}
+.ns-msg.ns-error{user-select:text;overflow-wrap:anywhere;display:flex;flex-direction:column;gap:6px;max-width:100%}
+.ns-error-more summary{cursor:pointer;font-size:.9em;opacity:.8}
+.ns-error-more pre{margin:6px 0 0;padding:8px;max-height:16em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 ui-monospace,monospace;background:rgba(127,127,127,.12);border-radius:6px;user-select:text}
+.ns-error-copy{align-self:flex-start;font:inherit;font-size:.85em;padding:2px 10px;border-radius:999px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer;opacity:.85}
 .ns-turn-status{display:flex;align-items:center;gap:8px;max-width:min(85%,680px);min-width:0;white-space:normal;color:var(--ns-muted,#666)}
 .ns-turn-status-spinner{width:12px;height:12px;flex:0 0 12px;border:2px solid var(--ns-primary,#2563eb);border-top-color:transparent;border-radius:50%;animation:ns-spin .8s linear infinite}
 .ns-turn-status-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
@@ -332,6 +338,30 @@ fieldset.ns-w-row{min-width:0;margin:0;padding:0;border:0}
 .ns-settings-advanced{border-top:1px solid var(--ns-border,#e2e2e2);margin-top:2px}
 .ns-settings-advanced>summary{padding:7px 0;color:var(--ns-muted,#666)}
 .ns-settings-advanced-body{display:flex;flex-direction:column;gap:6px;padding:2px 0 4px}
+.ns-ai-choice{gap:10px}
+.ns-choice{border:1px solid var(--ns-border,#ddd);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.ns-choice.on{border:2px solid var(--ns-primary,#2563eb);padding:11px}
+.ns-settings-body label.ns-choice-head{flex-direction:row;align-items:center;gap:10px;cursor:pointer;color:inherit}
+.ns-choice-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ns-choice-title{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.ns-choice-name{font-weight:700}
+.ns-choice-desc{color:var(--ns-muted,#666)}
+.ns-badge{font-size:11px;font-weight:700;border-radius:999px;padding:1px 8px;border:1px solid currentColor}
+.ns-choice-note{border-top:1px solid var(--ns-border,#ddd);padding-top:8px;font-weight:600}
+.ns-choice-note[hidden],.ns-own-form[hidden],.ns-in-use[hidden]{display:none}
+.ns-own-form{border-top:1px solid var(--ns-border,#ddd);padding-top:10px;display:flex;flex-direction:column;gap:10px}
+.ns-field{display:flex;flex-direction:column;gap:4px}
+.ns-field-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ns-key-row{display:flex;gap:6px;align-items:center}
+.ns-key-row input{flex:1;min-width:0}
+.ns-settings-body button.ns-mini{padding:3px 10px;font-size:12px;background:transparent;color:inherit;border:1px solid var(--ns-border,#ccc);border-radius:999px;align-self:center}
+.ns-mono{font-family:ui-monospace,monospace}
+.ns-test{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--ns-muted,#666)}
+.ns-test-dot{width:8px;height:8px;border-radius:50%;background:#f4a261}
+.ns-test[data-state="ok"] .ns-test-dot{background:#4ade80}
+.ns-test[data-state="bad"] .ns-test-dot{background:#e07a5f}
+.ns-test[data-state="busy"] .ns-test-dot{background:#7fa8d4}
+details.ns-key-help>summary{cursor:pointer;font-weight:600}
 .ns-hint{font-size:11px;color:var(--ns-muted,#777);margin-top:-2px}
 .ns-hint.warn{color:#b45309;font-weight:600}
 `;
@@ -380,8 +410,8 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   const canConnectOtari = OtariConnect.isAvailable();
   const connectNames = [canConnectOtari && "Connect with Otari", canConnect && "Connect with OpenRouter"].filter(Boolean).join(" or ");
   const setupMessage = connectNames
-    ? `To start, connect an AI provider. In ⚙ ${AI_MODEL_SETTINGS_LABEL}, select ${connectNames}. Or choose a provider, create a key on its site, paste it into the API key field and select Save and start. Your key is saved in this browser.`
-    : `To start, add an AI provider key. In ⚙ ${AI_MODEL_SETTINGS_LABEL}, choose a provider, create a key on its site, and paste it into the API key field. Then select Save and start. Your key is saved in this browser.`;
+    ? `To start, connect an AI provider. In ⚙ ${AI_MODEL_SETTINGS_LABEL}, select ${connectNames}. Or choose a provider, create a key on its site, paste it into the API key field and select Test & save. Your key is saved in this browser.`
+    : `To start, add an AI provider key. In ⚙ ${AI_MODEL_SETTINGS_LABEL}, choose a provider, create a key on its site, and paste it into the API key field. Then select Test & save. Your key is saved in this browser.`;
   const chatSlot = root.querySelector('[data-ns-slot="chat"]');
   const agentsSlot = root.querySelector('[data-ns-slot="agents"]');
   const activitySlot = root.querySelector('[data-ns-slot="activity"]');
@@ -398,51 +428,94 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     providerLinksHtml += `
         <a href="${escapeHtml(provider.keyUrl)}" target="_blank" rel="noopener noreferrer" data-ns-provider="${escapeHtml(provider.name)}" data-router="${escapeHtml(provider.router)}" data-model="${escapeHtml(provider.model)}">${escapeHtml(provider.name)} <span aria-hidden="true">↗</span><small>${escapeHtml(provider.accessNote)}</small></a>`;
   }
+  // Two choices, as cards: the helper this site pays for (when its manifest has
+  // one), or the visitor's own AI endpoint with its saved profiles.
+  const siteRoute = manifest?.llm_router?.publisher_funded === true && manifest?.llm_router?.mock !== true;
+  const brandName = String(manifest?.brand || net?.name || "this site").replace(/^[^\p{L}\p{N}]+/u, "").trim() || "this site";
+  const ownActive = !siteRoute || !engine.publisherFundedLLM;
   const settingsBodyHtml = `
-    <div class="ns-settings-body">
-      <div class="ns-in-use" id="ns-in-use"></div>
-      <label>Saved setup <select id="ns-profile"></select></label>
-      <div class="ns-key-help"${needsByok ? "" : " hidden"}>
-        <strong>Don't have an API key?</strong>
-        <p>An API key is a private code from an AI provider. It lets this page use that provider for you; it is not your password.</p>
-        <a href="${API_KEY_HELP_URL}" target="_blank" rel="noopener noreferrer">What is an API key and how do I get one? <span aria-hidden="true">↗</span></a>
-        <p>Choose a provider below and create a key. Its recommended settings will be filled in for you.</p>
-        <div class="ns-key-providers">${providerLinksHtml}</div>
-        <div class="ns-hint">Free tiers have usage limits and may vary by region. Other providers may require billing.</div>
-      </div>
-      <label><span>API key <span aria-hidden="true">*</span></span><input id="ns-key" type="password" autocomplete="off" placeholder="Paste your API key" required aria-required="true"></label>
-      <div class="ns-openrouter-key" hidden>
-        <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">Manage this key on OpenRouter <span aria-hidden="true">↗</span></a>
-        <div class="ns-hint">See what it spends, set a spending limit, or revoke it.</div>
-      </div>
-      <div class="ns-otari-key" hidden>
-        <a href="${OtariConnect.KEYS_PAGE_URL}" target="_blank" rel="noopener noreferrer">Manage this key on Otari <span aria-hidden="true">↗</span></a>
-        <div class="ns-hint">See what it spends, or revoke it.</div>
-      </div>
-      <div class="ns-start-actions">
-        <button id="ns-apply">Save and start</button>
-        ${canConnectOtari ? `<span class="ns-or">or</span>
-        <button id="ns-connect-otari" type="button">Connect with Otari</button>` : ""}
-        ${canConnect ? `<span class="ns-or">or</span>
-        <button id="ns-connect-openrouter" type="button">Connect with OpenRouter</button>` : ""}
-      </div>
-      ${canConnectOtari ? `<div class="ns-hint">Connect with Otari: sign in to otari.ai and approve a key for this site, with nothing to copy. You choose its spending limit and when it expires.</div>` : ""}
-      ${canConnect ? `<div class="ns-hint">Connect with OpenRouter: sign in and approve a key for this site, with nothing to copy. It uses a free model, which has a daily limit.</div>` : ""}
-      <details class="ns-settings-advanced">
-        <summary>Advanced settings (optional)</summary>
-        <div class="ns-settings-advanced-body">
-          <label>Setup name (optional) <input id="ns-profile-name" placeholder="Local model, Google AI Studio, Groq"></label>
-          <label><span id="ns-model-label">Model (optional)</span> <input id="ns-model" list="ns-model-options" placeholder="Uses this site's model"></label>
-          <datalist id="ns-model-options"></datalist>
-          <label>Provider URL (optional) <input id="ns-router" placeholder="Uses the configured default"></label>
-          <div id="ns-router-hint" class="ns-hint"></div>
-          <div class="ns-profile-actions">
-            <button id="ns-save-profile" class="ghost">Save setup</button>
-            <button id="ns-delete-profile" class="ghost">Delete setup</button>
+    <div class="ns-settings-body ns-ai-choice">
+      ${siteRoute ? `
+      <div class="ns-choice${ownActive ? "" : " on"}" id="ns-choice-site">
+        <label class="ns-choice-head">
+          <input type="radio" name="ns-provider" value="site" id="ns-use-site"${ownActive ? "" : " checked"}>
+          <span class="ns-choice-text">
+            <span class="ns-choice-title"><span class="ns-choice-name" id="ns-site-name">Built-in ${escapeHtml(brandName)} helper</span> <span class="ns-badge" id="ns-site-badge">Included</span></span>
+            <span class="ns-choice-desc" id="ns-site-desc">Works right away, no setup.</span>
+          </span>
+        </label>
+        <div class="ns-choice-note" id="ns-site-note"${ownActive ? " hidden" : ""}>✓ Active and ready</div>
+      </div>` : ""}
+      <div class="ns-choice${ownActive ? " on" : ""}" id="ns-choice-own">
+        <label class="ns-choice-head">
+          <input type="radio" name="ns-provider" value="own" id="ns-use-own"${ownActive ? " checked" : ""}>
+          <span class="ns-choice-text">
+            <span class="ns-choice-title"><span class="ns-choice-name" id="ns-own-name">Use my own AI endpoint</span></span>
+            <span class="ns-choice-desc" id="ns-own-desc">OpenRouter, llama-swap, or a local server.</span>
+          </span>
+        </label>
+        <div class="ns-own-form" id="ns-own-form"${ownActive ? "" : " hidden"}>
+          <div class="ns-in-use" id="ns-in-use"${ownActive ? "" : " hidden"}></div>
+          <div class="ns-field">
+            <div class="ns-field-row">
+              <label for="ns-profile">Saved profile</label>
+              <span class="ns-profile-actions">
+                <button id="ns-new-profile" type="button" class="ns-mini" data-icon="plus">New</button>
+                <button id="ns-delete-profile" type="button" class="ns-mini ns-danger" data-icon="trash" aria-label="Delete saved profile" title="Delete saved profile">Delete</button>
+              </span>
+            </div>
+            <select id="ns-profile"></select>
           </div>
+          <div class="ns-field">
+            <label for="ns-router">Endpoint URL</label>
+            <input id="ns-router" class="ns-mono" type="url" spellcheck="false" placeholder="https://api.openai.com/v1">
+            <div id="ns-router-hint" class="ns-hint"></div>
+          </div>
+          <div class="ns-field">
+            <label for="ns-model" id="ns-model-label">Model</label>
+            <input id="ns-model" class="ns-mono" list="ns-model-options" spellcheck="false" placeholder="Uses this site's model">
+            <datalist id="ns-model-options"></datalist>
+          </div>
+          <div class="ns-field">
+            <label for="ns-key">API key <span aria-hidden="true">*</span></label>
+            <div class="ns-key-row">
+              <input id="ns-key" class="ns-mono" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your API key" required aria-required="true">
+              <button id="ns-key-show" type="button" class="ns-mini" data-noicon aria-label="Show API key" aria-pressed="false">Show</button>
+            </div>
+            <div class="ns-hint">Stored only in this browser.</div>
+            <div class="ns-openrouter-key" hidden>
+              <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">Manage this key on OpenRouter <span aria-hidden="true">↗</span></a>
+              <div class="ns-hint">See what it spends, set a spending limit, or revoke it.</div>
+            </div>
+            <div class="ns-otari-key" hidden>
+              <a href="${OtariConnect.KEYS_PAGE_URL}" target="_blank" rel="noopener noreferrer">Manage this key on Otari <span aria-hidden="true">↗</span></a>
+              <div class="ns-hint">See what it spends, or revoke it.</div>
+            </div>
+          </div>
+          <details class="ns-key-help"${needsByok ? " open" : ""}>
+            <summary>Don't have an API key?</summary>
+            <p>An API key is a private code from an AI provider. It lets this page use that provider for you; it is not your password.</p>
+            <a href="${API_KEY_HELP_URL}" target="_blank" rel="noopener noreferrer">What is an API key and how do I get one? <span aria-hidden="true">↗</span></a>
+            <p>Choose a provider below and create a key. Its recommended settings will be filled in for you.</p>
+            <div class="ns-key-providers">${providerLinksHtml}</div>
+            <div class="ns-hint">Free tiers have usage limits and may vary by region. Other providers may require billing.</div>
+          </details>
+          <div class="ns-field">
+            <label for="ns-profile-name">Nickname (optional)</label>
+            <input id="ns-profile-name" placeholder="Home server, OpenRouter, Groq">
+          </div>
+          <div class="ns-start-actions">
+            <button id="ns-apply" type="button">✓ Test &amp; save</button>
+            <span class="ns-test" id="ns-test"><span class="ns-test-dot" aria-hidden="true"></span><span id="ns-test-text">Waiting to test</span></span>
+          </div>
+          ${canConnectOtari || canConnect ? `<div class="ns-start-actions">
+            ${canConnectOtari ? `<button id="ns-connect-otari" type="button" class="ghost">Connect with Otari</button>` : ""}
+            ${canConnect ? `<button id="ns-connect-openrouter" type="button" class="ghost">Connect with OpenRouter</button>` : ""}
+          </div>` : ""}
+          ${canConnectOtari ? `<div class="ns-hint">Connect with Otari: sign in to otari.ai and approve a key for this site, with nothing to copy. You choose its spending limit and when it expires.</div>` : ""}
+          ${canConnect ? `<div class="ns-hint">Connect with OpenRouter: sign in and approve a key for this site, with nothing to copy. It uses a free model, which has a daily limit.</div>` : ""}
+          <div id="ns-profile-hint" class="ns-hint" role="status"></div>
         </div>
-      </details>
-      <div id="ns-profile-hint" class="ns-hint">
       </div>
     </div>`;
   const settingsHtml = `
@@ -514,7 +587,10 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       // its own gear label and drawer placement. Otherwise the runtime supplies
       // the accessible default disclosure component inside the chosen slot.
       const disclosure = settingsSlot.closest("details");
-      if (disclosure && root.contains(disclosure)) {
+      // data-ns-bare: the page gives the settings their own sheet, so no disclosure at all.
+      if (settingsSlot.dataset.nsBare !== undefined) {
+        settingsSlot.innerHTML = trustedHtml(settingsBodyHtml);
+      } else if (disclosure && root.contains(disclosure)) {
         disclosure.classList.add("ns-settings");
         if (needsByok) disclosure.open = true;
         settingsSlot.innerHTML = trustedHtml(settingsBodyHtml);
@@ -576,6 +652,10 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     saveJournal();
     return e;
   };
+  // What is typed or prefilled in the box (a story's starter question) is kept
+  // too, so a reload from the model settings does not lose it.
+  const draftKey = journalKey + ":draft";
+  const draftSave = (v) => { try { if (v && v.trim()) journalStore?.setItem(draftKey, v.slice(0, 12000)); else journalStore?.removeItem(draftKey); } catch {} };
   const metaLine = (bubble, e) => {
     const m = document.createElement("div");
     m.className = "ns-msg-meta";
@@ -733,8 +813,25 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     }
     text = (text || "").trim();
     if (!text || activeTurnStream) return false;
-    if (!await validateConfiguredModel()) return false;
+    if (!await validateConfiguredModel()) {
+      // Kept, so "Test & save" (which reloads the page) does not lose it: the
+      // panel offers to continue with it once a model is set up.
+      const last = journal[journal.length - 1];
+      if (!(last && last.role === "user" && last.state === "waiting" && last.text === text)) {
+        const warn = msgs.lastElementChild;
+        const asked = addBubble(msgs, "user", text);
+        metaLine(asked, journalAdd({ role: "user", text, state: "waiting" }));
+        // The question above the "set up a model" line it caused.
+        if (warn && warn.classList.contains("bot") && warn.textContent.startsWith("⚠️")) msgs.insertBefore(asked, warn);
+      }
+      input.value = "";
+      draftSave("");
+      return false;
+    }
     input.value = "";
+    draftSave("");
+    // The same question kept while waiting for a model is asked now: keep it once.
+    journal = journal.filter((x) => !(x.role === "user" && x.state === "waiting" && x.text === text));
     metaLine(addBubble(msgs, "user", text), journalAdd({ role: "user", text, state: "pending" }));
     const asked = journal[journal.length - 1];
     currentBot = null;
@@ -742,12 +839,13 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     const stream = engine.streamTurn(text, { interaction });
     activeTurnStream = stream;
     setTurnInputState(true);
+    // When the turn started and its steps, kept for the record of a failed turn too.
+    const t0 = Date.now();
+    const log = [];
     try {
       let result = null;
       // The reply as it streams in (the front agent's own words), written into its
       // bubble progressively; helper agents' working text shows as a peek line.
-      const t0 = Date.now();
-      const log = [];
       let streamed = "", painted = 0, peekText = "";
       const tick = setInterval(() => {
         const c = turnStatus?.querySelector(".ns-turn-status-clock");
@@ -795,6 +893,8 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       // For the page's "copy for debugging" option: the question, the raw answer
       // and the steps, kept on the bubble (never sent anywhere).
       currentBot.dataset.debug = JSON.stringify({ question: text, steps: log, seconds: Math.round((Date.now() - t0) / 100) / 10, raw: String(result.text || "").slice(0, 20000) });
+      // The host page may keep a record of each turn (Altera News: its server log).
+      root.dispatchEvent(new CustomEvent("ns-turn-log", { bubbles: true, detail: { question: text, steps: log, seconds: Math.round((Date.now() - t0) / 100) / 10, reply: clean, raw: String(result.text || "").slice(0, 20000) } }));
       asked.state = "done";
       if (clean) journalAdd({ role: "bot", text: clean, debug: currentBot.dataset.debug });
       else saveJournal();
@@ -805,10 +905,12 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     } catch (err) {
       turnStatusController.clear();
       currentBot?.classList.remove("ns-streaming");
-      const failed = addBubble(msgs, "bot", "⚠️ " + err.message);
+      const full = errorDetail(err);
+      const failed = errorBubble(msgs, "⚠️ " + err.message, full);
       failed.dataset.debug = JSON.stringify({ question: text, error: err.message, steps: err.log || [] });
+      root.dispatchEvent(new CustomEvent("ns-turn-log", { bubbles: true, detail: { question: text, error: full ? err.message + "\n" + full : err.message, steps: err.log || log, seconds: Math.round((Date.now() - t0) / 100) / 10 } }));
       asked.state = "failed";
-      journalAdd({ role: "bot", text: "⚠️ " + err.message, debug: failed.dataset.debug, failed: true });
+      journalAdd({ role: "bot", text: "⚠️ " + err.message, detail: full, debug: failed.dataset.debug, failed: true });
     } finally {
       turnStatusController.clear();
       refreshQueued(true);
@@ -882,6 +984,8 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   };
 
   sendBtn.addEventListener("click", send);
+  input.addEventListener("input", () => { if (inputBar.dataset.turnActive !== "true") draftSave(input.value); });
+  if (!input.value) { try { input.value = journalStore?.getItem(draftKey) || ""; } catch {} }
   input.addEventListener("keydown", (e) => {
     // Not the Enter that confirms Japanese, Chinese or Korean input (enter-key.js).
     if (EnterKey.sendsMessage(e)) send();
@@ -890,6 +994,8 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     engine.resetHistory();
     journal = [];
     try { journalStore?.removeItem(journalKey); } catch {}
+    input.value = "";
+    draftSave("");
     currentBot = null;
     [...msgs.children].forEach((el) => { if (el !== msgs.firstElementChild && el.dataset.welcome !== "true") el.remove(); });
     const welcome = msgs.querySelector('[data-welcome="true"]');
@@ -1267,6 +1373,9 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     modal.hidden = false;
   }
 
+  // The page's settings may show the front agent's instructions (Advanced tools).
+  root.addEventListener("ns-show-instructions", () => openInspector(localHost));
+
   // AI model settings. Router, model and key are never read from or written
   // to the URL. Apply keeps them for this tab in session storage, and saved
   // profiles make them reusable across agent networks.
@@ -1280,8 +1389,36 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   const modelOptionsEl = root.querySelector("#ns-model-options");
   const hintEl = root.querySelector("#ns-router-hint");
   const profileHintEl = root.querySelector("#ns-profile-hint");
-  const saveProfileBtn = root.querySelector("#ns-save-profile");
   const deleteProfileBtn = root.querySelector("#ns-delete-profile");
+  const newProfileBtn = root.querySelector("#ns-new-profile");
+  const ownForm = root.querySelector("#ns-own-form");
+  const siteRadio = root.querySelector("#ns-use-site");
+  const ownRadio = root.querySelector("#ns-use-own");
+  const testEl = root.querySelector("#ns-test");
+  const testText = root.querySelector("#ns-test-text");
+  // Settings are wanted (no key, a model to fix): the page opens its settings sheet.
+  const openSettings = () => {
+    const d = root.querySelector(".ns-settings");
+    if (d) d.open = true;
+    root.dispatchEvent(new CustomEvent("ns-open-settings", { bubbles: true }));
+  };
+  // The card chosen: the built-in helper, or the visitor's own endpoint and its form.
+  const syncChoice = () => {
+    const own = !siteRadio || ownRadio.checked;
+    ownForm.hidden = !own;
+    root.querySelector("#ns-choice-own")?.classList.toggle("on", own);
+    root.querySelector("#ns-choice-site")?.classList.toggle("on", !own);
+    const note = root.querySelector("#ns-site-note");
+    if (note) note.hidden = own || !engine.publisherFundedLLM;
+  };
+  const showOwnForm = () => {
+    if (ownRadio && !ownRadio.checked) { ownRadio.checked = true; syncChoice(); }
+    openSettings();
+  };
+  const setTest = (state, text) => {
+    testEl.dataset.state = state;
+    testText.textContent = text;
+  };
   const providerLinks = root.querySelectorAll("[data-ns-provider]");
   // The help is for visitors without a key, so it hides while the key field has one.
   const keyHelpEl = root.querySelector(".ns-key-help");
@@ -1334,7 +1471,13 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     modelEl.setAttribute("aria-required", "true");
   }
 
-  routerEl.value = engine.routerOverride || engine.top?.llm?.baseUrl || byokRouter || mockUrl;
+  // With the built-in helper in use, the form starts empty: its route is not an endpoint for a key.
+  routerEl.value = engine.publisherFundedLLM ? "" : engine.routerOverride || engine.top?.llm?.baseUrl || byokRouter || mockUrl;
+  if (byokRouter) routerEl.placeholder = `${resolveByokRouter(byokRouter)} (this site's router for your own key)`;
+  try {
+    const tested = sessionStorage.getItem(TEST_ITEM);
+    if (tested && !engine.publisherFundedLLM && engine.byokKey) setTest("ok", tested);
+  } catch {}
   modelEl.value = engine.modelOverride || "";
   // The key shown comes from the same source as the router and model the engine
   // uses, so it never shows another setup's key next to this tab's router.
@@ -1435,7 +1578,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
         ? "This site passes your key on to your AI provider."
         : !routerEl.value.trim() && hasKey && byokRouter
           ? `Your browser sends your key directly to ${byokRouter}, this site's router for visitors' own keys.`
-          : "Your browser sends your key directly to the Provider URL above.";
+          : "Your browser sends your key directly to the Endpoint URL above.";
     }
   };
   const applyProviderDefaults = (provider, message) => {
@@ -1493,7 +1636,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   };
   // The Model field is inside the collapsed advanced settings, so open them before focusing it.
   const focusModelField = () => {
-    root.querySelector(".ns-settings-advanced").open = true;
+    showOwnForm();
     modelEl.focus();
   };
   // Ask for a model. Mention the Model field's suggestions only when an earlier
@@ -1502,7 +1645,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     const choice = modelOptionsEl.options.length
       ? "Pick a suggested model in the Model field, or enter another model your provider supports"
       : "Enter a model your provider supports in the Model field";
-    return `This site needs a model name before it can answer with your key. ${choice}, then select Save and start.`;
+    return `This site needs a model name before it can answer with your key. ${choice}, then select Test & save.`;
   };
   validateConfiguredModel = async (requireActiveKey = true) => {
     let router = routerEl.value.trim();
@@ -1511,10 +1654,10 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     modelEl.value = model;
     if (requireActiveKey && !engine.mockLLM && !engine.publisherFundedLLM && (!engine.byokKey || engine.byokKey === "demo")) {
       const message = key
-        ? "Your API key is ready. Select Save and start before sending a request."
+        ? "Your API key is ready. Select Test & save before sending a request."
         : setupMessage;
       setProfileHint(message, "warn");
-      root.querySelector(".ns-settings").open = true;
+      openSettings();
       (key ? root.querySelector("#ns-apply") : keyEl).focus();
       addBubble(msgs, "bot", `⚠️ ${message}`);
       return false;
@@ -1523,10 +1666,10 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       // A usable model typed but not applied yet only needs Apply.
       const unapplied = requireActiveKey && !!model && !isPlaceholderModel(model);
       const message = unapplied
-        ? "Your model is ready. Select Save and start before sending a request."
+        ? "Your model is ready. Select Test & save before sending a request."
         : modelSetupMessage();
       setProfileHint(message, "warn");
-      root.querySelector(".ns-settings").open = true;
+      openSettings();
       if (unapplied) root.querySelector("#ns-apply").focus();
       else focusModelField();
       addBubble(msgs, "bot", `⚠️ ${message}`);
@@ -1547,7 +1690,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       `Model "${model}" is not published by this upstream. Available: ${shown.join(", ")}${remainder > 0 ? `, and ${remainder} more` : ""}.`,
       "warn",
     );
-    root.querySelector(".ns-settings").open = true;
+    openSettings();
     focusModelField();
     return false;
   };
@@ -1560,12 +1703,12 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     formProvider = null;
   };
   // The page cannot tell which provider an unrecognized key is for, so the visitor checks
-  // the Provider URL, and enters a model when the site needs one.
+  // the Endpoint URL, and enters a model when the site needs one.
   const unrecognizedKeyMessage = () => {
     const needsModel = !everyAgentHasModel && !modelEl.value.trim();
-    return "The page can't tell which provider this key is for. Check the Provider URL, "
+    return "The page can't tell which provider this key is for. Check the Endpoint URL, "
       + (needsModel ? "enter a model your provider supports in the Model field, " : "")
-      + "then select Save and start.";
+      + "then select Test & save.";
   };
   // A key from a newly detected provider fills in that provider's settings, so editing
   // the key keeps a model or router the visitor chose. Any other key entered against
@@ -1577,13 +1720,13 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       applyProviderDefaults(provider, `${provider.name} key detected. Recommended settings are ready.`);
     } else if (!provider && key) {
       // Another provider's settings must not stay with this key, and a real key never goes
-      // to the mock. Then show the Provider URL and Model fields and ask for a check.
+      // to the mock. Then show the Endpoint URL and Model fields and ask for a check.
       if (formProvider) clearProviderDefaults(formProvider);
       if (byokRouter && isMockRouter(routerEl.value.trim())) routerEl.value = byokRouter;
       // An unknown key must not go to the router this site pays for. An empty box means
       // "use the configured default", which with a key is byok_router.
       if (isPublisherFundedRouter(manifest, routerEl.value.trim())) routerEl.value = "";
-      root.querySelector(".ns-settings-advanced").open = true;
+      showOwnForm();
       setProfileHint(unrecognizedKeyMessage());
     } else if (!key && needsByok) {
       setProfileHint(setupMessage, "warn");
@@ -1628,7 +1771,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     selectedProfile = getSelectedByokProfile(profileStore);
     if (selectedProfile) {
       applyProfileToForm(selectedProfile);
-      setProfileHint(`Loaded setup "${selectedProfile.name}". Select Save and start to use it for this page.`);
+      setProfileHint(`Loaded setup "${selectedProfile.name}". Select Test & save to use it for this page.`);
     } else {
       profileNameEl.value = "";
       setProfileHint();
@@ -1636,8 +1779,38 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     refreshProfileOptions(id);
     refreshHint();
   });
-  saveProfileBtn.addEventListener("click", () => {
-    saveCurrentProfile();
+  siteRadio?.addEventListener("change", () => {
+    syncChoice();
+    if (engine.publisherFundedLLM) return;
+    // Back to the helper this site pays for: no key in this tab, no profile chosen.
+    selectByokProfile("");
+    saveTabByokSetup({ key: "", router: "", model: "" });
+    try { sessionStorage.removeItem(TEST_ITEM); } catch {}
+    location.reload();
+  });
+  ownRadio.addEventListener("change", () => { syncChoice(); routerEl.focus(); });
+  newProfileBtn.addEventListener("click", () => {
+    profileStore = selectByokProfile("");
+    selectedProfile = null;
+    keyEl.value = "";
+    modelEl.value = "";
+    routerEl.value = "";
+    profileNameEl.value = "";
+    formProvider = null;
+    refreshProfileOptions("");
+    refreshKeyHelp();
+    refreshHint();
+    setTest("", "Waiting to test");
+    setProfileHint("New profile: fill in the endpoint, the model and the key, then select Test & save.");
+    routerEl.focus();
+  });
+  const keyShow = root.querySelector("#ns-key-show");
+  keyShow.addEventListener("click", () => {
+    const show = keyEl.type === "password";
+    keyEl.type = show ? "text" : "password";
+    keyShow.textContent = show ? "Hide" : "Show";
+    keyShow.setAttribute("aria-pressed", String(show));
+    keyShow.setAttribute("aria-label", show ? "Hide API key" : "Show API key");
   });
   deleteProfileBtn.addEventListener("click", () => {
     const id = profileEl.value;
@@ -1655,10 +1828,33 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     const connected = connect.status === "connected";
     setProfileHint(connect.message, connected ? "" : "warn");
     addBubble(msgs, "bot", connected ? connect.message : `⚠️ ${connect.message}`);
-    if (!connected) root.querySelector(".ns-settings").open = true;
+    if (!connected) openSettings();
   }
 
-  root.querySelector("#ns-apply").addEventListener("click", async () => {
+  const applyBtn = root.querySelector("#ns-apply");
+  // Any change to the form asks for a new test.
+  for (const f of [routerEl, modelEl, keyEl]) f.addEventListener("input", () => {
+    if (applyBtn.dataset.force) { delete applyBtn.dataset.force; applyBtn.textContent = "✓ Test & save"; }
+    if (testEl.dataset.state && testEl.dataset.state !== "busy") setTest("", "Waiting to test");
+  });
+  // The endpoint the chat would call with this key: an empty box or this site's own
+  // route means the site's router for visitors' keys.
+  const testEndpoint = async (router, key) => {
+    const target = resolveByokRouter(!router || isPublisherFundedRouter(manifest, router) || isMockRouter(router) ? byokRouter : router);
+    if (!target) return { ok: true, text: "Saved without a test (no endpoint to try)" };
+    const t0 = performance.now();
+    try {
+      const r = await fetch(`${target.replace(/\/$/, "")}/models`, { cache: "no-store", headers: { Authorization: `Bearer ${key}` } });
+      const ms = Math.round(performance.now() - t0);
+      if (r.status === 401 || r.status === 403) return { ok: false, text: `Refused: the endpoint does not accept this key (HTTP ${r.status})` };
+      // Some servers publish no model list; they still answered.
+      if (r.ok || r.status === 404 || r.status === 405) return { ok: true, text: `Connected · ${ms} ms` };
+      return { ok: false, text: `The endpoint answered HTTP ${r.status}` };
+    } catch (e) {
+      return { ok: false, text: `Not reachable from this page: ${target} (${e?.message || "network error"})` };
+    }
+  };
+  applyBtn.addEventListener("click", async () => {
     const p = new URLSearchParams(location.search);
     p.delete("key"); // the key must never appear in the URL
     const key = keyEl.value.trim();
@@ -1666,11 +1862,24 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     modelEl.value = model;
     if (!key) {
       setProfileHint("API key is required. Paste your key above to continue.", "warn");
-      root.querySelector(".ns-settings").open = true;
+      openSettings();
       keyEl.focus();
       return;
     }
     if (!await validateConfiguredModel(false)) return;
+    // Test first: the endpoint is asked for its models with this key. A failed test
+    // stops here; selecting the button again saves anyway.
+    if (applyBtn.dataset.force !== "1") {
+      setTest("busy", "Testing…");
+      const t = await testEndpoint(routerEl.value.trim(), key);
+      setTest(t.ok ? "ok" : "bad", t.text);
+      if (!t.ok) {
+        applyBtn.dataset.force = "1";
+        applyBtn.textContent = "Save anyway";
+        return;
+      }
+      try { sessionStorage.setItem(TEST_ITEM, t.text); } catch {}
+    }
     const saved = saveCurrentProfile();
     // Key, router and model stay with this tab in session storage, never in the
     // query string. Boot reads them after the reload, so a setup that another tab
@@ -1717,26 +1926,101 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       if (e.role === "user") {
         b.textContent = e.text;
         if (e.steering) b.classList.add("ns-steering-message");
-      } else if (e.failed) b.textContent = e.text;
+      } else if (e.failed) fillError(b, e.text, e.detail || "");
       else renderMarkdown(b, e.text);
       if (e.debug) b.dataset.debug = e.debug;
       b.dataset.restored = "true";
       metaLine(b, e);
-      if (e.role === "user" && !e.steering && e.state === "pending") {
+      if (e.role === "user" && !e.steering && (e.state === "pending" || e.state === "waiting")) {
+        // Not answered yet: cut off by a reload, or asked before a model was set up.
         const cut = addBubble(msgs, "bot", "");
-        cut.classList.add("ns-interrupted");
+        cut.classList.add("ns-interrupted", "ns-unanswered");
         const p = document.createElement("span");
-        p.textContent = "This request was cut off by the page reload. ";
+        p.textContent = e.state === "waiting"
+          ? "Not answered yet: this was asked before the AI model was set up. "
+          : "Not answered yet: the page reload cut this request off. ";
         const again = document.createElement("button");
         again.type = "button";
         again.className = "ns-queue-cancel";
-        again.textContent = "Ask again";
-        again.addEventListener("click", () => { if (!activeTurnStream) { e.state = "retried"; saveJournal(); again.disabled = true; runUserTurn(e.text); } });
+        again.textContent = "Continue";
+        // Asked again at the end of the chat; it stays kept (as waiting) if there is still no model.
+        again.addEventListener("click", () => {
+          if (activeTurnStream) return;
+          journal = journal.filter((x) => x !== e);
+          saveJournal();
+          b.remove();
+          cut.remove();
+          runUserTurn(e.text);
+        });
         cut.append(p, again);
       }
     }
     requestAnimationFrame(() => { msgs.scrollTop = msgs.scrollHeight; });
   }
+}
+
+// The whole of a failed call: the provider's status and reply as it sent them
+// (the message above it is cut short for reading). Looks through wrapped errors.
+function errorDetail(err) {
+  for (let e = err, i = 0; e && i < 5; e = e.cause, i++) {
+    if (e.body) return (e.status ? `HTTP ${e.status}\n` : "") + prettyBody(String(e.body));
+  }
+  return "";
+}
+function prettyBody(text) {
+  try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; }
+}
+
+// An error in the chat: the message in full, selectable, with a Copy button and,
+// when the provider said more, its whole reply folded under "Full error".
+function errorBubble(msgs, message, detail) {
+  const b = addBubble(msgs, "bot", "");
+  fillError(b, message, detail);
+  msgs.scrollTop = msgs.scrollHeight;
+  return b;
+}
+function fillError(b, message, detail) {
+  b.textContent = "";
+  b.classList.add("ns-error");
+  const text = document.createElement("div");
+  text.className = "ns-error-text";
+  text.textContent = message;
+  b.append(text);
+  if (detail) {
+    const more = document.createElement("details");
+    more.className = "ns-error-more";
+    const sum = document.createElement("summary");
+    sum.textContent = "Full error";
+    const pre = document.createElement("pre");
+    pre.textContent = detail;
+    more.append(sum, pre);
+    b.append(more);
+  }
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.className = "ns-error-copy";
+  copy.dataset.icon = "copy";
+  copy.textContent = "Copy";
+  copy.addEventListener("click", async () => {
+    const all = detail ? message + "\n\n" + detail : message;
+    copy.textContent = (await copyPlain(all)) ? "Copied" : "Select the text to copy it";
+    setTimeout(() => { copy.textContent = "Copy"; }, 2500);
+  });
+  b.append(copy);
+}
+// The clipboard, also on a plain-http page where navigator.clipboard is missing.
+async function copyPlain(text) {
+  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch {}
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+  document.body.append(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch {}
+  ta.remove();
+  return ok;
 }
 
 function addBubble(msgs, cls, text) {

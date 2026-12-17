@@ -238,7 +238,7 @@ pub fn draft_later(app: &App, id: String, by: String) {
         }
         watch.abort();
         let Some((title, dek, body)) = got else {
-            tracing::warn!("rewrite {id}: the model failed: {why}");
+            tracing::error!("rewrite {id}: the model failed: {why}");
             let _ = app.db.kv_set(&key, &fail(why), crate::now()).await;
             return;
         };

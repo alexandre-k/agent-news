@@ -15,12 +15,12 @@ export class ProviderHttpError extends Error {
   /**
    * The most characters of the provider's own message that the visitor sees.
    */
-  static MAX_DETAIL = 160;
+  static MAX_DETAIL = 300;
 
   /**
    * The most characters of the provider's reply that the error keeps for the trace.
    */
-  static MAX_BODY = 2000;
+  static MAX_BODY = 8000;
 
   /**
    * Make the error.
@@ -104,13 +104,13 @@ export class ProviderHttpError extends Error {
    */
   static whatToDo(status) {
     if (status === 401) {
-      return "Check the key in ⚙ AI model settings.";
+      return "Check the key in ⚙ Assistant settings.";
     }
     if (status === 403) {
-      return "Check the key and the model in ⚙ AI model settings.";
+      return "Check the key and the model in ⚙ Assistant settings.";
     }
     if (status === 429) {
-      return "Wait a minute and try again, or choose another provider in ⚙ AI model settings.";
+      return "Wait a minute and try again, or choose another provider in ⚙ Assistant settings.";
     }
     if (status >= 500) {
       return "Try again in a moment.";
@@ -164,7 +164,7 @@ export class ProviderHttpError extends Error {
       return error;
     }
     if (error && typeof error.message === "string") {
-      return error.message;
+      return ProviderHttpError.innermost(error.message);
     }
     if (typeof data.message === "string") {
       return data.message;
@@ -173,6 +173,23 @@ export class ProviderHttpError extends Error {
       return data.detail;
     }
     return "";
+  }
+
+  /**
+   * The message a gateway wrapped: LiteLLM passes on the upstream provider's reply
+   * inside its own message ("…Exception - b'{"error": {"message": "…"}}'"); the
+   * upstream's own words are the useful part, so they come first.
+   *
+   * :param text: The gateway's message.
+   * :return: "upstream message (gateway prefix)", or the text as it was.
+   */
+  static innermost(text) {
+    const value = String(text || "");
+    const found = [...value.matchAll(/\\?"message\\?"\s*:\s*\\?"((?:[^"\\]|\\[^"]|\\\\)*?)\\?"/g)].map((m) => m[1]);
+    const inner = found.length ? found[found.length - 1].replace(/\\n/g, " ").replace(/\\(.)/g, "$1").trim() : "";
+    if (!inner || inner.length < 4) return value;
+    const prefix = value.split(/ - b'|\{/)[0].replace(/[\s:-]+$/, "").trim();
+    return prefix && prefix !== inner ? `${inner} (${prefix})` : inner;
   }
 
   /**

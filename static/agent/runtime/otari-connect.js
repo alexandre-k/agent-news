@@ -213,8 +213,8 @@ export class OtariConnect {
       return {
         status: "cancelled",
         message: error === "access_denied"
-          ? "The Otari sign-in was cancelled. To try again, select Connect with Otari in ⚙ AI model settings."
-          : "The Otari sign-in was not finished. To try again, select Connect with Otari in ⚙ AI model settings.",
+          ? "The Otari sign-in was cancelled. To try again, select Connect with Otari in ⚙ Assistant settings."
+          : "The Otari sign-in was not finished. To try again, select Connect with Otari in ⚙ Assistant settings.",
       };
     }
     if (state !== pending.state) {
@@ -235,7 +235,7 @@ export class OtariConnect {
       status: "connected",
       message: "Connected to Otari. Your new key is saved in this browser for this site. "
         + `It uses the model ${OtariConnect.MODEL} and spends within the limit you approved. `
-        + "To see what it spends or revoke it, use Manage this key on Otari in ⚙ AI model settings.",
+        + "To see what it spends or revoke it, use Manage this key on Otari in ⚙ Assistant settings.",
     };
   }
 
@@ -248,7 +248,7 @@ export class OtariConnect {
   static failure(reason) {
     return {
       status: "failed",
-      message: `The Otari sign-in failed: ${reason}. To try again, select Connect with Otari in ⚙ AI model settings.`,
+      message: `The Otari sign-in failed: ${reason}. To try again, select Connect with Otari in ⚙ Assistant settings.`,
     };
   }
 
@@ -350,7 +350,7 @@ export class OtariConnect {
   }
 
   /**
-   * Save the key as the selected setup and apply it to this tab, as Save and start does.
+   * Save the key as the selected setup and apply it to this tab, as Test & save does.
    *
    * The setup uses the API of the key's region. A setup that an earlier sign-in or a
    * pasted key for the same region made is updated, so connecting again does not add
