@@ -249,7 +249,7 @@ Settings come from the environment. The main ones:
 | --- | --- |
 | `DATABASE_URL`, `SESSION_KEY`, `PUBLIC_URL` | Required. |
 | `LLM_URL`, `NEWS_HOUSE_KEY` | An OpenAI-compatible gateway and the key that pays for the edition, translations and members' allowances. |
-| `MODEL_ANALYSIS`, `MODEL_FAST`, `MODEL_TRANSLATE`, `AGENT_MODEL` | Models for analysis, quick tasks, translation and the page's assistant. |
+| `MODEL_ANALYSIS`, `MODEL_FAST`, `MODEL_TRANSLATE`, `AGENT_MODEL` | Models for analysis, quick tasks, translation and the page's assistant, as the gateway names them. The homelab gateway's shared names are `smart`, `fast`, `smart` and `tools`. |
 | `BILLING_URL`, `BILLING_SERVICE_TOKEN`, `BILLING_CA_FILE` | Memberships and members' credit. |
 | `ALLOWANCE_DISCUSS`, `ALLOWANCE_ASK`, `ALLOWANCE_AGENT` | House-paid uses per member per month, then their own credit. |
 | `AGENT_FREE_CALLS`, `AGENT_FREE_DAILY_CAP` | Assistant calls a day per visitor without an account, on the house key, and a daily limit for all of them together. `0` (the default) turns each off. |
