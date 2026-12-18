@@ -20,16 +20,26 @@ pub struct Session {
 }
 
 pub fn seal(key: &[u8], s: &Session) -> String {
+    seal_json(key, s)
+}
+
+pub fn open(key: &[u8], token: &str, now: i64) -> Option<Session> {
+    let s: Session = open_json(key, token)?;
+    (s.exp > now).then_some(s)
+}
+
+/// Any value sealed the same way (used for the OAuth codes and tokens, under their own key).
+pub fn seal_json<T: Serialize>(key: &[u8], v: &T) -> String {
     let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(key));
     let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
-    let pt = serde_json::to_vec(s).expect("session json");
+    let pt = serde_json::to_vec(v).expect("sealed json");
     let ct = cipher.encrypt(&nonce, pt.as_ref()).expect("aes-gcm");
     let mut out = nonce.to_vec();
     out.extend(ct);
     B64.encode(out)
 }
 
-pub fn open(key: &[u8], token: &str, now: i64) -> Option<Session> {
+pub fn open_json<T: serde::de::DeserializeOwned>(key: &[u8], token: &str) -> Option<T> {
     let raw = B64.decode(token.trim()).ok()?;
     if raw.len() < 13 {
         return None;
@@ -37,8 +47,7 @@ pub fn open(key: &[u8], token: &str, now: i64) -> Option<Session> {
     let (nonce, ct) = raw.split_at(12);
     let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(key));
     let pt = cipher.decrypt(Nonce::from_slice(nonce), ct).ok()?;
-    let s: Session = serde_json::from_slice(&pt).ok()?;
-    (s.exp > now).then_some(s)
+    serde_json::from_slice(&pt).ok()
 }
 
 #[cfg(test)]

@@ -69,6 +69,8 @@ pub struct App {
     limiter: Arc<Mutex<HashMap<String, (i64, u32)>>>,
     /// sha256(bearer key) → (subject, valid until): keys checked with billing recently.
     keys: Arc<Mutex<HashMap<String, (String, i64)>>>,
+    /// One-time things already used (OAuth codes) → when they would have expired anyway.
+    used: Arc<Mutex<HashMap<String, i64>>>,
     translating: Arc<tokio::sync::Semaphore>,
     pub lookups: crate::lookup::Cache,
 }
@@ -84,9 +86,26 @@ impl App {
             cfg: Arc::new(cfg),
             limiter: Arc::new(Mutex::new(HashMap::new())),
             keys: Arc::new(Mutex::new(HashMap::new())),
+            used: Arc::new(Mutex::new(HashMap::new())),
             translating: Arc::new(tokio::sync::Semaphore::new(2)),
             lookups: crate::lookup::Cache::default(),
         })
+    }
+
+    /// True the first time `key` is seen (until `until`), false every time after.
+    pub(crate) fn first_use(&self, key: &str, until: i64) -> bool {
+        let now = crate::now();
+        let mut m = self.used.lock().unwrap();
+        if m.len() > 10_000 {
+            m.retain(|_, t| *t > now);
+        }
+        match m.get(key) {
+            Some(t) if *t > now => false,
+            _ => {
+                m.insert(key.to_string(), until);
+                true
+            }
+        }
     }
 
     /// Fixed-window limiter: at most `max` hits per `window` seconds per key.
@@ -189,11 +208,15 @@ pub(crate) fn client_ip(app: &App, h: &HeaderMap) -> String {
 pub(crate) async fn session_of(app: &App, h: &HeaderMap) -> Option<Session> {
     let now = crate::now();
     if let Some(s) = cookie(h, session::COOKIE).and_then(|c| session::open(&app.cfg.session_key, c, now)) {
-        // A revoked pass, or an owner sign-in after OWNER_KEY was removed, ends here.
-        return match crate::access::local(&s) {
-            Some(crate::access::Local::Owner) if app.cfg.owner_key.is_none() => None,
-            Some(crate::access::Local::Pass) if !app.db.pass_live(&s.sub, now).await.unwrap_or(false) => None,
-            _ => Some(s),
+        return still_valid(app, s, now).await;
+    }
+    // An AI assistant signed in with OAuth (src/oauth.rs).
+    if let Some(tok) = crate::oauth::bearer(h)
+        && let Some(r) = crate::oauth::access(app, &tok).await
+    {
+        return match r {
+            Ok(s) => still_valid(app, s, now).await,
+            Err(()) => None,
         };
     }
     let cred = h
@@ -222,6 +245,58 @@ pub(crate) async fn session_of(app: &App, h: &HeaderMap) -> Option<Session> {
     }
     m.insert(key, (v.subject.clone(), now + 60));
     Some(Session { cred, sub: v.subject, exp: now + 60 })
+}
+
+/// A revoked pass, or an owner sign-in after OWNER_KEY was removed, ends here.
+async fn still_valid(app: &App, s: Session, now: i64) -> Option<Session> {
+    match crate::access::local(&s) {
+        Some(crate::access::Local::Owner) if app.cfg.owner_key.is_none() => None,
+        Some(crate::access::Local::Pass) if !app.db.pass_live(&s.sub, now).await.unwrap_or(false) => None,
+        _ => Some(s),
+    }
+}
+
+/// Signs in with an account number, a key, the owner key or a guest pass: the
+/// site's login, and the OAuth sign-in page.
+pub(crate) async fn credential_session(app: &App, cred: &str, ttl: i64) -> Result<Session, ApiError> {
+    let cred = cred.trim().to_string();
+    if cred.len() < 8 || cred.len() > 200 {
+        return Err(err(StatusCode::UNAUTHORIZED, "unauthorized", "unknown account number or key"));
+    }
+    match crate::access::sign_in(app, &cred, ttl).await.map_err(dbe)? {
+        Some(s) => Ok(s),
+        None => {
+            let billing = app.billing.clone().ok_or(err(StatusCode::UNAUTHORIZED, "unauthorized", "unknown owner key or guest pass"))?;
+            let v = billing.verify(&cred).await.map_err(|e| bill_err(app, e))?;
+            Ok(Session { cred, sub: v.subject, exp: crate::now() + ttl })
+        }
+    }
+}
+
+pub(crate) async fn verify_credential(app: &App, cred: &str, ttl: i64) -> Result<Session, String> {
+    credential_session(app, cred, ttl)
+        .await
+        .map_err(|ApiError(_, v)| v["message"].as_str().unwrap_or("sign-in failed").to_string())
+}
+
+/// Is a credential that signed in earlier still good for the same account?
+/// Err when that cannot be known right now.
+pub(crate) async fn recheck_credential(app: &App, cred: &str, sub: &str) -> Result<bool, ()> {
+    let now = crate::now();
+    let probe = Session { cred: cred.to_string(), sub: sub.to_string(), exp: now + 60 };
+    if crate::access::local(&probe).is_some() {
+        return Ok(still_valid(app, probe, now).await.is_some());
+    }
+    let Some(b) = app.billing.as_ref() else { return Ok(false) };
+    match b.verify(cred).await {
+        Ok(v) => Ok(v.subject == sub),
+        Err(crate::billing::BillErr::Unauthorized | crate::billing::BillErr::Forbidden) => Ok(false),
+        Err(crate::billing::BillErr::Funds { .. }) => Ok(true),
+        Err(crate::billing::BillErr::Unavailable(m)) => {
+            tracing::error!("billing: {m}");
+            Err(())
+        }
+    }
 }
 
 fn lang_of(l: Option<&String>) -> String {
@@ -595,6 +670,17 @@ pub fn router(app: App) -> Router {
         .route("/robots.txt", get(crate::bots::robots))
         .route("/md/{id}", get(crate::agent::md))
         .route("/mcp", post(crate::mcp::post).get(crate::mcp::get).options(crate::mcp::options))
+        .route("/mcp/member", post(crate::mcp::post_member).get(crate::mcp::get_member).options(crate::mcp::options))
+        .route("/.well-known/oauth-protected-resource", get(crate::oauth::resource_metadata).options(crate::oauth::preflight))
+        .route("/.well-known/oauth-protected-resource/{*rest}", get(crate::oauth::resource_metadata).options(crate::oauth::preflight))
+        .route("/.well-known/oauth-authorization-server", get(crate::oauth::server_metadata).options(crate::oauth::preflight))
+        .route("/.well-known/oauth-authorization-server/{*rest}", get(crate::oauth::server_metadata).options(crate::oauth::preflight))
+        .route("/oauth/register", post(crate::oauth::register).options(crate::oauth::preflight))
+        .route("/oauth/authorize", get(crate::oauth::authorize_page).post(crate::oauth::authorize_submit))
+        .route("/oauth/token", post(crate::oauth::token).options(crate::oauth::preflight))
+        .route("/oauth/revoke", post(crate::oauth::revoke).options(crate::oauth::preflight))
+        .route("/api/oauth/apps", get(crate::oauth::apps))
+        .route("/api/oauth/apps/{id}", delete(crate::oauth::disconnect))
         .layer(middleware::from_fn(guard))
         .layer(middleware::from_fn_with_state(app.clone(), crate::bots::gate))
         .layer(middleware::from_fn_with_state(app.clone(), trace_request))
@@ -1939,19 +2025,7 @@ async fn login(State(app): St, h: HeaderMap, Json(b): Json<LoginB>) -> R<Respons
     if !app.allow(&format!("login:{}", client_ip(&app, &h)), 10, 600) {
         return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "too many attempts, try again in a few minutes"));
     }
-    let cred = b.credential.trim().to_string();
-    if cred.len() < 8 || cred.len() > 200 {
-        return Err(err(StatusCode::UNAUTHORIZED, "unauthorized", "unknown account number or key"));
-    }
-    let ttl = app.cfg.session_ttl_secs;
-    let s = match crate::access::sign_in(&app, &cred, ttl).await.map_err(dbe)? {
-        Some(s) => s,
-        None => {
-            let billing = app.billing.clone().ok_or(err(StatusCode::UNAUTHORIZED, "unauthorized", "unknown owner key or guest pass"))?;
-            let v = billing.verify(&cred).await.map_err(|e| bill_err(&app, e))?;
-            Session { cred, sub: v.subject, exp: crate::now() + ttl }
-        }
-    };
+    let s = credential_session(&app, &b.credential, app.cfg.session_ttl_secs).await?;
     let max_age = (s.exp - crate::now()).max(0);
     let tok = session::seal(&app.cfg.session_key, &s);
     let mut r = Json(json!({"ok": true, "handle": util::handle(&s.sub)})).into_response();

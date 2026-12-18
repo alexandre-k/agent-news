@@ -3076,7 +3076,30 @@ async function settingsPage() {
     el("p", { class: "note", text: t("set.modelsIntro") }));
 
   const foot = el("footer", { class: "set-foot" }, el("p", { class: "note", text: t("set.method") }), el("span", { class: "mono note" }, ...versionLine()));
-  setMain(el("div", { class: "set-page" }, head, admin, member, site, foot));
+  setMain(el("div", { class: "set-page" }, head, admin, member, me.signedIn ? connectedApps() : null, site, foot));
+}
+
+// Settings: the AI assistants this account let in through OAuth, each with Disconnect.
+function connectedApps() {
+  const list = el("div", { class: "set-rows" }, el("p", { class: "note", text: "…" }));
+  const status = el("p", { class: "note", "aria-live": "polite" });
+  const card = el("section", { class: "set-card" },
+    el("div", { class: "set-card-h" }, el("h2", { text: t("set.apps") })),
+    el("p", { class: "note", text: t("set.apps.intro", { url: location.origin + "/mcp/member" }) }), list, status);
+  const load = async () => {
+    let r;
+    try { r = await api("GET", "/api/oauth/apps"); } catch (e) { list.replaceChildren(el("p", { class: "note", text: why(e) })); return; }
+    if (!r.apps.length) { list.replaceChildren(el("p", { class: "note", text: t("set.apps.none") })); return; }
+    list.replaceChildren(...r.apps.map((a) => el("div", { class: "set-row" },
+      el("span", {}, el("b", { text: a.name }), " ", el("span", { class: "note", text: t("set.apps.since", { when: date(a.connected), used: date(a.used) }) })),
+      el("button", { type: "button", class: "ghost", text: t("set.apps.disconnect"), onclick: async (ev) => {
+        ev.target.disabled = true;
+        try { await api("DELETE", "/api/oauth/apps/" + encodeURIComponent(a.id)); status.textContent = t("set.apps.gone", { name: a.name }); await load(); }
+        catch (e) { status.textContent = why(e); ev.target.disabled = false; }
+      } }))));
+  };
+  load();
+  return card;
 }
 
 // Membership, left: who you are, your credit, this month's use, renewal; or sign in.
