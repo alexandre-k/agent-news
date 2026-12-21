@@ -147,9 +147,15 @@ function stopTimers() { for (const id of S.timers) clearInterval(id); S.timers.c
 
 // ── language ───────────────────────────────────────────────────────────────────
 
-async function loadDict(lang) {
-  try { const r = await fetch("/i18n/" + lang + ".json?v=" + S.build); return r.ok ? r.json() : {}; }
+// One fetch per language, kept, so boot can start the reader's language early.
+const DICTS = {};
+async function fetchDict(lang) {
+  try { const r = await fetch("/i18n/" + lang + ".json?v=" + S.build); return r.ok ? await r.json() : {}; }
   catch (_) { return {}; }
+}
+function loadDict(lang) {
+  if (!DICTS[lang]) DICTS[lang] = fetchDict(lang).then((d) => { if (!Object.keys(d).length) delete DICTS[lang]; return d; });
+  return DICTS[lang];
 }
 
 async function setLang(lang, rerender) {
@@ -270,9 +276,13 @@ function renderTopics(active) {
   const chip = (path, label, on) => el("a", { href: path, "data-nav": "1", class: "chip-nav", "aria-current": on ? "page" : null }, label);
   box.append(chip("/", t("nav.front"), active === "front"));
   for (const tp of S.cfg.topics) box.append(chip("/topic/" + tp, t("topic." + tp), active === "topic:" + tp));
-  box.append(chip("/discussed", t("nav.discussed"), active === "discussed"));
-  box.append(chip("/feed", t("nav.feeds"), active === "feed"));
-  box.append(chip("/archive", t("nav.archive"), active === "archive"));
+  // Discussed, Feeds and Archive are pages, not topics: they sit apart at the end.
+  box.append(el("span", { class: "nav-gap", "aria-hidden": "true" }));
+  for (const [path, key, id] of [["/discussed", "nav.discussed", "discussed"], ["/feed", "nav.feeds", "feed"], ["/archive", "nav.archive", "archive"]]) {
+    const a = chip(path, t(key), active === id);
+    a.classList.add("util");
+    box.append(a);
+  }
   const on = box.querySelector("[aria-current]");
   if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
   topicsMore();
@@ -918,7 +928,9 @@ async function front() {
   renderTopics("front");
   setMain(el("p", { class: "empty", text: t("loading") }));
   let ed;
-  try { ed = await api("GET", "/api/edition?lang=" + S.lang); }
+  const pre = S.edPre && S.edPre.lang === S.lang ? S.edPre.p : null;
+  S.edPre = null;
+  try { ed = (pre && await pre) || await api("GET", "/api/edition?lang=" + S.lang); }
   catch (e) { return setMain(el("p", { class: "empty", text: why(e) })); }
   // While a front page is being built, each story appears as soon as it is ready.
   const content = el("div");
@@ -946,11 +958,13 @@ async function frontStories(content, ed) {
   const leadBox = el("section", { class: "lead" }, kicker(lead),
     el("h1", {}, nav("/story/" + encodeURIComponent(lead.id), lead.title)),
     lead.dek ? el("p", { class: "dek", text: lead.dek }) : null);
-  const disc = await discussedBlock();
-  content.replaceChildren(...[leadBox,
+  // The edition shows at once; readers' picks and the lead's debate follow as they come.
+  const discSlot = el("div", { hidden: true });
+  content.replaceChildren(...[frontIntro(ed, list), leadBox,
     list.length > 1 ? el("div", { class: "secthd" }, el("h2", { text: t("edition.more") })) : null,
     list.length > 1 ? grid(rest) : null,
-    disc].filter(Boolean));
+    discSlot].filter(Boolean));
+  const disc = discussedBlock().then((d) => { if (d) discSlot.replaceWith(d); else discSlot.remove(); });
   // The lead story shows its debate on the front page.
   try {
     const full = await api("GET", "/api/stories/" + encodeURIComponent(lead.id) + "?lang=" + S.lang);
@@ -959,6 +973,22 @@ async function frontStories(content, ed) {
     more.classList.add("readmore");
     leadBox.append(el("p", {}, more));
   } catch (_) {}
+  await disc;
+}
+
+// What the site does, said before the first story, and what this edition read.
+function frontIntro(ed, list) {
+  const refs = (s) => typeof s.refs === "number" ? s.refs : (s.refs || []).length;
+  const srcs = list.reduce((a, s) => a + refs(s), 0);
+  const rivals = list.reduce((a, s) => a + (s.rivalRefs || 0), 0);
+  const counts = [ed.created ? t("edition.of", { when: date(ed.created, true) }) : "",
+    t(list.length === 1 ? "front.story1" : "front.stories", { n: list.length }),
+    srcs ? t(srcs === 1 ? "story.source1" : "story.sources", { n: srcs }) : "",
+    rivals ? t("story.rivalSources", { n: rivals }) : ""].filter(Boolean).join(" · ");
+  return el("section", { class: "front-intro" },
+    el("p", { class: "front-motto", text: t("front.motto") }),
+    el("p", { class: "front-what", text: t("front.what") }),
+    el("p", { class: "front-count", text: counts }));
 }
 
 // The front page's build: which step, which story, how many are ready. Polls
@@ -4313,10 +4343,18 @@ function ownAiExample(open) {
 }
 
 async function boot() {
-  try { S.cfg = await api("GET", "/api/config"); }
-  catch (_) { $("main").textContent = "The news service is not reachable right now. Please try again in a minute."; return; }
-  S.en = await loadDict("en");
-  await setLang(initialLang(), false);
+  // Everything the first view needs is asked for at once, not one after another.
+  const guess = initialLang();
+  if (guess !== "en") loadDict(guess);
+  const meP = api("GET", "/api/me").catch(() => ({ signedIn: false }));
+  // The front page's edition too, in the language the reader most likely reads.
+  if (location.pathname === "/") S.edPre = { lang: guess, p: api("GET", "/api/edition?lang=" + guess).catch(() => null) };
+  const [cfg, en] = await Promise.all([api("GET", "/api/config").catch(() => null), loadDict("en")]);
+  if (!cfg) { $("main").textContent = "The news service is not reachable right now. Please try again in a minute."; return; }
+  S.cfg = cfg;
+  // Without English, labels would show as their keys ("nav.front"): ask once more.
+  S.en = Object.keys(en).length ? en : await loadDict("en");
+  await setLang(guess, false);
   $("langTop").replaceChildren(langSelect(true));
   $("discX").addEventListener("click", () => { $("discP").hidden = true; });
   $("discF").addEventListener("submit", findDiscuss);
@@ -4363,7 +4401,7 @@ async function boot() {
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape" && !$("assistant").hidden && !document.querySelector("dialog[open]") && !document.querySelector(".lk-pop")) setAssistant(false);
   });
-  await Promise.all([loadTrends(), loadMe()]);
+  await Promise.all([loadTrends(), meP.then((me) => { S.me = me; renderAccount(); })]);
   $("ver").replaceChildren(...versionLine());
   route();
   playLogo();

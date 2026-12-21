@@ -84,7 +84,9 @@ select.lang{appearance:none;-webkit-appearance:none;font:600 12px/16px var(--san
  background:var(--s2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a8a6a1' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center/14px;border-color:var(--line)}
 select.lang:hover{border-color:var(--outline)}
 .acct a{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:6px 14px;border:1px solid var(--line);border-radius:999px;background:var(--s2);
- font:400 12px/16px var(--mono);text-decoration:none;white-space:nowrap;transition:border-color var(--fast)}
+ font:600 13px/16px var(--sans);text-decoration:none;white-space:nowrap;transition:border-color var(--fast)}
+/* A handle is a name to type, so it keeps the mono face; the words around it don't. */
+.acct .acct-long,.acct .acct-short{font:400 12px/16px var(--mono)}
 .acct a:hover{border-color:var(--outline);color:var(--ink)}
 .acct .dot{width:8px;height:8px;border-radius:50%;border:1px solid var(--outline);flex:none}
 .acct .dot.on{background:var(--memb);border-color:var(--memb)}
@@ -114,6 +116,15 @@ select.lang:hover{border-color:var(--outline)}
 .chip-nav,.chip-trend{flex:none;text-decoration:none;border:1px solid var(--line);background:var(--s2);border-radius:999px;padding:6px 16px;font:600 14px/18px var(--sans);white-space:nowrap;transition:background-color var(--fast),border-color var(--fast)}
 .chip-nav:hover,.chip-trend:hover{border-color:var(--outline);background:var(--s3);color:var(--ink)}
 .chip-nav[aria-current=page],.chip-trend[aria-current=page]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+/* The topic menu reads as tabs: plain words, the current one underlined in the brand red. */
+.topics .fadebar{padding-block:0}
+.topics .fadebar .scroll{gap:22px}
+.topics .scroll-btn{top:0;bottom:0}
+.topics .chip-nav{border:0;border-radius:0;background:none;padding:12px 0 10px;font:400 15px/20px var(--sans);color:var(--mute);box-shadow:inset 0 -3px 0 transparent;transition:color var(--fast),box-shadow var(--fast)}
+.topics .chip-nav:hover{background:none;color:var(--ink);box-shadow:inset 0 -3px 0 var(--line)}
+.topics .chip-nav[aria-current=page]{background:none;color:var(--ink);font-weight:700;box-shadow:inset 0 -3px 0 var(--hot)}
+.topics .chip-nav.util{font-size:14px}
+.nav-gap{flex:1 0 8px}
 .trendbar{border-bottom:1px solid var(--line)}
 .trendbar .wrap{display:flex;gap:8px;padding-block:10px;align-items:center}
 .chip-trend{border-color:color-mix(in srgb,var(--rival) 45%,var(--line))}
@@ -153,6 +164,12 @@ main.wrap{padding-block:40px 24px}
 .kick{font-size:13px;line-height:19px;color:var(--mute);display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:0;font-variant-numeric:tabular-nums}
 .kick span:first-child{color:var(--ink);font:600 12px/16px var(--sans);letter-spacing:.3px}
 .kick .rd,.rd{color:var(--rival);font:600 12px/16px var(--sans);letter-spacing:.3px}
+/* The front page says what the site does before the first story. */
+.front-intro{display:flex;flex-direction:column;gap:6px;padding-bottom:24px;margin-bottom:28px;border-bottom:1px solid var(--line)}
+.front-motto{font:italic 400 30px/36px var(--serif);letter-spacing:-.2px;margin:0}
+.front-what{font-size:17px;line-height:26px;color:var(--mute);max-width:62ch;margin:0}
+.front-count{font:400 12px/18px var(--mono);color:var(--mute);margin:6px 0 0;font-variant-numeric:tabular-nums}
+@media(max-width:767px){.front-motto{font-size:24px;line-height:30px}.front-what{font-size:15px;line-height:23px}}
 .lead{display:flex;flex-direction:column;gap:12px;padding-bottom:8px}
 .lead .kick span:first-child{border:1px solid var(--line);background:var(--s2);border-radius:999px;padding:2px 12px}
 .lead h1{font-size:44px;line-height:48px;letter-spacing:-.5px;max-width:28ch;margin:0}
