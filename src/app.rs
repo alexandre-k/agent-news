@@ -376,11 +376,18 @@ fn summary(r: &crate::db::StoryRow, tr: Option<&(String, String)>) -> Value {
     json!({
         "id": r.id, "kind": r.kind, "title": title, "dek": dek, "topic": r.topic, "trend": r.trend,
         "origin": d["origin"], "refs": refs, "rivalRefs": rivals,
-        // The debate's question only when there is a case against to weigh.
-        "question": if d["caseAgainst"].as_array().is_some_and(|a| !a.is_empty()) { d["question"].clone() } else { Value::Null },
+        // The debate's question only when there is a case against to weigh, and not
+        // the stock one that only repeats the headline.
+        "question": if d["caseAgainst"].as_array().is_some_and(|a| !a.is_empty()) && !stock_question(d) { d["question"].clone() } else { Value::Null },
         "built": d["built"], "created": r.created, "keptUntil": r.kept_until, "archived": r.archived,
         "translated": tr.is_some(),
     })
+}
+
+/// The question the pipeline falls back on when the model gives none.
+fn stock_question(d: &Value) -> bool {
+    let q = d["question"].as_str().unwrap_or("");
+    q.starts_with("Is the main account of \"") && q.ends_with("\" right?")
 }
 
 async fn summaries(app: &App, rows: &[crate::db::StoryRow], lang: &str) -> R<Vec<Value>> {
@@ -753,7 +760,8 @@ pub(crate) async fn edition(State(app): St, Query(q): Query<LangQ>) -> R<Json<Va
     let Some((created, label, ids)) = app.db.latest_edition().await.map_err(dbe)? else {
         return Ok(Json(json!({"label": null, "stories": []})));
     };
-    let rows = app.db.stories_by_ids(&ids).await.map_err(dbe)?;
+    let mut rows = app.db.stories_by_ids(&ids).await.map_err(dbe)?;
+    rows.retain(readable);
     Ok(Json(json!({"label": label, "created": created, "stories": summaries(&app, &rows, &lang).await?})))
 }
 
@@ -787,8 +795,12 @@ async fn edition_status(State(app): St, h: HeaderMap) -> R<Json<Value>> {
         "built": v["built"], "reused": v["reused"], "failedCount": v["failed"].as_array().map(Vec::len).unwrap_or(0),
         "last": last, "next": next, "enabled": app.cfg.edition_enabled,
     });
+    // Visitors aren't told about a failed build: the edition's date already says
+    // how old it is, and only an admin can do anything about it.
     if !admin && step == "failed" {
         out["detail"] = json!({});
+        out["step"] = json!("");
+        out["next"] = Value::Null;
     }
     if admin {
         out["failed"] = v["failed"].clone();
@@ -820,7 +832,17 @@ pub(crate) async fn stories(State(app): St, Query(q): Query<ListQ>) -> R<Json<Va
         app.db.search(&util::clip(words, 200), 30).await
     }
     .map_err(dbe)?;
+    let mut rows = rows;
+    rows.retain(readable);
     Ok(Json(json!({"stories": summaries(&app, &rows, &lang).await?})))
+}
+
+/// A story with something on it. Builds the model left empty (a "..." title and no
+/// points) are kept in the database but left off the front page and the lists.
+fn readable(r: &crate::db::StoryRow) -> bool {
+    use crate::pipeline::{real_text, says_something};
+    let text = |k: &str| r.data[k].as_str().is_some_and(real_text);
+    says_something(&r.data, &r.data) || (text("title") && text("dek"))
 }
 
 /// The language a story was written in (older stories: English).

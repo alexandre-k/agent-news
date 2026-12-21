@@ -754,6 +754,32 @@ fn clean_framing(v: &Value, n: usize) -> Value {
     json!(out)
 }
 
+/// The outlet's site of the hit that reports the same headline (its first six
+/// words match), when the search knew it.
+fn same_story_site(title: &str, hits: &[Hit]) -> String {
+    let key = |t: &str| -> String {
+        let t = t.rsplit_once(" - ").map(|x| x.0).unwrap_or(t).to_lowercase();
+        t.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).take(6).collect::<Vec<_>>().join(" ")
+    };
+    let k = key(title);
+    if k.split(' ').count() < 3 {
+        return String::new();
+    }
+    hits.iter().find(|h| !h.site.is_empty() && key(&h.title) == k).map(|h| h.site.clone()).unwrap_or_default()
+}
+
+/// Text with at least one letter or digit: "...", "—" or "" is a placeholder.
+pub fn real_text(t: &str) -> bool {
+    t.chars().any(char::is_alphanumeric)
+}
+
+/// Whether an analysis gives a reader anything: a point in what happened, what is
+/// confirmed or disputed, a perspective, or a case for or against.
+pub fn says_something(a: &Value, b: &Value) -> bool {
+    let has = |v: &Value, k: &str| v[k].as_array().is_some_and(|x| x.iter().any(|p| real_text(&s(&p["text"])) || real_text(&s(p))));
+    ["happened", "confirmed", "disputed", "perspectives"].iter().any(|k| has(a, k)) || ["caseFor", "caseAgainst"].iter().any(|k| has(b, k))
+}
+
 fn list(v: &Value, max: usize) -> Value {
     json!(v.as_array().cloned().unwrap_or_default().into_iter().take(max).collect::<Vec<_>>())
 }
@@ -780,8 +806,11 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
                 let (general, errors) = app.search.news(&Query { q: query0.clone(), country: None, span: "1w".into(), ..Default::default() }, 12).await;
                 let mut picked: Vec<Src> = vec![];
                 if let Some(u) = &seed.url {
+                    // A Google News link hides the outlet: take it from the same story
+                    // in the search results, so the source shows its real site.
+                    let site = if u.contains("://news.google.com/") { same_story_site(&seed.title, &general) } else { String::new() };
                     picked.push(Src {
-                        hit: Hit { title: seed.title.clone(), url: u.clone(), backend: "reader".into(), ..Default::default() },
+                        hit: Hit { title: seed.title.clone(), url: u.clone(), backend: "reader".into(), site, ..Default::default() },
                         excerpt: seed.context.clone(),
                         page: None,
                         site_name: String::new(),
@@ -1008,7 +1037,7 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
     let text = sources_text(&srcs);
     let headline = {
         let h = s(&plan["headline"]);
-        if h.is_empty() { seed.title.clone() } else { h }
+        if real_text(&h) { h } else { seed.title.clone() }
     };
     let parties = plan["parties"].to_string();
     let lang = if crate::translate::lang_name(&seed.lang).is_some() { seed.lang.clone() } else { cfg.site_lang.clone() };
@@ -1080,7 +1109,7 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
     let a = ck.state["a"].clone();
     let question = {
         let q = s(&a["question"]);
-        if q.is_empty() { format!("Is the main account of \"{headline}\" right?") } else { q }
+        if real_text(&q) { q } else { format!("Is the main account of \"{headline}\" right?") }
     };
 
     // 5. debate: the case for and against, and the model's reading of the signals.
@@ -1198,10 +1227,15 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
             .collect();
         signals::finish(app, &inputs, measured, read, &cfg.model_analysis, &who, &origin_c).await
     };
+    // A model that answers with placeholders ("...") gives an empty story: fail the
+    // build so it is tried again, instead of publishing a page with nothing on it.
+    if !says_something(&a, &b) {
+        return Err(BuildErr::Llm(LlmErr::Failed("the model returned an empty analysis".into())));
+    }
     let now = crate::now();
     let title = {
         let t = s(&a["title"]);
-        if t.is_empty() { headline.clone() } else { util::clip(&t, 200) }
+        if real_text(&t) { util::clip(&t, 200) } else { headline.clone() }
     };
     Ok(json!({
         "v": 2,
@@ -1385,6 +1419,12 @@ mod tests {
         assert_eq!(f[0]["angle"], "alarmed");
         assert_eq!(appeal(&json!("Pathos")), json!("emotion"));
         assert_eq!(appeal(&json!("unsure")), Value::Null);
+        assert!(!real_text("...") && !real_text(" — ") && real_text("G20 opens"));
+        assert!(!says_something(&json!({"title": "...", "happened": []}), &json!({"caseFor": [{"text": "..."}]})));
+        assert!(says_something(&json!({"happened": [{"text": "Leaders met in Miami"}]}), &json!({})));
+        let hits = vec![Hit { title: "US agencies hit by new AI hacking wave, data shows - Reuters".into(), site: "reuters.com".into(), ..Default::default() }];
+        assert_eq!(same_story_site("US agencies hit by new AI hacking wave - Reuters", &hits), "reuters.com");
+        assert_eq!(same_story_site("Something else entirely here", &hits), "");
         let c = clean(&json!({"caseFor": [{"text": "t", "appeal": "Emotion", "emotion": " Fear ", "rebuttal": {"appeal": "logic"}}]}), 3);
         assert_eq!(c["caseFor"][0]["appeal"], "emotion");
         assert_eq!(c["caseFor"][0]["emotion"], "fear");
