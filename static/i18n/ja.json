@@ -35,6 +35,7 @@
 "trend.stories": "このトレンドの記事",
 "story.origin": "{c}発",
 "story.sources": "情報源 {n}件",
+"story.source1": "情報源 1件",
 "story.rivalSources": "対立国から {n}件",
 "story.discussed": "読者が持ち込んだ記事",
 "story.read": "分析をすべて読む →",

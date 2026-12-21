@@ -87,10 +87,17 @@ function date(secs, withTime) {
   try { return new Intl.DateTimeFormat(S.lang, o).format(new Date(n * 1000)); }
   catch (_) { return ""; }
 }
+// The server names countries in lower case English ("united states"); the reader
+// sees them in their own language, or capitalised when the browser can't name them.
+const ISO = { afghanistan: "AF", algeria: "DZ", argentina: "AR", armenia: "AM", australia: "AU", austria: "AT", azerbaijan: "AZ", bahrain: "BH", bangladesh: "BD", belarus: "BY", belgium: "BE", bolivia: "BO", brazil: "BR", "burkina faso": "BF", burundi: "BI", canada: "CA", chile: "CL", china: "CN", colombia: "CO", croatia: "HR", cuba: "CU", cyprus: "CY", "czech republic": "CZ", "democratic republic of the congo": "CD", denmark: "DK", ecuador: "EC", egypt: "EG", eritrea: "ER", estonia: "EE", ethiopia: "ET", europe: "EU", "european union": "EU", finland: "FI", france: "FR", georgia: "GE", germany: "DE", greece: "GR", guyana: "GY", "hong kong": "HK", hungary: "HU", india: "IN", indonesia: "ID", iran: "IR", iraq: "IQ", ireland: "IE", israel: "IL", italy: "IT", japan: "JP", jordan: "JO", kosovo: "XK", latvia: "LV", lebanon: "LB", lithuania: "LT", maldives: "MV", mali: "ML", mexico: "MX", moldova: "MD", morocco: "MA", nepal: "NP", netherlands: "NL", "new zealand": "NZ", nicaragua: "NI", niger: "NE", "north korea": "KP", "north macedonia": "MK", norway: "NO", pakistan: "PK", palestine: "PS", peru: "PE", philippines: "PH", poland: "PL", portugal: "PT", qatar: "QA", romania: "RO", russia: "RU", rwanda: "RW", "saudi arabia": "SA", serbia: "RS", singapore: "SG", somalia: "SO", "south africa": "ZA", "south korea": "KR", "south sudan": "SS", spain: "ES", "sri lanka": "LK", sudan: "SD", sweden: "SE", switzerland: "CH", syria: "SY", taiwan: "TW", turkey: "TR", ukraine: "UA", "united arab emirates": "AE", "united kingdom": "GB", "united states": "US", venezuela: "VE", vietnam: "VN", yemen: "YE" };
 function country(code) {
   if (!code) return "";
-  try { return new Intl.DisplayNames([S.lang], { type: "region" }).of(code.toUpperCase()) || code; }
-  catch (_) { return code; }
+  const k = String(code).trim().toLowerCase();
+  const iso = ISO[k] || (/^[a-z]{2}$/.test(k) ? k.toUpperCase() : null);
+  const title = k.replace(/(^|[\s-])\p{L}/gu, (m) => m.toUpperCase());
+  if (!iso) return title;
+  try { return new Intl.DisplayNames([S.lang], { type: "region" }).of(iso) || title; }
+  catch (_) { return title; }
 }
 function safeUrl(u) {
   try { const x = new URL(u); return x.protocol === "https:" || x.protocol === "http:" ? x.href : null; }
@@ -870,7 +877,7 @@ function kicker(s) {
   return el("div", { class: "kick" },
     el("span", { text: t("topic." + (s.topic || "world")) }),
     s.origin && s.origin.country ? el("span", { text: t("story.origin", { c: country(s.origin.country) }) }) : null,
-    n ? el("span", { text: t("story.sources", { n }) }) : null,
+    n ? el("span", { text: t(n === 1 ? "story.source1" : "story.sources", { n }) }) : null,
     rivals ? el("span", { class: "rd", text: t("story.rivalSources", { n: rivals }) }) : null,
     s.kind === "discussed" ? el("span", { text: t("story.discussed") }) : null,
     s.built ? el("span", { text: date(s.built, true) }) : null);
@@ -922,18 +929,27 @@ async function front() {
   await frontStories(content, ed);
 }
 
+// The front page leads with the best-covered story: the most sources, with each
+// source from a rival country counting three times, so the lead shows both sides.
+function leadOf(list) {
+  const n = (s) => typeof s.refs === "number" ? s.refs : (s.refs || []).length;
+  const score = (s) => n(s) + 3 * (s.rivalRefs || 0) + (s.dek ? 1 : 0);
+  return list.reduce((best, s) => score(s) > score(best) ? s : best, list[0]);
+}
+
 async function frontStories(content, ed) {
   const list = ed.stories || [];
   $("ed").textContent = ed.created ? t("edition.of", { when: date(ed.created, true) }) : t("edition.none");
   if (!list.length) return content.replaceChildren(el("p", { class: "empty", text: t("edition.empty") }), await discussedBlock() || "");
-  const lead = list[0];
+  const lead = leadOf(list);
+  const rest = list.filter((s) => s !== lead);
   const leadBox = el("section", { class: "lead" }, kicker(lead),
     el("h1", {}, nav("/story/" + encodeURIComponent(lead.id), lead.title)),
     lead.dek ? el("p", { class: "dek", text: lead.dek }) : null);
   const disc = await discussedBlock();
   content.replaceChildren(...[leadBox,
     list.length > 1 ? el("div", { class: "secthd" }, el("h2", { text: t("edition.more") })) : null,
-    list.length > 1 ? grid(list.slice(1)) : null,
+    list.length > 1 ? grid(rest) : null,
     disc].filter(Boolean));
   // The lead story shows its debate on the front page.
   try {
@@ -1326,7 +1342,7 @@ function storyHead(st, r) {
   const rivals = refs.filter((x) => x.rival).length;
   const origin = st.origin && st.origin.country;
   const meta = [origin ? t("story.origin", { c: country(origin) }) : "",
-    refs.length ? (countries > 1 ? t("art.across", { n: refs.length, c: countries }) : t("story.sources", { n: refs.length })) : ""].filter(Boolean).join(" · ");
+    refs.length ? (countries > 1 ? t("art.across", { n: refs.length, c: countries }) : t(refs.length === 1 ? "story.source1" : "story.sources", { n: refs.length })) : ""].filter(Boolean).join(" · ");
   return el("header", { class: "art-head" },
     el("div", { class: "art-kick" },
       el("span", { class: "art-topic", text: [t("topic." + (st.topic || "world")), refs.length > 1 ? t("art.checked") : ""].filter(Boolean).join(" · ") }),
@@ -2556,7 +2572,7 @@ function sourcesBlock(st) {
   const countries = new Set(refs.map((x) => x.country).filter(Boolean)).size;
   const rivals = refs.filter((x) => x.rival).length;
   box.firstChild.replaceWith(el("div", { class: "srcs-h" }, el("h2", { text: t("story.sourcesTitle") }),
-    el("span", { class: "note", text: [countries > 1 ? t("art.across", { n: refs.length, c: countries }) : t("story.sources", { n: refs.length }), rivals ? t("story.rivalSources", { n: rivals }) : ""].filter(Boolean).join(" · ") })));
+    el("span", { class: "note", text: [countries > 1 ? t("art.across", { n: refs.length, c: countries }) : t(refs.length === 1 ? "story.source1" : "story.sources", { n: refs.length }), rivals ? t("story.rivalSources", { n: rivals }) : ""].filter(Boolean).join(" · ") })));
   box.append(srcTitles(st, box) || "", el("ol", { class: "srcs" }, refs.map((r) => {
     const tt = shownTitle(r);
     const tags = [country(r.country), t("type." + (r.type || "news")),

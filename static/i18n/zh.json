@@ -35,6 +35,7 @@
 "trend.stories": "这个热点的新闻",
 "story.origin": "来源国：{c}",
 "story.sources": "{n} 个来源",
+"story.source1": "1 个来源",
 "story.rivalSources": "{n} 个来自对立国家",
 "story.discussed": "读者提交",
 "story.read": "阅读完整分析 →",
