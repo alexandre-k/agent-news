@@ -136,8 +136,39 @@ pub async fn file(State(app): St, Path(rel): Path<String>) -> Response {
     with_cors(r, public_file(&rel))
 }
 
+/// The manifest as served at the site root. Its addresses are relative to
+/// /agent/, where the files live, so each "./" address gains "agent/", and each
+/// exported network's address is made absolute. Without this, a caller or checker
+/// that starts from the site's main address looks for the network file at the root.
+pub fn root_manifest_value(app: &App) -> Value {
+    rooted(manifest(app), &app.cfg.public_url)
+}
+
+/// `root_manifest_value` without the app: the manifest `m`, moved to the root of `public`.
+fn rooted(mut m: Value, public: &str) -> Value {
+    fn under_agent(v: &mut Value) {
+        match v {
+            Value::String(s) if s.starts_with("./") => *s = format!("./agent/{}", &s[2..]),
+            Value::Array(list) => list.iter_mut().for_each(under_agent),
+            Value::Object(map) => map.values_mut().for_each(under_agent),
+            _ => {}
+        }
+    }
+    under_agent(&mut m);
+    if let Some(list) = m["linking"]["exports"].as_array_mut() {
+        for e in list {
+            if let Some(url) = e["url"].as_str().filter(|u| !u.contains("://")) {
+                let url = url.trim_start_matches("./").trim_start_matches('/').to_string();
+                let url = if url.starts_with("agent/") { url } else { format!("agent/{url}") };
+                e["url"] = json!(format!("{public}/{url}"));
+            }
+        }
+    }
+    m
+}
+
 pub async fn root_manifest(State(app): St) -> Response {
-    json_doc(&manifest(&app), "no-cache", true)
+    json_doc(&root_manifest_value(&app), "no-cache", true)
 }
 pub async fn well_known(State(app): St) -> Response {
     json_doc(&nsdeploy(&app), "no-cache", true)
@@ -692,6 +723,22 @@ pub async fn md(State(app): St, Path(id): Path<String>, Query(q): Query<LangQ>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn root_manifest_points_into_agent() {
+        let raw = file_of("agent-manifest.json").unwrap();
+        let m: Value = serde_json::from_slice(raw).unwrap();
+        let r = rooted(m, "https://news.example");
+        assert_eq!(r["networks"][0]["hocon"], "./agent/altera_news.network.json");
+        assert_eq!(r["actions"]["module"], "./agent/site-actions.js");
+        assert_eq!(r["actions"]["bridge"], "./agent/bridge/action-bridge.html");
+        assert_eq!(r["linking"]["exports"][0]["url"], "https://news.example/agent/altera_news");
+        assert_eq!(r["agent_mcp"]["url"], "/mcp");
+        // Every rewritten address names a file that /agent/ serves.
+        for rel in ["altera_news.network.json", "site-actions.js", "bridge/action-bridge.html"] {
+            assert!(file_of(rel).is_some(), "{rel}");
+        }
+    }
 
     #[test]
     fn files_are_embedded_and_paths_are_safe() {
