@@ -440,6 +440,8 @@ const BRAND: &[(&str, &str, &[u8])] = &[
     ("mark.svg", "image/svg+xml", include_bytes!("../static/brand/mark.svg")),
     ("apple-touch-icon.png", "image/png", include_bytes!("../static/brand/apple-touch-icon.png")),
     ("mark-512.png", "image/png", include_bytes!("../static/brand/mark-512.png")),
+    // Agent Customs' badge, unchanged from its v1.5.0 release (Apache-2.0, static/agent/customs/).
+    ("agent-customs.svg", "image/svg+xml", include_bytes!("../static/brand/agent-customs.svg")),
 ];
 /// The page's typefaces (latin subsets, SIL Open Font License, see static/fonts/OFL.txt).
 const FONTS: &[(&str, &[u8])] = &[
@@ -494,9 +496,18 @@ fn versioned(v: &V) -> &'static str {
     if v.v.as_deref() == Some(BUILD.as_str()) { "public, max-age=31536000, immutable" } else { "no-store" }
 }
 
+/// The page's headers. Its HTML is public and the same for everyone, so other sites may
+/// read it: Agent Customs' page check reads it from its own site to find the guard.
+fn page_headers() -> [(header::HeaderName, &'static str); 3] {
+    [
+        (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+        (header::CACHE_CONTROL, "no-store"),
+        (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+    ]
+}
+
 async fn index() -> Response {
-    ([(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], PAGE.as_str())
-        .into_response()
+    (page_headers(), PAGE.as_str()).into_response()
 }
 /// A story's page: the same app, with the story's title, description, record
 /// and text already in the HTML for page readers (page.rs). Any failure sends
@@ -512,7 +523,7 @@ async fn story_index(State(app): St, Path(id): Path<String>) -> Response {
         }
         Err(_) => PAGE.clone(),
     };
-    ([(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], page).into_response()
+    (page_headers(), page).into_response()
 }
 async fn app_js(Query(v): Query<V>) -> Response {
     asset("text/javascript; charset=utf-8", APP_JS, versioned(&v))
@@ -2622,6 +2633,15 @@ mod tests {
         assert_eq!(versioned(&V { v: Some(b.to_string()) }), "public, max-age=31536000, immutable");
         assert_eq!(versioned(&V { v: Some("old".into()) }), "no-store");
         assert_eq!(versioned(&V { v: None }), "no-store");
+    }
+
+    #[tokio::test]
+    async fn the_page_may_be_read_by_other_sites() {
+        let r = index().await;
+        assert_eq!(r.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+        assert!(PAGE.contains("<script type=\"module\" src=\"/agent/guard.js\"></script>"));
+        assert!(BRAND.iter().any(|(f, _, _)| *f == "agent-customs.svg"));
+        assert!(crate::agent::file_of("guard.js").is_some());
     }
 
     #[test]

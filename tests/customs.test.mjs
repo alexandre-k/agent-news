@@ -20,9 +20,11 @@ test("every vendored Agent Customs file matches its pinned hash", async () => {
 
 test("the assistant installs the guard and refuses partners without it", async () => {
   const site = await readFile(new URL("../static/agent/site.js", import.meta.url), "utf8");
-  assert.match(site, /import\("\.\/customs\/guard\.js"\)/);
-  assert.match(site, /installCustomsGuard\(engine, \{ recalls: false, semanticJudge: false, locks: false \}\)/);
-  assert.match(site, /AssistantMount\.installLocks\(engine, guard, installLocks\)/);
+  const guard = await readFile(new URL("../static/agent/guard.js", import.meta.url), "utf8");
+  assert.match(site, /import\("\.\/guard\.js"\)/);
+  assert.match(guard, /import\("\.\/customs\/guard\.js"\)/);
+  assert.match(guard, /installCustomsGuard\(engine, \{ recalls: false, semanticJudge: false, locks: false \}\)/);
+  assert.match(guard, /PartnerGuard\.installLocks\(engine, guard, installLocks\)/);
   assert.match(site, /engine\.resolveRemote = async \(\) => \{\s*throw/);
 });
 
@@ -32,8 +34,10 @@ test("every partner is in allowed_peers and loads no CDN copy of the guard", asy
   const urls = JSON.stringify(net).match(/https:\/\/[^"]+\/lingo_bridge/g) || [];
   assert.ok(urls.length > 0, "the desk lists Lingo Bridge");
   for (const u of urls) assert.ok(m.allowed_peers.includes(new URL(u).origin), u);
-  const site = await readFile(new URL("../static/agent/site.js", import.meta.url), "utf8");
-  assert.doesNotMatch(site, /cdn\.jsdelivr|montbaga\.github\.io/);
+  for (const f of ["site.js", "guard.js"]) {
+    const code = await readFile(new URL(`../static/agent/${f}`, import.meta.url), "utf8");
+    assert.doesNotMatch(code, /cdn\.jsdelivr|montbaga\.github\.io/, f);
+  }
 });
 
 // The guard's locks are replaced by the same locks (site.js), so that a translation
@@ -41,11 +45,11 @@ test("every partner is in allowed_peers and loads no CDN copy of the guard", asy
 async function lockedEngine(base, name, reply) {
   const { installCustomsGuard } = await import("../static/agent/customs/guard.js");
   const { installLocks } = await import("../static/agent/customs/locks.js");
-  const { AssistantMount } = await import("../static/agent/site.js");
+  const { PartnerGuard } = await import("../static/agent/guard.js");
   const session = { base, network: { name }, invoke: async () => reply };
   const engine = { _compile: async () => ({}), resolveRemote: async () => session };
   const guard = installCustomsGuard(engine, { recalls: false, semanticJudge: false, locks: false, notice: false });
-  AssistantMount.installLocks(engine, guard, installLocks);
+  PartnerGuard.installLocks(engine, guard, installLocks);
   const s = await engine.resolveRemote();
   return s.invoke({ user_message: { text: "Translate to Japanese: China's State Council has committed to front-loading policy support." } });
 }
@@ -72,9 +76,23 @@ test("a translation partner's reply that gives orders is still blocked, in any l
   }
 });
 
-test("site.js names the same Lingo Bridge network as the desk", async () => {
-  const site = await readFile(new URL("../static/agent/site.js", import.meta.url), "utf8");
+test("guard.js names the same Lingo Bridge network as the desk", async () => {
+  const site = await readFile(new URL("../static/agent/guard.js", import.meta.url), "utf8");
   const net = await readFile(new URL("../static/agent/altera_news.network.json", import.meta.url), "utf8");
   const url = net.match(/https:\/\/[^"]+\/lingo_bridge/)[0];
   assert.ok(site.includes(`"${url}"`), url);
+});
+
+// Agent Customs' "Check your page" reads the page and its own script files, and finds the
+// copied folder by a quoted path to customs/guard.js next to installCustomsGuard.
+test("the page loads guard.js, where Agent Customs' page check finds the guard", async () => {
+  const html = await readFile(new URL("../static/index.html", import.meta.url), "utf8");
+  const head = html.slice(0, html.indexOf("</head>"));
+  assert.match(head, /<script type="module" src="\/agent\/guard\.js"><\/script>\s*<script src="\/app\.js"/);
+  const guard = await readFile(new URL("../static/agent/guard.js", import.meta.url), "utf8");
+  assert.match(guard, /["'][^"'\s]*customs\/guard\.js["']/);
+  assert.ok(guard.includes("installCustomsGuard"));
+  // Loading it in the head imports nothing until the assistant installs it.
+  assert.doesNotMatch(guard, /^import /m);
+  assert.match(html, /<img src="\/brand\/agent-customs\.svg" alt="Protected by Agent Customs"/);
 });

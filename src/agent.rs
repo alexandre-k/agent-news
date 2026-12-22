@@ -41,6 +41,7 @@ fn public_file(rel: &str) -> bool {
             | "altera_news.network.json"
             | "links.json"
             | "agent-mcp.json"
+            | "guard.js"
             | ".well-known/nsdeploy.json"
             | ".well-known/nsdeploy-agent.json"
     )

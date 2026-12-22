@@ -27,7 +27,7 @@
 //
 // In a browser it also reads Agent Customs' signed recall list (recalls.js). A recalled
 // partner is refused after its consent card and before it is contacted. If the list cannot be
-// read, partners are inspected as usual.
+// read, partners are inspected as usual, or with strictRecalls they are not contacted.
 //
 // guard.openPartner() gives the same checks to partner calls a page's own code makes through
 // the kit's ActionBridgeClient, outside the chat (direct.js).
@@ -89,6 +89,9 @@ export const STRICT_POLICY = Object.freeze({
  *   Customs' own list (RECALLS_URL); elsewhere it is off. false turns it off.
  * :param options.recallKey: The public key the list must be signed with. Defaults to Agent
  *   Customs' key.
+ * :param options.strictRecalls: true stops every partner, before it is contacted, while the
+ *   recall list cannot be read or does not verify. Off by default: partners are then
+ *   inspected without the list. Needs recalls on.
  * :return: {store, log, policy, locks, openPartner(address, {ActionBridgeClient, signal}),
  *   uninstall()}
  */
@@ -122,14 +125,31 @@ export function installCustomsGuard(engine, options = {}) {
   const recallsUrl = options.recalls === undefined
     ? (typeof document === "undefined" ? null : RECALLS_URL)
     : (options.recalls || null);
+  const strictRecalls = options.strictRecalls === true;
+  if (strictRecalls && !recallsUrl) {
+    throw new Error("Agent Customs: strictRecalls needs the recall list. Leave recalls on, and outside a browser give its address.");
+  }
   let recallList = null;
-  const recallFor = async (url) => {
-    recallList ||= fetchRecallList({ url: recallsUrl, publicKey: options.recallKey || AGENT_CUSTOMS_KEY });
-    return findRecall(await recallList, url);
+  let warned = false;
+  // A list that cannot be read or verified stops the partner with strictRecalls, and is read
+  // again for the next one. Without it, the partner is inspected as usual.
+  const recallFor = async (url, byPage) => {
+    const reading = (recallList ||= fetchRecallList({ url: recallsUrl, publicKey: options.recallKey || AGENT_CUSTOMS_KEY }));
+    const list = await reading;
+    if (list) return findRecall(list, url);
+    if (strictRecalls) {
+      if (recallList === reading) recallList = null;
+      throw uncheckedRecalls(url, byPage);
+    }
+    if (!warned) {
+      warned = true;
+      console.warn("Agent Customs could not check its recall list, so partners are inspected without it. To stop partner calls instead, set strictRecalls: true (see the README).");
+    }
+    return null;
   };
   // A recalled partner is refused before it is contacted. byPage: the page calls it itself.
   const refuseIfRecalled = async (networkUrl, byPage = false) => {
-    const recall = recallsUrl && networkUrl ? await recallFor(networkUrl) : null;
+    const recall = recallsUrl && networkUrl ? await recallFor(networkUrl, byPage) : null;
     if (!recall) return;
     const report = recallReport(networkUrl, recall);
     report.guard = { decision: "refused", pinned: false, ...(byPage && { byPage }) };
@@ -339,6 +359,20 @@ function pageRefusal(report) {
     ? `Agent Customs held ${who} for review (${refusalReasons(report)}), and the visitor turned it away. None of its actions were called.`
     : `Agent Customs refused ${who}: ${report.verdict.title.toLowerCase()} (${refusalReasons(report)}). None of its actions were called.`;
   return Object.assign(new Error(message), { code: "AGENT_CUSTOMS_REFUSED", report });
+}
+
+// The error when strictRecalls is on and the recall list cannot be read or verified. The
+// partner was not contacted, so there is no report.
+function uncheckedRecalls(networkUrl, byPage) {
+  let who = networkUrl;
+  try {
+    const u = new URL(networkUrl);
+    who = `"${u.pathname.split("/").filter(Boolean).pop()}" from ${u.host}`;
+  } catch { /* keep the address */ }
+  const message = `Agent Customs could not check its recall list, so it did not contact ${who} (strictRecalls is on).${byPage
+    ? " Try again later."
+    : " It gave no answer. Tell the visitor that Agent Customs could not finish its safety check, so this partner was not used, and do not call it again in this turn."}`;
+  return Object.assign(new Error(message), { code: "AGENT_CUSTOMS_RECALLS_UNCHECKED" });
 }
 
 // Our own rule titles for why a network was stopped, never text quoted from it.

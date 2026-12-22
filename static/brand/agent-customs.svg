@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="232" height="46" viewBox="0 0 232 46" role="img" aria-label="Protected by Agent Customs">
+  <title>Protected by Agent Customs</title>
+  <rect x="1" y="1" width="230" height="44" rx="11" fill="#0c1d18" stroke="#c8f03c" stroke-opacity=".7"/>
+  <g fill="none" stroke="#c8f03c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="24" cy="23" r="11"/>
+    <circle cx="24" cy="23" r="7.6" stroke-dasharray="1.6 2.2"/>
+    <path d="M20.6 23.3l2.3 2.3 4.3-4.6"/>
+  </g>
+  <text x="44" y="19" font-family="Geist Mono, ui-monospace, Menlo, Consolas, monospace" font-size="8.5" letter-spacing="1.6" fill="#c8f03c" fill-opacity=".85">PROTECTED BY</text>
+  <text x="44" y="34" font-family="Geist, system-ui, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="600" fill="#ece4d3">Agent Customs</text>
+  <text x="214" y="28" text-anchor="end" font-family="Geist Mono, ui-monospace, Menlo, Consolas, monospace" font-size="11" fill="#c8f03c" fill-opacity=".5">&lt;&lt;</text>
+</svg>
