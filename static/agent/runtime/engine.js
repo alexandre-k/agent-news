@@ -38,7 +38,29 @@ function sameRouter(left, right) {
   }
 }
 
+// Altera News: model providers publish no agent manifest and send no CORS headers, so
+// asking them for one only puts a CORS error in the visitor's console on every page.
+// A published mock router is another nsDeploy site, never one of these, nor a model
+// server on the visitor's own computer.
+const MODEL_PROVIDER_HOSTS = new Set([
+  "openrouter.ai", "api.openai.com", "api.anthropic.com", "generativelanguage.googleapis.com",
+  "api.groq.com", "api.mistral.ai", "api.together.xyz", "api.deepseek.com", "api.x.ai",
+  "api.fireworks.ai", "api.cerebras.ai", "router.huggingface.co", "api-inference.huggingface.co",
+  "api.perplexity.ai", "api.cohere.com", "api.cohere.ai", "integrate.api.nvidia.com",
+]);
+
+export function mayBePublishedMockRouter(router) {
+  try {
+    const host = new URL(router).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (["localhost", "127.0.0.1", "::1"].includes(host) || host.endsWith(".localhost")) return false;
+    return ![...MODEL_PROVIDER_HOSTS].some((h) => host === h || host.endsWith(`.${h}`));
+  } catch {
+    return false;
+  }
+}
+
 export async function isPublishedMockRouter(router, fetchImpl = fetch) {
+  if (!mayBePublishedMockRouter(router)) return false;
   try {
     const url = new URL(router);
     const response = await fetchImpl(`${url.origin}/agent-manifest.json`, { cache: "no-store" });
