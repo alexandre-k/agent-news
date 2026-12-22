@@ -1756,6 +1756,12 @@ pub(crate) struct AskB {
     question: String,
     #[serde(default)]
     lang: String,
+    /// Answer in the background: the reply is `{"job"}`, followed with GET
+    /// /api/jobs/{job}, whose `ask` holds the answer or the error once it is done.
+    /// The site's page asks this way, since an answer can take longer than the
+    /// proxy in front of the site waits for one reply (Cloudflare: 100 seconds).
+    #[serde(default)]
+    background: bool,
 }
 
 pub(crate) async fn ask(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<AskB>) -> R<Json<Value>> {
@@ -1768,23 +1774,59 @@ pub(crate) async fn ask(State(app): St, h: HeaderMap, Path(id): Path<String>, Js
     }
     let r = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
     let lang = lang_of(Some(&b.lang));
+    let lang_name = translate::lang_name(&lang).unwrap_or("English").to_string();
     let (pay, counted) = payer(&app, &s, "ask", app.cfg.allowance_ask).await?;
-    let res = pipeline::ask(&app, &r.data, &b.question, translate::lang_name(&lang).unwrap_or("English"), &pay).await;
-    match res {
-        Ok(v) => Ok(Json(json!({"answer": v, "paidBy": if counted { "allowance" } else { "credit" }}))),
-        Err(e) => {
-            if counted {
-                let _ = app.db.refund_allowance(&s.sub, &util::period(crate::now()), "ask").await;
-                if matches!(e, BuildErr::Llm(LlmErr::Funds)) {
-                    return Err(err(StatusCode::SERVICE_UNAVAILABLE, "house", "the included allowance is paused right now; try again later"));
-                }
-                if matches!(e, BuildErr::Llm(LlmErr::Denied)) {
-                    return Err(err(StatusCode::SERVICE_UNAVAILABLE, "housekey", "the site's model key was refused; the server log says why"));
-                }
+    if !b.background {
+        let res = pipeline::ask(&app, &r.data, &b.question, &lang_name, &pay, &|_| {}).await;
+        return match res {
+            Ok(v) => Ok(Json(json!({"answer": v, "paidBy": if counted { "allowance" } else { "credit" }}))),
+            Err(e) => Err(ask_failed(&app, &s.sub, counted, e).await),
+        };
+    }
+    let now = crate::now();
+    let job = format!("j-{}", &util::hash(&format!("ask{}{}{}{}", s.sub, id, b.question, now))[..16]);
+    app.db.job_start(&job, "ask", Some(&s.sub), now).await.map_err(dbe)?;
+    let (a, jid, sub, question) = (app.clone(), job.clone(), s.sub.clone(), b.question.clone());
+    tokio::spawn(async move {
+        let db = a.db.clone();
+        let j2 = jid.clone();
+        let step = move |st: &str| {
+            let (db, j, st) = (db.clone(), j2.clone(), st.to_string());
+            tokio::spawn(async move {
+                let _ = db.job_step(&j, &st, crate::now()).await;
+            });
+        };
+        let res = pipeline::ask(&a, &r.data, &question, &lang_name, &pay, &step).await;
+        let key = format!("ask:{jid}");
+        match res {
+            Ok(v) => {
+                let _ = a.db.kv_set(&key, &json!({"answer": v, "paidBy": if counted { "allowance" } else { "credit" }}), crate::now()).await;
+                let _ = a.db.job_end(&jid, None, None, crate::now()).await;
             }
-            Err(build_err(&app, e))
+            Err(e) => {
+                let ApiError(st, body) = ask_failed(&a, &sub, counted, e).await;
+                let msg = body["message"].as_str().unwrap_or("failed").to_string();
+                let _ = a.db.kv_set(&key, &json!({"status": st.as_u16(), "error": body}), crate::now()).await;
+                let _ = a.db.job_end(&jid, None, Some(&msg), crate::now()).await;
+            }
+        }
+    });
+    Ok(Json(json!({"job": job})))
+}
+
+/// A question that could not be answered: the allowance it used is given back,
+/// and the error says why in a way the page can show.
+async fn ask_failed(app: &App, sub: &str, counted: bool, e: BuildErr) -> ApiError {
+    if counted {
+        let _ = app.db.refund_allowance(sub, &util::period(crate::now()), "ask").await;
+        if matches!(e, BuildErr::Llm(LlmErr::Funds)) {
+            return err(StatusCode::SERVICE_UNAVAILABLE, "house", "the included allowance is paused right now; try again later");
+        }
+        if matches!(e, BuildErr::Llm(LlmErr::Denied)) {
+            return err(StatusCode::SERVICE_UNAVAILABLE, "housekey", "the site's model key was refused; the server log says why");
         }
     }
+    build_err(app, e)
 }
 
 async fn recover(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R<Json<Value>> {
@@ -1886,6 +1928,12 @@ async fn archive(State(app): St, Query(q): Query<LangQ>) -> R<Json<Value>> {
 
 pub(crate) async fn job(State(app): St, Path(id): Path<String>) -> R<Json<Value>> {
     let mut j = app.db.job(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such job"))?;
+    // A question asked in the background: its answer, or why it has none.
+    if j["status"] != "running"
+        && let Some((v, _)) = app.db.kv_get(&format!("ask:{id}")).await.map_err(dbe)?
+    {
+        j["ask"] = v;
+    }
     // A story build: its stages, what it is doing, and whether it was cut off.
     if let Some(b) = app.db.build(&id).await.map_err(dbe)? {
         let v = crate::builds::view(&b);

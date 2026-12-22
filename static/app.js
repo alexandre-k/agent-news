@@ -1217,8 +1217,46 @@ async function assistantLlm() {
   const llm = engine && engine.top && engine.top.llm;
   const model = ((engine && engine.modelOverride) || (engine && engine.callerModel && engine.callerModel()) || "").trim();
   if (!llm || llm.mock || !model) throw new Error(t("tl.noModel"));
-  const ask = async (system, user) => String((await llm.chat({ model, messages: [{ role: "system", content: system }, { role: "user", content: user }] })).content || "");
+  // A call that runs past these limits is stopped, so a busy or slow free model gives
+  // an answer to act on instead of "translating" that never ends. A reasoning model
+  // may think in silence first, so the shorter limit counts only once text arrives.
+  const ask = async (system, user, onText) => {
+    const ctl = new AbortController();
+    let idle = 0;
+    const stop = () => ctl.abort(Object.assign(new Error(t("tl.slow", { m: model })), { slow: true }));
+    const cap = setTimeout(stop, ASK_LIMIT_MS);
+    if (onText) onText(0);
+    let chars = 0;
+    const kick = (d) => { chars += String(d || "").length; onText && onText(chars); clearTimeout(idle); idle = setTimeout(stop, ASK_IDLE_MS); };
+    try {
+      const r = await llm.chat({ model, messages: [{ role: "system", content: system }, { role: "user", content: user }], signal: ctl.signal, onContentDelta: kick });
+      return String(r.content || "");
+    } catch (e) {
+      if (ctl.signal.aborted && ctl.signal.reason && ctl.signal.reason.slow) throw ctl.signal.reason;
+      throw e;
+    } finally { clearTimeout(cap); clearTimeout(idle); }
+  };
   return { model, ask };
+}
+
+// How long one model call may take, and how long it may pause once it has started writing.
+const ASK_LIMIT_MS = 360000;
+const ASK_IDLE_MS = 90000;
+
+// "Translating…" with what the model is doing and the time it has taken, redrawn
+// every second, so a slow model reads as working. Returns {wrote(chars), stop()}.
+function ticking(status, text) {
+  const t0 = Date.now();
+  const secs = new Intl.NumberFormat(S.lang, { style: "unit", unit: "second", unitDisplay: "narrow" });
+  const count = new Intl.NumberFormat(S.lang);
+  let chars = 0;
+  const draw = () => {
+    const doing = chars ? t("tl.writing", { n: count.format(chars) }) : t("tl.thinking");
+    status.textContent = text + " " + doing + " · " + secs.format(Math.round((Date.now() - t0) / 1000));
+  };
+  draw();
+  const h = setInterval(draw, 1000);
+  return { wrote: (n) => { chars = n; }, stop: () => clearInterval(h) };
 }
 
 // The last JSON value in a reply (a reasoning model may think aloud before it).
@@ -1235,7 +1273,7 @@ const TR_SYS = "You are a professional news translator. Translate each string fa
 
 // With `partial`, a part that fails leaves null for its texts instead of
 // throwing, so what worked is kept.
-async function translateStrings(m, texts, lang, onStep, partial) {
+async function translateStrings(m, texts, lang, onStep, partial, onText) {
   const out = [];
   let chunk = [], chars = 0;
   const chunks = [];
@@ -1249,7 +1287,7 @@ async function translateStrings(m, texts, lang, onStep, partial) {
     let got = null;
     for (let a = 0; a < 2 && !got; a++) {
       let reply = "";
-      try { reply = await m.ask(TR_SYS, "Target language: " + nativeName(lang) + " (" + lang + ")\nStrings (" + c.length + "): " + JSON.stringify(c)); }
+      try { reply = await m.ask(TR_SYS, "Target language: " + nativeName(lang) + " (" + lang + ")\nStrings (" + c.length + "): " + JSON.stringify(c), onText); }
       catch (e) { if (!partial) throw e; translateStrings.lastError = e; break; }
       const v = lastJson(reply);
       const arr = v && (Array.isArray(v.t) ? v.t : null);
@@ -1283,15 +1321,18 @@ async function assistantTranslate(id, btn, status) {
     if (part.length) parts.push(part);
     let kept = 0, failed = 0;
     translateStrings.lastError = null;
+    let tick = null;
     const one = async (p) => {
-      const tr = await translateStrings(m, p.map((x) => x.text), lang, null, true);
+      const tr = await translateStrings(m, p.map((x) => x.text), lang, null, true, (n) => tick && tick.wrote(n));
       return p.map((x, i) => ({ path: x.path, text: tr[i] }));
     };
     for (const [n, p] of parts.entries()) {
-      status.textContent = t("tl.part", { m: m.model, n: n + 1, of: parts.length });
-      let got = await one(p);
+      tick = ticking(status, t("tl.part", { m: m.model, n: n + 1, of: parts.length }));
+      let got;
+      try { got = await one(p); } finally { tick.stop(); }
       const miss = p.filter((_, i) => got[i].text == null);
-      if (miss.length > 1) {
+      // Halves help a model whose answer was cut short; one that was too slow would only be slow twice.
+      if (miss.length > 1 && !(translateStrings.lastError && translateStrings.lastError.slow)) {
         const half = Math.ceil(miss.length / 2);
         const again = [...await one(miss.slice(0, half)), ...await one(miss.slice(half))];
         const byPath = new Map(again.filter((x) => x.text != null).map((x) => [x.path, x.text]));
@@ -1299,6 +1340,11 @@ async function assistantTranslate(id, btn, status) {
       }
       const done = got.filter((x) => x.text != null);
       failed += got.length - done.length;
+      // A model too slow for this part will be too slow for the next: stop and say so.
+      if (!done.length && translateStrings.lastError && translateStrings.lastError.slow) {
+        failed += parts.slice(n + 1).reduce((k, q) => k + q.length, 0);
+        break;
+      }
       if (!done.length) continue;
       await api("POST", "/api/stories/" + encodeURIComponent(id) + "/translations", { lang, sig: src.sig, model: m.model, items: done });
       kept += done.length;
@@ -2630,9 +2676,10 @@ function askBlock(id, st) {
     const q = input.value.trim();
     if (q.length < 3) return;
     btn.disabled = true;
-    clear(out).append(el("p", { class: "note", text: t("ask.thinking") }));
+    const note = el("p", { class: "note", "aria-live": "polite", text: t("ask.thinking") });
+    clear(out).append(note);
     try {
-      const r = await api("POST", "/api/stories/" + encodeURIComponent(id) + "/ask", { question: q, lang: S.lang });
+      const r = await askInBackground(id, q, note);
       const a = r.answer || {};
       clear(out).append(el("p", { class: "ans" }, a.answer, " ", refChips(st, a.refs)),
         a.unsure ? el("p", { class: "warn", text: t("ask.unsure") }) : null,
@@ -2642,6 +2689,37 @@ function askBlock(id, st) {
     btn.disabled = false;
   } }, input, btn);
   return el("section", { class: "ask blk panel" }, el("h2", { text: t("ask.title") }), el("p", { class: "note", text: t("ask.intro") }), form, out);
+}
+
+// A question is answered in the background, since an answer can take longer than the
+// proxy in front of the site waits for one reply. The job is read every few seconds,
+// and the note says what is happening and for how long.
+async function askInBackground(id, question, note) {
+  const { job } = await api("POST", "/api/stories/" + encodeURIComponent(id) + "/ask", { question, lang: S.lang, background: true });
+  const t0 = Date.now();
+  const secs = new Intl.NumberFormat(S.lang, { style: "unit", unit: "second", unitDisplay: "narrow" });
+  let step = "sources";
+  const draw = () => { note.textContent = t(step === "model" ? "ask.model" : "ask.thinking") + " " + secs.format(Math.round((Date.now() - t0) / 1000)); };
+  draw();
+  const tick = setInterval(draw, 1000);
+  try {
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 3000));
+      let j;
+      try { j = await api("GET", "/api/jobs/" + encodeURIComponent(job)); }
+      catch (e) { if (e.status >= 500 || !e.status) continue; throw e; }
+      if (j.step) step = j.step;
+      if (j.status === "done" && j.ask) return j.ask;
+      if (j.status !== "running") {
+        const b = (j.ask && j.ask.error) || {};
+        const e = new Error(b.message || j.error || t("err.generic"));
+        e.code = b.error || "failed";
+        e.data = b;
+        throw e;
+      }
+      if (Date.now() - t0 > 15 * 60000) throw new Error(t("ask.slow"));
+    }
+  } finally { clearInterval(tick); }
 }
 
 function fundsLink(e) {
