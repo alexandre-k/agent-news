@@ -311,3 +311,10 @@ describe("errors and spec checks", () => {
     expect(ok["key-not-in-url"]).toBe("pass");
   });
 });
+
+test("the headless entry has everything the README's no-component example uses", async () => {
+  const h = await import("../src/headless.js");
+  for (const name of ["startSignIn", "finishSignIn", "messageFor", "otari", "openrouter", "createStore", "specChecks", "testConnection", "STRINGS", "fill"]) {
+    expect(typeof h[name]).not.toBe("undefined");
+  }
+});

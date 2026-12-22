@@ -1,6 +1,6 @@
 {
   "name": "byok-connect",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Choose your AI: a drop-in web component for agentic websites. Visitors use the site's model, sign in with Otari, OpenRouter or a credits wallet (OAuth PKCE or popup, no key to copy), or plug in their own OpenAI-compatible model. Keys stay in the browser.",
   "type": "module",
   "main": "./src/index.js",
