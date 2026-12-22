@@ -1,0 +1,62 @@
+# Hand-labelled claims for "Check this claim" (GET /api/check).
+# Columns, tab-separated: expected verdict, claim, note.
+# expected is what a careful reader of the story's sources would answer:
+#   confirmed    independent sources in a published story agree on it
+#   disputed     the story's sources report it differently, or it is an opinion one side holds
+#   unsupported  one source only, not established yet, wrong, or not covered at all
+# The verdicts have no "false": a claim the sources contradict is labelled unsupported.
+# Labels marked DRAFT in the note were proposed from the stories published on 2026-12-15..22
+# and need a human check. Remove "DRAFT" once you have checked a row.
+expected	claim	note
+confirmed	Senator Elissa Slotkin introduced a bill to set term limits for Supreme Court justices.	DRAFT Slotkin story: confirmed point
+confirmed	Slotkin's Reform the Court Act would set 18-year term limits for Supreme Court justices.	DRAFT Slotkin story: reported by three outlets
+confirmed	Slotkin's bill would give presidents a Supreme Court nomination every two years.	DRAFT Slotkin story: reported by two outlets
+confirmed	Under the Reform the Court Act, justices would leave the bench at age 75.	DRAFT Slotkin story: quoted from CBS
+disputed	Slotkin's bill would force Justices Alito and Thomas off the Court immediately.	DRAFT Slotkin story: sources say not right away
+disputed	Eighteen years is too long for a Supreme Court justice to serve.	DRAFT Slotkin story: an opinion from social posts
+unsupported	The Senate will pass Slotkin's Supreme Court term limits bill.	DRAFT Slotkin story: not established yet
+unsupported	Supreme Court term limits would survive a constitutional challenge.	DRAFT Slotkin story: not established yet
+unsupported	Slotkin's bill sets 12-year term limits for Supreme Court justices.	DRAFT wrong number: sources say 18
+unsupported	Slotkin is a Republican senator from Ohio.	DRAFT wrong: no story says so
+confirmed	The G20 summit is being held at Trump's Doral golf resort in Florida.	DRAFT G20 opens: six outlets agree
+confirmed	G20 leaders are deeply divided over the war in Ukraine.	DRAFT G20 opens: confirmed point
+confirmed	AI governance and trade policy are central items on the G20 agenda.	DRAFT G20 opens: confirmed point
+confirmed	Putin is taking part in the G20 summit by video link.	DRAFT G20 opens: Russian and Western outlets agree
+confirmed	Western leaders denounced Putin over Ukraine at the G20 summit.	DRAFT G20 opens: Reuters, AP and DW
+unsupported	Zelensky was not invited to the G20 summit.	DRAFT G20 opens: only Russian media say so
+disputed	Trump will sign a trade agreement with Vietnam during the G20 summit.	DRAFT G20 opens: disputed point, one Chinese outlet
+unsupported	Xi Jinping spoke against trade restrictions at the G20 summit.	DRAFT G20 opens: one Russian outlet
+unsupported	Vance said the era of globalism is over.	DRAFT G20 opens: one outlet
+unsupported	The G20 leaders issued a joint communique.	DRAFT G20 opens: not established yet
+unsupported	The G20 summit is being held in Washington, D.C.	DRAFT wrong place
+disputed	The Trump-Xi meeting at the G20 produced concrete outcomes on trade or technology.	DRAFT G20 opens: disputed point
+confirmed	Brad Smith warned that AI safety is not keeping pace with AI capabilities.	DRAFT Brad Smith story: confirmed point
+confirmed	Microsoft's president urged immediate regulatory action on AI safety.	DRAFT Brad Smith story: confirmed point
+disputed	An AI accident could hit critical infrastructure within 60 days.	DRAFT Brad Smith story: disputed point
+disputed	AI agents are already communicating in a language humans cannot understand.	DRAFT Brad Smith story: disputed point
+confirmed	Brad Smith called for legal restrictions on dangerous AI capabilities.	DRAFT Brad Smith story: four outlets
+unsupported	Smith's 60-day warning is based on classified threat intelligence.	DRAFT Brad Smith story: not established yet
+unsupported	Microsoft has stopped releasing AI models until new rules pass.	DRAFT no story says so
+confirmed	Trump is hosting the G20 at his golf club near Miami.	DRAFT paraphrase of a confirmed point
+confirmed	A Michigan senator wants 18-year limits on Supreme Court terms.	DRAFT paraphrase of a confirmed point
+confirmed	Putin joined the summit remotely rather than in person.	DRAFT paraphrase of a confirmed point
+disputed	Microsoft says AI models now talk to each other in neuralese that people cannot follow.	DRAFT paraphrase of a disputed point
+confirmed	プーチン大統領はG20サミットにビデオで参加した。	DRAFT Japanese wording of a confirmed point
+confirmed	Le sommet du G20 se tient dans le golf de Trump en Floride.	DRAFT French wording of a confirmed point
+unsupported	Slotkin did not introduce any Supreme Court bill.	DRAFT negation: sources say she did
+unsupported	The G20 summit is not being held at Trump's Florida resort.	DRAFT negation: sources say it is
+unsupported	Western leaders praised Putin at the G20 summit.	DRAFT opposite: sources say they denounced him
+unsupported	Brad Smith said AI safety is keeping pace with AI capabilities.	DRAFT opposite: he said it is not
+confirmed	Ledger acknowledged a signing flaw affecting Taproot transactions in older Bitcoin app versions.	DRAFT from the Ledger story's summary only
+confirmed	BBC Future listed ten under-reported climate and nature wins from 2026.	DRAFT from the BBC story's summary only
+unsupported	Authors promoting Pangram are behind a silent plague of dishonesty in science.	DRAFT Pangram story: no independent confirmation
+unsupported	A volcano erupted near Reykjavik airport and closed all flights.	DRAFT no coverage
+unsupported	The European Central Bank cut interest rates to zero this week.	DRAFT no coverage
+unsupported	Japan's prime minister resigned after losing a no-confidence vote.	DRAFT no coverage
+unsupported	A magnitude 8 earthquake struck Lima, Peru.	DRAFT no coverage
+unsupported	Apple will stop making iPhones in 2027.	DRAFT no coverage
+unsupported	NASA confirmed it has found life on Mars.	DRAFT no coverage
+unsupported	The next World Cup final will be played in Tokyo.	DRAFT no coverage
+unsupported	Bitcoin fell below 10,000 dollars today.	DRAFT no coverage, but shares words with crypto stories
+unsupported	G20	DRAFT too short to match
+unsupported	Ledger	DRAFT too short to match
