@@ -196,6 +196,31 @@ export class Engine {
     return this.agentRunner;
   }
 
+  /**
+   * Switch to the setup the visitor just chose in the settings panel, without a page
+   * reload: the key, router and model it pins to this tab. The top network keeps its
+   * compiled form; only its model client changes. Partner networks compiled with the
+   * old client are dropped, so they compile again with the new one. The key is never
+   * traced.
+   *
+   * :param setup: { key, router, model }, as byok.js loadTabByokSetup() returns it.
+   */
+  applySetup({ key = "", router = "", model = "" } = {}) {
+    this.byokKey = key || "";
+    this.routerOverride = router || "";
+    this.modelOverride = normalizeModelName(model);
+    if (!this.top?.manifest) return;
+    const selected = selectTopRouter(this.top.manifest, this.routerOverride, this.byokKey, this.modelOverride);
+    if (selected.upgradedToByok) this.routerOverride = selected.baseUrl;
+    const publisherFunded = selected.publisherFunded === true;
+    this.userRouter = { baseUrl: selected.baseUrl, mock: selected.mock, publisherFunded };
+    this.top.llm = new LlmClient({ baseUrl: selected.baseUrl, apiKey: publisherFunded ? "" : this.byokKey, trace: this.trace, mock: selected.mock, publisherFunded });
+    this.mockLLM = selected.mock;
+    this.publisherFundedLLM = publisherFunded;
+    this.registry.cache.clear();
+    this.trace.note("setup_applied", { routerHost: hostOf(selected.baseUrl), model: this.modelOverride || "", hasKey: !!this.byokKey });
+  }
+
   // Compile the origin's own published front network.
   async loadTop() {
     const span = this.trace.start("compile", { origin: hostOf(this.originUrl), what: "top network" });
