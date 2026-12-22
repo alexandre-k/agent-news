@@ -132,6 +132,13 @@ fn inline(s: &str) -> String {
     while let Some(i) = rest.find('[') {
         let (before, from) = rest.split_at(i);
         out.push_str(&emphasis(before));
+        // A labelled span, "[text]{.claim weight=high ...}": the labels are for the app.
+        let label = from.find("]{.").filter(|&c| !from[1..c].contains('[')).and_then(|c| from[c + 2..].find('}').map(|e| (c, c + 3 + e)));
+        if let Some((close, after)) = label {
+            out.push_str(&emphasis(&from[1..close]));
+            rest = &from[after..];
+            continue;
+        }
         let link = from.find("](").and_then(|m| from[m + 2..].find(')').map(|e| (m, m + 2 + e)));
         match link {
             Some((m, e)) if from[m + 2..e].starts_with("http") && !from[1..m].contains('[') => {
@@ -236,6 +243,11 @@ mod tests {
             h,
             "<h1>T</h1><p>A <strong>b</strong> and <em>c</em> <a href=\"https://e.x/y?a=1&amp;b=2\" rel=\"noopener\">x</a> [y](javascript:z)</p><ul><li>one</li><li class=\"sub\">two</li></ul><ol><li>first</li></ol>"
         );
+    }
+
+    #[test]
+    fn labelled_spans_show_their_text_only() {
+        assert_eq!(md_html("- [China pledged support]{.claim .reason weight=prior tone=1} (State Council)"), "<ul><li>China pledged support (State Council)</li></ul>");
     }
 
     #[test]
