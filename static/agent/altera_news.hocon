@@ -150,7 +150,7 @@ How to work:
                 # already cover (sources' text, translation, the method, rewrites).
                 {
                     "url": "/mcp",
-                    "exclude": ["front_page", "list_stories", "get_story", "trends", "get_comments", "find_story", "discuss_story",
+                    "exclude": ["front_page", "list_stories", "check_claim", "get_story", "trends", "get_comments", "find_story", "discuss_story",
                                 "job_status", "ask_story", "read_feeds", "list_analyses", "improve_story", "add_analysis", "post_comment"]
                 }
             ]

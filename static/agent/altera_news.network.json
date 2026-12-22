@@ -73,6 +73,7 @@
           "exclude": [
             "front_page",
             "list_stories",
+            "check_claim",
             "get_story",
             "trends",
             "get_comments",
