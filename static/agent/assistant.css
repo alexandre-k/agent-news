@@ -97,3 +97,12 @@ body > dialog button { margin-right: 8px; }
   .assistant-review dl { grid-template-columns: 1fr; gap: 0; }
   .assistant-review dd { margin-bottom: 8px; }
 }
+
+/* The settings panel (byok-connect) takes the site's colours and type. */
+#agent-app byok-connect {
+  --byok-bg: var(--bg); --byok-surface: var(--s1); --byok-surface-2: var(--s2);
+  --byok-ink: var(--ink); --byok-muted: var(--mute); --byok-line: var(--line); --byok-outline: var(--outline);
+  --byok-accent: var(--forAcc); --byok-accent-soft: var(--forBg);
+  --byok-ok: var(--ok); --byok-warn: var(--warn); --byok-bad: var(--bad);
+  --byok-font: var(--sans); --byok-font-display: var(--serif); --byok-font-mono: var(--mono);
+}

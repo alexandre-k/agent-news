@@ -1,0 +1,6 @@
+byok-connect
+Copyright 2026 The byok-connect authors
+
+The Otari and OpenRouter sign-in flows follow the browser runtime of
+cognizant-ai-labs/agentic-web and cognizant-ai-lab/nsdeploy (Apache License 2.0),
+in particular its otari-connect.js, openrouter-connect.js and byok.js.

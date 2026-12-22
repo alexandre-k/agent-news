@@ -18,12 +18,16 @@ import { mountApp } from "./ui.js";
 import { getSelectedByokProfile, loadTabByokSetup } from "./byok.js";
 import { OpenRouterConnect } from "./openrouter-connect.js";
 import { OtariConnect } from "./otari-connect.js";
+import { finishSignIn, otari, openrouter } from "../byok-connect/index.js";
 
 export async function boot(rootSelector = "#app", opts = {}) {
   // Finish an OpenRouter or Otari sign-in first. It takes the one-time code out of the
   // address and saves the new key, so the URL and the setup read below are the final ones.
   // Each finishes only a sign-in this tab started with it.
-  const connect = (await OpenRouterConnect.finish()) || (await OtariConnect.finish());
+  // The settings panel (byok-connect, see ../byok-connect) starts its sign-ins with its own
+  // pending item. Sign-ins started by an older page still finish with the old modules.
+  const connect = (await finishSignIn({ providers: [otari(), openrouter()] }))
+    || (await OpenRouterConnect.finish()) || (await OtariConnect.finish());
   const root = typeof rootSelector === "string" ? document.querySelector(rootSelector) : rootSelector;
   if (!root) throw new Error("Agent widget mount not found.");
   root.setAttribute("data-nsdeploy-ui", "");
@@ -73,6 +77,7 @@ export async function boot(rootSelector = "#app", opts = {}) {
     trace,
     manifest,
     connect,
+    wallet: opts.wallet || null,
   });
   {
     const status = document.createElement("details");

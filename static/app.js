@@ -3927,7 +3927,7 @@ function askStarters() {
     // Without a model the question is kept in the chat, to continue once one is set up.
     const needs = $("agent-app").classList.contains("ask-needs-model");
     send.click();
-    if (needs) askSheet(true, $("ns-key") || null);
+    if (needs) askSheet(true, $("ns-byok") || null);
   };
   const card = el("div", { class: "ask-start", "data-welcome": "true" },
     el("div", { class: "ask-welcome" }, el("p", { text: t(onStory ? "ask.welcomeStory" : "ask.welcome") }), toolsNote()),
@@ -3976,25 +3976,22 @@ function turnLogs() {
 // site (analysis, plan, translation, rewrites), through the site's own gateway
 // and key; or back to the configured models. Every server follows in a minute.
 function assistantModel() {
-  const f = document.getElementById("ns-model");
-  return ((f && f.value) || (S.engine && S.engine.modelOverride) || "").trim();
+  return ((S.engine && S.engine.modelOverride) || "").trim();
 }
-// The built-in helper card (the runtime's): who may use it. Members, the owner and
-// guest passes; anyone else is told to sign in, or to use their own endpoint.
+// The built-in helper card (in the byok-connect settings panel): who may use it.
+// Members, the owner and guest passes; anyone else is told to sign in, or to use
+// another choice. The panel's other words stay in English for now.
 function builtinCard() {
-  const badge = document.getElementById("ns-site-badge"), desc = document.getElementById("ns-site-desc");
-  if (!badge || !desc) return;
+  const panel = document.getElementById("ns-byok");
+  if (!panel) return;
   const can = isMember() || S.me.kind === "owner" || S.me.kind === "pass";
-  const say = (id, key) => { const n = document.getElementById(id); if (n) n.textContent = t(key); };
-  say("ns-site-name", "ask.siteName");
-  say("ns-own-name", "ask.ownName");
-  say("ns-own-desc", "ask.ownDesc");
-  badge.textContent = can ? t("ask.siteIncluded") : t("ask.siteMembers");
-  badge.classList.toggle("off", !can);
-  desc.textContent = can ? t("ask.siteReady") : t("ask.siteJoin");
-  // "Active and ready" only for someone it serves.
-  const note = document.getElementById("ns-site-note");
-  if (note) { note.textContent = "✓ " + t("ask.siteActive"); if (!can) note.hidden = true; }
+  panel.strings = {
+    builtinTitle: t("ask.siteName"),
+    builtinBadge: can ? t("ask.siteIncluded") : t("ask.siteMembers"),
+    builtinDesc: can ? t("ask.siteReady") : t("ask.siteJoin"),
+    ownTitle: t("ask.ownName"),
+    ownDesc: t("ask.ownDesc"),
+  };
 }
 
 function siteModelCard() {
@@ -4003,11 +4000,6 @@ function siteModelCard() {
   if (!S.me.admin) { box.hidden = true; return; }
   box.hidden = false;
   const m = S.cfg.models || {};
-  const field = document.getElementById("ns-model");
-  if (field && !field.dataset.siteModel) {
-    field.dataset.siteModel = "1";
-    field.addEventListener("change", siteModelCard);
-  }
   const chosen = assistantModel();
   const status = el("span", { class: "note", "aria-live": "polite" });
   const save = async (method, body) => {
@@ -4185,8 +4177,8 @@ function prefillAnalysis(text) {
   // A link at the end of a sentence keeps no trailing full stop or comma.
   const urls = (clean.match(/https?:\/\/[^\s)\]>"']+/g) || []).map((u) => u.replace(/[.,;:!?]+$/, ""));
   f.elements.links.value = [...new Set(urls)].slice(0, 20).join("\n");
-  const m = document.querySelector("#ns-model");
-  if (m && m.value && !f.elements.model.value) f.elements.model.value = m.value.slice(0, 80);
+  const m = assistantModel();
+  if (m && !f.elements.model.value) f.elements.model.value = m.slice(0, 80);
   if (/fact.?check|verif/i.test(clean.slice(0, 400))) f.elements.kind.value = "factcheck";
   box.open = true;
   // Keep the chat open beside the page while the reader checks the form (wide
@@ -4357,7 +4349,7 @@ async function boot() {
   // The front agent's instructions, shown by the assistant's own viewer.
   $("askInstr").addEventListener("click", () => { const a = $("agent-app"); if (a) a.dispatchEvent(new CustomEvent("ns-show-instructions")); });
   // The assistant wants its settings (no model yet, a key refused): open the sheet.
-  document.addEventListener("ns-open-settings", () => { if ($("askSheet").hidden) askSheet(true, document.getElementById("ns-key") || null); });
+  document.addEventListener("ns-open-settings", () => { if ($("askSheet").hidden) askSheet(true, document.getElementById("ns-byok") || null); });
   $("assistantX").addEventListener("click", () => setAssistant(false));
   drawerResizing();
   document.addEventListener("keydown", (ev) => {

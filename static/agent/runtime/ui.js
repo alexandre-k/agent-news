@@ -31,6 +31,7 @@ import { InUseLine } from "./in-use-line.js";
 import { EnterKey } from "./enter-key.js";
 import { isPublisherFundedRouter } from "./engine.js";
 import { trustedHtml } from "./trusted-types.js";
+import { defineByokConnect, otari, openrouter, packetwraithPay } from "../byok-connect/index.js";
 
 export const AI_MODEL_SETTINGS_LABEL = "Assistant settings";
 /** The last successful endpoint test in this tab, shown again after the reload that applies it. */
@@ -379,7 +380,7 @@ const KIND_TAG = {
   tool_result: "RESULT",
 };
 
-export function mountApp(root, { engine, trace, manifest, connect = null }) {
+export function mountApp(root, { engine, trace, manifest, connect = null, wallet = null }) {
   // A strict page policy (style-src 'self') blocks an inline <style>, which left the
   // runtime unstyled. A constructed stylesheet is not inline markup, so policies allow
   // it; an older browser without one still gets the <style>.
@@ -405,13 +406,9 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   const net = engine.top?.network;
   const title = manifest?.networks?.[0]?.description || net?.name || "Agent network";
   const needsByok = !engine.mockLLM && !engine.publisherFundedLLM && (!engine.byokKey || engine.byokKey === "demo");
-  // The Connect buttons need an https page (or this computer's own address) in its own tab.
-  const canConnect = OpenRouterConnect.isAvailable();
-  const canConnectOtari = OtariConnect.isAvailable();
-  const connectNames = [canConnectOtari && "Connect with Otari", canConnect && "Connect with OpenRouter"].filter(Boolean).join(" or ");
-  const setupMessage = connectNames
-    ? `To start, connect an AI provider. In ⚙ ${AI_MODEL_SETTINGS_LABEL}, select ${connectNames}. Or choose a provider, create a key on its site, paste it into the API key field and select Test & save. Your key is saved in this browser.`
-    : `To start, add an AI provider key. In ⚙ ${AI_MODEL_SETTINGS_LABEL}, choose a provider, create a key on its site, and paste it into the API key field. Then select Test & save. Your key is saved in this browser.`;
+  // The settings panel (byok-connect) offers sign-in with an AI account where the page
+  // allows it (https or localhost, in its own tab), and the visitor's own model always.
+  const setupMessage = `To start, choose your AI. In ⚙ ${AI_MODEL_SETTINGS_LABEL}, sign in with an AI account such as Otari or OpenRouter, with nothing to copy, or use your own model. Your key is saved in this browser.`;
   const chatSlot = root.querySelector('[data-ns-slot="chat"]');
   const agentsSlot = root.querySelector('[data-ns-slot="agents"]');
   const activitySlot = root.querySelector('[data-ns-slot="activity"]');
@@ -419,15 +416,6 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   // Prompt v13 gives themes a dedicated settings mount. Older composed themes and
   // the fixed shell have no such slot, so their settings stay beneath the chat.
   const settingsSlot = composed ? root.querySelector('[data-ns-slot="settings"]') : null;
-  let providerLinksHtml = "";
-  for (const provider of providerButtons()) {
-    // Where the Connect button works, it is how a visitor adds OpenRouter, so OpenRouter
-    // gets no second button that opens its keys page.
-    if (canConnect && provider.name === OpenRouterConnect.NAME) continue;
-    if (canConnectOtari && provider.name === OtariConnect.NAME) continue;
-    providerLinksHtml += `
-        <a href="${escapeHtml(provider.keyUrl)}" target="_blank" rel="noopener noreferrer" data-ns-provider="${escapeHtml(provider.name)}" data-router="${escapeHtml(provider.router)}" data-model="${escapeHtml(provider.model)}">${escapeHtml(provider.name)} <span aria-hidden="true">↗</span><small>${escapeHtml(provider.accessNote)}</small></a>`;
-  }
   // Two choices, as cards: the helper this site pays for (when its manifest has
   // one), or the visitor's own AI endpoint with its saved profiles.
   const siteRoute = manifest?.llm_router?.publisher_funded === true && manifest?.llm_router?.mock !== true;
@@ -435,88 +423,8 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   const ownActive = !siteRoute || !engine.publisherFundedLLM;
   const settingsBodyHtml = `
     <div class="ns-settings-body ns-ai-choice">
-      ${siteRoute ? `
-      <div class="ns-choice${ownActive ? "" : " on"}" id="ns-choice-site">
-        <label class="ns-choice-head">
-          <input type="radio" name="ns-provider" value="site" id="ns-use-site"${ownActive ? "" : " checked"}>
-          <span class="ns-choice-text">
-            <span class="ns-choice-title"><span class="ns-choice-name" id="ns-site-name">Built-in ${escapeHtml(brandName)} helper</span> <span class="ns-badge" id="ns-site-badge">Included</span></span>
-            <span class="ns-choice-desc" id="ns-site-desc">Works right away, no setup.</span>
-          </span>
-        </label>
-        <div class="ns-choice-note" id="ns-site-note"${ownActive ? " hidden" : ""}>✓ Active and ready</div>
-      </div>` : ""}
-      <div class="ns-choice${ownActive ? " on" : ""}" id="ns-choice-own">
-        <label class="ns-choice-head">
-          <input type="radio" name="ns-provider" value="own" id="ns-use-own"${ownActive ? " checked" : ""}>
-          <span class="ns-choice-text">
-            <span class="ns-choice-title"><span class="ns-choice-name" id="ns-own-name">Use my own AI endpoint</span></span>
-            <span class="ns-choice-desc" id="ns-own-desc">OpenRouter, llama-swap, or a local server.</span>
-          </span>
-        </label>
-        <div class="ns-own-form" id="ns-own-form"${ownActive ? "" : " hidden"}>
-          <div class="ns-in-use" id="ns-in-use"${ownActive ? "" : " hidden"}></div>
-          <div class="ns-field">
-            <div class="ns-field-row">
-              <label for="ns-profile">Saved profile</label>
-              <span class="ns-profile-actions">
-                <button id="ns-new-profile" type="button" class="ns-mini" data-icon="plus">New</button>
-                <button id="ns-delete-profile" type="button" class="ns-mini ns-danger" data-icon="trash" aria-label="Delete saved profile" title="Delete saved profile">Delete</button>
-              </span>
-            </div>
-            <select id="ns-profile"></select>
-          </div>
-          <div class="ns-field">
-            <label for="ns-router">Endpoint URL</label>
-            <input id="ns-router" class="ns-mono" type="url" spellcheck="false" placeholder="https://api.openai.com/v1">
-            <div id="ns-router-hint" class="ns-hint"></div>
-          </div>
-          <div class="ns-field">
-            <label for="ns-model" id="ns-model-label">Model</label>
-            <input id="ns-model" class="ns-mono" list="ns-model-options" spellcheck="false" placeholder="Uses this site's model">
-            <datalist id="ns-model-options"></datalist>
-          </div>
-          <div class="ns-field">
-            <label for="ns-key">API key <span aria-hidden="true">*</span></label>
-            <div class="ns-key-row">
-              <input id="ns-key" class="ns-mono" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your API key" required aria-required="true">
-              <button id="ns-key-show" type="button" class="ns-mini" data-noicon aria-label="Show API key" aria-pressed="false">Show</button>
-            </div>
-            <div class="ns-hint">Stored only in this browser.</div>
-            <div class="ns-openrouter-key" hidden>
-              <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">Manage this key on OpenRouter <span aria-hidden="true">↗</span></a>
-              <div class="ns-hint">See what it spends, set a spending limit, or revoke it.</div>
-            </div>
-            <div class="ns-otari-key" hidden>
-              <a href="${OtariConnect.KEYS_PAGE_URL}" target="_blank" rel="noopener noreferrer">Manage this key on Otari <span aria-hidden="true">↗</span></a>
-              <div class="ns-hint">See what it spends, or revoke it.</div>
-            </div>
-          </div>
-          <details class="ns-key-help"${needsByok ? " open" : ""}>
-            <summary>Don't have an API key?</summary>
-            <p>An API key is a private code from an AI provider. It lets this page use that provider for you; it is not your password.</p>
-            <a href="${API_KEY_HELP_URL}" target="_blank" rel="noopener noreferrer">What is an API key and how do I get one? <span aria-hidden="true">↗</span></a>
-            <p>Choose a provider below and create a key. Its recommended settings will be filled in for you.</p>
-            <div class="ns-key-providers">${providerLinksHtml}</div>
-            <div class="ns-hint">Free tiers have usage limits and may vary by region. Other providers may require billing.</div>
-          </details>
-          <div class="ns-field">
-            <label for="ns-profile-name">Nickname (optional)</label>
-            <input id="ns-profile-name" placeholder="Home server, OpenRouter, Groq">
-          </div>
-          <div class="ns-start-actions">
-            <button id="ns-apply" type="button">✓ Test &amp; save</button>
-            <span class="ns-test" id="ns-test"><span class="ns-test-dot" aria-hidden="true"></span><span id="ns-test-text">Waiting to test</span></span>
-          </div>
-          ${canConnectOtari || canConnect ? `<div class="ns-start-actions">
-            ${canConnectOtari ? `<button id="ns-connect-otari" type="button" class="ghost">Connect with Otari</button>` : ""}
-            ${canConnect ? `<button id="ns-connect-openrouter" type="button" class="ghost">Connect with OpenRouter</button>` : ""}
-          </div>` : ""}
-          ${canConnectOtari ? `<div class="ns-hint">Connect with Otari: sign in to otari.ai and approve a key for this site, with nothing to copy. You choose its spending limit and when it expires.</div>` : ""}
-          ${canConnect ? `<div class="ns-hint">Connect with OpenRouter: sign in and approve a key for this site, with nothing to copy. It uses a free model, which has a daily limit.</div>` : ""}
-          <div id="ns-profile-hint" class="ns-hint" role="status"></div>
-        </div>
-      </div>
+      <byok-connect id="ns-byok" tabindex="-1" site-name="${escapeHtml(brandName)}" reload placeholder-key="none"${siteRoute ? " builtin" : ""}${siteRoute && !ownActive ? " builtin-active" : ""}></byok-connect>
+      <div id="ns-profile-hint" class="ns-hint" role="status" hidden></div>
     </div>`;
   const settingsHtml = `
     <details class="ns-settings"${needsByok ? " open" : ""}>
@@ -1376,83 +1284,27 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   // The page's settings may show the front agent's instructions (Advanced tools).
   root.addEventListener("ns-show-instructions", () => openInspector(localHost));
 
-  // AI model settings. Router, model and key are never read from or written
-  // to the URL. Apply keeps them for this tab in session storage, and saved
-  // profiles make them reusable across agent networks.
-  let profileStore = loadByokStore();
-  let selectedProfile = getSelectedByokProfile(profileStore);
-  const profileEl = root.querySelector("#ns-profile");
-  const profileNameEl = root.querySelector("#ns-profile-name");
-  const routerEl = root.querySelector("#ns-router");
-  const keyEl = root.querySelector("#ns-key");
-  const modelEl = root.querySelector("#ns-model");
-  const modelOptionsEl = root.querySelector("#ns-model-options");
-  const hintEl = root.querySelector("#ns-router-hint");
+  // AI model settings: the byok-connect panel (../byok-connect, also published as the npm
+  // package byok-connect). It saves setups where byok.js reads them, pins the chosen one
+  // to this tab and reloads the page, so the engine starts with it. Router, model and key
+  // never go in the URL, and the key goes only to the router it belongs to.
+  defineByokConnect();
+  const byokEl = root.querySelector("#ns-byok");
   const profileHintEl = root.querySelector("#ns-profile-hint");
-  const deleteProfileBtn = root.querySelector("#ns-delete-profile");
-  const newProfileBtn = root.querySelector("#ns-new-profile");
-  const ownForm = root.querySelector("#ns-own-form");
-  const siteRadio = root.querySelector("#ns-use-site");
-  const ownRadio = root.querySelector("#ns-use-own");
-  const testEl = root.querySelector("#ns-test");
-  const testText = root.querySelector("#ns-test-text");
   // Settings are wanted (no key, a model to fix): the page opens its settings sheet.
   const openSettings = () => {
     const d = root.querySelector(".ns-settings");
     if (d) d.open = true;
     root.dispatchEvent(new CustomEvent("ns-open-settings", { bubbles: true }));
   };
-  // The card chosen: the built-in helper, or the visitor's own endpoint and its form.
-  const syncChoice = () => {
-    const own = !siteRadio || ownRadio.checked;
-    ownForm.hidden = !own;
-    root.querySelector("#ns-choice-own")?.classList.toggle("on", own);
-    root.querySelector("#ns-choice-site")?.classList.toggle("on", !own);
-    const note = root.querySelector("#ns-site-note");
-    if (note) note.hidden = own || !engine.publisherFundedLLM;
+  const setProfileHint = (text = "", cls = "") => {
+    profileHintEl.className = cls ? `ns-hint ${cls}` : "ns-hint";
+    profileHintEl.textContent = text;
+    profileHintEl.hidden = !text;
   };
-  const showOwnForm = () => {
-    if (ownRadio && !ownRadio.checked) { ownRadio.checked = true; syncChoice(); }
-    openSettings();
-  };
-  const setTest = (state, text) => {
-    testEl.dataset.state = state;
-    testText.textContent = text;
-  };
-  const providerLinks = root.querySelectorAll("[data-ns-provider]");
-  // The help is for visitors without a key, so it hides while the key field has one.
-  const keyHelpEl = root.querySelector(".ns-key-help");
-  // An OpenRouter key, connected or pasted, gets a link to its settings page on OpenRouter.
-  const openRouterKeyEl = root.querySelector(".ns-openrouter-key");
-  // An otari.ai key gets a link to the keys page on otari.ai.
-  const otariKeyEl = root.querySelector(".ns-otari-key");
-  const refreshKeyHelp = () => {
-    if (keyHelpEl) keyHelpEl.hidden = keyEl.value.trim().length > 0;
-    OpenRouterConnect.refreshKeyLink(keyEl, openRouterKeyEl);
-    OtariConnect.refreshKeyLink(keyEl, otariKeyEl);
-  };
-  // The compiled LLM may already point at BYOK after a saved-profile upgrade.
-  // New manifests identify an opt-in mock separately; retain compatibility with
-  // older manifests where the mock was the declared default base URL.
-  const mockUrl = manifest?.llm_router?.mock_router
-    || (manifest?.llm_router?.mock ? manifest?.llm_router?.base_url : "");
-  const byokRouter = engine.byokRouter || "";
-  const staticMode = manifest?.deployment?.mode === "static";
-  // Name the provider, model and key the chat uses now (in-use-line.js). The router is the
-  // one the chat calls, after the setup and any upgrade from the mock router.
-  const activeRouter = engine.top?.llm?.baseUrl || "";
-  const inUseEl = root.querySelector("#ns-in-use");
-  inUseEl.textContent = InUseLine.text({
-    mock: engine.mockLLM,
-    publisherFunded: engine.publisherFundedLLM,
-    key: engine.byokKey,
-    router: activeRouter,
-    model: engine.modelOverride,
-    siteModel: effectiveModel("", frontSpec?.llm_config?.model_name, net?.config?.llm_config?.model_name),
-    providers: API_KEY_PROVIDERS,
-    viaThisSite: !staticMode && !!byokRouter && resolveByokRouter(activeRouter) === resolveByokRouter(byokRouter),
-  });
-  inUseEl.title = activeRouter;
+  const byokProviders = [otari(), openrouter()];
+  if (wallet?.app) byokProviders.push(packetwraithPay(wallet));
+  byokEl.providers = byokProviders;
   // Without a visitor-chosen model, each agent sends its declared model, then the
   // network's, or else the mock placeholder. Check the same model the runner sends.
   let everyAgentHasModel = true;
@@ -1462,136 +1314,40 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     const sent = effectiveModel("", spec?.llm_config?.model_name, net?.config?.llm_config?.model_name);
     if (callsModel && isPlaceholderModel(sent)) everyAgentHasModel = false;
   }
-  // The Model field is optional only when every agent already has a model. Otherwise it
-  // is marked required, like the API key.
-  if (!everyAgentHasModel) {
-    root.querySelector("#ns-model-label").innerHTML = trustedHtml('Model <span aria-hidden="true">*</span>');
-    modelEl.placeholder = "Enter a model your provider supports";
-    modelEl.required = true;
-    modelEl.setAttribute("aria-required", "true");
+  // The Model field may stay empty only when every agent already has a model.
+  byokEl.toggleAttribute("site-model", everyAgentHasModel);
+  const byokRouter = engine.byokRouter || "";
+  byokEl.addEventListener("byok-apply", (ev) => {
+    const router = ev.detail?.setup?.router || "";
+    // A visitor's key never goes to the route this site pays for.
+    if (ev.detail?.mode === "own" && router && isPublisherFundedRouter(manifest, router)) {
+      ev.preventDefault();
+      setProfileHint(`That address is this site's own model route, which takes no key. Pick "Built-in ${brandName} helper" instead, or enter your provider's address.`, "warn");
+      return;
+    }
+    try { sessionStorage.removeItem(TEST_ITEM); } catch {}
+    // The key-free query string stays; the reload lets the engine start with the new setup.
+    const p = new URLSearchParams(location.search);
+    p.delete("key");
+    const qs = p.toString();
+    try { history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash); } catch {}
+  });
+  // Report the sign-in that boot() finished before this panel existed. Older sign-ins
+  // (otari-connect.js, openrouter-connect.js) report a message; the panel's own a result.
+  if (connect?.providerId) {
+    byokEl.showResult(connect, { apply: false });
+    const p = byokProviders.find((x) => x.id === connect.providerId);
+    if (connect.status === "connected") addBubble(msgs, "bot", `Connected to ${p?.name || connect.providerId}. Your key is saved in this browser for this site.`);
+    else openSettings();
+  } else if (connect?.message) {
+    const connected = connect.status === "connected";
+    setProfileHint(connect.message, connected ? "" : "warn");
+    addBubble(msgs, "bot", connected ? connect.message : `⚠️ ${connect.message}`);
+    if (!connected) openSettings();
   }
-
-  // With the built-in helper in use, the form starts empty: its route is not an endpoint for a key.
-  routerEl.value = engine.publisherFundedLLM ? "" : engine.routerOverride || engine.top?.llm?.baseUrl || byokRouter || mockUrl;
-  if (byokRouter) routerEl.placeholder = `${resolveByokRouter(byokRouter)} (this site's router for your own key)`;
-  try {
-    const tested = sessionStorage.getItem(TEST_ITEM);
-    if (tested && !engine.publisherFundedLLM && engine.byokKey) setTest("ok", tested);
-  } catch {}
-  modelEl.value = engine.modelOverride || "";
-  // The key shown comes from the same source as the router and model the engine
-  // uses, so it never shows another setup's key next to this tab's router.
-  keyEl.value = loadTabByokSetup(selectedProfile).key;
-  // The provider whose settings the form holds. Another key from the same provider
-  // does not fill in that provider's defaults again.
-  let formProvider = providerForApiKey(keyEl.value);
-  OpenRouterConnect.refreshKeyLink(keyEl, openRouterKeyEl);
-  OtariConnect.refreshKeyLink(keyEl, otariKeyEl);
-  profileNameEl.value = selectedProfile?.name || "";
-
-  const profileStorageText = canUseByokCookie()
-    ? "Saved setups are kept in this browser and mirrored to a local cookie, so they follow nsDeploy across localhost ports."
-    : "Saved setups are kept in this browser for this site.";
-
-  const profileLabel = (p) => `${p.name || guessByokProfileName(p)}${p.model ? ` (${p.model})` : ""}`;
-  const refreshProfileOptions = (selectedId = profileStore.selectedId) => {
-    profileEl.innerHTML = trustedHtml(`<option value="">Custom / unsaved</option>` +
-      profileStore.profiles.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(profileLabel(p))}</option>`).join(""));
-    profileEl.value = profileStore.profiles.some((p) => p.id === selectedId) ? selectedId : "";
-    deleteProfileBtn.disabled = !profileEl.value;
-  };
-  const setProfileHint = (text = profileStorageText, cls = "") => {
-    profileHintEl.className = cls ? `ns-hint ${cls}` : "ns-hint";
-    profileHintEl.textContent = text;
-  };
-  const applyProfileToForm = (profile) => {
-    if (!profile) return;
-    profileNameEl.value = profile.name || "";
-    keyEl.value = profile.key || "";
-    formProvider = providerForApiKey(keyEl.value);
-    refreshKeyHelp();
-    modelEl.value = profile.model || "";
-    routerEl.value = resolveByokRouter(profile.router || "");
-    refreshHint();
-  };
-  const currentProfileDraft = (id) => {
-    let router = routerEl.value.trim();
-    const key = keyEl.value.trim();
-    const model = normalizeModelName(modelEl.value);
-    if ((key || model) && byokRouter && isMockRouter(router)) {
-      router = byokRouter;
-      routerEl.value = router;
-    }
-    return {
-      id: id || "",
-      name: profileNameEl.value.trim() || guessByokProfileName({ router, model }),
-      key,
-      model,
-      router: portableByokRouter(router),
-      runner: false,
-    };
-  };
-  const saveCurrentProfile = () => {
-    const draft = currentProfileDraft(profileEl.value);
-    if (!draft.key) {
-      setProfileHint("API key is required. Paste your key above to continue.", "warn");
-      keyEl.focus();
-      return null;
-    }
-    const res = upsertByokProfile(draft, { select: true });
-    if (!res.profile) return null;
-    profileStore = res.store;
-    selectedProfile = res.profile;
-    profileNameEl.value = res.profile.name;
-    refreshProfileOptions(res.profile.id);
-    setProfileHint(`Saved setup "${res.profile.name}".`);
-    return res.profile;
-  };
-  refreshProfileOptions(selectedProfile?.id || "");
-  setProfileHint();
-
-  const normalizedRouter = (url) => {
-    try {
-      const parsed = new URL(url, location.origin);
-      const loopback = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(parsed.hostname);
-      const host = loopback ? "loopback" : parsed.hostname.toLowerCase();
-      return `${parsed.protocol}//${host}:${parsed.port}${parsed.pathname.replace(/\/$/, "")}${parsed.search}`;
-    }
-    catch { return String(url || "").replace(/\/$/, ""); }
-  };
-  const isMockRouter = (url) => Boolean(
-    url && ((mockUrl && normalizedRouter(url) === normalizedRouter(mockUrl)) || /:8003(\/|$)/.test(url)),
-  );
-  const refreshHint = () => {
-    const hasKey = keyEl.value.trim().length > 0;
-    if (hasKey && isMockRouter(routerEl.value.trim())) {
-      hintEl.className = "ns-hint warn";
-      hintEl.textContent = `⚠ This router is the MOCK (ignores your key). It will be switched to the real proxy ${byokRouter || ""} when you save.`;
-    } else if (isMockRouter(routerEl.value.trim())) {
-      hintEl.className = "ns-hint";
-      hintEl.textContent = `Mock router (no key needed). To use a real LLM, enter a key — it will route via ${byokRouter || "the proxy"}.`;
-    } else {
-      hintEl.className = "ns-hint";
-      const viaThisSite = !staticMode && !!byokRouter
-        && resolveByokRouter(routerEl.value) === resolveByokRouter(byokRouter);
-      hintEl.textContent = viaThisSite
-        ? "This site passes your key on to your AI provider."
-        : !routerEl.value.trim() && hasKey && byokRouter
-          ? `Your browser sends your key directly to ${byokRouter}, this site's router for visitors' own keys.`
-          : "Your browser sends your key directly to the Endpoint URL above.";
-    }
-  };
-  const applyProviderDefaults = (provider, message) => {
-    formProvider = provider;
-    routerEl.value = provider.router;
-    modelEl.value = provider.model;
-    profileNameEl.value = provider.name;
-    profileEl.value = "";
-    if (message) setProfileHint(message);
-    refreshHint();
-  };
+  // Ask the active router whether it publishes the chosen model.
   const fetchAvailableModels = async (router, key) => {
-    if (!router || isMockRouter(router)) return null;
+    if (!router || engine.mockLLM) return null;
     // The model check must not send a visitor's key to the router this site pays for.
     if (key && isPublisherFundedRouter(manifest, router)) return null;
     try {
@@ -1601,296 +1357,45 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       });
       if (!response.ok) return null;
       const body = await response.json();
-      const models = (Array.isArray(body?.data) ? body.data : [])
-        .map((item) => normalizeModelName(item?.id))
-        .filter(Boolean);
-      modelOptionsEl.replaceChildren();
-      for (const id of models) {
-        const option = document.createElement("option");
-        option.value = id;
-        modelOptionsEl.appendChild(option);
-      }
-      return models;
+      return (Array.isArray(body?.data) ? body.data : []).map((item) => normalizeModelName(item?.id)).filter(Boolean);
     } catch {
       // Not every OpenAI-compatible provider publishes a model catalog.
       return null;
     }
   };
-  // True when a turn would send a real router an empty model or the mock
-  // placeholder, which the runtime refuses. A chosen model is what every agent
-  // sends; without one, each agent's own model counts.
-  const lacksModel = (requireActiveKey, router, key, model) => {
-    // A send uses the applied setup.
-    if (requireActiveKey) {
-      if (engine.mockLLM) return false;
-      if (engine.modelOverride) return isPlaceholderModel(engine.modelOverride);
-      return !everyAgentHasModel;
-    }
-    // Apply checks the form it is about to save.
-    if (!key || key === "demo") return false;
-    // With a real key, Apply switches a mock router to the BYOK router.
-    const nextRouter = byokRouter && isMockRouter(router) ? byokRouter : router;
-    if (isMockRouter(nextRouter)) return false;
-    if (model) return isPlaceholderModel(model);
-    return !everyAgentHasModel;
-  };
-  // The Model field is inside the collapsed advanced settings, so open them before focusing it.
-  const focusModelField = () => {
-    showOwnForm();
-    modelEl.focus();
-  };
-  // Ask for a model. Mention the Model field's suggestions only when an earlier
-  // /models lookup filled them; this adds no request of its own.
-  const modelSetupMessage = () => {
-    const choice = modelOptionsEl.options.length
-      ? "Pick a suggested model in the Model field, or enter another model your provider supports"
-      : "Enter a model your provider supports in the Model field";
-    return `This site needs a model name before it can answer with your key. ${choice}, then select Test & save.`;
-  };
-  validateConfiguredModel = async (requireActiveKey = true) => {
-    let router = routerEl.value.trim();
-    const key = keyEl.value.trim();
-    const model = normalizeModelName(modelEl.value);
-    modelEl.value = model;
-    if (requireActiveKey && !engine.mockLLM && !engine.publisherFundedLLM && (!engine.byokKey || engine.byokKey === "demo")) {
-      const message = key
-        ? "Your API key is ready. Select Test & save before sending a request."
-        : setupMessage;
-      setProfileHint(message, "warn");
+  // Before a send: the applied setup must have a key (unless the site pays) and a
+  // model the router publishes. Otherwise the panel opens with the reason.
+  validateConfiguredModel = async () => {
+    if (engine.mockLLM || engine.publisherFundedLLM) return true;
+    if (!engine.byokKey || engine.byokKey === "demo") {
+      setProfileHint(setupMessage, "warn");
       openSettings();
-      (key ? root.querySelector("#ns-apply") : keyEl).focus();
-      addBubble(msgs, "bot", `⚠️ ${message}`);
+      byokEl.focus();
+      addBubble(msgs, "bot", `⚠️ ${setupMessage}`);
       return false;
     }
-    if (lacksModel(requireActiveKey, router, key, model)) {
-      // A usable model typed but not applied yet only needs Apply.
-      const unapplied = requireActiveKey && !!model && !isPlaceholderModel(model);
-      const message = unapplied
-        ? "Your model is ready. Select Test & save before sending a request."
-        : modelSetupMessage();
+    const model = engine.modelOverride ? normalizeModelName(engine.modelOverride) : "";
+    if (model ? isPlaceholderModel(model) : !everyAgentHasModel) {
+      const message = `This site needs a model name before it can answer with your key. In ⚙ ${AI_MODEL_SETTINGS_LABEL}, choose "Use my own model", enter a model your provider supports and select Use this model.`;
       setProfileHint(message, "warn");
       openSettings();
-      if (unapplied) root.querySelector("#ns-apply").focus();
-      else focusModelField();
       addBubble(msgs, "bot", `⚠️ ${message}`);
       return false;
     }
     if (!model) return true;
-    if ((key || model) && byokRouter && isMockRouter(router)) {
-      router = byokRouter;
-      routerEl.value = router;
-      refreshHint();
-    }
-    const availableModels = await fetchAvailableModels(router, key);
+    const router = engine.top?.llm?.baseUrl || engine.routerOverride || byokRouter;
+    const availableModels = await fetchAvailableModels(router, engine.byokKey);
     if (!availableModels?.length || isPublishedModel(model, availableModels)) return true;
-
     const shown = availableModels.slice(0, 6);
     const remainder = availableModels.length - shown.length;
-    setProfileHint(
-      `Model "${model}" is not published by this upstream. Available: ${shown.join(", ")}${remainder > 0 ? `, and ${remainder} more` : ""}.`,
-      "warn",
-    );
+    const message = `Model "${model}" is not published by ${router}. Available: ${shown.join(", ")}${remainder > 0 ? `, and ${remainder} more` : ""}.`;
+    setProfileHint(message, "warn");
     openSettings();
-    focusModelField();
+    addBubble(msgs, "bot", `⚠️ ${message}`);
     return false;
   };
-  // Put back the site's own settings in place of those a provider's key filled in,
-  // leaving any field the visitor has changed.
-  const clearProviderDefaults = (provider) => {
-    if (routerEl.value.trim() === provider.router) routerEl.value = byokRouter || mockUrl;
-    if (modelEl.value.trim() === provider.model) modelEl.value = "";
-    if (profileNameEl.value.trim() === provider.name) profileNameEl.value = "";
-    formProvider = null;
-  };
-  // The page cannot tell which provider an unrecognized key is for, so the visitor checks
-  // the Endpoint URL, and enters a model when the site needs one.
-  const unrecognizedKeyMessage = () => {
-    const needsModel = !everyAgentHasModel && !modelEl.value.trim();
-    return "The page can't tell which provider this key is for. Check the Endpoint URL, "
-      + (needsModel ? "enter a model your provider supports in the Model field, " : "")
-      + "then select Test & save.";
-  };
-  // A key from a newly detected provider fills in that provider's settings, so editing
-  // the key keeps a model or router the visitor chose. Any other key entered against
-  // the mock router switches it to the real proxy.
-  keyEl.addEventListener("input", () => {
-    const key = keyEl.value.trim();
-    const provider = providerForApiKey(key);
-    if (provider && provider !== formProvider) {
-      applyProviderDefaults(provider, `${provider.name} key detected. Recommended settings are ready.`);
-    } else if (!provider && key) {
-      // Another provider's settings must not stay with this key, and a real key never goes
-      // to the mock. Then show the Endpoint URL and Model fields and ask for a check.
-      if (formProvider) clearProviderDefaults(formProvider);
-      if (byokRouter && isMockRouter(routerEl.value.trim())) routerEl.value = byokRouter;
-      // An unknown key must not go to the router this site pays for. An empty box means
-      // "use the configured default", which with a key is byok_router.
-      if (isPublisherFundedRouter(manifest, routerEl.value.trim())) routerEl.value = "";
-      showOwnForm();
-      setProfileHint(unrecognizedKeyMessage());
-    } else if (!key && needsByok) {
-      setProfileHint(setupMessage, "warn");
-    }
-    if (profileEl.value && selectedProfile?.key !== keyEl.value.trim()) profileEl.value = "";
-    refreshKeyHelp();
-    refreshHint();
-  });
-  routerEl.addEventListener("input", refreshHint);
-  modelEl.addEventListener("input", () => {
-    const normalized = normalizeModelName(modelEl.value);
-    if (normalized !== modelEl.value.trim() && normalized) modelEl.value = normalized;
-    if (modelEl.value.trim() && byokRouter && isMockRouter(routerEl.value.trim())) routerEl.value = byokRouter;
-    if (!profileNameEl.value.trim()) profileNameEl.value = guessByokProfileName({ router: routerEl.value, model: modelEl.value });
-    refreshHint();
-  });
-  providerLinks.forEach((link) => {
-    link.addEventListener("click", () => {
-      const provider = API_KEY_PROVIDERS.find((candidate) => candidate.name === link.dataset.nsProvider);
-      if (!provider) return;
-      // A key recognized as another provider's must not be sent to this provider.
-      const keyProvider = providerForApiKey(keyEl.value.trim());
-      if (keyProvider && keyProvider !== provider) keyEl.value = "";
-      refreshKeyHelp();
-      applyProviderDefaults(provider, `${provider.name} selected. Create a key in the new tab, then paste it here.`);
-    });
-  });
-  // Connect with OpenRouter leaves this page. When OpenRouter sends the visitor back,
-  // boot() finishes the sign-in before this panel is built (openrouter-connect.js).
-  const keyLabel = OpenRouterConnect.keyLabel(manifest?.brand || net?.name || "");
-  root.querySelector("#ns-connect-openrouter")?.addEventListener(
-    "click",
-    OpenRouterConnect.connect.bind(OpenRouterConnect, keyLabel, setProfileHint),
-  );
-  root.querySelector("#ns-connect-otari")?.addEventListener(
-    "click",
-    OtariConnect.connect.bind(OtariConnect, setProfileHint),
-  );
-  profileEl.addEventListener("change", () => {
-    const id = profileEl.value;
-    profileStore = selectByokProfile(id);
-    selectedProfile = getSelectedByokProfile(profileStore);
-    if (selectedProfile) {
-      applyProfileToForm(selectedProfile);
-      setProfileHint(`Loaded setup "${selectedProfile.name}". Select Test & save to use it for this page.`);
-    } else {
-      profileNameEl.value = "";
-      setProfileHint();
-    }
-    refreshProfileOptions(id);
-    refreshHint();
-  });
-  siteRadio?.addEventListener("change", () => {
-    syncChoice();
-    if (engine.publisherFundedLLM) return;
-    // Back to the helper this site pays for: no key in this tab, no profile chosen.
-    selectByokProfile("");
-    saveTabByokSetup({ key: "", router: "", model: "" });
-    try { sessionStorage.removeItem(TEST_ITEM); } catch {}
-    location.reload();
-  });
-  ownRadio.addEventListener("change", () => { syncChoice(); routerEl.focus(); });
-  newProfileBtn.addEventListener("click", () => {
-    profileStore = selectByokProfile("");
-    selectedProfile = null;
-    keyEl.value = "";
-    modelEl.value = "";
-    routerEl.value = "";
-    profileNameEl.value = "";
-    formProvider = null;
-    refreshProfileOptions("");
-    refreshKeyHelp();
-    refreshHint();
-    setTest("", "Waiting to test");
-    setProfileHint("New profile: fill in the endpoint, the model and the key, then select Test & save.");
-    routerEl.focus();
-  });
-  const keyShow = root.querySelector("#ns-key-show");
-  keyShow.addEventListener("click", () => {
-    const show = keyEl.type === "password";
-    keyEl.type = show ? "text" : "password";
-    keyShow.textContent = show ? "Hide" : "Show";
-    keyShow.setAttribute("aria-pressed", String(show));
-    keyShow.setAttribute("aria-label", show ? "Hide API key" : "Show API key");
-  });
-  deleteProfileBtn.addEventListener("click", () => {
-    const id = profileEl.value;
-    if (!id) return;
-    const oldName = profileStore.profiles.find((p) => p.id === id)?.name || "setup";
-    profileStore = deleteByokProfile(id);
-    selectedProfile = getSelectedByokProfile(profileStore);
-    refreshProfileOptions(profileStore.selectedId);
-    setProfileHint(`Deleted setup "${oldName}".`);
-  });
-  refreshHint();
   if (needsByok) setProfileHint(setupMessage, "warn");
-  // Report the OpenRouter or Otari sign-in that boot() finished before this panel existed.
-  if (connect) {
-    const connected = connect.status === "connected";
-    setProfileHint(connect.message, connected ? "" : "warn");
-    addBubble(msgs, "bot", connected ? connect.message : `⚠️ ${connect.message}`);
-    if (!connected) openSettings();
-  }
 
-  const applyBtn = root.querySelector("#ns-apply");
-  // Any change to the form asks for a new test.
-  for (const f of [routerEl, modelEl, keyEl]) f.addEventListener("input", () => {
-    if (applyBtn.dataset.force) { delete applyBtn.dataset.force; applyBtn.textContent = "✓ Test & save"; }
-    if (testEl.dataset.state && testEl.dataset.state !== "busy") setTest("", "Waiting to test");
-  });
-  // The endpoint the chat would call with this key: an empty box or this site's own
-  // route means the site's router for visitors' keys.
-  const testEndpoint = async (router, key) => {
-    const target = resolveByokRouter(!router || isPublisherFundedRouter(manifest, router) || isMockRouter(router) ? byokRouter : router);
-    if (!target) return { ok: true, text: "Saved without a test (no endpoint to try)" };
-    const t0 = performance.now();
-    try {
-      const r = await fetch(`${target.replace(/\/$/, "")}/models`, { cache: "no-store", headers: { Authorization: `Bearer ${key}` } });
-      const ms = Math.round(performance.now() - t0);
-      if (r.status === 401 || r.status === 403) return { ok: false, text: `Refused: the endpoint does not accept this key (HTTP ${r.status})` };
-      // Some servers publish no model list; they still answered.
-      if (r.ok || r.status === 404 || r.status === 405) return { ok: true, text: `Connected · ${ms} ms` };
-      return { ok: false, text: `The endpoint answered HTTP ${r.status}` };
-    } catch (e) {
-      return { ok: false, text: `Not reachable from this page: ${target} (${e?.message || "network error"})` };
-    }
-  };
-  applyBtn.addEventListener("click", async () => {
-    const p = new URLSearchParams(location.search);
-    p.delete("key"); // the key must never appear in the URL
-    const key = keyEl.value.trim();
-    const model = normalizeModelName(modelEl.value);
-    modelEl.value = model;
-    if (!key) {
-      setProfileHint("API key is required. Paste your key above to continue.", "warn");
-      openSettings();
-      keyEl.focus();
-      return;
-    }
-    if (!await validateConfiguredModel(false)) return;
-    // Test first: the endpoint is asked for its models with this key. A failed test
-    // stops here; selecting the button again saves anyway.
-    if (applyBtn.dataset.force !== "1") {
-      setTest("busy", "Testing…");
-      const t = await testEndpoint(routerEl.value.trim(), key);
-      setTest(t.ok ? "ok" : "bad", t.text);
-      if (!t.ok) {
-        applyBtn.dataset.force = "1";
-        applyBtn.textContent = "Save anyway";
-        return;
-      }
-      try { sessionStorage.setItem(TEST_ITEM, t.text); } catch {}
-    }
-    const saved = saveCurrentProfile();
-    // Key, router and model stay with this tab in session storage, never in the
-    // query string. Boot reads them after the reload, so a setup that another tab
-    // or port selects later cannot pair this tab's key with a different router.
-    saveTabByokSetup(saved);
-    const qs = p.toString();
-    // Rewrite the (key-free) query string, then reload so the applied setup takes effect.
-    try { history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash); } catch {}
-    if (saved) setProfileHint(`Saved setup "${saved.name}". Reloading...`);
-    location.reload();
-  });
   root.querySelector("#ns-export").addEventListener("click", () => {
     const blob = new Blob([JSON.stringify(trace.export(), null, 2)], { type: "application/json" });
     const a = document.createElement("a");

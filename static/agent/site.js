@@ -75,6 +75,8 @@ export class AssistantMount {
       const booted = await boot("#agent-app", {
         originUrl: siteBase,
         sandboxWorkerUrl: new URL("runtime/sandbox-worker.js", siteBase).href,
+        // Packetwraith Pay registered this site as "news" (homelab-gitops apps/billing APPS_JSON).
+        wallet: { app: "news" },
       });
       AssistantMount.engine = booted.engine;
       AssistantMount.defaultReview = booted.engine.onActionConfirm;
