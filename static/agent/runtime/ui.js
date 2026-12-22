@@ -425,7 +425,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null, wallet
   // model and the visitor's own server, sit above and below it as coming later.
   const settingsBodyHtml = `
     <div class="ns-settings-body ns-ai-choice">
-      <connect-llm-provider id="ns-byok" tabindex="-1" site-name="${escapeHtml(brandName)}" reload>
+      <connect-llm-provider id="ns-byok" tabindex="-1" site-name="${escapeHtml(brandName)}">
         <div slot="before-account" class="ns-soon" aria-disabled="true">
           <span class="ns-soon-title"><span id="ns-site-name">Built-in ${escapeHtml(brandName)} helper</span> <span class="ns-soon-badge" id="ns-site-soon">Coming soon</span></span>
           <span class="ns-soon-desc" id="ns-site-desc">Works right away. This site pays for it.</span>
@@ -1296,9 +1296,10 @@ export function mountApp(root, { engine, trace, manifest, connect = null, wallet
   root.addEventListener("ns-show-instructions", () => openInspector(localHost));
 
   // AI model settings: the connect-llm-provider panel (../connect-llm-provider, also published as the npm
-  // package connect-llm-provider). It saves setups where byok.js reads them, pins the chosen one
-  // to this tab and reloads the page, so the engine starts with it. Router, model and key
-  // never go in the URL, and the key goes only to the router it belongs to.
+  // package connect-llm-provider). It saves setups where byok.js reads them and pins the chosen
+  // one to this tab; the engine switches to it at once (engine.applySetup), with no reload.
+  // Router, model and key never go in the URL, and the key goes only to the router it
+  // belongs to.
   defineConnectLlmProvider();
   const byokEl = root.querySelector("#ns-byok");
   const profileHintEl = root.querySelector("#ns-profile-hint");
@@ -1326,6 +1327,11 @@ export function mountApp(root, { engine, trace, manifest, connect = null, wallet
     if (callsModel && isPlaceholderModel(sent)) everyAgentHasModel = false;
   }
   const byokRouter = engine.byokRouter || "";
+  // Hand the setup pinned to this tab to the engine, so the next question uses it.
+  const applyTabSetup = () => {
+    engine.applySetup(loadTabByokSetup(getSelectedByokProfile()));
+    setProfileHint("");
+  };
   byokEl.addEventListener("llm-apply", (ev) => {
     const router = ev.detail?.setup?.router || "";
     // A visitor's key never goes to the route this site pays for.
@@ -1335,20 +1341,33 @@ export function mountApp(root, { engine, trace, manifest, connect = null, wallet
       return;
     }
     try { sessionStorage.removeItem(TEST_ITEM); } catch {}
-    // The key-free query string stays; the reload lets the engine start with the new setup.
+    // The key-free query string stays.
     const p = new URLSearchParams(location.search);
     p.delete("key");
     const qs = p.toString();
     try { history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash); } catch {}
+    applyTabSetup();
   });
-  byokEl.addEventListener("llm-remove", (ev) => { if (ev.detail?.wasActive) location.reload(); });
+  byokEl.addEventListener("llm-remove", (ev) => { if (ev.detail?.wasActive) applyTabSetup(); });
+  // A sign-in finished: back to the chat, which says so. One that did not finish keeps the
+  // panel open, where it shows why.
+  byokEl.addEventListener("llm-signin", (ev) => {
+    if (ev.detail?.status !== "connected") return;
+    const p = byokProviders.find((x) => x.id === ev.detail.providerId);
+    const setup = loadTabByokSetup(getSelectedByokProfile());
+    const model = setup.model ? ` with ${setup.model}` : "";
+    addBubble(msgs, "bot", `✅ Connected to ${p?.name || ev.detail.providerId}${model}. Your key is saved in this browser for this site. Ask your question below.`);
+    root.dispatchEvent(new CustomEvent("ns-close-settings", { bubbles: true }));
+    const d = root.querySelector(".ns-settings");
+    if (d && !settingsSlot) d.open = false;
+    root.querySelector(".ns-inputbar input")?.focus();
+  });
   // Report the sign-in that boot() finished before this panel existed. Older sign-ins
   // (otari-connect.js, openrouter-connect.js) report a message; the panel's own a result.
   if (connect?.providerId) {
+    // Its llm-signin event says so in the chat (above), or keeps the panel open.
     byokEl.showResult(connect, { apply: false });
-    const p = byokProviders.find((x) => x.id === connect.providerId);
-    if (connect.status === "connected") addBubble(msgs, "bot", `Connected to ${p?.name || connect.providerId}. Your key is saved in this browser for this site.`);
-    else openSettings();
+    if (connect.status !== "connected") openSettings();
   } else if (connect?.message) {
     const connected = connect.status === "connected";
     setProfileHint(connect.message, connected ? "" : "warn");

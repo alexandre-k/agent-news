@@ -4396,6 +4396,11 @@ async function boot() {
   $("askInstr").addEventListener("click", () => { const a = $("agent-app"); if (a) a.dispatchEvent(new CustomEvent("ns-show-instructions")); });
   // The assistant wants its settings (no model yet, a key refused): open the sheet.
   document.addEventListener("ns-open-settings", () => { if ($("askSheet").hidden) askSheet(true, document.getElementById("ns-byok") || null); });
+  // A sign-in finished: back to the chat, where the assistant says it is connected.
+  document.addEventListener("ns-close-settings", () => {
+    if (!$("askSheet").hidden) askSheet(false);
+    document.querySelector("#agent-app .ns-inputbar input")?.focus();
+  });
   $("assistantX").addEventListener("click", () => setAssistant(false));
   drawerResizing();
   document.addEventListener("keydown", (ev) => {
@@ -4407,7 +4412,9 @@ async function boot() {
   const q = new URLSearchParams(location.search);
   if (q.has("state") && (q.has("code") || q.has("error"))) {
     if (q.get("state").startsWith("bcp.")) { openAssistant(""); return; }
-    try { if (sessionStorage.getItem("connect-llm-provider-pending-v1")) openAssistant("").then(() => askSheet(true, $("ns-byok"))); } catch (_) {}
+    // Back in this tab (when the sign-in tab was blocked): the chat says it connected,
+    // or the assistant opens its settings with the reason.
+    try { if (sessionStorage.getItem("connect-llm-provider-pending-v1")) openAssistant(""); } catch (_) {}
   }
   await Promise.all([loadTrends(), meP.then((me) => { S.me = me; renderAccount(); })]);
   $("ver").replaceChildren(...versionLine());
