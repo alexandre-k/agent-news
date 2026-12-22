@@ -1056,6 +1056,8 @@
 "tl.withModel": "Translating with {m}…",
 "tl.part": "Translating with {m}: part {n} of {of}…",
 "tl.slow": "{m} did not answer in time. Free models are often slow or busy: try again later, or pick another model in the assistant's settings.",
+"tl.thinking": "The model is thinking",
+"tl.writing": "The model is writing: {n} characters so far",
 "tl.someFailed": "{n} texts could not be translated this time; use the button to try them again.",
 "bs.more": "More sources the plan asked for",
 "bs.failedC": "No answer from {c}: searched again on resume.",

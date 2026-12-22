@@ -1220,12 +1220,14 @@ async function assistantLlm() {
   // A call that runs past these limits is stopped, so a busy or slow free model gives
   // an answer to act on instead of "translating" that never ends. A reasoning model
   // may think in silence first, so the shorter limit counts only once text arrives.
-  const ask = async (system, user) => {
+  const ask = async (system, user, onText) => {
     const ctl = new AbortController();
     let idle = 0;
     const stop = () => ctl.abort(Object.assign(new Error(t("tl.slow", { m: model })), { slow: true }));
     const cap = setTimeout(stop, ASK_LIMIT_MS);
-    const kick = () => { clearTimeout(idle); idle = setTimeout(stop, ASK_IDLE_MS); };
+    if (onText) onText(0);
+    let chars = 0;
+    const kick = (d) => { chars += String(d || "").length; onText && onText(chars); clearTimeout(idle); idle = setTimeout(stop, ASK_IDLE_MS); };
     try {
       const r = await llm.chat({ model, messages: [{ role: "system", content: system }, { role: "user", content: user }], signal: ctl.signal, onContentDelta: kick });
       return String(r.content || "");
@@ -1238,17 +1240,23 @@ async function assistantLlm() {
 }
 
 // How long one model call may take, and how long it may pause once it has started writing.
-const ASK_LIMIT_MS = 180000;
-const ASK_IDLE_MS = 60000;
+const ASK_LIMIT_MS = 360000;
+const ASK_IDLE_MS = 90000;
 
-// "Translating…" with the seconds it has taken, so a slow model reads as working.
+// "Translating…" with what the model is doing and the time it has taken, redrawn
+// every second, so a slow model reads as working. Returns {wrote(chars), stop()}.
 function ticking(status, text) {
   const t0 = Date.now();
   const secs = new Intl.NumberFormat(S.lang, { style: "unit", unit: "second", unitDisplay: "narrow" });
-  const draw = () => { status.textContent = text + " " + secs.format(Math.round((Date.now() - t0) / 1000)); };
+  const count = new Intl.NumberFormat(S.lang);
+  let chars = 0;
+  const draw = () => {
+    const doing = chars ? t("tl.writing", { n: count.format(chars) }) : t("tl.thinking");
+    status.textContent = text + " " + doing + " · " + secs.format(Math.round((Date.now() - t0) / 1000));
+  };
   draw();
   const h = setInterval(draw, 1000);
-  return () => clearInterval(h);
+  return { wrote: (n) => { chars = n; }, stop: () => clearInterval(h) };
 }
 
 // The last JSON value in a reply (a reasoning model may think aloud before it).
@@ -1265,7 +1273,7 @@ const TR_SYS = "You are a professional news translator. Translate each string fa
 
 // With `partial`, a part that fails leaves null for its texts instead of
 // throwing, so what worked is kept.
-async function translateStrings(m, texts, lang, onStep, partial) {
+async function translateStrings(m, texts, lang, onStep, partial, onText) {
   const out = [];
   let chunk = [], chars = 0;
   const chunks = [];
@@ -1279,7 +1287,7 @@ async function translateStrings(m, texts, lang, onStep, partial) {
     let got = null;
     for (let a = 0; a < 2 && !got; a++) {
       let reply = "";
-      try { reply = await m.ask(TR_SYS, "Target language: " + nativeName(lang) + " (" + lang + ")\nStrings (" + c.length + "): " + JSON.stringify(c)); }
+      try { reply = await m.ask(TR_SYS, "Target language: " + nativeName(lang) + " (" + lang + ")\nStrings (" + c.length + "): " + JSON.stringify(c), onText); }
       catch (e) { if (!partial) throw e; translateStrings.lastError = e; break; }
       const v = lastJson(reply);
       const arr = v && (Array.isArray(v.t) ? v.t : null);
@@ -1313,14 +1321,15 @@ async function assistantTranslate(id, btn, status) {
     if (part.length) parts.push(part);
     let kept = 0, failed = 0;
     translateStrings.lastError = null;
+    let tick = null;
     const one = async (p) => {
-      const tr = await translateStrings(m, p.map((x) => x.text), lang, null, true);
+      const tr = await translateStrings(m, p.map((x) => x.text), lang, null, true, (n) => tick && tick.wrote(n));
       return p.map((x, i) => ({ path: x.path, text: tr[i] }));
     };
     for (const [n, p] of parts.entries()) {
-      const untick = ticking(status, t("tl.part", { m: m.model, n: n + 1, of: parts.length }));
+      tick = ticking(status, t("tl.part", { m: m.model, n: n + 1, of: parts.length }));
       let got;
-      try { got = await one(p); } finally { untick(); }
+      try { got = await one(p); } finally { tick.stop(); }
       const miss = p.filter((_, i) => got[i].text == null);
       // Halves help a model whose answer was cut short; one that was too slow would only be slow twice.
       if (miss.length > 1 && !(translateStrings.lastError && translateStrings.lastError.slow)) {

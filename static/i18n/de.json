@@ -1056,6 +1056,8 @@
 "tl.withModel": "Übersetzung mit {m}…",
 "tl.part": "Übersetzung mit {m}: Teil {n} von {of}…",
 "tl.slow": "{m} hat nicht rechtzeitig geantwortet. Kostenlose Modelle sind oft langsam oder ausgelastet: Versuchen Sie es später erneut oder wählen Sie in den Einstellungen des Assistenten ein anderes Modell.",
+"tl.thinking": "Das Modell denkt nach",
+"tl.writing": "Das Modell schreibt: bisher {n} Zeichen",
 "tl.someFailed": "{n} Texte konnten diesmal nicht übersetzt werden; mit der Schaltfläche erneut versuchen.",
 "bs.more": "Weitere Quellen laut Plan",
 "bs.failedC": "Keine Antwort für {c}: beim Fortsetzen erneut gesucht.",

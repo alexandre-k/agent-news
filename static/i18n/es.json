@@ -1056,6 +1056,8 @@
 "tl.withModel": "Traduciendo con {m}…",
 "tl.part": "Traduciendo con {m}: parte {n} de {of}…",
 "tl.slow": "{m} no respondió a tiempo. Los modelos gratuitos suelen ser lentos o estar saturados: inténtelo más tarde o elija otro modelo en los ajustes del asistente.",
+"tl.thinking": "El modelo está pensando",
+"tl.writing": "El modelo está escribiendo: {n} caracteres por ahora",
 "tl.someFailed": "{n} textos no se pudieron traducir esta vez; use el botón para volver a intentarlo.",
 "bs.more": "Más fuentes que pidió el plan",
 "bs.failedC": "Sin respuesta para {c}: se busca de nuevo al reanudar.",
