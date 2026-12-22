@@ -27,20 +27,18 @@ free and fully usable until then.
 - The site, its agent network and the guest passes are live; story pages render on the server.
 - Visitors without an account get 20 free calls (`AGENT_FREE_CALLS: "20"`, at most 300 a day across
   everyone, `AGENT_FREE_DAILY_CAP: "300"`).
-- The listing row for the agentic-web repository is on your fork, branch `add-altera-news`.
+- The listing pull request is open on the agentic-web repository: cognizant-ai-labs/agentic-web#327.
 
 ## Steps on your side, in order
 
-1. **Open the listing pull request** to cognizant-ai-labs/agentic-web from your fork's
-   `add-altera-news` branch.
-2. **Make the judges' guest pass** and put its code in [testing.md](testing.md) before you submit:
+1. **Make the judges' guest pass** and put its code in [testing.md](testing.md) before you submit:
    `kubectl -n news exec deploy/news -- /usr/local/bin/altera-news pass new 10 judges`.
-3. **Decide on Otari**, since the default router in the manifest is hosted Otari. If you count as using
+2. **Decide on Otari**, since the default router in the manifest is hosted Otari. If you count as using
    it, the form asks for your Otari email and a short note on a problem you hit.
-4. **Note what changed after Nov 12, 2026**, if Altera News ran earlier: the rules ask for it.
-5. **Finish the description** from [description.md](description.md) in your own words, and fund the house
+3. **Note what changed after Nov 12, 2026**, if Altera News ran earlier: the rules ask for it.
+4. **Finish the description** from [description.md](description.md) in your own words, and fund the house
    key for the judging week.
-6. **Record the video** from [video.md](video.md) in your own voice, then upload it publicly to YouTube.
-7. **Submit on Devpost around Jan 8**, with the screenshots; you can edit until the deadline. Accepting
+5. **Record the video** from [video.md](video.md) in your own voice, then upload it publicly to YouTube.
+6. **Submit on Devpost around Jan 8**, with the screenshots; you can edit until the deadline. Accepting
    Devpost's terms is yours to do.
-8. **After Jan 19:** `altera-news pass revoke judges`, and put `AGENT_FREE_CALLS` back to `"0"`.
+7. **After Jan 19:** `altera-news pass revoke judges`, and put `AGENT_FREE_CALLS` back to `"0"`.
