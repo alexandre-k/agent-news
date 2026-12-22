@@ -3,9 +3,11 @@
 //
 //   node tools/claims-eval/run.mjs [--base https://news.packetwraith.site] [--claims file.tsv] [--json out.json]
 //
-// It asks /api/check once per claim, one at a time, and prints accuracy, precision
-// and recall per verdict, the confusion matrix and every miss. The check reads
-// only published analyses and calls no model, so a run costs nothing.
+// It asks the site's MCP server (the check_claim tool, the same check as
+// /api/check) once per claim, one at a time, and prints accuracy, precision and
+// recall per verdict, the confusion matrix and every miss. Automated clients get
+// 429 on the website and API, and are sent to /mcp, so the runner goes there.
+// The check reads only published analyses and calls no model, so a run costs nothing.
 
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -28,9 +30,16 @@ for (const row of rows) {
   let basis = "";
   let point = "";
   try {
-    const res = await fetch(`${base}/api/check?claim=${encodeURIComponent(row.claim)}`, { headers: { accept: "application/json", "user-agent": "altera-claims-eval" } });
+    const res = await fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: { accept: "application/json", "content-type": "application/json", "user-agent": "altera-claims-eval" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: results.length + 1, method: "tools/call", params: { name: "check_claim", arguments: { claim: row.claim } } }),
+    });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const body = await res.json();
+    const rpc = await res.json();
+    if (rpc.error) throw new Error(rpc.error.message || "MCP error");
+    if (rpc.result?.isError) throw new Error(rpc.result.content?.[0]?.text || "tool error");
+    const body = rpc.result?.structuredContent ?? JSON.parse(rpc.result?.content?.[0]?.text || "{}");
     got = body.verdict;
     basis = body.basis || "";
     point = body.point || "";

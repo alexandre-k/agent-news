@@ -2,7 +2,9 @@
 
 `claims.tsv` holds claims labelled by hand with the verdict a careful reader of the
 sources would give: confirmed, disputed or unsupported. `run.mjs` asks the live
-`/api/check` about each one and reports how often it agrees.
+site's MCP tool `check_claim` (the same check as `/api/check`) about each one and
+reports how often it agrees. It uses `/mcp` because the site answers automated
+clients on its pages and API with 429.
 
     node tools/claims-eval/run.mjs                      # the live site
     node tools/claims-eval/run.mjs --base http://localhost:8080 --json out.json
