@@ -2681,9 +2681,10 @@ function askBlock(id, st) {
     try {
       const r = await askInBackground(id, q, note);
       const a = r.answer || {};
-      clear(out).append(el("p", { class: "ans" }, a.answer, " ", refChips(st, a.refs)),
+      // append writes a null argument as the text "null", so leave it out.
+      clear(out).append(...[el("p", { class: "ans" }, a.answer, " ", refChips(st, a.refs)),
         a.unsure ? el("p", { class: "warn", text: t("ask.unsure") }) : null,
-        el("p", { class: "note", text: r.paidBy === "allowance" ? t("ask.allowance") : t("ask.credit") }));
+        el("p", { class: "note", text: r.paidBy === "allowance" ? t("ask.allowance") : t("ask.credit") })].filter(Boolean));
       loadMe();
     } catch (e) { clear(out).append(el("p", { class: "warn" }, why(e), " ", fundsLink(e))); }
     btn.disabled = false;
