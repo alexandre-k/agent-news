@@ -669,6 +669,7 @@ pub fn router(app: App) -> Router {
         .route("/api/stories/{id}/recover", post(recover))
         .route("/api/comments/{id}", delete(delete_comment))
         .route("/api/comments/{id}/vote", post(vote))
+        .route("/api/check", get(check_claim))
         .route("/api/trends", get(trends))
         .route("/api/archive", get(archive))
         .route("/api/feeds", get(feeds))
@@ -848,6 +849,25 @@ pub(crate) struct ListQ {
     lang: Option<String>,
     /// words that must all appear in the headline or summary
     q: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct CheckQ {
+    claim: Option<String>,
+}
+
+/// "Check this claim": how the stories Altera News has analysed treat a claim
+/// (claims.rs). Public, for any site: it reads only what the story pages show.
+pub(crate) async fn check_claim(State(app): St, Query(q): Query<CheckQ>) -> R<Json<Value>> {
+    let claim = util::clip(q.claim.as_deref().unwrap_or("").trim(), 300);
+    if claim.is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "claim", "give the claim to check as ?claim=..."));
+    }
+    let words = crate::claims::search_words(&claim);
+    let rows = app.db.mentioning(&words, 40).await.map_err(dbe)?;
+    let stories: Vec<(String, String, Value)> =
+        rows.into_iter().filter(readable).map(|r| (r.id.clone(), r.data["title"].as_str().unwrap_or("").to_string(), r.data)).collect();
+    Ok(Json(crate::claims::check(&claim, &stories, &app.cfg.public_url)))
 }
 
 pub(crate) async fn stories(State(app): St, Query(q): Query<ListQ>) -> R<Json<Value>> {

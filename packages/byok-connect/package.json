@@ -1,0 +1,58 @@
+{
+  "name": "byok-connect",
+  "version": "0.1.1",
+  "description": "Choose your AI: a drop-in web component for agentic websites. Visitors use the site's model, sign in with Otari, OpenRouter or a credits wallet (OAuth PKCE or popup, no key to copy), or plug in their own OpenAI-compatible model. Keys stay in the browser.",
+  "type": "module",
+  "main": "./src/index.js",
+  "module": "./src/index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./define": {
+      "types": "./index.d.ts",
+      "default": "./src/define.js"
+    },
+    "./headless": {
+      "types": "./index.d.ts",
+      "default": "./src/headless.js"
+    }
+  },
+  "files": [
+    "src",
+    "index.d.ts",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "sideEffects": [
+    "./src/define.js"
+  ],
+  "scripts": {
+    "test": "bun test"
+  },
+  "keywords": [
+    "byok",
+    "bring-your-own-key",
+    "agentic-web",
+    "web-component",
+    "oauth",
+    "pkce",
+    "otari",
+    "openrouter",
+    "llm",
+    "openai-compatible",
+    "custom-element"
+  ],
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "happy-dom": "^20.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alexandre-k/altera-news.git",
+    "directory": "packages/byok-connect"
+  }
+}

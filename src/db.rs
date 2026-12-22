@@ -582,6 +582,27 @@ impl Db {
         Ok(rows.iter().map(story_row).collect())
     }
 
+    /// Live stories whose analysis mentions any of `words`, newest first: the
+    /// candidates for a claim check (claims.rs).
+    pub async fn mentioning(&self, words: &[String], limit: i64) -> Result<Vec<StoryRow>> {
+        let pats: Vec<String> = words
+            .iter()
+            .map(|w| format!("%{}%", w.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")))
+            .collect();
+        if pats.is_empty() {
+            return Ok(vec![]);
+        }
+        let c = self.pool.get().await.map_err(e)?;
+        let rows = c
+            .query(
+                &format!("SELECT {STORY_COLS} FROM stories WHERE archived IS NULL AND data::text ILIKE ANY($1::TEXT[]) ORDER BY created DESC LIMIT $2"),
+                &[&pats, &limit],
+            )
+            .await
+            .map_err(e)?;
+        Ok(rows.iter().map(story_row).collect())
+    }
+
     pub async fn archived(&self, limit: i64) -> Result<Vec<StoryRow>> {
         let c = self.pool.get().await.map_err(e)?;
         let rows = c

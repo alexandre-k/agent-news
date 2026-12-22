@@ -84,6 +84,18 @@ class SiteActions {
         execute: checked((args) => AlteraApi.search(args)),
       },
       {
+        name: "check_claim",
+        description: "Check one claim against the stories Altera News has analysed. verdict is confirmed (independent sources in a story agree), disputed (the sides report it differently) or unsupported (one source only, an open question, or no coverage), with the matching point, the story's link and its sources. Altera News rules on no claim itself, and no coverage is not evidence against a claim.",
+        effect: "read",
+        inputSchema: {
+          type: "object",
+          required: ["claim"],
+          additionalProperties: false,
+          properties: { claim: { type: "string", minLength: 3, maxLength: 300, description: "The claim, as one full sentence." } },
+        },
+        execute: checked((args) => AlteraApi.checkClaim(args)),
+      },
+      {
         name: "get_story",
         description: "Read one story's whole analysis: facts (happened, confirmed), what is disputed and by whom, the debated question with the case for and against and the reply to each point, how each article covers it (tone and appeal to reason or emotion), the cross-check against rival countries' media, blind spots and unknowns. Its `signals` hold sentiment, stance and claims with hedging markers, quotes checked in the sources, entities in Wikidata, domain and owner records, primary links, timeline and copied text, photo data with reverse image search links, independent confirmations, and `limits`; they are automated, so check them and offer website_improve_story when one is wrong. The case for and against is empty when no source argues against. Every point carries `tone` (-2 hostile to 2 approving: its sentiment) and `kind` (fact, claim or opinion: how it reads, not whether it is true; the site checks no claims). Every point cites sources by number; sources carry outlet, country, bloc and link. Call it before you summarise, judge or quote a story.",
         effect: "read",

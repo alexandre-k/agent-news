@@ -124,6 +124,16 @@ export class AlteraApi {
   }
 
   /**
+   * How the stories Altera News has analysed treat one claim: confirmed, disputed or
+   * unsupported, with the matching point, its story and sources.
+   */
+  static async checkClaim(args) {
+    const r = await AlteraApi.call("GET", `/api/check?claim=${encodeURIComponent(args.claim)}`);
+    if (!r.ok) return { ok: false, reason: r.reason };
+    return Object.assign({ ok: true }, r.data);
+  }
+
+  /**
    * One story's full analysis, with each source's link and bloc, in the reader's
    * language when a translation exists.
    */
