@@ -44,7 +44,7 @@ const pct = (x) => (x === null ? "n/a" : `${Math.round(x * 100)}%`);
 export function report(s, { base = "", drafts = 0 } = {}) {
   const out = [];
   out.push(`## Claim check: ${s.right} of ${s.n} right (${pct(s.accuracy)})`, "");
-  if (base) out.push(`Checked against ${base}/api/check.`, "");
+  if (base) out.push(`Checked against ${base} (its MCP tool check_claim, the same check as /api/check).`, "");
   if (drafts) out.push(`${drafts} of ${s.n} labels are still drafts, so this number is provisional.`, "");
   out.push("| Verdict | Claims | Precision | Recall |", "|---|---|---|---|");
   for (const v of VERDICTS) out.push(`| ${v} | ${s.per[v].n} | ${pct(s.per[v].precision)} | ${pct(s.per[v].recall)} |`);
