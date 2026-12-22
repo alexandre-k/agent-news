@@ -57,7 +57,7 @@ pub fn bot_word(ua: &str, allow: &[String]) -> Option<&'static str> {
 /// Paths open to every client: the MCP server, what describes it, health probes,
 /// and the static agent package (fetched by deploy tools).
 pub fn open_path(path: &str) -> bool {
-    matches!(path, "/mcp" | "/mcp/member" | "/llms.txt" | "/robots.txt" | "/healthz" | "/readyz" | "/api/version" | "/favicon.ico" | "/agent-manifest.json")
+    matches!(path, "/mcp" | "/mcp/member" | "/llms.txt" | "/robots.txt" | "/healthz" | "/readyz" | "/api/version" | "/favicon.ico" | "/agent-manifest.json" | "/links.json")
         || path.starts_with("/.well-known/")
         || path.starts_with("/oauth/")
         || path.starts_with("/agent/")

@@ -170,6 +170,13 @@ fn rooted(mut m: Value, public: &str) -> Value {
 pub async fn root_manifest(State(app): St) -> Response {
     json_doc(&root_manifest_value(&app), "no-cache", true)
 }
+/// links.json at the site root, beside the root manifest (spec 3.3): a caller or
+/// checker that starts from the site's main address looks for it there.
+pub async fn root_links() -> Response {
+    let raw = file_of("links.json").unwrap_or(b"{\"version\": 1, \"networks\": {}}");
+    let v: Value = serde_json::from_slice(raw).unwrap_or_else(|_| json!({"version": 1, "networks": {}}));
+    json_doc(&v, "no-cache", true)
+}
 pub async fn well_known(State(app): St) -> Response {
     json_doc(&nsdeploy(&app), "no-cache", true)
 }
@@ -723,6 +730,16 @@ pub async fn md(State(app): St, Path(id): Path<String>, Query(q): Query<LangQ>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn links_json_is_served_at_the_root_for_anyone() {
+        let r = root_links().await;
+        assert_eq!(r.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+        let body = axum::body::to_bytes(r.into_body(), 64 * 1024).await.unwrap();
+        let v: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(v["version"], 1);
+        assert!(v["networks"]["altera_news"].is_object(), "{v}");
+    }
 
     #[test]
     fn root_manifest_points_into_agent() {

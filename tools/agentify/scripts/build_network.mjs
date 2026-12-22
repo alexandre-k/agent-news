@@ -1,4 +1,5 @@
 // Vendored from the agentify-website skill of cognizant-ai-labs/agentic-web (Apache-2.0).
+// Changed by Altera News: toolbox agents get their action's description (loadActionDescriptions).
 // Convert an agent-network HOCON file into the published <network>.network.json and check it.
 //
 // Usage:
@@ -185,7 +186,8 @@ class NetworkBuilder {
     // The manifest says which website actions the site's toolbox has, so it is read
     // before the network is checked.
     const manifest = await this.loadManifest();
-    config = this.addToolboxAgents(runtime, config, manifest);
+    const descriptions = await this.loadActionDescriptions(manifest);
+    config = this.addToolboxAgents(runtime, config, manifest, descriptions);
     const network = new runtime.AgentNetwork(config, this.options.networkName);
     this.runtime = runtime;
     this.network = network;
@@ -615,6 +617,41 @@ class NetworkBuilder {
   }
 
   /**
+   * The description of each website action, by action name, from the module the
+   * manifest's actions.module names (Altera News: added). The module is imported and
+   * its registerActions is given a registry that only records each definition. A site
+   * whose module cannot load in Node gets no descriptions, and a warning.
+   *
+   * :param manifest: The parsed agent-manifest.json, or null.
+   * :return: A Map of action name to its description's first sentence.
+   */
+  async loadActionDescriptions(manifest) {
+    const out = new Map();
+    const rel = manifest && manifest.actions && manifest.actions.module;
+    if (!rel || this.options.manifest === null) return out;
+    const file = path.resolve(path.dirname(this.options.manifest), rel);
+    try {
+      const mod = await import(pathToFileURL(file).href);
+      const register = mod.registerActions || (mod.default && mod.default.registerActions);
+      if (typeof register !== "function") return out;
+      register({ register: (def) => {
+        const text = String((def && def.description) || "").trim();
+        if (def && def.name && text) out.set(def.name, NetworkBuilder.firstSentence(text));
+      } });
+    } catch (error) {
+      this.warnings.push(`actions.module ${rel} could not be read for descriptions: ${error.message}`);
+    }
+    return out;
+  }
+
+  /** A description's first sentence, or its first 300 characters. */
+  static firstSentence(text) {
+    const m = /^(.+?[.!?])(\s|$)/s.exec(text);
+    const s = m ? m[1] : text;
+    return s.length > 300 ? `${s.slice(0, 297)}…` : s;
+  }
+
+  /**
    * Add a toolbox agent for each website tool that an agent lists by name.
    *
    * The site's toolbox holds one tool per action in actions.agentTools, called
@@ -630,7 +667,7 @@ class NetworkBuilder {
    * :param manifest: The parsed agent-manifest.json, or null.
    * :return: config itself when no toolbox agent is added, otherwise a copy with the new ones.
    */
-  addToolboxAgents(runtime, config, manifest) {
+  addToolboxAgents(runtime, config, manifest, descriptions = new Map()) {
     const actions = manifest === null ? null : manifest.actions || null;
     const agentTools = actions !== null && Array.isArray(actions.agentTools) ? actions.agentTools : [];
     if (!agentTools.length || !Array.isArray(config.tools)) {
@@ -650,10 +687,13 @@ class NetworkBuilder {
     // The new toolbox agents go at the end, so the front agent stays first.
     const result = structuredClone(config);
     for (const name of added) {
-      result.tools.push({
-        name: name,
-        toolbox: name,
-      });
+      const entry = { name: name, toolbox: name };
+      // Altera News: the action's own description, so callers and checkers know when
+      // to use the tool (spec 2.1). The runtime still takes the tool's schema from the
+      // action registry.
+      const description = descriptions.get(name.slice("website_".length));
+      if (description) entry.function = { description };
+      result.tools.push(entry);
     }
     this.addedAgents = added;
     return result;

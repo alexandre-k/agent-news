@@ -3655,12 +3655,12 @@ function compareBox() {
         }),
         el("td", { class: "num", text: String(row.outlets) }), el("td", { class: "num", text: String(row.avgMs) })));
       const tr = Object.entries(r.translations || {}).map(([l, w]) => l + ": " + w).join(" · ");
-      out.replaceChildren(
+      out.replaceChildren(...[
         tr ? el("p", { class: "note", text: tr }) : null,
         r.translationError ? el("p", { class: "warn", text: t("adm.cmpNoTr") }) : null,
         el("p", { class: "note", text: t("adm.cmpHow") }),
         el("div", { class: "scroll" }, el("table", { class: "tbl" }, el("thead", {}, head), el("tbody", {}, rows))),
-        errs.length ? el("details", {}, el("summary", { text: t("adm.cmpErrors", { n: errs.length }) }), el("ul", { class: "points small" }, errs.map((e) => el("li", { text: e })))) : null);
+        errs.length ? el("details", {}, el("summary", { text: t("adm.cmpErrors", { n: errs.length }) }), el("ul", { class: "points small" }, errs.map((e) => el("li", { text: e })))) : null].filter(Boolean));
     } catch (e) { out.replaceChildren(el("p", { class: "warn", text: why(e) })); }
     btn.disabled = false;
   } }, q, ctry, btn);
@@ -4055,7 +4055,8 @@ function siteModelCard() {
   }
   const follow = el("input", { type: "checkbox", checked: m.follow ? "" : null, disabled: !chosen && !m.follow ? "" : null,
     onchange: (e) => e.target.checked ? save("PUT", { model: chosen || m.site, follow: true }) : save("PUT", { model: m.site || chosen, follow: false }) });
-  box.replaceChildren(
+  // replaceChildren writes a null argument as the text "null", so leave those out.
+  box.replaceChildren(...[
     el("p", {}, el("b", { text: t("sm.title") })),
     el("p", { class: "note", text: m.site ? t("sm.now", { m: m.site }) : t("sm.configured", { a: m.analysis || "?", p: m.plan || "?", t: m.translate || "?" }) }),
     m.refused ? el("p", { class: "warn", text: t("sm.refused", { m: m.refused }) }) : null,
@@ -4065,7 +4066,7 @@ function siteModelCard() {
       !chosen && !m.site ? el("span", { class: "note", text: t("sm.pick") }) : null,
       m.site ? el("button", { type: "button", class: "ghost", "data-icon": "undo", text: t("sm.reset"), onclick: () => save("DELETE") }) : null,
       status),
-    el("p", { class: "note", text: t("sm.note") }));
+    el("p", { class: "note", text: t("sm.note") })].filter(Boolean));
 }
 
 // The site's long jobs (a draft, a source refresh, a section fetch) are kept in
