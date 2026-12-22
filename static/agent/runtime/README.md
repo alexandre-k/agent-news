@@ -177,6 +177,12 @@ in `agent-manifest.json` (ignored when `mock` is true). Then:
   the model check before Save and start skips a keyed request to `base_url`.
 - `in-use-line.js` says the site pays and shows no key.
 
+- `ui.js` and `cruse-render.js` (Altera News, Dec 22, 2026): a streaming paint still
+  queued when the answer ends is dropped, so it can no longer replace the formatted
+  answer with its raw Markdown. The Markdown subset also shows bare and `<angle>`
+  addresses as links named by their site (the full address in the title), opening in a
+  new tab, and `<br>` as a line break. Any other HTML still shows as text.
+
 Added files:
 
 - `ui.js` (since Dec 22, 2026) draws the ⚙ Assistant settings panel with the `connect-llm-provider`

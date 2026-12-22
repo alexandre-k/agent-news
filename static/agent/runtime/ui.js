@@ -771,6 +771,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null, wallet
         if (c) c.textContent = Math.round((Date.now() - t0) / 1000) + " s";
       }, 1000);
       const paint = () => {
+        if (painted === -1) return;
         painted = 0;
         const shown = visibleText(streamed);
         // An envelope or a widget being written is not prose: wait for the end.
@@ -800,7 +801,13 @@ export function mountApp(root, { engine, trace, manifest, connect = null, wallet
           if (event.type === "turn.completed") result = event.result;
           if (event.type === "turn.failed") log.push(`+${((Date.now() - t0) / 1000).toFixed(1)}s failed: ${event.error?.message || event.message || ""}`);
         }
-      } finally { clearInterval(tick); }
+      } finally {
+        clearInterval(tick);
+        // Altera News: a paint still queued for the last words would run after the
+        // formatted answer below and put the raw Markdown back. Drop it.
+        if (painted) cancelAnimationFrame(painted);
+        painted = -1;
+      }
       if (!result) throw Object.assign(new Error("The agent turn ended without a result."), { log });
       turnStatusController.finalAnswerStarted();
       const clean = visibleText(result.text);
