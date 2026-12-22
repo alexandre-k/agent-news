@@ -183,6 +183,12 @@ in `agent-manifest.json` (ignored when `mock` is true). Then:
   addresses as links named by their site (the full address in the title), opening in a
   new tab, and `<br>` as a line break. Any other HTML still shows as text.
 
+- `engine.js` (Altera News, Dec 22, 2026): before it checks whether a saved model router
+  is another site's published mock, it skips well-known model providers (such as
+  openrouter.ai) and model servers on the visitor's own computer. They publish no
+  `agent-manifest.json` and send no CORS headers, so the check only put a CORS error in
+  the console on every page.
+
 Added files:
 
 - `ui.js` (since Dec 22, 2026) draws the ⚙ Assistant settings panel with the `connect-llm-provider`
