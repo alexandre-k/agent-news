@@ -9,5 +9,4 @@
 
 export { ByokConnectElement, defineByokConnect } from "./element.js";
 export * from "./headless.js";
-export { STRINGS, fill, messageFor } from "./strings.js";
 export { CSS } from "./styles.js";
