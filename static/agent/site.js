@@ -87,6 +87,22 @@ export class AssistantMount {
     }
   }
 
+  /**
+   * Put "How this answer was made" under each reply: which of Altera's agents worked
+   * on it, what they read, which partner site answered and what Agent Customs decided
+   * (provenance.js). A failure here never stops the chat.
+   *
+   * :param booted: What boot() returned: the engine and its trace bus.
+   */
+  static async provenance(booted) {
+    try {
+      const { TurnProvenance } = await import("./provenance.js");
+      TurnProvenance.attach(booted.engine, booted.trace, document.querySelector("#ns-msgs"));
+    } catch (e) {
+      console.error("The answer's provenance list could not load:", e);
+    }
+  }
+
   static async boot() {
     const status = document.querySelector("#assistant-status");
     const siteBase = new URL("./", import.meta.url).href;
@@ -101,6 +117,7 @@ export class AssistantMount {
       // The sign-in window of connect-llm-provider: it handed its code back and is closing.
       if (booted.relayed) return null;
       await AssistantMount.guard(booted.engine);
+      await AssistantMount.provenance(booted);
       AssistantMount.engine = booted.engine;
       AssistantMount.defaultReview = booted.engine.onActionConfirm;
       booted.engine.onActionConfirm = AssistantMount.review;
