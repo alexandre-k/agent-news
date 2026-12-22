@@ -113,6 +113,24 @@ fn points(d: &Value, claim: &HashSet<String>) -> Vec<Hit> {
         let text = std::iter::once(p["text"].as_str().unwrap_or("").to_string()).chain(says).collect::<Vec<_>>().join(" ");
         add("disputed", "The sides in this story report it differently.", &text, refs);
     }
+    // The case for and against: an argument one side makes, with the other side's
+    // reply when there is one. Both sides on record make it disputed.
+    for side in ["caseFor", "caseAgainst"] {
+        for p in d[side].as_array().into_iter().flatten() {
+            let rb = &p["rebuttal"];
+            let reply = rb["text"].as_str().unwrap_or("").trim();
+            let mut refs = refs_of(p);
+            refs.extend(refs_of(rb));
+            refs.dedup();
+            let (verdict, note) = if reply.is_empty() {
+                ("unsupported", "One side argues it in this story; the other side does not answer it.")
+            } else {
+                ("disputed", "One side argues it in this story and the other side replies.")
+            };
+            let text = format!("{} {}", p["text"].as_str().unwrap_or(""), reply);
+            add(verdict, note, &text, refs);
+        }
+    }
     for p in d["unknowns"].as_array().into_iter().flatten() {
         add("unsupported", "This story lists it as not established yet.", p["text"].as_str().unwrap_or(""), refs_of(p));
     }
@@ -215,6 +233,30 @@ mod tests {
         assert_eq!(c["basis"], "no_coverage");
         assert_eq!(check("the", &s, "x")["basis"], "too_short");
         assert_eq!(check("Volcano erupts", &[], "x")["basis"], "no_coverage");
+    }
+
+    #[test]
+    fn a_debated_argument_is_disputed() {
+        let d = json!({
+            "refs": [
+                {"outlet": "The Star", "country": "Malaysia", "rival": false, "url": "https://star.example/1"},
+                {"outlet": "TradingView", "country": "Taiwan", "rival": true, "url": "https://tv.example/2"}
+            ],
+            "caseFor": [{"text": "Huawei's Kirin 9000S processor, manufactured domestically on a 7nm FinFET process by SMIC, demonstrates China has already achieved advanced-node production despite US export controls.",
+                         "refs": [1],
+                         "rebuttal": {"by": "IO Fund", "text": "The 7nm chip relies on deprecated DUV equipment and yields remain low.", "refs": [2]}}],
+            "caseAgainst": [{"text": "China's macroeconomic weakness undermines the fiscal capacity to sustain semiconductor subsidies.", "refs": [1]}]
+        });
+        let s = [("2026-12-16-china".to_string(), "China seeks advances".to_string(), d)];
+        let c = check("China already makes 7nm chips despite US export controls", &s, "https://news.example");
+        assert_eq!(c["verdict"], "disputed", "{c}");
+        assert_eq!(c["basis"], "matched");
+        let outlets: Vec<&str> = c["sources"].as_array().unwrap().iter().filter_map(|x| x["outlet"].as_str()).collect();
+        assert_eq!(outlets, ["The Star", "TradingView"]);
+
+        let u = check("Macroeconomic weakness undermines China's semiconductor subsidies", &s, "https://news.example");
+        assert_eq!(u["verdict"], "unsupported", "{u}");
+        assert_eq!(u["basis"], "matched");
     }
 
     #[test]

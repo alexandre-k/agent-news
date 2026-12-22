@@ -582,8 +582,8 @@ impl Db {
         Ok(rows.iter().map(story_row).collect())
     }
 
-    /// Live stories whose analysis mentions any of `words`, newest first: the
-    /// candidates for a claim check (claims.rs).
+    /// Live stories whose analysis mentions any of `words`, those with the most of
+    /// them first, then the newest: the candidates for a claim check (claims.rs).
     pub async fn mentioning(&self, words: &[String], limit: i64) -> Result<Vec<StoryRow>> {
         let pats: Vec<String> = words
             .iter()
@@ -595,7 +595,7 @@ impl Db {
         let c = self.pool.get().await.map_err(e)?;
         let rows = c
             .query(
-                &format!("SELECT {STORY_COLS} FROM stories WHERE archived IS NULL AND data::text ILIKE ANY($1::TEXT[]) ORDER BY created DESC LIMIT $2"),
+                &format!("SELECT {STORY_COLS} FROM stories WHERE archived IS NULL AND data::text ILIKE ANY($1::TEXT[]) ORDER BY (SELECT count(*) FROM unnest($1::TEXT[]) AS p(w) WHERE data::text ILIKE p.w) DESC, created DESC LIMIT $2"),
                 &[&pats, &limit],
             )
             .await
