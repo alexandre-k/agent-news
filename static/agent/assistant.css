@@ -113,3 +113,9 @@ body > dialog button { margin-right: 8px; }
 #agent-app .ns-soon-title { display: flex; justify-content: space-between; gap: 8px; align-items: center; font: 600 19px/1.25 var(--serif); }
 #agent-app .ns-soon-badge { font: 700 11px/1 var(--sans); letter-spacing: .02em; padding: 4px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--mute); white-space: nowrap; }
 #agent-app .ns-soon-desc { font-size: 14px; color: var(--mute); }
+
+/* "How this answer was made" (provenance.js), closed by default under each reply. */
+#agent-app .ns-provenance { margin-top: .6em; font-size: .86em; opacity: .85; }
+#agent-app .ns-provenance > summary { cursor: pointer; font-weight: 600; }
+#agent-app .ns-provenance ul { margin: .35em 0 0; padding-left: 1.1em; }
+#agent-app .ns-provenance li { margin: .15em 0; }
