@@ -4059,6 +4059,7 @@ function siteModelCard() {
   box.replaceChildren(
     el("p", {}, el("b", { text: t("sm.title") })),
     el("p", { class: "note", text: m.site ? t("sm.now", { m: m.site }) : t("sm.configured", { a: m.analysis || "?", p: m.plan || "?", t: m.translate || "?" }) }),
+    m.refused ? el("p", { class: "warn", text: t("sm.refused", { m: m.refused }) }) : null,
     el("label", { class: "ask-check" }, follow, " ", el("span", { text: t("sm.follow") })),
     el("div", { class: "row tight wrap" },
       chosen && chosen !== m.site && !m.follow ? el("button", { type: "button", class: "go", "data-icon": "check", text: t("sm.use", { m: chosen }), onclick: () => save("PUT", { model: chosen, follow: false }) }) : null,

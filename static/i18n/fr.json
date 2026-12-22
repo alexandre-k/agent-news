@@ -993,6 +993,7 @@
 "sm.saved": "Enregistré. Chaque serveur suit en moins d'une minute.",
 "sm.note": "L'analyse, la planification, la traduction et les réécritures utilisent alors ce modèle, via la passerelle et la clé du site : il doit être servi par cette passerelle.",
 "sm.follow": "Suivre l'assistant : quand je change son modèle, tout le site l'utilise",
+"sm.refused": "La passerelle ne peut pas utiliser {m} pour discuter : le site utilise pour l'instant ses modèles configurés. Choisissez un autre modèle ou revenez aux modèles configurés.",
 "bs.articles": "Articles trouvés et lus",
 "bs.rivals": "Autres camps : presse rivale ou points de vue",
 "bs.plan": "Plan",

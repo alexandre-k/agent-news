@@ -993,6 +993,7 @@
 "sm.saved": "Salvo. Cada servidor segue em menos de um minuto.",
 "sm.note": "Análise, planejamento, tradução e reescritas passam a usar este modelo, pelo gateway e pela chave do site: precisa ser um modelo que esse gateway oferece.",
 "sm.follow": "Seguir o assistente: quando eu mudar o modelo dele, o site inteiro passa a usá-lo",
+"sm.refused": "O gateway não consegue usar {m} para conversar, por isso o site usa por agora os modelos configurados. Escolha outro modelo ou volte aos configurados.",
 "bs.articles": "Artigos encontrados e lidos",
 "bs.rivals": "Outros lados: imprensa rival ou perspetivas",
 "bs.plan": "Plano",
