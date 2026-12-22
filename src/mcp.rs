@@ -74,6 +74,10 @@ fn tools() -> Value {
         {"name": "get_story", "title": "Read a story's full analysis",
          "description": "The whole brief of one story: facts, disputes, perspectives, case for and against with rebuttals, rival-country cross-check, blind spots, framing, unknowns, each point labelled with `tone` (-2..2 sentiment) and `kind` (fact, claim or opinion: how it reads, not a verdict), `signals` (sentiment, language, provenance, temporal and media forensics, triangulation, and `limits`: measured from the pages, read by a model, checked again; fix what is wrong with improve_story), and the numbered sources with links. The case for and against is empty when no source argues against. If `translation` is \"pending\", call again in a minute for the translated text; \"unavailable\" means it stays in English.",
          "inputSchema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}, "lang": lang}}, "annotations": ro},
+        {"name": "check_claim", "title": "Check a claim against Altera News",
+         "description": "Weigh one claim against the stories Altera News has analysed: `verdict` is confirmed (independent sources in a story agree), disputed (the sides report it differently) or unsupported (one source only, an open question, or no coverage), with the matching point, the story's link and the sources with their country. Altera News rules on no claim itself: no coverage is not evidence against it. English matches best.",
+         "inputSchema": {"type": "object", "required": ["claim"], "properties": {"claim": {"type": "string", "maxLength": 300, "description": "the claim, as one full sentence"}}},
+         "annotations": ro},
         {"name": "trends", "title": "Trending topics",
          "description": "What people are discussing now, clustered from Google Trends, Hacker News, Reddit, Wikipedia, Mastodon and Bluesky, with the signals behind each trend.",
          "inputSchema": {"type": "object", "properties": {"lang": lang}}, "annotations": ro},
@@ -468,6 +472,10 @@ async fn call(app: &App, h: &HeaderMap, name: &str, a: Value) -> Option<Value> {
                 Err(e) => e,
             }
         }
+        "check_claim" => match args(json!({"claim": a["claim"]})) {
+            Ok(q) => done(app::check_claim(st(), Query(q)).await),
+            Err(e) => e,
+        },
         "get_story" => {
             let id = text(&a, "id");
             // Asking for a language here is asking for its translation, when one is ready.
@@ -593,7 +601,8 @@ mod tests {
     fn tool_schemas_are_objects() {
         let t = tools();
         let list = t.as_array().unwrap();
-        assert_eq!(list.len(), 21);
+        assert_eq!(list.len(), 22);
+        assert!(list.iter().any(|x| x["name"] == "check_claim" && x["annotations"]["readOnlyHint"] == true));
         assert!(list.iter().any(|x| x["name"] == "get_sources" && x["annotations"]["readOnlyHint"] == true));
         assert!(["translation_source", "add_translation", "translate_with_site"].iter().all(|n| list.iter().any(|x| x["name"] == *n)));
         assert!(list.iter().any(|x| x["name"] == "improve_story"));

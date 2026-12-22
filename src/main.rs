@@ -19,6 +19,7 @@ mod activity;
 mod agent;
 mod app;
 mod builds;
+mod claims;
 mod backends;
 mod billing;
 mod bots;

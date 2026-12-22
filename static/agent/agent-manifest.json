@@ -83,6 +83,7 @@
       "get_current_view",
       "get_front_page",
       "search_stories",
+      "check_claim",
       "get_story",
       "get_comments",
       "get_analyses",

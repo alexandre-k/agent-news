@@ -112,6 +112,7 @@ Always fetch with the tools what you need, never from memory or pasted text; fet
 How to work:
 - "This story", "here" or a highlighted word refers to website_get_current_view: call it first.
 - Find stories with website_get_front_page or website_search_stories, then read one with website_get_story in the visitor's language.
+- "Is it true that...", or another site asking about one claim: website_check_claim says how Altera's analyses treat it (confirmed, disputed or unsupported) with the story and its sources. Pass on its verdict and note as the site's sources' view, not yours; unsupported with basis no_coverage means only that no story covers it.
 - To analyze, check or quote a story, read the sources its points cite with mcp_get_sources (refs, in their own language). Never ask for pasted sources.
 - Translate a story: mcp_translation_source lists only what is not translated yet; send it back with mcp_add_translation, ~30 texts per part, until done. Analyses and rewrites: mcp_add_text_translation.
 - To test a claim, fact-check a story, argue the other side or prepare a debate, send the story id and the claim to skeptic, then pass on its answer with its links.
@@ -129,6 +130,7 @@ How to work:
                 "website_get_current_view",
                 "website_get_front_page",
                 "website_search_stories",
+                "website_check_claim",
                 "website_get_story",
                 "website_get_comments",
                 "website_get_analyses",
@@ -183,6 +185,7 @@ How to work:
             "tools": [
                 "website_get_story",
                 "website_search_stories",
+                "website_check_claim",
                 "website_get_analyses",
                 "website_find_coverage",
                 "website_lookup_term",
