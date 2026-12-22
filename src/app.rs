@@ -381,7 +381,37 @@ fn summary(r: &crate::db::StoryRow, tr: Option<&(String, String)>) -> Value {
         "question": if d["caseAgainst"].as_array().is_some_and(|a| !a.is_empty()) && !stock_question(d) { d["question"].clone() } else { Value::Null },
         "built": d["built"], "created": r.created, "keptUntil": r.kept_until, "archived": r.archived,
         "translated": tr.is_some(),
+        "post": rests_on_post(d),
     })
+}
+
+/// A story that starts from one social post and has nothing confirmed: the front
+/// page doesn't lead with it while it has a reported story to lead with.
+fn rests_on_post(d: &Value) -> bool {
+    if d["confirmed"].as_array().is_some_and(|a| !a.is_empty()) {
+        return false;
+    }
+    let Some(url) = d["seed"]["url"].as_str().filter(|u| !u.is_empty()) else { return false };
+    let typed = d["refs"].as_array().into_iter().flatten().find(|r| r["url"].as_str() == Some(url)).map(|r| r["type"].as_str().unwrap_or(""));
+    if matches!(typed, Some("social" | "forum")) {
+        return true;
+    }
+    social_url(url)
+}
+
+/// A post on a social network or forum, by its address.
+fn social_url(url: &str) -> bool {
+    const SITES: &[&str] = &[
+        "bsky.app", "x.com", "twitter.com", "threads.net", "threads.com", "reddit.com", "facebook.com",
+        "instagram.com", "tiktok.com", "t.me", "news.ycombinator.com", "truthsocial.com", "vk.com", "weibo.com",
+    ];
+    let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let host = host.to_ascii_lowercase();
+    let host = host.strip_prefix("www.").unwrap_or(&host);
+    SITES.iter().any(|s| host == *s || host.ends_with(&format!(".{s}")))
+        // Mastodon and other fediverse servers: https://server/@name/123
+        || path.starts_with('@')
 }
 
 /// The question the pipeline falls back on when the model gives none.
@@ -2507,6 +2537,21 @@ mod tests {
         assert_eq!(versioned(&V { v: Some(b.to_string()) }), "public, max-age=31536000, immutable");
         assert_eq!(versioned(&V { v: Some("old".into()) }), "no-store");
         assert_eq!(versioned(&V { v: None }), "no-store");
+    }
+
+    #[test]
+    fn lone_posts() {
+        let bsky = "https://bsky.app/profile/a.bsky.social/post/3n56";
+        let post = json!({"seed": {"url": bsky}, "confirmed": [], "refs": [{"url": bsky, "type": "social"}]});
+        assert!(rests_on_post(&post));
+        // Something confirmed, or a reported starting point: not a lone post.
+        assert!(!rests_on_post(&json!({"seed": {"url": bsky}, "confirmed": [{"text": "x"}], "refs": []})));
+        assert!(!rests_on_post(&json!({"seed": {"url": "https://www.bbc.co.uk/news/1"}, "confirmed": [], "refs": [{"url": "https://www.bbc.co.uk/news/1", "type": "news"}]})));
+        assert!(!rests_on_post(&json!({"seed": {"url": null}, "confirmed": []})));
+        // Known by its address when the source has no type.
+        assert!(rests_on_post(&json!({"seed": {"url": "https://mastodon.social/@rtl/117823"}, "confirmed": []})));
+        assert!(rests_on_post(&json!({"seed": {"url": "https://old.reddit.com/r/x/comments/1"}})));
+        assert!(!rests_on_post(&json!({"seed": {"url": "https://example.com/xcom"}})));
     }
 
     #[test]
