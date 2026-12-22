@@ -1,4 +1,4 @@
-// element.js - <byok-connect>, "Choose your AI": sign in with an AI account over OAuth.
+// element.js - <connect-llm-provider>, "Choose your AI": sign in with an AI account over OAuth.
 //
 // After the Stitch screens: one tile per provider with its own Connect button, a notice
 // for what a sign-in came to, the connected tile (model, limit, test, disconnect), and
@@ -56,7 +56,7 @@ const hostOf = (url) => { try { return new URL(url).host; } catch { return url |
 const markOf = (p) => p.mark || (p.name.match(/[A-Z]/g) || [p.name[0] || "?"]).slice(0, 2).join("");
 let uid = 0;
 
-export class ByokConnectElement extends HTMLElement {
+export class ConnectLlmProviderElement extends HTMLElement {
   static get observedAttributes() { return ["site-name"]; }
 
   constructor() {
@@ -68,7 +68,7 @@ export class ByokConnectElement extends HTMLElement {
     this._providers = defaultProviders();
     this._store = createStore();
     this._strings = STRINGS;
-    this._id = `byok${++uid}`;
+    this._id = `clp${++uid}`;
     this._busy = "";      // id of the provider whose sign-in is running
     this._signIn = null;
     this._notice = null;  // { tone: "ok"|"info"|"bad", title?, text, retry? }
@@ -104,7 +104,7 @@ export class ByokConnectElement extends HTMLElement {
 
   /**
    * Show what a sign-in came to, e.g. the result of finishSignIn() run at page boot.
-   * A connected result applies the setup (byok-apply) unless `apply` is false, as when
+   * A connected result applies the setup (llm-apply) unless `apply` is false, as when
    * the page already booted with it.
    * @param {import("./connect.js").SignInResult} result
    * @param {{apply?: boolean}} [opts]
@@ -115,7 +115,7 @@ export class ByokConnectElement extends HTMLElement {
     this._busy = "";
     const prov = this._provider(result.providerId);
     const name = prov?.name || result.providerId || "";
-    this.dispatchEvent(new CustomEvent("byok-signin", { bubbles: true, composed: true, detail: { status: result.status, providerId: result.providerId, code: result.code } }));
+    this.dispatchEvent(new CustomEvent("llm-signin", { bubbles: true, composed: true, detail: { status: result.status, providerId: result.providerId, code: result.code } }));
     if (result.status === "connected") {
       this._notice = { tone: "ok", text: this.t("noticeConnected", { name }) };
       this._test = null;
@@ -159,7 +159,7 @@ export class ByokConnectElement extends HTMLElement {
 
   // A setup was chosen: tell the host. The key itself is never in an event.
   _applied(profile) {
-    const ev = new CustomEvent("byok-apply", { bubbles: true, composed: true, cancelable: true, detail: { setup: this._public(profile) } });
+    const ev = new CustomEvent("llm-apply", { bubbles: true, composed: true, cancelable: true, detail: { setup: this._public(profile) } });
     if (this.dispatchEvent(ev) && this.hasAttribute("reload")) location.reload();
   }
 
@@ -192,7 +192,7 @@ export class ByokConnectElement extends HTMLElement {
     const p = this._connectedProfile();
     if (p) {
       this._store.remove(p.id);
-      this.dispatchEvent(new CustomEvent("byok-remove", { bubbles: true, composed: true, detail: { id: p.id, wasActive: true } }));
+      this.dispatchEvent(new CustomEvent("llm-remove", { bubbles: true, composed: true, detail: { id: p.id, wasActive: true } }));
     }
     this._test = null;
     this._notice = null;
@@ -403,7 +403,7 @@ export class ByokConnectElement extends HTMLElement {
               this._store.remove(p.id);
               if (on) this._test = null;
               this._render();
-              this.dispatchEvent(new CustomEvent("byok-remove", { bubbles: true, composed: true, detail: { id: p.id, wasActive: on } }));
+              this.dispatchEvent(new CustomEvent("llm-remove", { bubbles: true, composed: true, detail: { id: p.id, wasActive: on } }));
             } })));
     }));
     const forget = !profiles.length ? null : this._confirmClear
@@ -416,7 +416,7 @@ export class ByokConnectElement extends HTMLElement {
             this._test = null;
             this._notice = null;
             this._render();
-            this.dispatchEvent(new CustomEvent("byok-remove", { bubbles: true, composed: true, detail: { id: "*", wasActive: true } }));
+            this.dispatchEvent(new CustomEvent("llm-remove", { bubbles: true, composed: true, detail: { id: "*", wasActive: true } }));
           } }),
         h("button", { type: "button", class: "quiet small", text: this.t("clearNo"), onclick: () => { this._confirmClear = false; this._render(); this._root.getElementById(`${this._id}-clear`)?.focus(); } }))
       : h("button", { type: "button", class: "link forget", id: `${this._id}-clear`, text: this.t("forgetAll"),
@@ -426,8 +426,8 @@ export class ByokConnectElement extends HTMLElement {
   }
 }
 
-/** Register <byok-connect> (or another tag name). Safe to call twice. */
-export function defineByokConnect(tag = "byok-connect") {
-  if (!customElements.get(tag)) customElements.define(tag, class extends ByokConnectElement {});
+/** Register <connect-llm-provider> (or another tag name). Safe to call twice. */
+export function defineConnectLlmProvider(tag = "connect-llm-provider") {
+  if (!customElements.get(tag)) customElements.define(tag, class extends ConnectLlmProviderElement {});
   return customElements.get(tag);
 }

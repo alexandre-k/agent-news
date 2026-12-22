@@ -745,7 +745,7 @@ mod tests {
         assert!(file_of("altera_news.network.json").is_some());
         assert!(file_of("runtime/sandbox-worker.js").is_some());
         assert!(file_of("site.js").is_some());
-        assert!(file_of("byok-connect/index.js").is_some());
+        assert!(file_of("connect-llm-provider/index.js").is_some());
         assert!(file_of("../Cargo.toml").is_none());
         assert!(file_of("runtime//index.js").is_none());
         assert!(file_of("altera_news.hocon").is_none());

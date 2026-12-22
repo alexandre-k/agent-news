@@ -113,7 +113,7 @@ describe("redirect sign-in", () => {
     expect(url.searchParams.get("redirect_uri")).toBe("https://news.example.org/story/1");
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");
     expect(url.searchParams.get("code_challenge").length).toBe(43);
-    const pending = JSON.parse(sessionStorage.getItem("byok-connect-pending-v1"));
+    const pending = JSON.parse(sessionStorage.getItem("connect-llm-provider-pending-v1"));
     expect(pending.regionId).toBe("eu");
     expect(url.toString()).not.toContain(pending.verifier);
   });
@@ -121,7 +121,7 @@ describe("redirect sign-in", () => {
   test("finish checks state and issuer, swaps the code and restores the address", async () => {
     const o = otari();
     await startRedirect(o, { regionId: "us" });
-    const pending = JSON.parse(sessionStorage.getItem("byok-connect-pending-v1"));
+    const pending = JSON.parse(sessionStorage.getItem("connect-llm-provider-pending-v1"));
     setPage(`https://news.example.org/story/1?code=abc&state=${pending.state}&iss=https%3A%2F%2Fapi.otari.ai`);
     let sent = null;
     const fakeFetch = async (url, init) => { sent = { url, body: String(init.body) }; return new Response(JSON.stringify({ access_token: "otk_v1_new123456" }), { status: 200 }); };
@@ -139,7 +139,7 @@ describe("redirect sign-in", () => {
   test("a reply from the wrong issuer is refused without a token request", async () => {
     const o = otari();
     await startRedirect(o, { regionId: "eu" });
-    const pending = JSON.parse(sessionStorage.getItem("byok-connect-pending-v1"));
+    const pending = JSON.parse(sessionStorage.getItem("connect-llm-provider-pending-v1"));
     setPage(`https://news.example.org/story/1?code=abc&state=${pending.state}&iss=https%3A%2F%2Fapi.otari.ai`);
     let called = false;
     const r = await finishSignIn({ providers: [o], fetch: async () => { called = true; } });
@@ -276,7 +276,7 @@ describe("sign-in in a new window", () => {
     handle.cancel();
     const r = await handle.done;
     expect(r.code).toBe("cancelled");
-    expect(sessionStorage.getItem("byok-connect-pending-v1")).toBe(null);
+    expect(sessionStorage.getItem("connect-llm-provider-pending-v1")).toBe(null);
   });
 
   test("a blocked window falls back to this tab", async () => {
@@ -285,7 +285,7 @@ describe("sign-in in a new window", () => {
     startSignIn(openrouter());
     await new Promise((r) => setTimeout(r, 30));
     expect(new URL(globalThis.__assigned).origin).toBe("https://openrouter.ai");
-    const pending = JSON.parse(sessionStorage.getItem("byok-connect-pending-v1"));
+    const pending = JSON.parse(sessionStorage.getItem("connect-llm-provider-pending-v1"));
     expect(pending.mode).toBe("redirect");
   });
 });

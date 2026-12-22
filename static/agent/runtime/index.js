@@ -18,13 +18,13 @@ import { mountApp } from "./ui.js";
 import { getSelectedByokProfile, loadTabByokSetup } from "./byok.js";
 import { OpenRouterConnect } from "./openrouter-connect.js";
 import { OtariConnect } from "./otari-connect.js";
-import { finishSignIn, otari, openrouter } from "../byok-connect/index.js";
+import { finishSignIn, otari, openrouter } from "../connect-llm-provider/index.js";
 
 export async function boot(rootSelector = "#app", opts = {}) {
   // Finish an OpenRouter or Otari sign-in first. It takes the one-time code out of the
   // address and saves the new key, so the URL and the setup read below are the final ones.
   // Each finishes only a sign-in this tab started with it.
-  // The settings panel (byok-connect, see ../byok-connect) starts its sign-ins with its own
+  // The settings panel (connect-llm-provider, see ../connect-llm-provider) starts its sign-ins with its own
   // pending item. Sign-ins started by an older page still finish with the old modules.
   const connect = (await finishSignIn({ providers: [otari(), openrouter()] }))
     || (await OpenRouterConnect.finish()) || (await OtariConnect.finish());

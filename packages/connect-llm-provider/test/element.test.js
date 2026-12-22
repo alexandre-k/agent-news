@@ -1,4 +1,4 @@
-// The <byok-connect> element in happy-dom.
+// The <connect-llm-provider> element in happy-dom.
 import { beforeEach, describe, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 
@@ -9,11 +9,11 @@ for (const k of ["window", "document", "HTMLElement", "customElements", "CustomE
 globalThis.isSecureContext = true;
 globalThis.self = globalThis.top = globalThis;
 
-const { defineByokConnect, otari, openrouter, packetwraithPay, createStore } = await import("../src/index.js");
-defineByokConnect();
+const { defineConnectLlmProvider, otari, openrouter, packetwraithPay, createStore } = await import("../src/index.js");
+defineConnectLlmProvider();
 
 function mount(attrs = {}) {
-  const el = document.createElement("byok-connect");
+  const el = document.createElement("connect-llm-provider");
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
   el.providers = [otari(), openrouter(), packetwraithPay({ app: "news" })];
   document.body.append(el);
@@ -39,7 +39,7 @@ beforeEach(() => {
   globalThis.fetch = async () => new Response(JSON.stringify({ data: [{ id: "alibaba/qwen3.8-flash" }, { id: "meta/llama-4" }] }), { status: 200 });
 });
 
-describe("<byok-connect>", () => {
+describe("<connect-llm-provider>", () => {
   test("provider tiles: name, tagline, Connect each, Otari region switch", async () => {
     const el = mount();
     expect($(el, "h2").textContent).toBe("Choose your AI");
@@ -113,7 +113,7 @@ describe("<byok-connect>", () => {
     const profile = connectOtari();
     const el = mount();
     let applied = null;
-    el.addEventListener("byok-apply", (e) => { applied = e.detail; });
+    el.addEventListener("llm-apply", (e) => { applied = e.detail; });
     el.showResult({ status: "connected", providerId: "otari", profile });
     expect(applied.setup.router).toBe("https://api.otari.ai/api/v1");
     expect(JSON.stringify(applied)).not.toContain("otk_v1_abcdef123456");

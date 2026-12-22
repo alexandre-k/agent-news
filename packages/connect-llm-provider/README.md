@@ -1,9 +1,12 @@
-# byok-connect
+# connect-llm-provider
 
-**Connect an AI provider with OAuth, in one click.** A drop-in web component and a small
-headless library for agentic websites. A visitor signs in with their own AI account, approves
-a key and its spending limit on the provider's site, and comes right back. There is no key to
-copy. Keys stay in the visitor's browser and go only to the provider they picked.
+**Let visitors use their own LLM provider on your site, by signing in with OAuth.** A drop-in
+web component and a small headless library for agentic websites. A visitor signs in with their
+own AI account, approves a key and its spending limit on the provider's site, and comes right
+back. There is no key to copy. Keys stay in the visitor's browser and go only to the provider
+they picked.
+
+(Earlier versions were published as `byok-connect`.)
 
 - **Built-in providers**: Otari by Mozilla.ai (US and EU accounts), OpenRouter, and the
   Packetwraith Pay credits wallet. Add your own in a few lines with `pkceProvider()`
@@ -24,16 +27,16 @@ copy. Keys stay in the visitor's browser and go only to the provider they picked
 ## Install
 
 ```sh
-npm install byok-connect
+npm install connect-llm-provider
 ```
 
 ## Use
 
 ```html
-<byok-connect site-name="My Site" reload></byok-connect>
+<connect-llm-provider site-name="My Site" reload></connect-llm-provider>
 
 <script type="module">
-  import { defineByokConnect, otari, openrouter, finishSignIn } from "byok-connect";
+  import { defineConnectLlmProvider, otari, openrouter, finishSignIn } from "connect-llm-provider";
 
   const providers = [otari(), openrouter()];
   // Run once at page start, before anything reads the saved setup: it finishes a
@@ -42,12 +45,12 @@ npm install byok-connect
   // closes that tab.
   const result = await finishSignIn({ providers });
 
-  defineByokConnect();
-  const panel = document.querySelector("byok-connect");
+  defineConnectLlmProvider();
+  const panel = document.querySelector("connect-llm-provider");
   panel.providers = providers;
   if (result) panel.showResult(result, { apply: false });
 
-  panel.addEventListener("byok-apply", (e) => {
+  panel.addEventListener("llm-apply", (e) => {
     // e.detail.setup = { name, router, model, provider, hasKey, keyHint }
     // The key itself is never in an event. Read it where you call the model:
   });
@@ -57,7 +60,7 @@ npm install byok-connect
 Where you call the model:
 
 ```js
-import { createStore } from "byok-connect/headless";
+import { createStore } from "connect-llm-provider/headless";
 const setup = createStore().active(); // { key, router, model }, or null when not connected
 if (!setup) throw new Error("Choose an AI first"); // the spec asks for a clear message
 await fetch(`${setup.router}/chat/completions`, {
@@ -76,7 +79,7 @@ this browser.
 ### Without the component
 
 ```js
-import { startSignIn, finishSignIn, messageFor, otari } from "byok-connect/headless";
+import { startSignIn, finishSignIn, messageFor, otari } from "connect-llm-provider/headless";
 
 const provider = otari();
 button.onclick = async () => {               // must run from a click: it opens a tab
@@ -104,7 +107,7 @@ button.onclick = async () => {               // must run from a click: it opens 
 ### Tests
 
 ```js
-import { specChecks, testConnection, createStore } from "byok-connect/headless";
+import { specChecks, testConnection, createStore } from "connect-llm-provider/headless";
 
 for (const c of specChecks({ providers })) console.assert(c.result !== "fail", c.rule, c.detail);
 const s = createStore().active();
@@ -118,7 +121,7 @@ The package's own tests run with `bun test` (happy-dom), with no network.
 | Attribute | Meaning |
 |---|---|
 | `site-name` | Your site's name, used in the label of the key the provider makes. |
-| `reload` | Reload the page after a setup is applied (unless a `byok-apply` listener calls `preventDefault()`). |
+| `reload` | Reload the page after a setup is applied (unless a `llm-apply` listener calls `preventDefault()`). |
 | `theme` | `light`, `dark` or `auto`. By default it follows the page's `color-scheme`. |
 | `hide-header`, `hide-saved`, `hide-footer` | Leave out the title and status, the saved list, or the privacy line. |
 | `no-auto-finish` | Don't finish a pending sign-in in `connectedCallback` (you call `finishSignIn` yourself). |
@@ -136,20 +139,20 @@ and `"region.<id>"`).
 
 ### Events
 
-`byok-apply` (cancelable, `{setup}`), `byok-signin` (`{status, providerId, code}`),
-`byok-remove` (`{id, wasActive}`; `id` is `"*"` when all were forgotten).
+`llm-apply` (cancelable, `{setup}`), `llm-signin` (`{status, providerId, code}`),
+`llm-remove` (`{id, wasActive}`; `id` is `"*"` when all were forgotten).
 
 ### Theming
 
-Set any of these on the element: `--byok-bg`, `--byok-surface`, `--byok-surface-2`,
-`--byok-hover`, `--byok-ink`, `--byok-muted`, `--byok-line`, `--byok-line-strong`,
-`--byok-accent`, `--byok-accent-hover`, `--byok-on-accent`, `--byok-ok`, `--byok-warn`,
-`--byok-bad`, `--byok-radius`, `--byok-font`, `--byok-font-display`, `--byok-font-mono`.
+Set any of these on the element: `--llm-bg`, `--llm-surface`, `--llm-surface-2`,
+`--llm-hover`, `--llm-ink`, `--llm-muted`, `--llm-line`, `--llm-line-strong`,
+`--llm-accent`, `--llm-accent-hover`, `--llm-on-accent`, `--llm-ok`, `--llm-warn`,
+`--llm-bad`, `--llm-radius`, `--llm-font`, `--llm-font-display`, `--llm-font-mono`.
 
 ## Providers
 
 ```js
-import { otari, openrouter, packetwraithPay, pkceProvider, popupProvider } from "byok-connect";
+import { otari, openrouter, packetwraithPay, pkceProvider, popupProvider } from "connect-llm-provider";
 
 otari({ model: "alibaba/qwen3.8-flash", limit: "5", expiration: "30-days" });
 openrouter({ model: "google/gemma-4-31b-it:free" });

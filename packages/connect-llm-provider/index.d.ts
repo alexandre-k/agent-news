@@ -1,4 +1,4 @@
-// Types for byok-connect.
+// Types for connect-llm-provider.
 
 export interface Profile {
   id: string;
@@ -114,22 +114,22 @@ export function fill(text: string, vars?: Record<string, string | number>): stri
 export function messageFor(code: ErrorCode | string, vars?: Record<string, string | number>, strings?: Record<string, string>): string;
 export const CSS: string;
 
-export class ByokConnectElement extends HTMLElement {
+export class ConnectLlmProviderElement extends HTMLElement {
   providers: Provider[];
   store: Store;
   /** Any text in STRINGS, plus a provider's own words as "<id>.by", "<id>.fact" and "region.<id>". */
   strings: Record<string, string>;
   showResult(result: SignInResult, opts?: { apply?: boolean }): void;
 }
-export function defineByokConnect(tag?: string): CustomElementConstructor;
+export function defineConnectLlmProvider(tag?: string): CustomElementConstructor;
 
 declare global {
-  interface HTMLElementTagNameMap { "byok-connect": ByokConnectElement }
+  interface HTMLElementTagNameMap { "connect-llm-provider": ConnectLlmProviderElement }
   interface HTMLElementEventMap {
     /** A setup was chosen. Cancel it to stop the reload that the reload attribute asks for. */
-    "byok-apply": CustomEvent<{ setup: PublicSetup }>;
-    "byok-signin": CustomEvent<{ status: SignInResult["status"]; providerId: string; code?: ErrorCode }>;
+    "llm-apply": CustomEvent<{ setup: PublicSetup }>;
+    "llm-signin": CustomEvent<{ status: SignInResult["status"]; providerId: string; code?: ErrorCode }>;
     /** id is "*" when every saved setup was forgotten. */
-    "byok-remove": CustomEvent<{ id: string; wasActive: boolean }>;
+    "llm-remove": CustomEvent<{ id: string; wasActive: boolean }>;
   }
 }
