@@ -180,8 +180,9 @@ in `agent-manifest.json` (ignored when `mock` is true). Then:
 Added files:
 
 - `ui.js` (since Dec 22, 2026) draws the ⚙ Assistant settings panel with the `connect-llm-provider`
-  web component in `../connect-llm-provider/`, a copy of `packages/connect-llm-provider/src` (also published
-  on npm). It saves setups where `byok.js` reads them and reloads the page to apply one.
+  web component in `../connect-llm-provider/`, the npm package `connect-llm-provider`,
+  installed through the root `package.json` (`npm ci`) and embedded by `build.rs` (the
+  package lives at https://github.com/alexandre-k/connect-llm-provider). It saves setups where `byok.js` reads them and reloads the page to apply one.
   `index.js` finishes its sign-ins at boot with `finishSignIn`. The older
   `openrouter-connect.js` and `otari-connect.js` below still finish a sign-in an older page
   started; the panel no longer starts them. Parts of the notes above about the panel's

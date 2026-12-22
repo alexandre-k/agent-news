@@ -52,6 +52,22 @@ fn main() {
         }
         code.push_str(&format!("    ({rel:?}, include_bytes!({:?})),\n", f.display().to_string()));
     }
+    // The settings panel is the npm package connect-llm-provider (package.json, installed
+    // with `npm ci`), served as agent/connect-llm-provider/*.js.
+    let pkg = Path::new(env!("CARGO_MANIFEST_DIR")).join("node_modules/connect-llm-provider/src");
+    println!("cargo:rerun-if-changed=package-lock.json");
+    println!("cargo:rerun-if-changed={}", pkg.display());
+    let mut panel: Vec<_> = fs::read_dir(&pkg)
+        .unwrap_or_else(|_| panic!("{} is missing: run `npm ci`", pkg.display()))
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "js"))
+        .collect();
+    panel.sort();
+    for f in &panel {
+        let name = f.file_name().unwrap().to_string_lossy();
+        code.push_str(&format!("    (\"connect-llm-provider/{name}\", include_bytes!({:?})),\n", f.display().to_string()));
+    }
     code.push_str("];\n");
     let out = Path::new(&std::env::var("OUT_DIR").unwrap()).join("agent_files.rs");
     fs::write(out, code).unwrap();
