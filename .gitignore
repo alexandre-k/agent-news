@@ -27,3 +27,6 @@ rustc-ice-*.txt
 key.txt
 # Local run secrets (deploy/local/run.sh)
 deploy/local/.env
+
+# npm packages (package.json; the server embeds connect-llm-provider, see build.rs)
+node_modules/

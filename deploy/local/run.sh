@@ -20,13 +20,15 @@ if [ ! -f .env ]; then
 fi
 
 load() { set -a; . "$here/.env"; set +a; }
+# The settings panel is an npm package (package.json); the build embeds it.
+panel() { [ -f "$here/../../node_modules/connect-llm-provider/src/index.js" ] || (cd "$here/../.." && npm ci --ignore-scripts --no-audit --no-fund); }
 
 case "${1:-cargo}" in
   cargo)
     docker compose up -d --wait db
     load
     echo "Altera News: $PUBLIC_URL  (sign in under Settings with OWNER_KEY from deploy/local/.env)"
-    cd ../.. && exec cargo run --release -- serve ;;
+    panel && cd ../.. && exec cargo run --release -- serve ;;
   docker)
     docker compose --profile docker up --build ;;
   check)
@@ -41,7 +43,7 @@ case "${1:-cargo}" in
     shift
     docker compose up -d --wait db
     load
-    cd ../.. && exec cargo run --release -- "$@" ;;
+    panel && cd ../.. && exec cargo run --release -- "$@" ;;
   stop)
     docker compose --profile docker down ;;
   *)

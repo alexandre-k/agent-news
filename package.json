@@ -1,0 +1,8 @@
+{
+  "name": "altera-news",
+  "private": true,
+  "description": "Front-end packages the server embeds (see build.rs).",
+  "dependencies": {
+    "connect-llm-provider": "0.1.0"
+  }
+}

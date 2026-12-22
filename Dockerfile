@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # Static musl build → distroless (no shell, no package manager), non-root.
 FROM docker.io/library/rust:1-alpine@sha256:2f8c15e04967a212aa08ed42123f793030e0db65b3d5da840b54cc48ef4bd51b AS build
-RUN apk add --no-cache musl-dev
+RUN apk add --no-cache musl-dev npm
 WORKDIR /src
 # Dependency layer: cached until Cargo.toml / Cargo.lock change.
 COPY Cargo.toml Cargo.lock ./
@@ -12,6 +12,9 @@ COPY build.rs ./
 COPY src ./src
 COPY static ./static
 COPY data ./data
+# The settings panel: the npm package connect-llm-provider, pinned by package-lock.json.
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
 # Unit tests here; the PostgreSQL integration tests run in CI with a database
 # (NEWS_TEST_DATABASE_URL) and skip themselves in this stage.
 RUN touch src/main.rs && cargo test --release --locked && cargo build --release --locked

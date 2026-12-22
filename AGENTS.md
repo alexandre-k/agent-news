@@ -47,6 +47,12 @@ EOF
 
 ## Running it
 
+- The ⚙ Assistant settings panel is the npm package `connect-llm-provider`
+  (https://github.com/alexandre-k/connect-llm-provider), installed from the root `package.json`
+  and served as `/agent/connect-llm-provider/*.js` (`build.rs` embeds it). Run `npm ci` once before
+  `cargo build` or `cargo test`; the Docker build, CI and `deploy/local/run.sh` run it themselves.
+  To move to a new version: `npm install connect-llm-provider@0.2.0 --save-exact`.
+
 - The owner runs the server with `./run.sh` (inside the toolbox `toolbox-network`) at
   `http://192.168.8.176:8080`: plain http, so `navigator.clipboard` and other secure-context APIs fail there
   (`copy()` in app.js falls back).
