@@ -498,6 +498,22 @@ async fn index() -> Response {
     ([(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], PAGE.as_str())
         .into_response()
 }
+/// A story's page: the same app, with the story's title, description, record
+/// and text already in the HTML for page readers (page.rs). Any failure sends
+/// the plain page, which loads the story as before.
+async fn story_index(State(app): St, Path(id): Path<String>) -> Response {
+    let page = match story(State(app.clone()), Path(id.clone()), Query(LangQ { lang: None, tr: None })).await {
+        Ok(Json(v)) => {
+            let mut st = v["story"].clone();
+            if st.get("id").is_none() {
+                st["id"] = json!(id);
+            }
+            crate::page::story_page(PAGE.as_str(), &id, &st, &app.cfg.public_url)
+        }
+        Err(_) => PAGE.clone(),
+    };
+    ([(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], page).into_response()
+}
 async fn app_js(Query(v): Query<V>) -> Response {
     asset("text/javascript; charset=utf-8", APP_JS, versioned(&v))
 }
@@ -628,7 +644,7 @@ fn polled(path: &str) -> bool {
 pub fn router(app: App) -> Router {
     Router::new()
         .route("/", get(index))
-        .route("/story/{id}", get(index))
+        .route("/story/{id}", get(story_index))
         .route("/topic/{t}", get(index))
         .route("/trend/{t}", get(index))
         .route("/discussed", get(index))
