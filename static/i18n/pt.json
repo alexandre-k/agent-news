@@ -1055,6 +1055,7 @@
 "tl.badReply": "A resposta do modelo não trouxe uma tradução por texto. Tente de novo ou escolha outro modelo.",
 "tl.withModel": "Traduzindo com {m}…",
 "tl.part": "Traduzindo com {m}: parte {n} de {of}…",
+"tl.slow": "{m} não respondeu a tempo. Modelos gratuitos costumam ser lentos ou estar sobrecarregados: tente mais tarde ou escolha outro modelo nas configurações do assistente.",
 "tl.someFailed": "{n} textos não puderam ser traduzidos desta vez; use o botão para tentar de novo.",
 "bs.more": "Mais fontes pedidas pelo plano",
 "bs.failedC": "Sem resposta para {c}: buscado de novo ao retomar.",

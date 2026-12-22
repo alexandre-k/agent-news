@@ -1217,8 +1217,38 @@ async function assistantLlm() {
   const llm = engine && engine.top && engine.top.llm;
   const model = ((engine && engine.modelOverride) || (engine && engine.callerModel && engine.callerModel()) || "").trim();
   if (!llm || llm.mock || !model) throw new Error(t("tl.noModel"));
-  const ask = async (system, user) => String((await llm.chat({ model, messages: [{ role: "system", content: system }, { role: "user", content: user }] })).content || "");
+  // A call that runs past these limits is stopped, so a busy or slow free model gives
+  // an answer to act on instead of "translating" that never ends. A reasoning model
+  // may think in silence first, so the shorter limit counts only once text arrives.
+  const ask = async (system, user) => {
+    const ctl = new AbortController();
+    let idle = 0;
+    const stop = () => ctl.abort(Object.assign(new Error(t("tl.slow", { m: model })), { slow: true }));
+    const cap = setTimeout(stop, ASK_LIMIT_MS);
+    const kick = () => { clearTimeout(idle); idle = setTimeout(stop, ASK_IDLE_MS); };
+    try {
+      const r = await llm.chat({ model, messages: [{ role: "system", content: system }, { role: "user", content: user }], signal: ctl.signal, onContentDelta: kick });
+      return String(r.content || "");
+    } catch (e) {
+      if (ctl.signal.aborted && ctl.signal.reason && ctl.signal.reason.slow) throw ctl.signal.reason;
+      throw e;
+    } finally { clearTimeout(cap); clearTimeout(idle); }
+  };
   return { model, ask };
+}
+
+// How long one model call may take, and how long it may pause once it has started writing.
+const ASK_LIMIT_MS = 180000;
+const ASK_IDLE_MS = 60000;
+
+// "Translating…" with the seconds it has taken, so a slow model reads as working.
+function ticking(status, text) {
+  const t0 = Date.now();
+  const secs = new Intl.NumberFormat(S.lang, { style: "unit", unit: "second", unitDisplay: "narrow" });
+  const draw = () => { status.textContent = text + " " + secs.format(Math.round((Date.now() - t0) / 1000)); };
+  draw();
+  const h = setInterval(draw, 1000);
+  return () => clearInterval(h);
 }
 
 // The last JSON value in a reply (a reasoning model may think aloud before it).
@@ -1288,10 +1318,12 @@ async function assistantTranslate(id, btn, status) {
       return p.map((x, i) => ({ path: x.path, text: tr[i] }));
     };
     for (const [n, p] of parts.entries()) {
-      status.textContent = t("tl.part", { m: m.model, n: n + 1, of: parts.length });
-      let got = await one(p);
+      const untick = ticking(status, t("tl.part", { m: m.model, n: n + 1, of: parts.length }));
+      let got;
+      try { got = await one(p); } finally { untick(); }
       const miss = p.filter((_, i) => got[i].text == null);
-      if (miss.length > 1) {
+      // Halves help a model whose answer was cut short; one that was too slow would only be slow twice.
+      if (miss.length > 1 && !(translateStrings.lastError && translateStrings.lastError.slow)) {
         const half = Math.ceil(miss.length / 2);
         const again = [...await one(miss.slice(0, half)), ...await one(miss.slice(half))];
         const byPath = new Map(again.filter((x) => x.text != null).map((x) => [x.path, x.text]));
@@ -1299,6 +1331,11 @@ async function assistantTranslate(id, btn, status) {
       }
       const done = got.filter((x) => x.text != null);
       failed += got.length - done.length;
+      // A model too slow for this part will be too slow for the next: stop and say so.
+      if (!done.length && translateStrings.lastError && translateStrings.lastError.slow) {
+        failed += parts.slice(n + 1).reduce((k, q) => k + q.length, 0);
+        break;
+      }
       if (!done.length) continue;
       await api("POST", "/api/stories/" + encodeURIComponent(id) + "/translations", { lang, sig: src.sig, model: m.model, items: done });
       kept += done.length;
