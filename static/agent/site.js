@@ -5,6 +5,14 @@
 //
 // Adapted from the agentify-website skill's template (Apache-2.0).
 
+/**
+ * Partner networks whose job is translating, so their replies come back in the language
+ * asked for: Agent Customs lets those replies be in a language other than English.
+ */
+const TRANSLATION_PARTNERS = new Set([
+  "https://lingo-bridge-271272218381.us-central1.run.app/lingo_bridge",
+]);
+
 /** The page object app.js exposes. */
 function page() {
   return (typeof window !== "undefined" && window.AlteraPage) || { member: false, signedIn: false, story: null, handle: "" };
@@ -78,13 +86,55 @@ export class AssistantMount {
   static async guard(engine) {
     try {
       const { installCustomsGuard } = await import("./customs/guard.js");
-      installCustomsGuard(engine, { recalls: false, semanticJudge: false });
+      const { installLocks } = await import("./customs/locks.js");
+      const guard = installCustomsGuard(engine, { recalls: false, semanticJudge: false, locks: false });
+      AssistantMount.installLocks(engine, guard, installLocks);
     } catch (e) {
       console.error("Agent Customs could not load, so partner sites are off:", e);
       engine.resolveRemote = async () => {
         throw new Error("Partner sites are off: their safety check could not load.");
       };
     }
+  }
+
+  /**
+   * Agent Customs' runtime locks, installed as its guard installs them, with one change:
+   * a translation partner's reply may be in a language other than English. Customs then
+   * skips only its "not in English" rule for that partner; hidden characters, secrets,
+   * takeover, leak and download-and-run orders (in twelve languages) still block a reply,
+   * and requests to it are checked as before. The guard offers no option for this, so its
+   * locks are off and these take their place; its pinned files stay unchanged.
+   *
+   * :param engine: The booted runtime engine.
+   * :param guard: What installCustomsGuard returned (its pin store and reports).
+   * :param installLocks: customs/locks.js's installLocks.
+   */
+  static installLocks(engine, guard, installLocks) {
+    const inspected = (url) => guard.log.some((r) => r?.target?.url === url);
+    const locks = installLocks(engine, {
+      store: guard.store,
+      isForeignPartner: (base, name) => TRANSLATION_PARTNERS.has(`${String(base).replace(/\/$/, "")}/${name || ""}`),
+      // As the guard does: a tripped canary revokes the partners' pins.
+      onCanaryTrip: (event) => {
+        for (const url of event.partners || []) {
+          const revoked = guard.store.delete(url);
+          for (const r of guard.log) {
+            if (r?.target?.url !== url) continue;
+            r.guard.canaryTripped = true;
+            if (revoked) r.guard.pinned = false;
+          }
+        }
+      },
+      // As the guard does: each block is shown to the visitor.
+      notify: (event) => {
+        const partners = (event.partners || []).filter(inspected);
+        import("./customs/guard-notice.js")
+          .then(({ showLockNotice }) => showLockNotice({ ...event, partners }))
+          .catch(() => { /* a notice never changes a decision */ });
+      },
+    });
+    guard.locks = locks;
+    guard.canary = locks.canary;
   }
 
   /**
