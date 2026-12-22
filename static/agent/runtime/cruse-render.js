@@ -34,20 +34,40 @@ function safeLink(value) {
   try { const u = new URL(value); return ["https:", "http:", "mailto:"].includes(u.protocol) ? u.href : null; } catch { return null; }
 }
 
+// A link's words when the model gave only the address: the site's name, not a long
+// string. The full address stays in the link's title. Altera News: added.
+export function linkLabel(href, text) {
+  const shown = String(text ?? "");
+  if (shown && !/^(https?:\/\/|www\.)/i.test(shown.trim())) return shown;
+  try { return new URL(href).hostname.replace(/^www\./, ""); } catch { return shown || href; }
+}
+
+function link(el, label, url) {
+  const href = safeLink(url);
+  const a = node(href ? "a" : "span", href ? linkLabel(href, label) : label);
+  if (href) { a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.title = href; }
+  el.append(a);
+}
+
 function inline(el, text) {
-  const re = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*|\[([^\]\n]+)\]\(([^\s)]+)\))/g;
+  // Altera News: also bare and <angle> addresses, shown by the site's name, and <br>
+  // as a line break. Any other HTML stays literal text.
+  const re = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*|\[([^\]\n]+)\]\(([^\s)]+)\)|<br\s*\/?>|<(https?:\/\/[^\s>]+)>|(https?:\/\/[^\s<>()|\]]+))/gi;
   let end = 0;
   for (const match of text.matchAll(re)) {
     el.append(document.createTextNode(text.slice(end, match.index)));
-    const token = match[0];
-    if (match[2]) {
-      const href = safeLink(match[3]);
-      const a = node(href ? "a" : "span", match[2]);
-      if (href) { a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; }
-      el.append(a);
-    } else if (token.startsWith("`")) el.append(node("code", token.slice(1, -1)));
-    else if (token.startsWith("**")) el.append(node("strong", token.slice(2, -2)));
-    else el.append(node("em", token.slice(1, -1)));
+    let token = match[0];
+    if (match[2]) link(el, match[2], match[3]);
+    else if (match[4]) link(el, "", match[4]);
+    else if (match[5]) {
+      // A sentence's full stop or a closing quote is not part of the address.
+      const url = match[5].replace(/[.,;:!?'"’”]+$/, "");
+      token = url;
+      link(el, "", url);
+    } else if (/^<br/i.test(token)) el.append(node("br"));
+    else if (token.startsWith("`")) el.append(node("code", token.slice(1, -1)));
+    else if (token.startsWith("**")) { const b = node("strong"); inline(b, token.slice(2, -2)); el.append(b); }
+    else { const i = node("em"); inline(i, token.slice(1, -1)); el.append(i); }
     end = match.index + token.length;
   }
   el.append(document.createTextNode(text.slice(end)));
@@ -59,7 +79,7 @@ export function renderMarkdown(container, text) {
   container.replaceChildren();
   container.classList.add("ns-rich");
   let list = null, paragraph = null, code = null;
-  const lines = String(text || "").split("\n");
+  const lines = String(text || "").split(/\r?\n/);
   const cells = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((s) => s.trim().replace(/\\\|/g, "|"));
   for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
     const line = lines[lineIndex];
@@ -121,7 +141,7 @@ export function renderSafeHtml(container, html) {
       const el = node(tag);
       if (tag === "a") {
         const href = safeLink(child.getAttribute("href"));
-        if (href) { el.href = href; el.target = "_blank"; el.rel = "noopener noreferrer"; }
+        if (href) { el.href = href; el.target = "_blank"; el.rel = "noopener noreferrer"; el.title = href; }
       }
       if (["td", "th"].includes(tag)) for (const attr of ["colspan", "rowspan"]) {
         const val = Number(child.getAttribute(attr));
