@@ -1927,6 +1927,13 @@ fn models_shown(app: &App) -> Value {
     if site.is_empty() {
         json!({"analysis": c.model_analysis, "plan": c.model_fast, "translate": c.model_translate, "site": null, "follow": false})
     } else {
+        // A site model the gateway refused as unusable: calls go to the configured
+        // models meanwhile, and the admin is told why.
+        if let Some(bad) = app.llm.site_refused() {
+            return json!({"analysis": c.model_analysis, "plan": c.model_fast, "translate": c.model_translate, "site": site,
+                          "follow": app.llm.follows(), "refused": bad,
+                          "configured": {"analysis": c.model_analysis, "plan": c.model_fast, "translate": c.model_translate}});
+        }
         json!({"analysis": site, "plan": site, "translate": site, "site": site, "follow": app.llm.follows(),
                "configured": {"analysis": c.model_analysis, "plan": c.model_fast, "translate": c.model_translate}})
     }

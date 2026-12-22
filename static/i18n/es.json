@@ -993,6 +993,7 @@
 "sm.saved": "Guardado. Cada servidor lo sigue en menos de un minuto.",
 "sm.note": "El análisis, la planificación, la traducción y las reescrituras usan entonces este modelo, a través de la pasarela y la clave del sitio: debe ser un modelo que esa pasarela ofrezca.",
 "sm.follow": "Seguir al asistente: cuando cambie su modelo, todo el sitio lo usa",
+"sm.refused": "La pasarela no puede usar {m} para chatear, así que el sitio usa por ahora sus modelos configurados. Elige otro modelo o vuelve a los configurados.",
 "bs.articles": "Artículos encontrados y leídos",
 "bs.rivals": "Otras partes: prensa rival o perspectivas",
 "bs.plan": "Plan",

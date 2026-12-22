@@ -62,6 +62,19 @@ fn unreachable(e: &reqwest::Error) -> LlmErr {
     }
 }
 
+/// How long calls skip a site model the gateway refused before trying it again.
+const SITE_REFUSED_FOR: Duration = Duration::from_secs(30 * 60);
+
+/// An error that says the model itself can't serve a chat (not a chat model,
+/// unknown, retired), as opposed to a busy or slow one.
+pub fn unusable(e: &str) -> bool {
+    let e = e.to_ascii_lowercase();
+    e.starts_with("llm 404")
+        || ["cannot be used with the chat/completions", "model not found", "no endpoints found", "is not a valid model", "does not exist", "invalid model"]
+            .iter()
+            .any(|p| e.contains(p))
+}
+
 pub const TIMED_OUT: &str = "the model did not answer in time";
 
 /// Say in the log which key the gateway refused, for which model, and why.
@@ -83,6 +96,9 @@ pub struct Llm {
     site_model: Arc<std::sync::RwLock<String>>,
     /// The site's model follows the one an admin picks in the Research assistant.
     site_follow: Arc<std::sync::atomic::AtomicBool>,
+    /// The site's model when the gateway refused it as unusable (not a chat model,
+    /// not found), and when: calls go to the configured models for a while.
+    site_refused: Arc<std::sync::RwLock<Option<(String, std::time::Instant)>>>,
 }
 
 impl Llm {
@@ -100,6 +116,7 @@ impl Llm {
             slots: cfg.llm_concurrency.max(1),
             site_model: Arc::new(std::sync::RwLock::new(String::new())),
             site_follow: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            site_refused: Arc::new(std::sync::RwLock::new(None)),
         }
     }
 
@@ -139,7 +156,26 @@ impl Llm {
     /// The model a call goes to: the site's chosen one, else the one asked for.
     pub fn route(&self, model: &str) -> String {
         let m = self.site_model();
-        if m.is_empty() { model.to_string() } else { m }
+        if m.is_empty() || self.refused(&m) { model.to_string() } else { m }
+    }
+
+    /// Whether the gateway refused this site model as unusable in the last half hour.
+    fn refused(&self, m: &str) -> bool {
+        let g = self.site_refused.read().unwrap_or_else(|e| e.into_inner());
+        g.as_ref().is_some_and(|(r, at)| r == m && at.elapsed() < SITE_REFUSED_FOR)
+    }
+
+    /// The site model the gateway refused, if it still stands: shown to admins.
+    pub fn site_refused(&self) -> Option<String> {
+        let m = self.site_model();
+        (!m.is_empty() && self.refused(&m)).then_some(m)
+    }
+
+    /// After the site's model failed as unusable: send calls to the configured
+    /// models for a while, so one bad choice in the assistant can't stop the site.
+    fn refuse_site(&self, m: &str, why: &str) {
+        tracing::error!("llm: the site's model {m} can't be used ({why}); using the configured models for {} minutes", SITE_REFUSED_FOR.as_secs() / 60);
+        *self.site_refused.write().unwrap_or_else(|e| e.into_inner()) = Some((m.to_string(), std::time::Instant::now()));
     }
 
     /// Model calls at once (LLM_CONCURRENCY), and how many are free now.
@@ -154,7 +190,14 @@ impl Llm {
     /// One completion, parsed as JSON. Retries once without response_format if the
     /// model rejects it, and once more on unparseable output.
     pub async fn json(&self, payer: &Payer, model: &str, system: &str, user: &str, max_tokens: u32) -> Result<Value, LlmErr> {
-        self.json_inner(payer, model, system, user, max_tokens, None).await
+        let routed = self.route(model);
+        match self.json_inner(payer, &routed, system, user, max_tokens, None).await {
+            Err(LlmErr::Failed(e)) if routed != model && unusable(&e) => {
+                self.refuse_site(&routed, &e);
+                self.json_inner(payer, model, system, user, max_tokens, None).await
+            }
+            r => r,
+        }
     }
 
     /// A plain-text completion, streamed to `progress`; `(text, finish reason)`.
@@ -165,12 +208,19 @@ impl Llm {
             Payer::House => self.house.clone().ok_or(LlmErr::NoHouseKey)?,
             Payer::Member(c) => c.clone(),
         };
-        let model = &self.route(model);
-        let act = crate::activity::start("model", model);
+        let routed = self.route(model);
+        let act = crate::activity::start("model", &routed);
         act.state(format!("waiting for a model slot ({} of {} free)", self.gate.available_permits(), self.slots));
         let _permit = self.gate.acquire().await.map_err(|e| LlmErr::Failed(e.to_string()))?;
         act.state("writing (streamed)");
-        let r = self.chat_streamed(&key, payer.who(), model, system, user, max_tokens, false, progress).await;
+        let mut r = self.chat_streamed(&key, payer.who(), &routed, system, user, max_tokens, false, progress).await;
+        if let Err(LlmErr::Failed(e)) = &r
+            && routed != model
+            && unusable(e)
+        {
+            self.refuse_site(&routed, e);
+            r = self.chat_streamed(&key, payer.who(), model, system, user, max_tokens, false, progress).await;
+        }
         match &r {
             Ok(_) => act.ok(),
             Err(e) => act.fail(&e.to_string()),
@@ -191,7 +241,6 @@ impl Llm {
             Payer::House => self.house.clone().ok_or(LlmErr::NoHouseKey)?,
             Payer::Member(c) => c.clone(),
         };
-        let model = &self.route(model);
         let act = crate::activity::start("model", model);
         act.state(format!("waiting for a model slot ({} of {} free)", self.gate.available_permits(), self.slots));
         let _permit = self.gate.acquire().await.map_err(|e| LlmErr::Failed(e.to_string()))?;
@@ -239,6 +288,11 @@ impl Llm {
                         }
                     }
                 },
+                // The model can't serve this at all: trying again only waits.
+                Err(LlmErr::Failed(e)) if unusable(&e) => {
+                    act.fail(&e);
+                    return Err(LlmErr::Failed(e));
+                }
                 Err(LlmErr::Failed(e)) if json_mode && e.contains("400") => {
                     json_mode = false;
                     last = e;
@@ -496,7 +550,67 @@ pub fn repair_json(text: &str) -> Option<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::{extract_json, repair_json};
+    use super::{extract_json, repair_json, unusable};
+
+    /// A site model the gateway refuses as not a chat model: the call is answered by
+    /// the configured model, and later calls skip the refused one.
+    #[tokio::test]
+    async fn refused_site_model_falls_back() {
+        use axum::{Json, Router, routing::post};
+        use serde_json::{Value, json};
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let s2 = seen.clone();
+        let gw = Router::new().route(
+            "/v1/chat/completions",
+            post(move |Json(b): Json<Value>| {
+                let s2 = s2.clone();
+                async move {
+                    let m = b["model"].as_str().unwrap_or("").to_string();
+                    s2.lock().unwrap().push(m.clone());
+                    if m == "perplexity/pplx-decider-flash-v1.3:free" {
+                        (axum::http::StatusCode::BAD_REQUEST, Json(json!({"error": {"message": "perplexity/pplx-decider-flash-v1.3:free is a decisions model and cannot be used with the chat/completions endpoint."}})))
+                    } else {
+                        (axum::http::StatusCode::OK, Json(json!({"choices": [{"message": {"content": "{\"ok\": true}"}, "finish_reason": "stop"}]})))
+                    }
+                }
+            }),
+        );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, gw).await.unwrap() });
+        let llm = super::Llm {
+            url,
+            house: Some("bk_test".into()),
+            json_mode: true,
+            http: reqwest::Client::new(),
+            gate: std::sync::Arc::new(tokio::sync::Semaphore::new(2)),
+            slots: 2,
+            site_model: std::sync::Arc::new(std::sync::RwLock::new(String::new())),
+            site_follow: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            site_refused: std::sync::Arc::new(std::sync::RwLock::new(None)),
+        };
+        llm.set_site_model("perplexity/pplx-decider-flash-v1.3:free");
+        let v = llm.json(&super::Payer::House, "smart", "s", "u", 100).await.expect("answered by the configured model");
+        assert_eq!(v["ok"], true);
+        assert_eq!(llm.site_refused().as_deref(), Some("perplexity/pplx-decider-flash-v1.3:free"));
+        assert_eq!(llm.route("fast"), "fast");
+        llm.json(&super::Payer::House, "fast", "s", "u", 100).await.unwrap();
+        // One refused call, then only configured models: no retries on the bad one.
+        assert_eq!(*seen.lock().unwrap(), vec!["perplexity/pplx-decider-flash-v1.3:free", "smart", "fast"]);
+        // Choosing another model clears it.
+        llm.set_site_model("z-ai/glm-5.3:free");
+        assert_eq!(llm.route("fast"), "z-ai/glm-5.3:free");
+    }
+
+    #[test]
+    fn unusable_models() {
+        assert!(unusable("llm 400: litellm.BadRequestError: OpenrouterException - perplexity/pplx-decider-flash-v1.3:free is a decisions model and cannot be used with the chat/completions endpoint."));
+        assert!(unusable("llm 404: model not found"));
+        assert!(unusable("llm 400: No endpoints found for x/y:free."));
+        assert!(!unusable("llm 429: rate limited"));
+        assert!(!unusable("llm 400: response_format is not supported"));
+        assert!(!unusable("the model did not answer in time"));
+    }
 
     #[test]
     fn json_repair() {

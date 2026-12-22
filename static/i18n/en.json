@@ -993,6 +993,7 @@
 "sm.saved": "Saved. Every server follows within a minute.",
 "sm.note": "Analysis, planning, translation and rewrites then use this model, through the site's own gateway and key: it must be a model that gateway serves.",
 "sm.follow": "Follow the assistant: whenever I change its model, the whole site uses it",
+"sm.refused": "The gateway can't use {m} for chat, so the site is on its configured models for now. Choose another model or go back to the configured ones.",
 "bs.articles": "Articles found and read",
 "bs.rivals": "Other sides: rival press or perspectives",
 "bs.plan": "Plan",

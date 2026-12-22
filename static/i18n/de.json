@@ -993,6 +993,7 @@
 "sm.saved": "Gespeichert. Jeder Server folgt binnen einer Minute.",
 "sm.note": "Analyse, Planung, Übersetzung und Neufassungen nutzen dann dieses Modell, über das Gateway und den Schlüssel der Website: Das Gateway muss es anbieten.",
 "sm.follow": "Dem Assistenten folgen: Wenn ich sein Modell ändere, nutzt die ganze Website es",
+"sm.refused": "Das Gateway kann {m} nicht für Chats nutzen, daher verwendet die Seite vorerst die konfigurierten Modelle. Wähle ein anderes Modell oder kehre zu den konfigurierten zurück.",
 "bs.articles": "Artikel gefunden und gelesen",
 "bs.rivals": "Andere Seiten: Presse rivalisierender Länder oder Perspektiven",
 "bs.plan": "Plan",
