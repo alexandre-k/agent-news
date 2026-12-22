@@ -106,3 +106,10 @@ body > dialog button { margin-right: 8px; }
   --byok-ok: var(--ok); --byok-warn: var(--warn); --byok-bad: var(--bad);
   --byok-font: var(--sans); --byok-font-display: var(--serif); --byok-font-mono: var(--mono);
 }
+/* The two ways the panel lists after sign-in, for later. */
+#agent-app .ns-soon-list { display: flex; flex-direction: column; gap: 12px; }
+#agent-app .ns-soon { display: flex; flex-direction: column; gap: 6px; padding: 16px; border-radius: 16px;
+  border: 1px solid var(--line); background: color-mix(in srgb, var(--s1) 60%, transparent); opacity: .6; cursor: not-allowed; }
+#agent-app .ns-soon-title { display: flex; justify-content: space-between; gap: 8px; align-items: center; font: 600 19px/1.25 var(--serif); }
+#agent-app .ns-soon-badge { font: 700 11px/1 var(--sans); letter-spacing: .02em; padding: 4px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--mute); white-space: nowrap; }
+#agent-app .ns-soon-desc { font-size: 14px; color: var(--mute); }

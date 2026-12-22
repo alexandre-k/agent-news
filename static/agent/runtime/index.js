@@ -28,6 +28,8 @@ export async function boot(rootSelector = "#app", opts = {}) {
   // pending item. Sign-ins started by an older page still finish with the old modules.
   const connect = (await finishSignIn({ providers: [otari(), openrouter()] }))
     || (await OpenRouterConnect.finish()) || (await OtariConnect.finish());
+  // This page is the sign-in window, which handed its code back and is closing.
+  if (connect?.status === "relayed") return { engine: null, relayed: true };
   const root = typeof rootSelector === "string" ? document.querySelector(rootSelector) : rootSelector;
   if (!root) throw new Error("Agent widget mount not found.");
   root.setAttribute("data-nsdeploy-ui", "");

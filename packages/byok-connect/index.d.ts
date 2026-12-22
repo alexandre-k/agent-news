@@ -26,7 +26,7 @@ export interface Store {
   clear(): ReturnType<Store["load"]>;
   select(id: string): ReturnType<Store["load"]>;
   applyToTab(setup: { key?: string; router?: string; model?: string } | null): void;
-  /** null means the site's built-in model. */
+  /** The setup this tab uses, or null when none (or an empty one) is pinned. */
   active(): { key: string; router: string; model: string } | null;
 }
 export function createStore(options?: Partial<StoreNames> & { local?: Storage; session?: Storage }): Store;
@@ -60,35 +60,65 @@ export function openrouter(opts?: { model?: string }): RedirectProvider;
 export function packetwraithPay(opts: { app: string; wallet?: string; router?: string; model?: string; services?: string[] }): PopupProvider;
 export function defaultProviders(): Provider[];
 export function providerForKey(providers: Provider[], key: string): Provider | null;
-export const OWN_MODEL_PRESETS: { id: string; label: string; router: string; keyOptional: boolean }[];
 
+export type ErrorCode =
+  | "denied" | "cancelled" | "popup_blocked" | "state_mismatch" | "wrong_issuer" | "expired"
+  | "exchange_failed" | "storage_blocked" | "insecure" | "framed" | "no_popup" | "save_failed";
 export interface SignInResult {
-  status: "connected" | "cancelled" | "failed";
+  /** "relayed": this page was the sign-in window; it handed the reply to the page that opened it. */
+  status: "connected" | "cancelled" | "failed" | "relayed";
   providerId: string;
+  code?: ErrorCode;
+  /** The provider's own words, when it gave any. */
   reason?: string;
   profile?: Profile;
 }
-export function availability(provider: Provider): { ok: boolean; reason?: "insecure" | "framed" | "no-popup" };
-export function startRedirect(provider: RedirectProvider, opts?: { regionId?: string; siteName?: string }): Promise<void>;
-export function startPopup(provider: PopupProvider, opts?: { store?: Store }): Promise<SignInResult>;
-export function finishSignIn(opts: { providers: Provider[]; store?: Store; fetch?: typeof fetch }): Promise<SignInResult | null>;
+export interface SignIn {
+  done: Promise<SignInResult>;
+  /** Bring the provider's tab back to the front. */
+  reopen(): boolean;
+  cancel(): void;
+}
+export function availability(provider: Provider): { ok: boolean; reason?: "insecure" | "framed" | "no_popup" };
+/** Start a sign-in from a click: opens the provider in a new tab (or a small window). */
+export function startSignIn(provider: Provider, opts?: { regionId?: string; siteName?: string; store?: Store; fetch?: typeof fetch; sameTab?: boolean }): SignIn;
+/** Run at every page load, first. Finishes a sign-in that comes back to this page. */
+export function finishSignIn(opts: { providers: Provider[]; store?: Store; fetch?: typeof fetch; relayWaitMs?: number }): Promise<SignInResult | null>;
 export function hasPendingSignIn(): boolean;
+export function signInHost(provider: Provider, regionId?: string): string;
 export function keyLabelFor(siteName?: string): string;
+/** @deprecated 0.1: use startSignIn(). */
+export function startRedirect(provider: RedirectProvider, opts?: { regionId?: string; siteName?: string }): Promise<void>;
+/** @deprecated 0.1: use startSignIn(). */
+export function startPopup(provider: PopupProvider, opts?: { store?: Store }): Promise<SignInResult>;
 export function checkAddress(value: string, opts?: { key?: string }):
   | { ok: true; url: string }
   | { ok: false; reason: "empty" | "invalid" | "scheme" | "mixed" | "key-in-url" };
 export function testConnection(router: string, key?: string, opts?: { fetch?: typeof fetch; timeoutMs?: number }):
   Promise<{ ok: boolean; status?: number; ms?: number; models: string[]; reason?: "refused" | "unreachable" | "http" }>;
 
+export interface SpecCheck {
+  id: "key-not-in-url" | "key-not-in-cookie" | "key-matches-router" | "profiles-deletable" | "secure-context" | "not-framed" | "no-third-party-scripts" | "csp" | string;
+  result: "pass" | "fail" | "warn" | "unknown";
+  /** The Open Agentic Web MVP Profile rule, in short. */
+  rule: string;
+  /** What this page shows. */
+  detail: string;
+}
+/** Checks this page against the Open Agentic Web key rules. Reads only. */
+export function specChecks(opts?: { store?: Store; providers?: Provider[] }): SpecCheck[];
+
 export const STRINGS: Record<string, string>;
 export function fill(text: string, vars?: Record<string, string | number>): string;
+/** The visitor-facing sentence for an error code. */
+export function messageFor(code: ErrorCode | string, vars?: Record<string, string | number>, strings?: Record<string, string>): string;
 export const CSS: string;
 
 export class ByokConnectElement extends HTMLElement {
   providers: Provider[];
   store: Store;
-  strings: Partial<typeof STRINGS>;
-  presets: typeof OWN_MODEL_PRESETS;
+  /** Any text in STRINGS, plus a provider's own words as "<id>.by", "<id>.fact" and "region.<id>". */
+  strings: Record<string, string>;
   showResult(result: SignInResult, opts?: { apply?: boolean }): void;
 }
 export function defineByokConnect(tag?: string): CustomElementConstructor;
@@ -96,8 +126,10 @@ export function defineByokConnect(tag?: string): CustomElementConstructor;
 declare global {
   interface HTMLElementTagNameMap { "byok-connect": ByokConnectElement }
   interface HTMLElementEventMap {
-    "byok-apply": CustomEvent<{ mode: "builtin" | "own"; setup: PublicSetup | null }>;
-    "byok-signin": CustomEvent<{ status: SignInResult["status"]; providerId: string; reason?: string }>;
+    /** A setup was chosen. Cancel it to stop the reload that the reload attribute asks for. */
+    "byok-apply": CustomEvent<{ setup: PublicSetup }>;
+    "byok-signin": CustomEvent<{ status: SignInResult["status"]; providerId: string; code?: ErrorCode }>;
+    /** id is "*" when every saved setup was forgotten. */
     "byok-remove": CustomEvent<{ id: string; wasActive: boolean }>;
   }
 }

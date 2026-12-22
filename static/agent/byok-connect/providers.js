@@ -1,4 +1,4 @@
-// providers.js - the services a visitor can sign in with, and presets for their own model.
+// providers.js - the services a visitor can sign in with.
 //
 // Two kinds of sign-in, both ending with a key saved in this browser for this site:
 //   redirect: OAuth 2.0 authorization code with PKCE (S256). The page goes to the
@@ -30,6 +30,9 @@
  * @property {string} model
  * @property {string} [keyPrefix] Recognises a pasted key from this provider.
  * @property {string} [manageUrl] Where the visitor sees spending or revokes the key.
+ * @property {string} [site]      The provider's site as visitors know it, e.g. "otari.ai".
+ * @property {(ctx: {key: string, router: string, fetch: typeof fetch}) => Promise<{limit?: string}|null>} [describeKey]
+ *   Optional: what the provider says about a key, such as its spending limit.
  * @property {Region[]} [regions]
  */
 
@@ -123,6 +126,7 @@ export function otari(opts = {}) {
     id: "otari",
     name: "Otari",
     by: "by Mozilla.ai",
+    site: "otari.ai",
     fact: "You set the spending limit and expiry",
     router: regions[0].router,
     model: opts.model || "alibaba/qwen3.8-flash",
@@ -168,6 +172,7 @@ export function openrouter(opts = {}) {
     id: "openrouter",
     name: "OpenRouter",
     by: "Hundreds of models",
+    site: "openrouter.ai",
     fact: "Starts on a free model with a daily limit",
     router: "https://openrouter.ai/api/v1",
     model: opts.model || "google/gemma-4-31b-it:free",
@@ -182,6 +187,17 @@ export function openrouter(opts = {}) {
       url.searchParams.set("state", state);
       if (keyLabel) url.searchParams.set("key_label", keyLabel.slice(0, 100));
       return url.toString();
+    },
+    // OpenRouter's key endpoint reports the key's credit limit (null when it has none).
+    async describeKey({ key, fetch }) {
+      try {
+        const r = await fetch("https://openrouter.ai/api/v1/key", { headers: { Authorization: `Bearer ${key}` }, cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(10000) });
+        if (!r.ok) return null;
+        const limit = (await r.json())?.data?.limit;
+        return typeof limit === "number" ? { limit: `$${limit.toFixed(2)}` } : null;
+      } catch {
+        return null;
+      }
     },
     async exchange({ code, verifier, fetch }) {
       const reply = await post(fetch, "https://openrouter.ai/api/v1/auth/keys", {
@@ -209,6 +225,7 @@ export function packetwraithPay(opts) {
     id: "packetwraith-pay",
     name: "Packetwraith Pay",
     by: "Prepaid credits wallet",
+    site: new URL(wallet).host,
     fact: "Top up once, use across sites",
     origin: new URL(wallet).origin,
     router: opts.router || "https://llm.packetwraith.site/v1",
@@ -228,18 +245,6 @@ export function packetwraithPay(opts) {
     },
   });
 }
-
-/**
- * Presets for "Use my own model". `keyOptional` servers usually run without a key.
- * Addresses are the servers' usual defaults; the visitor can change them.
- */
-export const OWN_MODEL_PRESETS = [
-  { id: "ollama", label: "Ollama (this computer)", router: "http://localhost:11434/v1", keyOptional: true },
-  { id: "llama-swap", label: "llama-swap", router: "http://localhost:8080/v1", keyOptional: true },
-  { id: "litellm", label: "LiteLLM", router: "http://localhost:4000/v1", keyOptional: false },
-  { id: "lmstudio", label: "LM Studio", router: "http://localhost:1234/v1", keyOptional: true },
-  { id: "other", label: "Other service", router: "", keyOptional: false },
-];
 
 /** The default provider list: Otari and OpenRouter. Add packetwraithPay({app}) yourself. */
 export function defaultProviders() {

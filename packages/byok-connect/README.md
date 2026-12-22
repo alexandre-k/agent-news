@@ -1,22 +1,25 @@
 # byok-connect
 
-**Choose your AI**: a drop-in web component for agentic websites. A visitor keeps the
-site's built-in model, signs in with an AI account in one click (no key to copy), or plugs
-in their own OpenAI-compatible model. Keys stay in the visitor's browser and go only to the
-service they picked.
+**Connect an AI provider with OAuth, in one click.** A drop-in web component and a small
+headless library for agentic websites. A visitor signs in with their own AI account, approves
+a key and its spending limit on the provider's site, and comes right back. There is no key to
+copy. Keys stay in the visitor's browser and go only to the provider they picked.
 
-- **Sign in with an AI account**: Otari by Mozilla.ai (US and EU accounts), OpenRouter, and
-  the Packetwraith Pay credits wallet, built in. Add your own provider in a few lines with
-  `pkceProvider()` (OAuth 2.0 + PKCE redirect) or `popupProvider()` (popup + postMessage).
-- **Use my own model**: presets for Ollama, llama-swap, LiteLLM and LM Studio, a connection
-  test that lists the server's models, and clear messages for refused keys, CORS and
-  mixed-content problems.
-- **Saved setups**: switch, remove one, or forget them all.
+- **Built-in providers**: Otari by Mozilla.ai (US and EU accounts), OpenRouter, and the
+  Packetwraith Pay credits wallet. Add your own in a few lines with `pkceProvider()`
+  (OAuth 2.0 + PKCE) or `popupProvider()` (popup + postMessage).
+- **Errors handled for you**: every way a sign-in can stop (denied, cancelled, pop-up
+  blocked, wrong state, wrong issuer, expired, storage blocked, insecure page, framed page)
+  has a code and a plain sentence the visitor can act on (`messageFor(code)`).
+- **Testable**: `testConnection()` checks the key against the provider and lists its models;
+  `specChecks()` checks a page against the Open Agentic Web key rules, for your test suite.
+- **Compliant with the Open Agentic Web MVP Profile 0.3** (Cognizant AI Lab), sections 4 and 5;
+  see below.
 - **No dependencies, no build step.** Plain ES modules, a custom element with Shadow DOM,
   no `innerHTML` (works under Trusted Types) and a constructed stylesheet (works under
-  `style-src 'self'`).
-- **Works with the agentic-web / nsDeploy browser runtime** out of the box: it saves setups
-  where that runtime reads them (`nsweb-byok-profiles-v1`), so no glue code is needed.
+  `style-src 'self'`). Translatable, light and dark themes.
+- **Works with the agentic-web / nsDeploy browser runtime**: it saves setups where that
+  runtime reads them (`nsweb-byok-profiles-v1`), so no glue code is needed.
 
 ## Install
 
@@ -27,14 +30,16 @@ npm install byok-connect
 ## Use
 
 ```html
-<byok-connect site-name="My Site" builtin reload></byok-connect>
+<byok-connect site-name="My Site" reload></byok-connect>
 
 <script type="module">
   import { defineByokConnect, otari, openrouter, finishSignIn } from "byok-connect";
 
   const providers = [otari(), openrouter()];
   // Run once at page start, before anything reads the saved setup: it finishes a
-  // sign-in the visitor is coming back from (and does nothing otherwise).
+  // sign-in the visitor is coming back from (and does nothing otherwise). In the
+  // sign-in tab itself it hands the reply to the page that opened it ("relayed") and
+  // closes that tab.
   const result = await finishSignIn({ providers });
 
   defineByokConnect();
@@ -43,7 +48,7 @@ npm install byok-connect
   if (result) panel.showResult(result, { apply: false });
 
   panel.addEventListener("byok-apply", (e) => {
-    // e.detail = { mode: "builtin" | "own", setup: { name, router, model, provider, keyHint } }
+    // e.detail.setup = { name, router, model, provider, hasKey, keyHint }
     // The key itself is never in an event. Read it where you call the model:
   });
 </script>
@@ -53,7 +58,8 @@ Where you call the model:
 
 ```js
 import { createStore } from "byok-connect/headless";
-const setup = createStore().active(); // { key, router, model } or null for the built-in model
+const setup = createStore().active(); // { key, router, model }, or null when not connected
+if (!setup) throw new Error("Choose an AI first"); // the spec asks for a clear message
 await fetch(`${setup.router}/chat/completions`, {
   method: "POST",
   headers: { Authorization: `Bearer ${setup.key}`, "Content-Type": "application/json" },
@@ -61,34 +67,84 @@ await fetch(`${setup.router}/chat/completions`, {
 });
 ```
 
+Each provider tile has its own Connect button. While the visitor approves on the provider's
+site, the tile shows "Connecting…" with "Open tab again" and "Cancel". When they come back the
+panel shows a notice ("Connected to Otari…", "The Otari sign-in was cancelled…", or an alert
+with the reason), the connected tile (limit, model, test, disconnect) and the setups saved in
+this browser.
+
+### Without the component
+
+```js
+import { startSignIn, finishSignIn, messageFor, otari } from "byok-connect/headless";
+
+const provider = otari();
+button.onclick = async () => {               // must run from a click: it opens a tab
+  const signIn = startSignIn(provider, { regionId: "eu", siteName: "My Site" });
+  const r = await signIn.done;               // signIn.cancel(), signIn.reopen()
+  if (r.status === "connected") use(r.profile.router, r.profile.model);
+  else show(messageFor(r.code, { name: provider.name, site: "otari.ai" }));
+};
+```
+
+### Errors
+
+| Code | When |
+|---|---|
+| `denied` | The visitor refused on the provider's site. |
+| `cancelled` | They closed the provider's tab or pressed Cancel. |
+| `popup_blocked` | The browser blocked the sign-in window. |
+| `state_mismatch` | The reply was not for the sign-in this tab started (ignored). |
+| `wrong_issuer` | The reply did not come from the provider (RFC 9207, ignored). |
+| `expired` | The sign-in took longer than the provider allows. |
+| `exchange_failed` | The provider did not hand over the key; `reason` has its words. |
+| `storage_blocked`, `save_failed` | The browser would not keep the key. |
+| `insecure`, `framed`, `no_popup` | The page can't run a sign-in (http page, inside a frame, no `window.open`). |
+
+### Tests
+
+```js
+import { specChecks, testConnection, createStore } from "byok-connect/headless";
+
+for (const c of specChecks({ providers })) console.assert(c.result !== "fail", c.rule, c.detail);
+const s = createStore().active();
+const t = await testConnection(s.router, s.key); // { ok, status, ms, models, reason }
+```
+
+The package's own tests run with `bun test` (happy-dom), with no network.
+
 ### Attributes
 
 | Attribute | Meaning |
 |---|---|
-| `site-name` | Your site's name, shown in "Built-in … helper" and in the key label providers show. |
-| `builtin` | Offer the site's own model as the first choice. |
-| `builtin-active` | The site's own model is in use now. |
-| `site-model` | The site has a default model, so "Model" may stay empty. |
-| `reload` | Reload the page after a choice is applied (unless a `byok-apply` listener calls `preventDefault()`). |
-| `placeholder-key` | Value stored as the key for a server that needs none, for runtimes that refuse an empty key. |
+| `site-name` | Your site's name, used in the label of the key the provider makes. |
+| `reload` | Reload the page after a setup is applied (unless a `byok-apply` listener calls `preventDefault()`). |
 | `theme` | `light`, `dark` or `auto`. By default it follows the page's `color-scheme`. |
+| `hide-header`, `hide-saved`, `hide-footer` | Leave out the title and status, the saved list, or the privacy line. |
 | `no-auto-finish` | Don't finish a pending sign-in in `connectedCallback` (you call `finishSignIn` yourself). |
+
+### Slots
+
+`before-account` and `after-account` put your own cards above and below the sign-in card,
+for example other ways to connect that your site shows as disabled.
 
 ### Properties
 
 `providers`, `store` (from `createStore()`), `strings` (override any text, e.g. for
-translations; see `src/strings.js`), `presets` (the "Use my own model" chips).
+translations; see `src/strings.js`; a provider's own words are `"<id>.by"`, `"<id>.fact"`
+and `"region.<id>"`).
 
 ### Events
 
-`byok-apply` (cancelable), `byok-signin` (`{status, providerId, reason}`), `byok-remove`.
+`byok-apply` (cancelable, `{setup}`), `byok-signin` (`{status, providerId, code}`),
+`byok-remove` (`{id, wasActive}`; `id` is `"*"` when all were forgotten).
 
 ### Theming
 
 Set any of these on the element: `--byok-bg`, `--byok-surface`, `--byok-surface-2`,
-`--byok-ink`, `--byok-muted`, `--byok-line`, `--byok-outline`, `--byok-accent`,
-`--byok-accent-soft`, `--byok-ok`, `--byok-warn`, `--byok-bad`, `--byok-radius`,
-`--byok-font`, `--byok-font-display`, `--byok-font-mono`.
+`--byok-hover`, `--byok-ink`, `--byok-muted`, `--byok-line`, `--byok-line-strong`,
+`--byok-accent`, `--byok-accent-hover`, `--byok-on-accent`, `--byok-ok`, `--byok-warn`,
+`--byok-bad`, `--byok-radius`, `--byok-font`, `--byok-font-display`, `--byok-font-mono`.
 
 ## Providers
 
@@ -121,16 +177,19 @@ pkceProvider({
 ## Security and the Open Agentic Web spec
 
 Written against the Open Agentic Web MVP Profile 0.3 (section 4, pluggable inference and
-BYOK; section 5, security):
+BYOK; section 5, security), and checked by `specChecks()`:
 
-- The visitor can pick the router address, model and credential, and delete stored setups.
-- A key is never put in a URL, event, log or manifest. Only a one-time code travels in the
-  address, and it is removed from the address bar before the token request.
+- The visitor picks the provider, the model and the credential, and can delete stored
+  setups one by one or all at once.
+- A key is sent only to the router it belongs to, in the `Authorization` header. It is never
+  put in a URL, cookie, event, log or manifest. Only a one-time code travels in the address,
+  and it is removed from the address bar before the token request.
 - Only the tab that started a sign-in can finish it (state and PKCE verifier in that tab's
   `sessionStorage`). The reply's `state` and, for Otari, its issuer (RFC 9207) are checked.
+  The sign-in tab hands its reply back over a same-origin `BroadcastChannel` or `postMessage`.
 - Popup sign-ins accept a message only from the provider's exact origin and window.
-- Redirect sign-ins run only in a secure context and not inside a frame, as Otari requires.
-- An address with a key in it, or plain http from an https page (except localhost), is refused.
+- Sign-ins run only in a secure context and not inside a frame, as Otari requires.
+- With no setup, `active()` is `null` so your page can show a clear message.
 - Keys live in `localStorage` for your origin, so any script on your page can read them.
   Load no third-party scripts and send a strict Content Security Policy.
 

@@ -3978,20 +3978,24 @@ function turnLogs() {
 function assistantModel() {
   return ((S.engine && S.engine.modelOverride) || "").trim();
 }
-// The built-in helper card (in the byok-connect settings panel): who may use it.
-// Members, the owner and guest passes; anyone else is told to sign in, or to use
-// another choice. The panel's other words stay in English for now.
+// The settings panel (byok-connect) signs in with an AI account. The two cards after it,
+// the built-in helper and the visitor's own model, are coming later. The panel's own
+// words stay in English for now.
 function builtinCard() {
+  const say = (id, key) => { const n = document.getElementById(id); if (n) n.textContent = t(key); };
+  say("ns-site-name", "ask.siteName");
+  say("ns-site-desc", "ask.siteReady");
+  say("ns-own-name", "ask.ownName");
+  say("ns-own-desc", "ask.ownDesc");
+  say("ns-own-soon", "ask.soon");
+  say("ns-site-soon", "ask.soon");
+  // The sign-in panel's own words, from the "byok.*" keys of the language files.
   const panel = document.getElementById("ns-byok");
-  if (!panel) return;
-  const can = isMember() || S.me.kind === "owner" || S.me.kind === "pass";
-  panel.strings = {
-    builtinTitle: t("ask.siteName"),
-    builtinBadge: can ? t("ask.siteIncluded") : t("ask.siteMembers"),
-    builtinDesc: can ? t("ask.siteReady") : t("ask.siteJoin"),
-    ownTitle: t("ask.ownName"),
-    ownDesc: t("ask.ownDesc"),
-  };
+  if (panel) {
+    const words = {};
+    for (const k of Object.keys(S.en)) if (k.startsWith("byok.")) words[k.slice(5)] = t(k);
+    panel.strings = words;
+  }
 }
 
 function siteModelCard() {
@@ -4355,6 +4359,14 @@ async function boot() {
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape" && !$("assistant").hidden && !document.querySelector("dialog[open]") && !document.querySelector(".lk-pop")) setAssistant(false);
   });
+  // Back from an AI provider's sign-in (byok-connect): the assistant finishes it as it
+  // starts, before anything reads the address. In the sign-in window it hands the code
+  // to the tab that opened it and closes.
+  const q = new URLSearchParams(location.search);
+  if (q.has("state") && (q.has("code") || q.has("error"))) {
+    if (q.get("state").startsWith("bcp.")) { openAssistant(""); return; }
+    try { if (sessionStorage.getItem("byok-connect-pending-v1")) openAssistant("").then(() => askSheet(true, $("ns-byok"))); } catch (_) {}
+  }
   await Promise.all([loadTrends(), loadMe()]);
   $("ver").replaceChildren(...versionLine());
   route();

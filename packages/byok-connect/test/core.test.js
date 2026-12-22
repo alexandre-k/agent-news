@@ -36,7 +36,9 @@ beforeEach(() => {
 
 const { createStore, keyHint } = await import("../src/store.js");
 const { otari, openrouter, packetwraithPay, providerForKey } = await import("../src/providers.js");
-const { startRedirect, finishSignIn, checkAddress, testConnection, startPopup } = await import("../src/connect.js");
+const { startRedirect, startSignIn, finishSignIn, checkAddress, testConnection, startPopup } = await import("../src/connect.js");
+const { specChecks } = await import("../src/spec.js");
+const { messageFor } = await import("../src/strings.js");
 
 describe("store", () => {
   test("keeps the nsDeploy runtime's storage shape", () => {
@@ -151,7 +153,7 @@ describe("redirect sign-in", () => {
     setPage("https://news.example.org/story/1?code=abc&state=forged");
     const r = await finishSignIn({ providers: [o], fetch: async () => { throw new Error("no"); } });
     expect(r.status).toBe("failed");
-    expect(r.reason).toContain("did not match");
+    expect(r.code).toBe("state_mismatch");
   });
 
   test("a page's own ?code= is left alone when no sign-in started", async () => {
@@ -164,6 +166,8 @@ describe("redirect sign-in", () => {
   test("insecure pages cannot start a redirect sign-in", async () => {
     globalThis.isSecureContext = false;
     await expect(startRedirect(openrouter())).rejects.toThrow("insecure");
+    const r = await startSignIn(openrouter()).done;
+    expect(r.code).toBe("insecure");
   });
 
   test("cancelled sign-in reports cancelled", async () => {
@@ -172,7 +176,7 @@ describe("redirect sign-in", () => {
     setPage("https://news.example.org/story/1?error=access_denied");
     const r = await finishSignIn({ providers: [o] });
     expect(r.status).toBe("cancelled");
-    expect(r.reason).toBe("denied");
+    expect(r.code).toBe("denied");
   });
 });
 
@@ -196,7 +200,7 @@ describe("popup sign-in", () => {
   test("a blocked popup says so", async () => {
     globalThis.open = () => null;
     const r = await startPopup(packetwraithPay({ app: "news" }));
-    expect(r.reason).toBe("popup-blocked");
+    expect(r.code).toBe("popup_blocked");
   });
 });
 
@@ -224,5 +228,86 @@ describe("own model", () => {
   test("401 is a refusal", async () => {
     const r = await testConnection("https://x/v1", "k", { fetch: async () => new Response("", { status: 401 }) });
     expect(r.reason).toBe("refused");
+  });
+});
+
+describe("sign-in in a new window", () => {
+  function fakeChannelBus() {
+    const chans = [];
+    globalThis.BroadcastChannel = class {
+      constructor(name) { this.name = name; chans.push(this); }
+      postMessage(data) { for (const c of chans) if (c !== this && c.name === this.name && c.onmessage) queueMicrotask(() => c.onmessage({ data })); }
+      close() { const i = chans.indexOf(this); if (i >= 0) chans.splice(i, 1); }
+    };
+  }
+
+  test("the window hands the code to the tab that started it, which saves the key", async () => {
+    fakeChannelBus();
+    const win = { location: { href: "" }, closed: false, close() { this.closed = true; } };
+    globalThis.open = () => win;
+    globalThis.addEventListener = () => {}; globalThis.removeEventListener = () => {};
+    const o = otari();
+    const store = createStore();
+    const fakeFetch = async () => new Response(JSON.stringify({ access_token: "otk_v1_fromwindow99" }), { status: 200 });
+    const handle = startSignIn(o, { regionId: "us", store, fetch: fakeFetch });
+    await new Promise((r) => setTimeout(r, 20));
+    const sent = new URL(win.location.href);
+    expect(sent.origin).toBe("https://api.otari.ai");
+    const state = sent.searchParams.get("state");
+    expect(state.startsWith("bcp.")).toBe(true);
+    // The provider sends the window back to this site; its page runs finishSignIn().
+    const opener = { location: globalThis.location };
+    setPage(`https://news.example.org/story/1?code=c1&state=${encodeURIComponent(state)}&iss=https%3A%2F%2Fapi.otari.ai`);
+    globalThis.close = () => {};
+    const relayed = await finishSignIn({ providers: [o], store, relayWaitMs: 500 });
+    expect(relayed.status).toBe("relayed");
+    expect(location.search).toBe("?x=1");
+    const r = await handle.done;
+    expect(r.status).toBe("connected");
+    expect(store.active().key).toBe("otk_v1_fromwindow99");
+    void opener;
+  });
+
+  test("cancel stops waiting and forgets the sign-in", async () => {
+    fakeChannelBus();
+    globalThis.open = () => ({ location: { href: "" }, close() {} });
+    const handle = startSignIn(openrouter());
+    await new Promise((r) => setTimeout(r, 10));
+    handle.cancel();
+    const r = await handle.done;
+    expect(r.code).toBe("cancelled");
+    expect(sessionStorage.getItem("byok-connect-pending-v1")).toBe(null);
+  });
+
+  test("a blocked window falls back to this tab", async () => {
+    globalThis.open = () => null;
+    globalThis.__assigned = "";
+    startSignIn(openrouter());
+    await new Promise((r) => setTimeout(r, 30));
+    expect(new URL(globalThis.__assigned).origin).toBe("https://openrouter.ai");
+    const pending = JSON.parse(sessionStorage.getItem("byok-connect-pending-v1"));
+    expect(pending.mode).toBe("redirect");
+  });
+});
+
+describe("errors and spec checks", () => {
+  test("every error code has a sentence", () => {
+    for (const code of ["denied", "cancelled", "popup_blocked", "state_mismatch", "wrong_issuer", "expired", "exchange_failed", "storage_blocked", "insecure", "framed", "no_popup", "save_failed", "something_new"]) {
+      const m = messageFor(code, { name: "Otari", site: "otari.ai", reason: "bad code" });
+      expect(m.length > 10).toBe(true);
+      expect(m.includes("{")).toBe(false);
+    }
+  });
+  test("spec checks flag a key in the address and a mismatched router", () => {
+    const store = createStore();
+    store.upsert({ name: "Mixed", provider: "otari", key: "otk_v1_abcdef12345", router: "https://evil.example/v1" });
+    setPage("https://news.example.org/?key=otk_v1_abcdef12345");
+    const checks = Object.fromEntries(specChecks({ store, providers: [otari()] }).map((c) => [c.id, c.result]));
+    expect(checks["key-not-in-url"]).toBe("fail");
+    expect(checks["key-matches-router"]).toBe("warn");
+    setPage("https://news.example.org/");
+    store.clear();
+    const ok = Object.fromEntries(specChecks({ store, providers: [otari()] }).map((c) => [c.id, c.result]));
+    expect(ok["key-not-in-url"]).toBe("pass");
   });
 });

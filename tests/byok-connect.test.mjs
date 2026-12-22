@@ -17,3 +17,12 @@ test("the panel never puts a key in an address", () => {
   expect(/searchParams\.set\(["'](key|api_key|access_token)["']/.test(code)).toBe(false);
   expect(code.includes(".innerHTML")).toBe(false);
 });
+
+// Altera translates the panel: every text in strings.js has a "byok." key in each language.
+test("every panel text has a byok.* key in all 8 languages", async () => {
+  const { STRINGS } = await import("../packages/byok-connect/src/strings.js");
+  for (const lang of ["en", "de", "es", "fr", "ja", "pt", "ru", "zh"]) {
+    const d = JSON.parse(readFileSync(`static/i18n/${lang}.json`, "utf8"));
+    expect(Object.keys(STRINGS).filter((k) => !(("byok." + k) in d))).toEqual([]);
+  }
+});

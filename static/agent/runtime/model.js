@@ -65,6 +65,5 @@ export function effectiveModel(override, agentModel, networkModel) {
 export function assertModelForRouter(model, mock, routerHost) {
   if (mock || !isPlaceholderModel(model)) return;
   throw new Error(`A model is required for ${routerHost || "the configured provider"}. `
-    + "Open ⚙ Assistant settings, choose Use my own model, enter a model your provider supports, "
-    + "then select Use this model.");
+    + "Open ⚙ Assistant settings and pick a model your provider supports under Model.");
 }

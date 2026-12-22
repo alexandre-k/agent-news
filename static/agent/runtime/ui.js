@@ -408,7 +408,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null, wallet
   const needsByok = !engine.mockLLM && !engine.publisherFundedLLM && (!engine.byokKey || engine.byokKey === "demo");
   // The settings panel (byok-connect) offers sign-in with an AI account where the page
   // allows it (https or localhost, in its own tab), and the visitor's own model always.
-  const setupMessage = `To start, choose your AI. In ⚙ ${AI_MODEL_SETTINGS_LABEL}, sign in with an AI account such as Otari or OpenRouter, with nothing to copy, or use your own model. Your key is saved in this browser.`;
+  const setupMessage = `To start, choose your AI. In ⚙ ${AI_MODEL_SETTINGS_LABEL}, sign in with an AI account such as Otari or OpenRouter, with nothing to copy. Your key is saved in this browser.`;
   const chatSlot = root.querySelector('[data-ns-slot="chat"]');
   const agentsSlot = root.querySelector('[data-ns-slot="agents"]');
   const activitySlot = root.querySelector('[data-ns-slot="activity"]');
@@ -421,9 +421,20 @@ export function mountApp(root, { engine, trace, manifest, connect = null, wallet
   const siteRoute = manifest?.llm_router?.publisher_funded === true && manifest?.llm_router?.mock !== true;
   const brandName = String(manifest?.brand || net?.name || "this site").replace(/^[^\p{L}\p{N}]+/u, "").trim() || "this site";
   const ownActive = !siteRoute || !engine.publisherFundedLLM;
+  // The panel (byok-connect) is OAuth sign-in only. The site's other two ways, its own
+  // model and the visitor's own server, sit above and below it as coming later.
   const settingsBodyHtml = `
     <div class="ns-settings-body ns-ai-choice">
-      <byok-connect id="ns-byok" tabindex="-1" site-name="${escapeHtml(brandName)}" reload placeholder-key="none"${siteRoute ? " builtin" : ""}${siteRoute && !ownActive ? " builtin-active" : ""}></byok-connect>
+      <byok-connect id="ns-byok" tabindex="-1" site-name="${escapeHtml(brandName)}" reload>
+        <div slot="before-account" class="ns-soon" aria-disabled="true">
+          <span class="ns-soon-title"><span id="ns-site-name">Built-in ${escapeHtml(brandName)} helper</span> <span class="ns-soon-badge" id="ns-site-soon">Coming soon</span></span>
+          <span class="ns-soon-desc" id="ns-site-desc">Works right away. This site pays for it.</span>
+        </div>
+        <div slot="after-account" class="ns-soon" aria-disabled="true">
+          <span class="ns-soon-title"><span id="ns-own-name">Use my own model</span> <span class="ns-soon-badge" id="ns-own-soon">Coming soon</span></span>
+          <span class="ns-soon-desc" id="ns-own-desc">Your own server, a local model, or any OpenAI-compatible service.</span>
+        </div>
+      </byok-connect>
       <div id="ns-profile-hint" class="ns-hint" role="status" hidden></div>
     </div>`;
   const settingsHtml = `
@@ -1314,15 +1325,13 @@ export function mountApp(root, { engine, trace, manifest, connect = null, wallet
     const sent = effectiveModel("", spec?.llm_config?.model_name, net?.config?.llm_config?.model_name);
     if (callsModel && isPlaceholderModel(sent)) everyAgentHasModel = false;
   }
-  // The Model field may stay empty only when every agent already has a model.
-  byokEl.toggleAttribute("site-model", everyAgentHasModel);
   const byokRouter = engine.byokRouter || "";
   byokEl.addEventListener("byok-apply", (ev) => {
     const router = ev.detail?.setup?.router || "";
     // A visitor's key never goes to the route this site pays for.
-    if (ev.detail?.mode === "own" && router && isPublisherFundedRouter(manifest, router)) {
+    if (router && isPublisherFundedRouter(manifest, router)) {
       ev.preventDefault();
-      setProfileHint(`That address is this site's own model route, which takes no key. Pick "Built-in ${brandName} helper" instead, or enter your provider's address.`, "warn");
+      setProfileHint("That setup points at this site's own model route, which takes no key. Remove it and sign in again.", "warn");
       return;
     }
     try { sessionStorage.removeItem(TEST_ITEM); } catch {}
@@ -1332,6 +1341,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null, wallet
     const qs = p.toString();
     try { history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash); } catch {}
   });
+  byokEl.addEventListener("byok-remove", (ev) => { if (ev.detail?.wasActive) location.reload(); });
   // Report the sign-in that boot() finished before this panel existed. Older sign-ins
   // (otari-connect.js, openrouter-connect.js) report a message; the panel's own a result.
   if (connect?.providerId) {
@@ -1376,7 +1386,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null, wallet
     }
     const model = engine.modelOverride ? normalizeModelName(engine.modelOverride) : "";
     if (model ? isPlaceholderModel(model) : !everyAgentHasModel) {
-      const message = `This site needs a model name before it can answer with your key. In ⚙ ${AI_MODEL_SETTINGS_LABEL}, choose "Use my own model", enter a model your provider supports and select Use this model.`;
+      const message = `This site needs a model name before it can answer with your key. In ⚙ ${AI_MODEL_SETTINGS_LABEL}, pick a model your provider supports under Model.`;
       setProfileHint(message, "warn");
       openSettings();
       addBubble(msgs, "bot", `⚠️ ${message}`);
