@@ -98,7 +98,7 @@ export class AssistantMount {
         // Packetwraith Pay registered this site as "news" (homelab-gitops apps/billing APPS_JSON).
         wallet: { app: "news" },
       });
-      // The sign-in window of byok-connect: it handed its code back and is closing.
+      // The sign-in window of connect-llm-provider: it handed its code back and is closing.
       if (booted.relayed) return null;
       await AssistantMount.guard(booted.engine);
       AssistantMount.engine = booted.engine;

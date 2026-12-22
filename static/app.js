@@ -4011,7 +4011,7 @@ function turnLogs() {
 function assistantModel() {
   return ((S.engine && S.engine.modelOverride) || "").trim();
 }
-// The settings panel (byok-connect) signs in with an AI account. The two cards after it,
+// The settings panel (connect-llm-provider) signs in with an AI account. The two cards after it,
 // the built-in helper and the visitor's own model, are coming later. The panel's own
 // words stay in English for now.
 function builtinCard() {
@@ -4401,13 +4401,13 @@ async function boot() {
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape" && !$("assistant").hidden && !document.querySelector("dialog[open]") && !document.querySelector(".lk-pop")) setAssistant(false);
   });
-  // Back from an AI provider's sign-in (byok-connect): the assistant finishes it as it
+  // Back from an AI provider's sign-in (connect-llm-provider): the assistant finishes it as it
   // starts, before anything reads the address. In the sign-in window it hands the code
   // to the tab that opened it and closes.
   const q = new URLSearchParams(location.search);
   if (q.has("state") && (q.has("code") || q.has("error"))) {
     if (q.get("state").startsWith("bcp.")) { openAssistant(""); return; }
-    try { if (sessionStorage.getItem("byok-connect-pending-v1")) openAssistant("").then(() => askSheet(true, $("ns-byok"))); } catch (_) {}
+    try { if (sessionStorage.getItem("connect-llm-provider-pending-v1")) openAssistant("").then(() => askSheet(true, $("ns-byok"))); } catch (_) {}
   }
   await Promise.all([loadTrends(), meP.then((me) => { S.me = me; renderAccount(); })]);
   $("ver").replaceChildren(...versionLine());

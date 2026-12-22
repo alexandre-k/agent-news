@@ -16,8 +16,8 @@
 import { challengeFor, randomText, redirectSignInAvailability } from "./pkce.js";
 import { createStore } from "./store.js";
 
-const PENDING_ITEM = "byok-connect-pending-v1";
-const CHANNEL = "byok-connect-v1";
+const PENDING_ITEM = "connect-llm-provider-pending-v1";
+const CHANNEL = "connect-llm-provider-v1";
 // A state that starts with this marks a sign-in running in its own window.
 const POPUP_STATE = "bcp.";
 
@@ -138,12 +138,12 @@ export function startSignIn(provider, opts = {}) {
     if (!avail.ok) return resolve({ ...base, status: "failed", code: avail.reason });
     // Open the window now, inside the click, so the browser lets it through; the
     // provider's address follows once the PKCE challenge is ready.
-    if (!sameTab) win = globalThis.open("", `byok-${provider.id}`, provider.features || WINDOW_FEATURES);
+    if (!sameTab) win = globalThis.open("", `llm-${provider.id}`, provider.features || WINDOW_FEATURES);
     preparePending(provider, { ...opts, mode: win ? "popup" : "redirect" }).then(({ pending, url: u }) => {
       url = u;
       if (cancelled) return;
       if (!win) { location.assign(url); return; }
-      try { win.location.href = url; } catch { win = globalThis.open(url, `byok-${provider.id}`, provider.features || WINDOW_FEATURES); }
+      try { win.location.href = url; } catch { win = globalThis.open(url, `llm-${provider.id}`, provider.features || WINDOW_FEATURES); }
       let channel = null;
       let settled = false;
       finish = (r) => {
@@ -169,8 +169,8 @@ export function startSignIn(provider, opts = {}) {
         };
       } catch {}
       const onMessage = (ev) => {
-        if (ev.origin !== location.origin || ev.data?.type !== "byok-connect:callback") return;
-        onCallback(ev.data.search, (m) => { try { ev.source?.postMessage({ type: "byok-connect:ack", ...m }, location.origin); } catch {} });
+        if (ev.origin !== location.origin || ev.data?.type !== "connect-llm-provider:callback") return;
+        onCallback(ev.data.search, (m) => { try { ev.source?.postMessage({ type: "connect-llm-provider:ack", ...m }, location.origin); } catch {} });
       };
       addEventListener("message", onMessage);
       const timer = setTimeout(() => { takePending(); finish({ ...base, status: "failed", code: "expired" }); }, provider.lifetimeMs);
@@ -184,7 +184,7 @@ export function startSignIn(provider, opts = {}) {
     // "Open tab again": the same sign-in, so the code still matches this tab's verifier.
     reopen() {
       if (!url) return false;
-      win = globalThis.open(url, `byok-${provider.id}`, provider.features || WINDOW_FEATURES);
+      win = globalThis.open(url, `llm-${provider.id}`, provider.features || WINDOW_FEATURES);
       return !!win;
     },
     cancel() {
@@ -299,14 +299,14 @@ function relay(search, state, waitMs) {
       removeEventListener("message", onAck);
       resolve(ok);
     };
-    const onAck = (ev) => { if (ev.origin === location.origin && ev.data?.type === "byok-connect:ack" && ev.data.state === state) done(true); };
+    const onAck = (ev) => { if (ev.origin === location.origin && ev.data?.type === "connect-llm-provider:ack" && ev.data.state === state) done(true); };
     addEventListener("message", onAck);
     try {
       channel = new BroadcastChannel(CHANNEL);
       channel.onmessage = (ev) => { if (ev.data?.type === "ack" && ev.data.state === state) done(true); };
       channel.postMessage({ type: "callback", search });
     } catch {}
-    try { globalThis.opener?.postMessage({ type: "byok-connect:callback", search }, location.origin); } catch {}
+    try { globalThis.opener?.postMessage({ type: "connect-llm-provider:callback", search }, location.origin); } catch {}
     t = setTimeout(() => done(false), waitMs);
   });
 }
@@ -316,7 +316,7 @@ function startPopupSignIn(provider, { store = createStore() } = {}) {
   let win = null;
   let finish = null;
   const done = new Promise((resolve) => {
-    win = globalThis.open(provider.url({ siteOrigin: location.origin }), `byok-${provider.id}`, provider.features);
+    win = globalThis.open(provider.url({ siteOrigin: location.origin }), `llm-${provider.id}`, provider.features);
     if (!win) return resolve({ ...base, status: "failed", code: "popup_blocked" });
     let settled = false;
     let poll = null;
