@@ -34,6 +34,7 @@ mod lookup;
 mod mcp;
 mod newsdata;
 mod oauth;
+mod page;
 mod pipeline;
 mod polite;
 mod qlog;

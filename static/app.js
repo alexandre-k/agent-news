@@ -244,7 +244,21 @@ function staticText() {
   for (const n of document.querySelectorAll("[data-tp]")) n.setAttribute("placeholder", t(n.dataset.tp));
   for (const n of document.querySelectorAll("[data-ta]")) n.setAttribute("aria-label", t(n.dataset.ta));
   for (const n of document.querySelectorAll("select.lang")) n.setAttribute("aria-label", t("lang.pick"));
-  document.title = t("site.title");
+  pageMeta(S.pageTitle, S.pageDesc);
+}
+
+// The tab's title, description and canonical address follow the page, so what
+// reads the page (the browser's own assistant, a bookmark, a share) names this
+// story and not the front page.
+function pageMeta(title, desc) {
+  S.pageTitle = title || "";
+  S.pageDesc = desc || "";
+  document.title = S.pageTitle ? S.pageTitle + " · Altera News" : t("site.title");
+  const m = document.querySelector('meta[name="description"]');
+  if (m) m.setAttribute("content", S.pageDesc || t("front.what"));
+  let c = document.querySelector('link[rel="canonical"]');
+  if (!c) { c = document.createElement("link"); c.rel = "canonical"; document.head.append(c); }
+  c.href = location.origin + location.pathname;
 }
 
 // ── version ───────────────────────────────────────────────────────────────────
@@ -1079,6 +1093,7 @@ function scale(st, max) {
 
 async function listPage(active, heading, intro, query) {
   renderTopics(active);
+  pageMeta(heading, "");
   const box = el("div", {});
   const more = el("button", { class: "ghost", text: t("list.more"), hidden: true });
   setMain(el("div", { class: "secthd" }, el("h2", { text: heading })), intro, box, more);
@@ -1158,7 +1173,10 @@ function recoverButton(id, status) {
 
 async function storyPage(id) {
   renderTopics("");
-  setMain(el("p", { class: "empty", text: t("loading") }));
+  // The server sent this story as plain HTML for page readers: it stays until
+  // the full page is drawn, in place of "Loading".
+  const ssr = $("ssr");
+  if (!(ssr && ssr.dataset.id === id)) setMain(el("p", { class: "empty", text: t("loading") }));
   let r;
   const tr = S.trShown.has(id) ? "&tr=1" : "";
   try { r = await api("GET", "/api/stories/" + encodeURIComponent(id) + "?lang=" + S.lang + tr); }
@@ -1696,6 +1714,7 @@ function renderStory(id, r) {
   const st = r.story;
   S.trActive = !!(r.shown && r.written && r.shown !== r.written);
   S.current = { id, title: st.title || "", dek: st.dek || "" };
+  pageMeta(st.title, st.dek);
   S.story = st;
   S.written = r.written || st.lang || "en";
   const archived = !!r.archived;
@@ -3816,6 +3835,7 @@ function route() {
   stopTimers();
   S.current = null;
   S.story = null;
+  pageMeta("", "");
   let p = location.pathname;
   try { p = decodeURIComponent(p); } catch (_) {}
   let m;

@@ -1246,3 +1246,10 @@ button.chip-x .ico{width:12px;height:12px}
 .tr-written .tr-flag{display:block;width:24px;height:16px;border-radius:3px;box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 18%,transparent)}
 .strip-grid li .tdots{margin:2px 0}
 .strip-avg{font-size:12px;line-height:16px}
+
+/* A story as the server sends it (page.rs), for page readers and until the app draws it. */
+.ssr { max-width: 46rem; margin: 2rem auto; line-height: 1.55; }
+.ssr h1 { font-family: var(--serif, Georgia, serif); font-size: 2.2rem; line-height: 1.15; margin: 0 0 .75rem; }
+.ssr h2 { font-size: 1.2rem; margin: 1.75rem 0 .5rem; }
+.ssr li.sub { margin-left: 1.5rem; list-style: circle; }
+.ssr a { color: inherit; }
