@@ -326,10 +326,24 @@ export class AlteraApi {
 
   /** A member's follow-up question on a story, answered from its sources. */
   static async ask(args) {
-    const r = await AlteraApi.call("POST", `/api/stories/${encodeURIComponent(args.id)}/ask`, { question: args.question, lang: AlteraApi.lang(args.lang) });
+    // Answered in the background (an answer can outlast the proxy's wait for one
+    // reply), then read every few seconds, for up to ten minutes.
+    const r = await AlteraApi.call("POST", `/api/stories/${encodeURIComponent(args.id)}/ask`, { question: args.question, lang: AlteraApi.lang(args.lang), background: true });
     if (!r.ok) return { ok: false, reason: r.reason };
-    const a = r.data.answer || {};
-    return { ok: true, id: args.id, answer: a.answer || "", refs: a.refs || [], unsure: !!a.unsure, paidBy: r.data.paidBy || "" };
+    let d = r.data;
+    if (d.job) {
+      const until = Date.now() + 10 * 60000;
+      for (;;) {
+        await new Promise((ok) => setTimeout(ok, 3000));
+        const j = await AlteraApi.call("GET", `/api/jobs/${encodeURIComponent(d.job)}`);
+        if (!j.ok) { if (Date.now() > until) return { ok: false, reason: j.reason }; continue; }
+        if (j.data.status === "done" && j.data.ask) { d = j.data.ask; break; }
+        if (j.data.status !== "running") return { ok: false, reason: (j.data.ask && j.data.ask.error && j.data.ask.error.message) || j.data.error || "the question could not be answered" };
+        if (Date.now() > until) return { ok: false, reason: "no answer after ten minutes; the model may be busy, try again later" };
+      }
+    }
+    const a = d.answer || {};
+    return { ok: true, id: args.id, answer: a.answer || "", refs: a.refs || [], unsure: !!a.unsure, paidBy: d.paidBy || "" };
   }
 
   /** A member's public comment. */

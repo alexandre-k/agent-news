@@ -1282,7 +1282,10 @@ cite source numbers in \"refs\"; if the sources do not settle it, say so plainly
 present each side fairly; your own words, at most 12 words quoted. Answer in the reader's language. \
 Return JSON only: {\"answer\": \"2 to 6 sentences\", \"refs\": [1], \"unsure\": false}";
 
-pub async fn ask(app: &App, story: &Value, question: &str, lang_name: &str, payer: &Payer) -> Result<Value, BuildErr> {
+/// `step` is told "sources" while the sources are read again and "model" while the
+/// model writes the answer.
+pub async fn ask(app: &App, story: &Value, question: &str, lang_name: &str, payer: &Payer, step: &(dyn Fn(&str) + Send + Sync)) -> Result<Value, BuildErr> {
+    step("sources");
     let refs = story["refs"].as_array().cloned().unwrap_or_default();
     // Re-read up to four sources the brief leans on most, for detail the brief lacks.
     let mut counts: HashMap<u64, usize> = HashMap::new();
@@ -1317,6 +1320,7 @@ pub async fn ask(app: &App, story: &Value, question: &str, lang_name: &str, paye
         util::clip(question, 600),
         util::clip(&brief.to_string(), 9_000)
     );
+    step("model");
     let v = app.llm.json(payer, &app.cfg.model_analysis, ASK_SYS, &user, 1_200).await?;
     let v = clean(&v, refs.len());
     Ok(json!({"answer": s(&v["answer"]), "refs": v["refs"], "unsure": v["unsure"].as_bool().unwrap_or(false)}))
