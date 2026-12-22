@@ -161,11 +161,12 @@ How to work:
                 "skeptic",
                 "https://lingo-bridge-271272218381.us-central1.run.app/lingo_bridge",
                 # The site's own MCP server: its tools the website actions above do not
-                # already cover (sources' text, translation, the method, rewrites).
+                # already cover (sources' text, translation, the method, rewrites). Named
+                # one by one, so a tool added to the server later reaches no agent by itself.
                 {
                     "url": "/mcp",
-                    "exclude": ["front_page", "list_stories", "check_claim", "get_story", "trends", "get_comments", "find_story", "discuss_story",
-                                "job_status", "ask_story", "read_feeds", "list_analyses", "improve_story", "add_analysis", "post_comment"]
+                    "only": ["get_sources", "analysis_method", "rewrite_story", "translation_source", "add_translation",
+                             "add_text_translation", "translate_with_site"]
                 }
             ]
         },

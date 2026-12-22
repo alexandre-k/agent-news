@@ -702,6 +702,7 @@ pub fn router(app: App) -> Router {
         .route("/agent/llm/v1/models", get(crate::agent::models))
         .route("/agent/{*path}", get(crate::agent::file))
         .route("/agent-manifest.json", get(crate::agent::root_manifest))
+        .route("/links.json", get(crate::agent::root_links))
         .route("/.well-known/nsdeploy.json", get(crate::agent::well_known))
         .route("/.well-known/nsdeploy-agent.json", get(crate::agent::well_known_agent))
         .route("/llms.txt", get(crate::agent::llms_txt))

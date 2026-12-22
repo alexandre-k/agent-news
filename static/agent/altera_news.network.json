@@ -76,22 +76,14 @@
         "https://lingo-bridge-271272218381.us-central1.run.app/lingo_bridge",
         {
           "url": "/mcp",
-          "exclude": [
-            "front_page",
-            "list_stories",
-            "check_claim",
-            "get_story",
-            "trends",
-            "get_comments",
-            "find_story",
-            "discuss_story",
-            "job_status",
-            "ask_story",
-            "read_feeds",
-            "list_analyses",
-            "improve_story",
-            "add_analysis",
-            "post_comment"
+          "only": [
+            "get_sources",
+            "analysis_method",
+            "rewrite_story",
+            "translation_source",
+            "add_translation",
+            "add_text_translation",
+            "translate_with_site"
           ]
         }
       ]
@@ -132,79 +124,136 @@
     },
     {
       "name": "website_get_current_view",
-      "toolbox": "website_get_current_view"
+      "toolbox": "website_get_current_view",
+      "function": {
+        "description": "Read what the visitor is looking at now: the page, the story id and title when it is a story, the text they have highlighted, their language and whether they are a signed-in member."
+      }
     },
     {
       "name": "website_get_front_page",
-      "toolbox": "website_get_front_page"
+      "toolbox": "website_get_front_page",
+      "function": {
+        "description": "Read the latest front page: its stories with ids, one-line summaries, debated questions, origin country and how many sources from rival countries each has."
+      }
     },
     {
       "name": "website_search_stories",
-      "toolbox": "website_search_stories"
+      "toolbox": "website_search_stories",
+      "function": {
+        "description": "Find Altera News stories by words, by topic, or reader-discussed ones (kind discussed)."
+      }
     },
     {
       "name": "website_check_claim",
-      "toolbox": "website_check_claim"
+      "toolbox": "website_check_claim",
+      "function": {
+        "description": "Check one claim against the stories Altera News has analysed."
+      }
     },
     {
       "name": "website_get_story",
-      "toolbox": "website_get_story"
+      "toolbox": "website_get_story",
+      "function": {
+        "description": "Read one story's whole analysis: facts (happened, confirmed), what is disputed and by whom, the debated question with the case for and against and the reply to each point, how each article covers it (tone and appeal to reason or emotion), the cross-check against rival countries' media, blind spot…"
+      }
     },
     {
       "name": "website_get_comments",
-      "toolbox": "website_get_comments"
+      "toolbox": "website_get_comments",
+      "function": {
+        "description": "Read members' public comments on a story with likes and dislikes."
+      }
     },
     {
       "name": "website_get_analyses",
-      "toolbox": "website_get_analyses"
+      "toolbox": "website_get_analyses",
+      "function": {
+        "description": "Read what readers added to a story with their own AI models: analyses, research, sentiment readings and fact checks, with the author's handle, the model and links."
+      }
     },
     {
       "name": "website_get_trends",
-      "toolbox": "website_get_trends"
+      "toolbox": "website_get_trends",
+      "function": {
+        "description": "Read what people are talking about now (search trends, Hacker News, Reddit, Wikipedia, Mastodon, Bluesky), with links to the signals."
+      }
     },
     {
       "name": "website_read_feed",
-      "toolbox": "website_read_feed"
+      "toolbox": "website_read_feed",
+      "function": {
+        "description": "Read the latest items of an RSS or Atom feed, or of a site's own feed found from its address."
+      }
     },
     {
       "name": "website_find_coverage",
-      "toolbox": "website_find_coverage"
+      "toolbox": "website_find_coverage",
+      "function": {
+        "description": "Members only."
+      }
     },
     {
       "name": "website_check_job",
-      "toolbox": "website_check_job"
+      "toolbox": "website_check_job",
+      "function": {
+        "description": "Read the progress of a story being weighed, from the job id website_discuss_story returned."
+      }
     },
     {
       "name": "website_lookup_term",
-      "toolbox": "website_lookup_term"
+      "toolbox": "website_lookup_term",
+      "function": {
+        "description": "Explain a word, name or short phrase: its dictionary senses and background from an encyclopedia, with links."
+      }
     },
     {
       "name": "website_get_partners",
-      "toolbox": "website_get_partners"
+      "toolbox": "website_get_partners",
+      "function": {
+        "description": "The partner sites the assistant may ask, with what each offers and the link to its own page."
+      }
     },
     {
       "name": "website_open_page",
-      "toolbox": "website_open_page"
+      "toolbox": "website_open_page",
+      "function": {
+        "description": "Show the visitor a page of this site: a story, a topic, the reader-discussed list, the feeds page or the settings page (where they sign in, join, add credit and choose a language)."
+      }
     },
     {
       "name": "website_discuss_story",
-      "toolbox": "website_discuss_story"
+      "toolbox": "website_discuss_story",
+      "function": {
+        "description": "Members only."
+      }
     },
     {
       "name": "website_ask_story",
-      "toolbox": "website_ask_story"
+      "toolbox": "website_ask_story",
+      "function": {
+        "description": "Members only."
+      }
     },
     {
       "name": "website_post_comment",
-      "toolbox": "website_post_comment"
+      "toolbox": "website_post_comment",
+      "function": {
+        "description": "Members only."
+      }
     },
     {
       "name": "website_add_analysis",
-      "toolbox": "website_add_analysis"
+      "toolbox": "website_add_analysis",
+      "function": {
+        "description": "Signed-in readers."
+      }
     },
     {
       "name": "website_improve_story",
-      "toolbox": "website_improve_story"
+      "toolbox": "website_improve_story",
+      "function": {
+        "description": "Signed-in readers."
+      }
     }
   ]
 }
