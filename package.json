@@ -3,6 +3,6 @@
   "private": true,
   "description": "Front-end packages the server embeds (see build.rs).",
   "dependencies": {
-    "connect-llm-provider": "0.1.1"
+    "connect-llm-provider": "0.4.1"
   }
 }

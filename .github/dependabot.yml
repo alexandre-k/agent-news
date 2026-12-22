@@ -1,0 +1,15 @@
+# Dependabot opens a pull request when a JavaScript package in package.json
+# has a newer version. Nothing merges by itself: each update waits for review.
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Asia/Tokyo"
+    versioning-strategy: increase
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps"
