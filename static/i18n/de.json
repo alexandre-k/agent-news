@@ -86,6 +86,8 @@
 "ask.placeholder": "Ihre Frage hier eingeben…",
 "ask.go": "Fragen",
 "ask.thinking": "Die Quellen werden gelesen…",
+"ask.model": "Das Modell schreibt die Antwort…",
+"ask.slow": "Nach 15 Minuten keine Antwort. Das Modell ist vielleicht ausgelastet: Versuchen Sie es später erneut.",
 "ask.unsure": "Die Quellen klären das nicht.",
 "ask.allowance": "Zählt zu Ihren Fragen dieses Monats.",
 "ask.credit": "Aus Ihrem Guthaben bezahlt, da die Fragen dieses Monats aufgebraucht sind.",

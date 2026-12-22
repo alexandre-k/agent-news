@@ -2676,9 +2676,10 @@ function askBlock(id, st) {
     const q = input.value.trim();
     if (q.length < 3) return;
     btn.disabled = true;
-    clear(out).append(el("p", { class: "note", text: t("ask.thinking") }));
+    const note = el("p", { class: "note", "aria-live": "polite", text: t("ask.thinking") });
+    clear(out).append(note);
     try {
-      const r = await api("POST", "/api/stories/" + encodeURIComponent(id) + "/ask", { question: q, lang: S.lang });
+      const r = await askInBackground(id, q, note);
       const a = r.answer || {};
       clear(out).append(el("p", { class: "ans" }, a.answer, " ", refChips(st, a.refs)),
         a.unsure ? el("p", { class: "warn", text: t("ask.unsure") }) : null,
@@ -2688,6 +2689,37 @@ function askBlock(id, st) {
     btn.disabled = false;
   } }, input, btn);
   return el("section", { class: "ask blk panel" }, el("h2", { text: t("ask.title") }), el("p", { class: "note", text: t("ask.intro") }), form, out);
+}
+
+// A question is answered in the background, since an answer can take longer than the
+// proxy in front of the site waits for one reply. The job is read every few seconds,
+// and the note says what is happening and for how long.
+async function askInBackground(id, question, note) {
+  const { job } = await api("POST", "/api/stories/" + encodeURIComponent(id) + "/ask", { question, lang: S.lang, background: true });
+  const t0 = Date.now();
+  const secs = new Intl.NumberFormat(S.lang, { style: "unit", unit: "second", unitDisplay: "narrow" });
+  let step = "sources";
+  const draw = () => { note.textContent = t(step === "model" ? "ask.model" : "ask.thinking") + " " + secs.format(Math.round((Date.now() - t0) / 1000)); };
+  draw();
+  const tick = setInterval(draw, 1000);
+  try {
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 3000));
+      let j;
+      try { j = await api("GET", "/api/jobs/" + encodeURIComponent(job)); }
+      catch (e) { if (e.status >= 500 || !e.status) continue; throw e; }
+      if (j.step) step = j.step;
+      if (j.status === "done" && j.ask) return j.ask;
+      if (j.status !== "running") {
+        const b = (j.ask && j.ask.error) || {};
+        const e = new Error(b.message || j.error || t("err.generic"));
+        e.code = b.error || "failed";
+        e.data = b;
+        throw e;
+      }
+      if (Date.now() - t0 > 15 * 60000) throw new Error(t("ask.slow"));
+    }
+  } finally { clearInterval(tick); }
 }
 
 function fundsLink(e) {
