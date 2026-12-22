@@ -67,6 +67,26 @@ export class AssistantMount {
     return AssistantMount.booting;
   }
 
+  /**
+   * Put Agent Customs (customs/, pinned) in front of every partner call: it checks a
+   * partner's files before contact and guards each request and reply. Its signed recall
+   * list (read from its author's server) and its AI double-check (on the visitor's key)
+   * stay off. If the guard cannot load, partner calls are refused rather than unguarded.
+   *
+   * :param engine: The booted runtime engine.
+   */
+  static async guard(engine) {
+    try {
+      const { installCustomsGuard } = await import("./customs/guard.js");
+      installCustomsGuard(engine, { recalls: false, semanticJudge: false });
+    } catch (e) {
+      console.error("Agent Customs could not load, so partner sites are off:", e);
+      engine.resolveRemote = async () => {
+        throw new Error("Partner sites are off: their safety check could not load.");
+      };
+    }
+  }
+
   static async boot() {
     const status = document.querySelector("#assistant-status");
     const siteBase = new URL("./", import.meta.url).href;
@@ -76,6 +96,7 @@ export class AssistantMount {
         originUrl: siteBase,
         sandboxWorkerUrl: new URL("runtime/sandbox-worker.js", siteBase).href,
       });
+      await AssistantMount.guard(booted.engine);
       AssistantMount.engine = booted.engine;
       AssistantMount.defaultReview = booted.engine.onActionConfirm;
       booted.engine.onActionConfirm = AssistantMount.review;

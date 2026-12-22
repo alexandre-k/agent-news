@@ -122,6 +122,23 @@ class SiteActions {
         execute: checked((args) => AlteraApi.feed(args)),
       },
       {
+        name: "get_partners",
+        description: "The partner sites the assistant may ask, with what each offers and the link to its own page. Agent Customs checks each one, and the visitor agrees on a card, before any contact.",
+        effect: "read",
+        inputSchema: { type: "object", additionalProperties: false, properties: {} },
+        execute: async () => ({
+          ok: true,
+          partners: [
+            {
+              name: "Lingo Bridge",
+              tool: "lingo_bridge",
+              offers: "Translates and localizes text in 8 languages, with notes on tone and cultural register.",
+              link: "https://lingo-bridge-271272218381.us-central1.run.app/",
+            },
+          ],
+        }),
+      },
+      {
         name: "lookup_term",
         description: "Explain a word, name or short phrase: its dictionary senses and background from an encyclopedia, with links. Use it when the visitor highlights or asks about a term, then say what it means in the story they are reading.",
         effect: "read",
