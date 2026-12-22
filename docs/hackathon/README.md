@@ -22,33 +22,23 @@ free and fully usable until then.
 - **A daily limit for the free assistant:** `AGENT_FREE_DAILY_CAP` bounds the house key's spending
   when `AGENT_FREE_CALLS` lets visitors without an account use the assistant.
 
+## Done
+
+- The site, its agent network and the guest passes are live; story pages render on the server.
+- Visitors without an account get 20 free calls (`AGENT_FREE_CALLS: "20"`, at most 300 a day across
+  everyone, `AGENT_FREE_DAILY_CAP: "300"`).
+- The listing pull request is open on the agentic-web repository: cognizant-ai-labs/agentic-web#327.
+
 ## Steps on your side, in order
 
-1. **Check you can enter**, then register on Devpost. Accepting its terms is yours to do.
-2. **Review and merge this branch**, then point `services/news/ALTERA_REF` in homelab-gitops at the
-   merge commit. The new migration (guest passes) runs by itself when the pod starts.
-3. **Check the live agent files** from outside the homelab:
-   ```sh
-   for p in /agent/agent-manifest.json /agent/altera_news.network.json /.well-known/nsdeploy.json; do
-     curl -sI "https://news.packetwraith.site$p" | grep -iE '^(HTTP|access-control-allow-origin|content-type)'
-   done
-   ```
-   Each should answer 200 with `access-control-allow-origin: *`.
-4. **Run the conformance checks** (`node tools/agentify/scripts/build_network.mjs static/agent/altera_news.hocon
-   --manifest static/agent/agent-manifest.json --check`, then upstream's latest checker scripts and the
-   official validation script when it is published), and walk through the spec's browser checks.
-5. **Make judging free, from Jan 11 to Jan 19.** Two ways, best together:
-   - Make a guest pass for the judges and put its code in [testing.md](testing.md) before you submit:
-     `kubectl -n news exec deploy/news -- /usr/local/bin/altera-news pass new 10 judges`.
-   - Let visitors without an account try the assistant: in `apps/news/configmap.yaml`, set
-     `AGENT_FREE_CALLS: "20"` and `AGENT_FREE_DAILY_CAP: "400"` (or numbers you are comfortable paying
-     for), and fund the house key for the week.
-6. **Decide on Otari**, since the default router in the manifest is hosted Otari. If you count as using
+1. **Make the judges' guest pass** and put its code in [testing.md](testing.md) before you submit:
+   `kubectl -n news exec deploy/news -- /usr/local/bin/altera-news pass new 10 judges`.
+2. **Decide on Otari**, since the default router in the manifest is hosted Otari. If you count as using
    it, the form asks for your Otari email and a short note on a problem you hit.
-7. **Note what changed after Nov 12, 2026**, if Altera News ran earlier: the rules ask for it.
-8. **Finish the description** from [description.md](description.md), take the screenshots and record the
-   video from [video.md](video.md) in your own voice, then upload it publicly to YouTube.
-9. **Submit a few days early** (about Jan 8); you can edit until the deadline.
-10. **Optional, public:** list the site on the agentic-web repository's list of agentic websites and in the
-    NANDA Index.
-11. **After Jan 19:** `altera-news pass revoke judges`, and put `AGENT_FREE_CALLS` back to `"0"`.
+3. **Note what changed after Nov 12, 2026**, if Altera News ran earlier: the rules ask for it.
+4. **Finish the description** from [description.md](description.md) in your own words, and fund the house
+   key for the judging week.
+5. **Record the video** from [video.md](video.md) in your own voice, then upload it publicly to YouTube.
+6. **Submit on Devpost around Jan 8**, with the screenshots; you can edit until the deadline. Accepting
+   Devpost's terms is yours to do.
+7. **After Jan 19:** `altera-news pass revoke judges`, and put `AGENT_FREE_CALLS` back to `"0"`.
