@@ -946,7 +946,10 @@ async function front() {
 function leadOf(list) {
   const n = (s) => typeof s.refs === "number" ? s.refs : (s.refs || []).length;
   const score = (s) => n(s) + 3 * (s.rivalRefs || 0) + (s.dek ? 1 : 0);
-  return list.reduce((best, s) => score(s) > score(best) ? s : best, list[0]);
+  // A story that rests on one social post leads only when nothing else can.
+  const reported = list.filter((s) => !s.post);
+  const pool = reported.length ? reported : list;
+  return pool.reduce((best, s) => score(s) > score(best) ? s : best, pool[0]);
 }
 
 async function frontStories(content, ed) {
