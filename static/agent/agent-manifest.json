@@ -31,11 +31,13 @@
     "mock": false,
     "byok_router": "https://api.otari.ai/api/v1"
   },
-  "allowed_peers": [],
+  "allowed_peers": [
+    "https://lingo-bridge-271272218381.us-central1.run.app"
+  ],
   "peer_policy": {
     "mode": "closed",
     "deny_origins": [],
-    "note": "This site's own agents and actions only, for now. Other agentic sites may call this network's public reads through its bridge."
+    "note": "Calls only the partner sites in allowed_peers, each after the visitor agrees on a card and after Agent Customs (served from this site) checks it. Other agentic sites may call this network's public reads through its bridge."
   },
   "agent_mcp": {
     "protocol": "nsdeploy-agent-mcp/v1",
@@ -92,6 +94,7 @@
       "find_coverage",
       "check_job",
       "lookup_term",
+      "get_partners",
       "open_page",
       "discuss_story",
       "ask_story",
