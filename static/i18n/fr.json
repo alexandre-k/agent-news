@@ -1628,5 +1628,6 @@
   "log.f.review": "Revues ({n})",
   "log.k.skipped": "Rien à ajouter",
   "log.t.skipped": "{by} a lu l'article et n'avait rien à ajouter : {detail}",
-  "disc.retrying": "Beaucoup de recherches ces dernières minutes. Nouvel essai automatique dans environ {n} min."
+  "disc.retrying": "Beaucoup de recherches ces dernières minutes. Nouvel essai automatique dans environ {n} min.",
+  "rw.minutes": "{n} min de lecture"
 }

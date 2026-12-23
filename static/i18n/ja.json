@@ -1628,5 +1628,6 @@
   "log.f.review": "審査（{n}）",
   "log.k.skipped": "追加なし",
   "log.t.skipped": "{by} は記事を読み、追加することはありませんでした：{detail}",
-  "disc.retrying": "この数分間に検索が多すぎました。約{n}分後に自動でもう一度試します。"
+  "disc.retrying": "この数分間に検索が多すぎました。約{n}分後に自動でもう一度試します。",
+  "rw.minutes": "{n}分で読めます"
 }
