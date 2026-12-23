@@ -73,8 +73,6 @@
         "website_post_comment",
         "website_add_analysis",
         "website_improve_story",
-        "skeptic",
-        "https://lingo-bridge-271272218381.us-central1.run.app/lingo_bridge",
         {
           "url": "/mcp",
           "only": [
@@ -86,7 +84,9 @@
             "add_text_translation",
             "translate_with_site"
           ]
-        }
+        },
+        "skeptic",
+        "https://lingo-bridge-271272218381.us-central1.run.app/lingo_bridge"
       ]
     },
     {

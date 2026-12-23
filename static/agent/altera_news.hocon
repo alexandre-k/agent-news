@@ -32,6 +32,21 @@
 
     "max_steps": 12,
 
+    # Who may talk to whom: the one list, kept by the site's administrator.
+    # agents: each agent, and the agents and partner sites it may call. The build puts
+    #   them in the agent's tools (an agent calls no one else), and checks that the
+    #   manifest's allowed_peers are exactly these partner sites.
+    # callers: the sites whose agents may call this network's shared reads through its
+    #   bridge (bridge/callers.js). [] lets no other site in; "*" would let every site in.
+    # Visitors cannot add partners of their own (no-visitor-partners in index.html).
+    "friends": {
+        "agents": {
+            "altera_desk": ["skeptic", "https://lingo-bridge-271272218381.us-central1.run.app/lingo_bridge"],
+            "skeptic": []
+        },
+        "callers": ["https://lingo-bridge-271272218381.us-central1.run.app"]
+    },
+
     "cruse": {
         "version": 1
     },
@@ -161,8 +176,6 @@ How to work:
                 "website_post_comment",
                 "website_add_analysis",
                 "website_improve_story",
-                "skeptic",
-                "https://lingo-bridge-271272218381.us-central1.run.app/lingo_bridge",
                 # The site's own MCP server: its tools the website actions above do not
                 # already cover (sources' text, translation, the method, rewrites). Named
                 # one by one, so a tool added to the server later reaches no agent by itself.

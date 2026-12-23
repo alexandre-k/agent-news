@@ -37,7 +37,7 @@
   "peer_policy": {
     "mode": "closed",
     "deny_origins": [],
-    "note": "Calls only the partner sites in allowed_peers, each after the visitor agrees on a card and after Agent Customs (served from this site) checks it. Other agentic sites may call this network's public reads through its bridge."
+    "note": "Calls only the partner sites in allowed_peers, each after the visitor agrees on a card and after Agent Customs (served from this site) checks it. allowed_peers, each agent's partners and the sites that may call this network's public reads through its bridge all come from one list, friends in altera_news.hocon, kept by the site's administrator. Visitors cannot add partners."
   },
   "agent_mcp": {
     "protocol": "nsdeploy-agent-mcp/v1",

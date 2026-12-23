@@ -187,6 +187,7 @@ class NetworkBuilder {
     // before the network is checked.
     const manifest = await this.loadManifest();
     const descriptions = await this.loadActionDescriptions(manifest);
+    config = this.applyFriends(config, manifest);
     config = this.addToolboxAgents(runtime, config, manifest, descriptions);
     const network = new runtime.AgentNetwork(config, this.options.networkName);
     this.runtime = runtime;
@@ -667,6 +668,79 @@ class NetworkBuilder {
    * :param manifest: The parsed agent-manifest.json, or null.
    * :return: config itself when no toolbox agent is added, otherwise a copy with the new ones.
    */
+  /**
+   * Altera News: the network's one list of who may talk to whom ("friends").
+   *
+   * friends.agents maps each agent to the agents and partner sites it may call. They
+   * are added to that agent's tools, which may name no agent or partner themselves, so it calls
+   * no one the list does not name; an agent the list leaves out may call no one.
+   * The manifest's allowed_peers must be exactly the partner sites' origins.
+   * friends.callers lists the sites whose agents may call the shared reads through the
+   * bridge, written to bridge/callers.js ("*" lets every site in). The list itself is
+   * not written to the network JSON.
+   *
+   * :param config: The parsed HOCON.
+   * :param manifest: The parsed agent-manifest.json, or null.
+   * :return: The network with each agent's friends in its tools.
+   */
+  applyFriends(config, manifest) {
+    const friends = config.friends;
+    if (friends === undefined) {
+      return config;
+    }
+    const result = structuredClone(config);
+    delete result.friends;
+    const agents = Array.isArray(result.tools) ? result.tools : [];
+    const names = new Set(agents.map((a) => a && a.name).filter(Boolean));
+    const isUrl = (x) => /^https:\/\/[^\s/]+\/\S*$/.test(x) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/\S*$/.test(x);
+    const isFriend = (x) => typeof x === "string" && ((names.has(x) && !x.startsWith("website_")) || isUrl(x));
+    const lists = friends.agents && typeof friends.agents === "object" ? friends.agents : {};
+    const origins = new Set();
+    for (const [name, list] of Object.entries(lists)) {
+      if (!names.has(name)) {
+        this.errors.push(`friends.agents names "${name}", which is not an agent of this network.`);
+        continue;
+      }
+      if (!Array.isArray(list)) {
+        this.errors.push(`friends.agents.${name} must be a list of agent names and partner URLs.`);
+        continue;
+      }
+      for (const x of list) {
+        if (x === name) this.errors.push(`friends.agents.${name}: an agent is not its own friend.`);
+        else if (!(typeof x === "string" && (names.has(x) || isUrl(x)))) this.errors.push(`friends.agents.${name}: "${x}" is neither an agent of this network nor a partner's https network URL.`);
+        else if (isUrl(x)) origins.add(new URL(x).origin);
+      }
+    }
+    for (const agent of agents) {
+      if (!agent || !Array.isArray(agent.tools)) continue;
+      const own = agent.tools.filter((x) => !isFriend(x));
+      const named = lists[agent.name];
+      if (own.length !== agent.tools.length) {
+        this.errors.push(`${agent.name}'s tools name ${agent.tools.filter(isFriend).join(", ")}. Agents and partners go in friends.agents.${agent.name} instead, the one list of who may call whom.`);
+      }
+      agent.tools = [...own, ...(Array.isArray(named) ? named.filter((x) => typeof x === "string" && x !== agent.name) : [])];
+    }
+    if (manifest !== null) {
+      const peers = new Set((Array.isArray(manifest.allowed_peers) ? manifest.allowed_peers : []).map((o) => String(o).replace(/\/+$/, "")));
+      const missing = [...origins].filter((o) => !peers.has(o));
+      const extra = [...peers].filter((o) => !origins.has(o));
+      if (missing.length || extra.length) {
+        this.errors.push(`Manifest: allowed_peers must be exactly the partner sites in friends.agents: ${JSON.stringify([...origins])}.${missing.length ? ` Missing: ${missing.join(", ")}.` : ""}${extra.length ? ` Not a friend: ${extra.join(", ")}.` : ""}`);
+      }
+    }
+    const callers = friends.callers === undefined ? ["*"] : friends.callers;
+    if (!Array.isArray(callers) || callers.some((c) => typeof c !== "string" || (c !== "*" && !/^https?:\/\/[^/\s]+$/.test(c)))) {
+      this.errors.push("friends.callers must be a list of origins, such as \"https://partner.example\", or [\"*\"].");
+    } else if (manifest !== null) {
+      const folder = path.join(path.dirname(this.options.manifest), "bridge");
+      this.outputs.set(path.join(folder, "callers.js"),
+        "// Written by build_network.mjs from friends.callers in the network's HOCON: do not edit.\n"
+        + "// The sites whose agents may call this network's shared reads through its bridge.\n"
+        + `export const CALLERS = ${JSON.stringify(callers)};\n`);
+    }
+    return result;
+  }
+
   addToolboxAgents(runtime, config, manifest, descriptions = new Map()) {
     const actions = manifest === null ? null : manifest.actions || null;
     const agentTools = actions !== null && Array.isArray(actions.agentTools) ? actions.agentTools : [];
