@@ -4116,7 +4116,7 @@ function noteCard(a, id, st) {
 
 // One change in a story's log, or the site's: what it was, who, and when.
 const LOG_KINDS = { note: "note", distilled: "distilled", proposed: "proposed", edited: "edited", reverted: "reverted", incorporated: "incorporated",
-  unincorporated: "unincorporated", revised: "revised", deleted: "deleted", rewritten: "rewritten", merged: "merged", declined: "declined" };
+  unincorporated: "unincorporated", revised: "revised", deleted: "deleted", rewritten: "rewritten", merged: "merged", declined: "declined", skipped: "skipped" };
 function logText(c) {
   const where = c.anchor === "margin" ? t("log.margin") : anchorLabel(c.anchor);
   return t("log.t." + (LOG_KINDS[c.kind] || "note"), { by: c.by ? "@" + c.by : t("log.someone"), where, title: mdPlain(c.title || ""), detail: c.detail || "" });
@@ -4210,11 +4210,14 @@ async function agentLogPage() {
   renderTopics("");
   pageMeta(t("log.title"), "");
   setMain(el("p", { class: "empty", text: t("loading") }));
-  let xs;
-  try { xs = (await api("GET", "/api/agent-log?limit=150")).changes || []; }
-  catch (e) { return setMain(el("p", { class: "empty", text: why(e) })); }
+  let xs, roster;
+  try {
+    [xs, roster] = await Promise.all([api("GET", "/api/agent-log?limit=150").then((r) => r.changes || []),
+      api("GET", "/api/agents").then((r) => r.agents || []).catch(() => [])]);
+  } catch (e) { return setMain(el("p", { class: "empty", text: why(e) })); }
   const groups = { all: () => true, distilled: (c) => c.kind === "distilled", edits: (c) => ["proposed", "edited", "reverted"].includes(c.kind),
-    notes: (c) => ["note", "revised", "incorporated", "unincorporated", "deleted"].includes(c.kind) };
+    notes: (c) => ["note", "revised", "incorporated", "unincorporated", "deleted"].includes(c.kind),
+    review: (c) => ["merged", "declined"].includes(c.kind) };
   let on = "all";
   const list = el("div", { class: "log-list" });
   const chips = el("div", { class: "chips-f" });
@@ -4239,8 +4242,25 @@ async function agentLogPage() {
       stat("log.s.margin", t("log.s.marginV", { n: notesIn }), t("log.s.marginN"), "ok"),
       stat("log.s.saved", t("log.s.savedV", { n: saved }), t("log.s.savedN", { n: dist.length })),
       stat("log.s.edits", t("log.s.editsV", { n: applied }), t("log.s.editsN", { n: Math.max(0, waiting) }), "warn")),
+    agentRoster(roster),
     list));
   draw();
+}
+
+// The newsroom's agents, each with what it is doing now (GET /api/agents).
+function agentRoster(xs) {
+  const state = (a) => !a.enabled ? ["", "ag.off"] : a.running ? ["info", "ag.running"] : a.lastError ? ["bad", "ag.failing"] : a.healthy ? ["ok", "ag.healthy"] : ["warn", "ag.waiting"];
+  return el("section", { class: "ag", "aria-label": t("ag.title") },
+    el("h2", { class: "rail-h3", text: t("ag.title") }),
+    xs.length ? el("div", { class: "ag-list" }, xs.map((a) => {
+      const [cls, key] = state(a);
+      return el("article", { class: "ag-card" },
+        el("div", { class: "log-h" }, el("span", { class: "lbadge " + cls, text: t(key) }), el("b", { text: "@" + a.name }),
+          el("span", { class: "note", text: [a.role, a.model, t("ag.every", { n: a.everyMinutes })].filter(Boolean).join(" · ") })),
+        el("p", { class: "note", text: t("ag.stats", { notes: a.notes, merged: a.merged, declined: a.declined }) + (a.lastRun ? " · " + t("ag.last", { when: date(a.lastRun, true) }) : "") }),
+        a.lastError ? el("p", { class: "note bad", text: a.lastError }) : null,
+        a.lastNote ? el("p", { class: "note" }, nav("/story/" + encodeURIComponent(a.lastNote.story), t("ag.lastNote"))) : null);
+    })) : el("p", { class: "note", text: t("ag.none") }));
 }
 
 // ── the front page: dossiers, with what readers added to each ──────────────────

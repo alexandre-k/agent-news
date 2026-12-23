@@ -23,6 +23,7 @@ mod claims;
 mod backends;
 mod billing;
 mod bots;
+mod newsroom;
 mod review;
 mod rhetoric;
 mod config;
@@ -125,6 +126,25 @@ async fn serve(app: app::App) -> Result<(), String> {
     }
     if app.cfg.newsdata_key.is_some() {
         tokio::spawn(newsdata::run_loop(app.clone()));
+    }
+    crate::newsroom::start(&app);
+    if !app.cfg.metrics_addr.is_empty() {
+        let addr = app.cfg.metrics_addr.clone();
+        tokio::spawn(async move {
+            // Prometheus metrics on a port of their own, never the public one.
+            let r = axum::Router::new().route("/metrics", axum::routing::get(|| async {
+                ([(axum::http::header::CONTENT_TYPE, "text/plain; version=0.0.4")], crate::newsroom::metrics())
+            }));
+            match tokio::net::TcpListener::bind(&addr).await {
+                Ok(l) => {
+                    tracing::info!("metrics on {addr}/metrics");
+                    if let Err(e) = axum::serve(l, r).await {
+                        tracing::error!("metrics server stopped: {e}");
+                    }
+                }
+                Err(e) => tracing::error!("metrics: cannot listen on {addr}: {e}"),
+            }
+        });
     }
     // Follow what an admin saves, on every pod, within a minute.
     let watch = app.clone();

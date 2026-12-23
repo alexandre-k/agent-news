@@ -1476,6 +1476,20 @@ impl Db {
         Ok(c.query_opt("SELECT story_id, subject, kind, anchor, body FROM analyses WHERE id = $1", &[&id]).await.map_err(e)?.map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4))))
     }
 
+    /// The stories among `ids` a newsroom agent wrote on, or skipped, since `since`.
+    pub async fn noted_by(&self, subject: &str, ids: &[String], since: i64) -> Result<std::collections::HashSet<String>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let rows = c
+            .query(
+                "SELECT story_id FROM analyses WHERE subject = $1 AND story_id = ANY($2) AND created >= $3
+                 UNION SELECT story_id FROM story_log WHERE subject = $1 AND story_id = ANY($2) AND at >= $3",
+                &[&subject, &ids, &since],
+            )
+            .await
+            .map_err(e)?;
+        Ok(rows.iter().map(|r| r.get::<_, String>(0)).collect())
+    }
+
     /// Tie a note to another block (the one the reviewing agent worked it into).
     pub async fn set_analysis_anchor(&self, id: i64, anchor: &str) -> Result<()> {
         let c = self.pool.get().await.map_err(e)?;

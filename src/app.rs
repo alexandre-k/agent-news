@@ -718,6 +718,7 @@ pub fn router(app: App) -> Router {
         .route("/api/stories/{id}/analyses", get(analyses).post(add_analysis))
         .route("/api/stories/{id}/revisions", get(revisions))
         .route("/api/agent-log", get(agent_log))
+        .route("/api/agents", get(agents_status))
         .route("/api/stories/{id}/translation-source", get(translation_source))
         .route("/api/stories/{id}/translations", post(add_translation))
         .route("/api/analyses/{id}", delete(delete_analysis))
@@ -1001,6 +1002,32 @@ pub(crate) fn strip_refs(text: &str) -> (String, Vec<i64>) {
     (out.trim().to_string(), refs)
 }
 
+/// Put accepted edits and merged notes in their blocks, oldest first, so the latest
+/// wins. A note the reviewing agent merged brings the text it wrote, and its links
+/// join the story's sources.
+pub(crate) fn apply_accepted(data: &mut Value, additions: &[Value]) {
+    for a in additions.iter().filter(|a| a["kind"] == "edit" || !a["mergedText"].as_str().unwrap_or("").is_empty()) {
+        let mark = json!({"id": a["id"], "by": a["author"], "at": a["incorporated"], "lang": a["lang"], "agent": a["incorporatedBy"] == "agent"});
+        let text = if a["kind"] == "edit" {
+            a["translation"]["body"].as_str().or(a["body"].as_str()).unwrap_or("").to_string()
+        } else {
+            link_sources(data, &a["links"], a["mergedText"].as_str().unwrap_or(""))
+        };
+        if !text.is_empty() {
+            apply_edit(data, a["anchor"].as_str().unwrap_or(""), &text, mark);
+        }
+    }
+}
+
+/// A story's data as readers see it: with its accepted edits and merged notes.
+pub(crate) async fn current_data(app: &App, id: &str) -> Result<Option<Value>, String> {
+    let Some(st) = app.db.story(id).await.map_err(|e| e.to_string())? else { return Ok(None) };
+    let mut data = st.data;
+    let additions = app.db.story_additions(id).await.map_err(|e| e.to_string())?;
+    apply_accepted(&mut data, &additions);
+    Ok(Some(data))
+}
+
 /// Add a merged note's links to the story's sources, once each by address, and put
 /// their numbers in place of the [L1], [L2]… the reviewing agent cited them by.
 pub(crate) fn link_sources(data: &mut Value, links: &Value, text: &str) -> String {
@@ -1143,20 +1170,7 @@ pub(crate) async fn story(State(app): St, Path(id): Path<String>, Query(q): Quer
             }
             out.push(a);
         }
-        // Accepted edits replace their block's text, oldest first, so the latest wins.
-        // A note the reviewing agent merged does too, with the text it wrote: the
-        // note's links join the story's sources.
-        for a in out.iter().filter(|a| a["kind"] == "edit" || !a["mergedText"].as_str().unwrap_or("").is_empty()) {
-            let mark = json!({"id": a["id"], "by": a["author"], "at": a["incorporated"], "lang": a["lang"], "agent": a["incorporatedBy"] == "agent"});
-            let text = if a["kind"] == "edit" {
-                a["translation"]["body"].as_str().or(a["body"].as_str()).unwrap_or("").to_string()
-            } else {
-                link_sources(&mut data, &a["links"], a["mergedText"].as_str().unwrap_or(""))
-            };
-            if !text.is_empty() {
-                apply_edit(&mut data, a["anchor"].as_str().unwrap_or(""), &text, mark);
-            }
-        }
+        apply_accepted(&mut data, &out);
         data["additions"] = json!(out);
     }
     Ok(Json(json!({
@@ -1575,7 +1589,7 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
     // The reviewing agent merges the note into the text (or keeps it beside the
     // article). An own note is in the story already: the agent works it into its block.
     if !(own && kind == "edit") {
-        crate::review::review_later(&app, crate::review::Note { id: aid, own, links: links.clone(), story: id.clone(), kind: kind.clone(), title: title.to_string(), body: body.to_string(), anchor: anchor.clone() });
+        crate::review::review_later(&app, crate::review::Note { id: aid, own, by: s.sub.clone(), links: links.clone(), story: id.clone(), kind: kind.clone(), title: title.to_string(), body: body.to_string(), anchor: anchor.clone() });
     }
     Ok(Json(json!({"id": aid, "incorporated": own, "review": !own && app.llm.house_configured(), "link": format!("{}/story/{}#note-{aid}", app.cfg.public_url, id)})))
 }
@@ -1627,6 +1641,11 @@ async fn revisions(State(app): St, Path(id): Path<String>) -> R<Json<Value>> {
 struct LogQ {
     #[serde(default)]
     limit: Option<i64>,
+}
+
+/// The newsroom's agents and what each is doing (newsroom.rs).
+async fn agents_status(State(app): St) -> Json<Value> {
+    Json(crate::newsroom::status(&app))
 }
 
 /// The latest changes on the whole site: what readers added, what their

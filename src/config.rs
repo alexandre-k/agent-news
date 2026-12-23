@@ -59,6 +59,11 @@ pub struct Config {
     pub house_key: Option<String>,
     pub model_analysis: String,
     pub model_fast: String,
+    /// The newsroom's agents (newsroom.rs): a JSON list, from NEWSROOM_AGENTS, or the
+    /// file NEWSROOM_AGENTS_FILE names (a mounted ConfigMap).
+    pub newsroom_agents: String,
+    /// Where to serve Prometheus metrics, such as 0.0.0.0:9090 (empty: none).
+    pub metrics_addr: String,
     pub model_translate: String,
     pub llm_json_mode: bool,
     pub llm_concurrency: usize,
@@ -184,6 +189,14 @@ impl Config {
             // model_analysis: s("MODEL_ANALYSIS", "openrouter/free"),
             model_analysis: s("MODEL_ANALYSIS", "llama-swap/gemma3-4b-q4_k_m"),
             model_fast: s("MODEL_FAST", "llama-swap/gemma3-4b-q4_k_m"),
+            newsroom_agents: match opt("NEWSROOM_AGENTS_FILE") {
+                Some(f) => std::fs::read_to_string(&f).unwrap_or_else(|e| {
+                    eprintln!("NEWSROOM_AGENTS_FILE {f}: {e}");
+                    String::new()
+                }),
+                None => s("NEWSROOM_AGENTS", ""),
+            },
+            metrics_addr: s("METRICS_ADDR", ""),
             // model_translate: s("MODEL_TRANSLATE", "openrouter/free"),
             model_translate: s("MODEL_TRANSLATE", "llama-swap/gemma3-4b-q4_k_m"),
             llm_json_mode: b("LLM_JSON_MODE", true),

@@ -30,7 +30,7 @@ Answer JSON only: {\"merge\": true or false, \"reason\": \"one or two plain sent
 \"anchor\": \"the block's anchor, when you merge\", \"text\": \"the block's new text, when you merge a note that is not an edit\"}.";
 
 /// The blocks a note can be worked into, as "anchor: text" lines.
-fn blocks(data: &Value) -> Vec<(String, String)> {
+pub fn blocks(data: &Value) -> Vec<(String, String)> {
     let mut out = vec![];
     if let Some(d) = data["dek"].as_str() {
         out.push(("dek".to_string(), d.to_string()));
@@ -45,12 +45,18 @@ fn blocks(data: &Value) -> Vec<(String, String)> {
     out
 }
 
+struct Current {
+    data: Value,
+}
+
 /// What the reviewing agent reads: the note and the part of the story it is about.
 pub struct Note {
     pub id: i64,
     /// The story's author or an admin wrote it: it is in the story already, and the
     /// agent only works it into the text.
     pub own: bool,
+    /// Who wrote it (a reader's subject, or `agent:<name>`).
+    pub by: String,
     pub links: Value,
     pub story: String,
     pub kind: String,
@@ -100,7 +106,9 @@ pub fn edit_fits(data: &Value, anchor: &str, body: &str, links: usize) -> Result
 }
 
 async fn review(app: &App, n: &Note) -> Result<(), String> {
-    let st = app.db.story(&n.story).await.map_err(|e| e.to_string())?.ok_or("no such story")?;
+    // The story as readers see it now, with the edits and notes already merged.
+    let data = crate::app::current_data(app, &n.story).await?.ok_or("no such story")?;
+    let st = Current { data };
     let links = n.links.as_array().map_or(0, Vec::len);
     let fits = if n.kind == "edit" { edit_fits(&st.data, &n.anchor, &n.body, 0) } else { Ok(()) };
     let (mut merge, mut anchor, mut text) = (false, n.anchor.clone(), String::new());
@@ -186,6 +194,7 @@ async fn review(app: &App, n: &Note) -> Result<(), String> {
         .log_change(&db::LogEntry { story: &n.story, at: now, subject: "", kind: if merge { "merged" } else { "declined" }, title: &n.title, detail: &reason,
             anchor: if anchor.is_empty() { "margin" } else { &anchor }, removed: &removed, added: &added, analysis: Some(n.id), model: &app.cfg.model_fast })
         .await;
+    crate::newsroom::reviewed(&n.by, merge);
     tracing::info!(story = %n.story, "analysis {}: {} by the reviewing agent: {reason}", n.id, if merge { "merged" } else { "declined" });
     Ok(())
 }

@@ -1559,3 +1559,9 @@ main.wrap:has(.dos){padding-top:32px}
 .note-verdict{margin:6px 0 0;font:400 13px/19px var(--sans);color:var(--mute);border-left:2px solid var(--line);padding-left:8px}
 .note-verdict.merged{border-color:var(--ok, #7CC49A)}
 .note-verdict.declined{border-color:var(--warn, #DD9F55)}
+
+/* The newsroom's agents on the Agent Log page. */
+.ag{display:flex;flex-direction:column;gap:10px;margin:8px 0 20px}
+.ag-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
+.ag-card{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+.ag-card .bad{color:var(--err, #F28B82)}
