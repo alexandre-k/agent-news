@@ -3944,43 +3944,49 @@ let pageAgentReady = null;
 function ensurePageAgent() {
   if (pageAgentReady) return pageAgentReady;
   pageAgentReady = (async () => {
-    const [{ definePageSideAgent }, { AssistantMount }] = await Promise.all([
-      import("/agent/page-side-agent/define.js"),
-      import("/agent/site.js"),
-    ]);
-    definePageSideAgent();
-    const pa = $("pageAgent");
-    if (!pa) return null;
-    pa.greeting = AssistantMount.GREETING;
-    pa.dialogs = AssistantMount.DIALOGS;
-    pa.reviewDetails = AssistantMount.reviewDetails;
-    pa.guard = AssistantMount.guard;
-    pa.wallet = { app: "news" };
-    pa.onTurn = (d) => {
-      const badge = (assistantPanel()?.querySelector(".ns-llmbadge")?.textContent) || "";
-      const body = JSON.stringify(Object.assign({}, d, { page: location.pathname + location.search, model: badge.trim() }));
-      fetch("/api/agent/log", { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: body.length < 60000 }).catch(() => {});
-    };
-    pa.addEventListener("psa-ready", (ev) => {
-      S.engine = ev.detail?.engine || null;
-      builtinCard();
-      siteModelCard();
-      resumeJobs();
-      publishButtons();
-      askBtnBusy();
-    });
-    pa.addEventListener("psa-open", () => {
-      const b = $("askBtn");
-      if (b) b.setAttribute("aria-expanded", "true");
-    });
-    pa.addEventListener("psa-close", () => {
-      const b = $("askBtn");
-      if (b) b.setAttribute("aria-expanded", "false");
-    });
-    syncPageAgent();
-    // Wait a microtask so connectedCallback constructs the SidePanel instance.
-    await new Promise((r) => queueMicrotask(r));
-    return pa;
+    try {
+      const [{ definePageSideAgent }, { AssistantMount }] = await Promise.all([
+        import("/agent/page-side-agent/element.js"),
+        import("/agent/site.js"),
+      ]);
+      definePageSideAgent();
+      const pa = $("pageAgent");
+      if (!pa) return null;
+      pa.greeting = AssistantMount.GREETING;
+      pa.dialogs = AssistantMount.DIALOGS;
+      pa.reviewDetails = AssistantMount.reviewDetails;
+      pa.guard = AssistantMount.guard;
+      pa.wallet = { app: "news" };
+      pa.onTurn = (d) => {
+        const badge = (assistantPanel()?.querySelector(".ns-llmbadge")?.textContent) || "";
+        const body = JSON.stringify(Object.assign({}, d, { page: location.pathname + location.search, model: badge.trim() }));
+        fetch("/api/agent/log", { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: body.length < 60000 }).catch(() => {});
+      };
+      pa.addEventListener("psa-ready", (ev) => {
+        S.engine = ev.detail?.engine || null;
+        builtinCard();
+        siteModelCard();
+        resumeJobs();
+        publishButtons();
+        askBtnBusy();
+      });
+      pa.addEventListener("psa-open", () => {
+        const b = $("askBtn");
+        if (b) b.setAttribute("aria-expanded", "true");
+      });
+      pa.addEventListener("psa-close", () => {
+        const b = $("askBtn");
+        if (b) b.setAttribute("aria-expanded", "false");
+      });
+      syncPageAgent();
+      // Wait a microtask so connectedCallback constructs the SidePanel instance.
+      await new Promise((r) => queueMicrotask(r));
+      return pa;
+    } catch (e) {
+      console.error("Assistant setup failed", e);
+      pageAgentReady = null;
+      return null;
+    }
   })();
   return pageAgentReady;
 }
@@ -4316,16 +4322,14 @@ async function boot() {
   iconizing();
   selectionBar();
   askBtnBusy();
-  await ensurePageAgent();
-  // Back from an AI provider's sign-in (connect-llm-provider): the assistant finishes it as it
-  // starts, before anything reads the address. In the sign-in window it hands the code
-  // to the tab that opened it and closes.
   const q = new URLSearchParams(location.search);
   if (q.has("state") && (q.has("code") || q.has("error"))) {
-    if (q.get("state").startsWith("bcp.")) { openAssistant(""); return; }
+    if (q.get("state").startsWith("bcp.")) { await openAssistant(""); return; }
     // Back in this tab (when the sign-in tab was blocked): the chat says it connected,
     // or the assistant opens its settings with the reason.
     try { if (sessionStorage.getItem("connect-llm-provider-pending-v1")) openAssistant(""); } catch (_) {}
+  } else {
+    ensurePageAgent();
   }
   await Promise.all([loadTrends(), meP.then((me) => { S.me = me; renderAccount(); })]);
   $("ver").replaceChildren(...versionLine());
