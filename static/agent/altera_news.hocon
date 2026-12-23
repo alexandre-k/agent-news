@@ -33,7 +33,8 @@
     "max_steps": 12,
 
     # Who may talk to whom: the one list, kept by the site's administrator.
-    # agents: each agent, and the agents and partner sites it may call. The build puts
+    # agents: each agent, and the agents and partner sites it may call (a partner
+    #   network's URL, or an MCP server as { "url": "https://…/mcp", "only": [tools] }). The build puts
     #   them in the agent's tools (an agent calls no one else), and checks that the
     #   manifest's allowed_peers are exactly these partner sites.
     # callers: the sites whose agents may call this network's shared reads through its

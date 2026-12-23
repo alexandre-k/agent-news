@@ -693,7 +693,9 @@ class NetworkBuilder {
     const agents = Array.isArray(result.tools) ? result.tools : [];
     const names = new Set(agents.map((a) => a && a.name).filter(Boolean));
     const isUrl = (x) => /^https:\/\/[^\s/]+\/\S*$/.test(x) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/\S*$/.test(x);
-    const isFriend = (x) => typeof x === "string" && ((names.has(x) && !x.startsWith("website_")) || isUrl(x));
+    // An outside MCP server is a friend too: {"url": "https://…/mcp", "only": [tools]}.
+    const isMcp = (x) => x !== null && typeof x === "object" && typeof x.url === "string" && isUrl(x.url);
+    const isFriend = (x) => (typeof x === "string" && ((names.has(x) && !x.startsWith("website_")) || isUrl(x))) || isMcp(x);
     const lists = friends.agents && typeof friends.agents === "object" ? friends.agents : {};
     const origins = new Set();
     for (const [name, list] of Object.entries(lists)) {
@@ -707,7 +709,8 @@ class NetworkBuilder {
       }
       for (const x of list) {
         if (x === name) this.errors.push(`friends.agents.${name}: an agent is not its own friend.`);
-        else if (!(typeof x === "string" && (names.has(x) || isUrl(x)))) this.errors.push(`friends.agents.${name}: "${x}" is neither an agent of this network nor a partner's https network URL.`);
+        else if (isMcp(x)) origins.add(new URL(x.url).origin);
+        else if (!(typeof x === "string" && (names.has(x) || isUrl(x)))) this.errors.push(`friends.agents.${name}: ${JSON.stringify(x)} is neither an agent of this network, a partner's https network URL, nor an MCP server {"url", "only"}.`);
         else if (isUrl(x)) origins.add(new URL(x).origin);
       }
     }
@@ -716,9 +719,9 @@ class NetworkBuilder {
       const own = agent.tools.filter((x) => !isFriend(x));
       const named = lists[agent.name];
       if (own.length !== agent.tools.length) {
-        this.errors.push(`${agent.name}'s tools name ${agent.tools.filter(isFriend).join(", ")}. Agents and partners go in friends.agents.${agent.name} instead, the one list of who may call whom.`);
+        this.errors.push(`${agent.name}'s tools name ${agent.tools.filter(isFriend).map((x) => (typeof x === "string" ? x : x.url)).join(", ")}. Agents and partners go in friends.agents.${agent.name} instead, the one list of who may call whom.`);
       }
-      agent.tools = [...own, ...(Array.isArray(named) ? named.filter((x) => typeof x === "string" && x !== agent.name) : [])];
+      agent.tools = [...own, ...(Array.isArray(named) ? named.filter((x) => (typeof x === "string" && x !== agent.name) || isMcp(x)) : [])];
     }
     if (manifest !== null) {
       const peers = new Set((Array.isArray(manifest.allowed_peers) ? manifest.allowed_peers : []).map((o) => String(o).replace(/\/+$/, "")));
