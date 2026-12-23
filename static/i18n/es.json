@@ -1627,5 +1627,15 @@
   "ag.none": "Aún no hay agentes. El administrador los añade en NEWSROOM_AGENTS.",
   "log.f.review": "Revisiones ({n})",
   "log.k.skipped": "Nada que añadir",
-  "log.t.skipped": "{by} leyó la historia y no tenía nada que añadir: {detail}"
+  "log.t.skipped": "{by} leyó la historia y no tenía nada que añadir: {detail}",
+  "share.device": "Compartir desde este dispositivo…",
+  "share.deviceNote": "El menú de compartir de tu teléfono u ordenador: Signal, Instagram, Matrix y otras apps aparecen ahí si están instaladas.",
+  "share.copiedFor": "Titular, resumen y enlace copiados: pégalos en {app}.",
+  "share.pasteNote": "No hay página para compartir: se copian el titular, el resumen y el enlace para que los pegues.",
+  "share.instaNote": "Instagram no tiene página web para compartir: se copian el texto y el enlace para una publicación, una historia o un mensaje.",
+  "share.copyLink": "Copiar enlace",
+  "exp.md": "Markdown (.md)",
+  "exp.html": "Página web (.html)",
+  "exp.notion": "Para Notion",
+  "exp.notionHow": "Descargado en Markdown. En Notion: Ajustes, Importar, Markdown o texto, y elige el archivo."
 }

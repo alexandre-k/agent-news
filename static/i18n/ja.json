@@ -1627,5 +1627,15 @@
   "ag.none": "エージェントはまだ設定されていません。管理者が NEWSROOM_AGENTS で追加します。",
   "log.f.review": "審査（{n}）",
   "log.k.skipped": "追加なし",
-  "log.t.skipped": "{by} は記事を読み、追加することはありませんでした：{detail}"
+  "log.t.skipped": "{by} は記事を読み、追加することはありませんでした：{detail}",
+  "share.device": "この端末から共有…",
+  "share.deviceNote": "スマートフォンやパソコンの共有メニューです。Signal、Instagram、Matrixなどのアプリが入っていればそこに表示されます。",
+  "share.copiedFor": "見出し・要約・リンクをコピーしました。{app}に貼り付けてください。",
+  "share.pasteNote": "共有ページがないため、見出し・要約・リンクをコピーします。貼り付けてお使いください。",
+  "share.instaNote": "Instagramにはウェブの共有ページがないため、投稿・ストーリーズ・メッセージ用に本文とリンクをコピーします。",
+  "share.copyLink": "リンクをコピー",
+  "exp.md": "Markdown（.md）",
+  "exp.html": "ウェブページ（.html）",
+  "exp.notion": "Notion用",
+  "exp.notionHow": "Markdownでダウンロードしました。Notionで「設定」→「インポート」→「Markdown・テキスト」を選び、ファイルを指定してください。"
 }

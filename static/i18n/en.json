@@ -1627,5 +1627,15 @@
   "ag.none": "No agents are set up yet. The administrator adds them in NEWSROOM_AGENTS.",
   "log.f.review": "Reviews ({n})",
   "log.k.skipped": "Nothing to add",
-  "log.t.skipped": "{by} read the story and had nothing to add: {detail}"
+  "log.t.skipped": "{by} read the story and had nothing to add: {detail}",
+  "share.device": "Share from this device…",
+  "share.deviceNote": "Your phone or computer's own share sheet: Signal, Instagram, Matrix and other apps appear there when installed.",
+  "share.copiedFor": "Copied the headline, summary and link: paste them in {app}.",
+  "share.pasteNote": "No share page exists: the headline, summary and link are copied for you to paste.",
+  "share.instaNote": "Instagram has no web share page: the text and link are copied for a post, a Story or a message.",
+  "share.copyLink": "Copy link",
+  "exp.md": "Markdown (.md)",
+  "exp.html": "Web page (.html)",
+  "exp.notion": "For Notion",
+  "exp.notionHow": "Downloaded as Markdown. In Notion: Settings, Import, Markdown or text, then pick the file."
 }
