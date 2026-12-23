@@ -1566,7 +1566,7 @@ function madeByBlock(st, r) {
 
 // The measured signals and the rest of the analysis, folded.
 function checkedBlock(id, st, r) {
-  const parts = [madeByBlock(st, r || {}), adminDetails(id, st), sentimentBlock(id, st), languageBlock(id, st), crossBlock(st), triangulationBlock(id, st), provenanceBlock(id, st),
+  const parts = [madeByBlock(st, r || {}), adminDetails(id, st), sentimentBlock(id, st), crossBlock(st), triangulationBlock(id, st), provenanceBlock(id, st),
     coverageBlock(st)].filter(Boolean);
   if (!parts.length) return null;
   return el("details", { class: "art-checked", id: "checked" },
@@ -1602,6 +1602,7 @@ function renderStory(id, r) {
     compact(() => leadBlock(st)),
     compact(() => questionBlock(st)),
     compact(() => recordBlock(st)),
+    deepCheckBlock(id, st),
     el("details", { class: "art-more" }, el("summary", {}, el("span", { text: t("art.more") }), el("span", { class: "note", text: t("art.moreNote") })),
       compact(() => divergeBlock(st)), compact(() => unsettledBlock(st)), sourcesBlock(st), checkedBlock(id, st, r)),
     el("p", { class: "note" }, r.keptUntil ? t("story.kept", { when: date(r.keptUntil) }) : ""));
@@ -1704,52 +1705,6 @@ function signalSection(id, key, title, intro, ...kids) {
     el("p", { class: "note", text: intro }), ...kids, improveFoot(id, key));
 }
 
-function languageBlock(id, st) {
-  const l = sigOf(st, "language");
-  if (!l) return null;
-  const sg = st.signals;
-  const stanceCls = { supports: "st-sup", opposes: "st-opp", neutral: "st-neu", mixed: "st-mix" };
-  const rows = (l.sources || []).map((x) => el("li", { class: "sig-row" },
-    el("div", { class: "sig-h" }, el("b", { text: refName(st, x.ref) }),
-      x.stance ? badge(stanceCls[x.stance] || "", t("stance." + x.stance)) : null,
-      x.short ? el("span", { class: "note", text: t("sig.short") }) : null),
-    x.stanceNote ? el("p", { class: "sig-txt", text: x.stanceNote }) : null,
-    el("p", { class: "note" },
-      typeof x.hedgePer1k === "number" ? t("sig.hedgeCert", { h: per1k(x.hedgePer1k), c: per1k(x.certaintyPer1k) }) : t("sig.noLexicon"),
-      " · ", t("sig.stats", { s: per1k(x.avgSentence), v: Math.round((x.ttr || 0) * 100), q: x.quotes || 0, w: x.words || 0 }),
-      (x.hedges || []).length ? [" · ", t("sig.markers"), " ", (x.hedges || []).concat(x.certainties || []).map((m) => el("code", { class: "mk", text: m }))] : null),
-    (x.flags || []).length ? el("div", { class: "row tight wrap" }, x.flags.map((f) => badge("sig-flag", t("flag." + f)))) : null));
-  const claims = (sg.claims || []).map((c) => el("li", { class: "sig-row" },
-    el("p", { class: "sig-txt" }, el("b", { text: c.text }), c.by ? el("span", { class: "note", text: " · " + c.by }) : null),
-    el("div", { class: "row tight wrap" },
-      c.certainty ? badge("cert-" + c.certainty, t("cert." + c.certainty)) : null,
-      (c.markers || []).map((m) => el("code", { class: "mk", text: m })),
-      (c.support || []).length ? [el("span", { class: "note", text: t("sig.support") }), refChips(st, c.support)] : null,
-      (c.oppose || []).length ? [el("span", { class: "note", text: t("sig.oppose") }), refChips(st, c.oppose)] : null),
-    c.primary ? el("p", { class: "note", text: t("sig.primaryNamed", { p: c.primary }) }) : null));
-  const qCls = { exact: "q-ok", close: "q-close", notFound: "q-no" };
-  const quotes = (l.quotes || []).map((q) => el("li", { class: "sig-row" },
-    el("blockquote", { class: "sig-q", text: "“" + q.text + "”" }),
-    el("div", { class: "row tight wrap" }, q.speaker ? el("b", { text: q.speaker }) : null,
-      badge(qCls[q.status] || "q-no", t("q." + q.status)),
-      (q.foundIn || []).length ? [el("span", { class: "note", text: t("sig.foundIn") }), refChips(st, q.foundIn)] : null)));
-  const ents = (l.entities || []).map((e) => el("li", {},
-    el("b", { text: e.name }), " ", el("span", { class: "note", text: t("ent." + e.type) + " · " + t("sig.mentions", { n: e.mentions || 0 }) }), " ",
-    e.wikidata ? [ext(e.wikidata.url, "Wikidata " + e.wikidata.id), e.wikidata.description ? el("span", { class: "note", text: " · " + e.wikidata.description }) : null]
-      : badge("q-close", t("sig.noWikidata"))));
-  const dups = (l.duplicates || []).map((d) => el("li", { text: t("sig.dup", { a: refName(st, d.a), b: refName(st, d.b), p: Math.round(d.overlap * 100) }) }));
-  return signalSection(id, "language", t("sec.language"), t("sec.languageIntro"),
-    sg.centralClaim ? el("p", { class: "sig-central" }, el("span", { class: "lg-h", text: t("sig.central") }), " ", sg.centralClaim) : null,
-    rows.length ? el("div", { class: "sig-sub" }, el("h3", { text: t("sig.stanceTitle") }), el("ul", { class: "sig-list" }, rows)) : null,
-    claims.length ? el("div", { class: "sig-sub" }, el("h3", { text: t("sig.claimsTitle") }), el("ul", { class: "sig-list" }, claims)) : null,
-    quotes.length ? el("div", { class: "sig-sub" }, el("h3", { text: t("sig.quotesTitle") }), el("ul", { class: "sig-list" }, quotes)) : null,
-    ents.length ? el("div", { class: "sig-sub" }, el("h3", { text: t("sig.entitiesTitle") }), el("ul", { class: "sig-list plain" }, ents)) : null,
-    el("div", { class: "sig-sub" }, el("h3", { text: t("sig.styleTitle") }),
-      dups.length ? el("ul", { class: "sig-list plain" }, dups) : el("p", { class: "note", text: t("sig.noDup") }),
-      reading(l.style)),
-    reading(l.note),
-    limitsNote(st, ["noModel"]));
-}
 
 function provenanceBlock(id, st) {
   const p = sigOf(st, "provenance");
@@ -1821,7 +1776,7 @@ function triangulationBlock(id, st) {
 
 // ── improving a story with your own AI, over MCP ───────────────────────────────
 
-const SECTION_KEYS = ["sentiment", "language", "provenance", "triangulation", "debate", "facts"];
+const SECTION_KEYS = ["sentiment", "provenance", "triangulation", "debate", "facts"];
 function mcpUrl() { return S.cfg.mcp || location.origin + "/mcp"; }
 function improvePrompt(id, section) { return t("imp.prompt", { id, section }); }
 
@@ -3863,6 +3818,23 @@ function recordBlock(st) {
           row.assess ? el("div", { class: "note", text: row.assess }) : null),
         el("td", {}, row.disputed ? el("span", { class: "wpill disp", text: t("story.disputed") }) : weightPill(row.w)),
         el("td", { class: "c-src" }, refChips(st, row.refs))))))));
+}
+
+// A deep check: the story's checkable claims, quotes, named people and
+// organisations, photos and videos are not listed on the page; the reader's
+// assistant weighs them (website_deep_check) and says, claim by claim, whether
+// what the story says is likely.
+function deepCheckBlock(id, st) {
+  const sg = st.signals || {};
+  const media = sg.media || {};
+  const n = { claims: (sg.claims || []).length, quotes: ((sg.language || {}).quotes || []).length,
+    media: (media.images || []).length + (media.videos || []).length };
+  return el("section", { class: "art-sec deep" },
+    el("p", { class: "art-eyebrow", text: t("deep.eyebrow") }),
+    el("h2", { text: t("deep.title") }),
+    el("p", { class: "note", text: t("deep.intro", n) }),
+    el("div", { class: "row" }, el("button", { type: "button", class: "go", "data-icon": "research", text: t("deep.run"),
+      onclick: () => askAssistant(t("deep.prompt", { title: st.title || "", id })) })));
 }
 
 // ── the rail: readers' notes, the way to add one, and the log of changes ──────

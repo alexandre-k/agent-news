@@ -1553,5 +1553,10 @@
   "prof.lang": "Language",
   "prof.prefsTitle": "Moderation & Debate Preferences",
   "prof.distill": "Auto-distill my long analyses",
-  "prof.distillNote": "Let the assistant sum up what you publish in 2 or 3 lines for the margin."
+  "prof.distillNote": "Let the assistant sum up what you publish in 2 or 3 lines for the margin.",
+  "deep.eyebrow": "Deep check",
+  "deep.title": "Is what this story says likely?",
+  "deep.intro": "Your assistant weighs the story's {claims} checkable claims, its {quotes} quotes, the people and organisations it names, and its {media} photos and videos against the sources, then says for each claim whether it is likely, unlikely or can't be told yet, and why.",
+  "deep.run": "Run a deep check",
+  "deep.prompt": "Do a deep check of the story “{title}” (id {id}): is what it says likely? Use website_deep_check, read the sources with mcp_get_sources and test the hardest claims. For each claim, say likely, unlikely or can't tell, with the reason and links, then what would settle the open ones."
 }

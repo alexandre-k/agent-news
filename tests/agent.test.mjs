@@ -156,6 +156,32 @@ test("refusals come back as reasons, and bad input never reaches the site", asyn
   assert.equal(calls.length, 0);
 });
 
+test("deep_check gathers the evidence to weigh, claim by claim", async () => {
+  ROUTES = {
+    "GET /api/stories/s1": [200, { story: {
+      title: "T", refs: [{ outlet: "A", url: "https://a.example/1", rival: true }, { outlet: "B", url: "https://b.example/2" }],
+      happened: [{ text: "x happened", refs: [1], weight: "prior", kind: "claim" }],
+      signals: {
+        claims: [{ text: "x happened", independent: 1, support: [1], oppose: [2] }],
+        language: { quotes: [{ text: "we did it", status: "notFound", foundIn: [] }], entities: [{ name: "Acme", type: "org", mentions: 2, wikidata: { id: "Q1", url: "https://www.wikidata.org/wiki/Q1" } }] },
+        media: { images: [{ url: "https://a.example/p.jpg", refs: [1], sameAs: [2], c2pa: false, reverse: { google: "https://lens.google.com/x" } }], videos: [{ url: "https://v.example", ref: 2 }],
+          authenticity: [{ what: "reused", sign: "seen in 2023", ref: 1 }] },
+      },
+    } }],
+  };
+  const r = await byName.deep_check.execute({ id: "s1", lang: "en" });
+  assert.equal(r.ok, true);
+  assert.equal(r.points[0].anchor, "happened.0");
+  assert.equal(r.claims[0].oppose[0].outlet, "B");
+  assert.equal(r.quotes[0].status, "notFound");
+  assert.equal(r.entities[0].wikidata.id, "Q1");
+  assert.equal(r.photos[0].sameInOtherOutlets[0].outlet, "B");
+  assert.equal(r.photos[0].reverseImageSearch.google, "https://lens.google.com/x");
+  assert.equal(r.videos[0].source.outlet, "B");
+  assert.equal(r.authenticitySigns[0].sign, "seen in 2023");
+  assert.match(r.method, /likely, unlikely or can't tell/);
+});
+
 test("lookup_term returns definitions and background with links", async () => {
   ROUTES = { "GET /api/lookup": [200, { term: "ledger", definitions: [{ part: "Noun", senses: ["A book"] }],
     dictionaryUrl: "https://en.wiktionary.org/wiki/ledger", background: { title: "Ledger", extract: "A ledger is", url: "https://en.wikipedia.org/wiki/Ledger", lang: "en" } }] };

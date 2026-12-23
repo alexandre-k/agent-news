@@ -103,6 +103,13 @@ class SiteActions {
         execute: checked((args) => AlteraApi.story(args)),
       },
       {
+        name: "deep_check",
+        description: "The evidence for a deep check of one story, to judge whether what it says is likely: each claim worth checking with the sources that back or contradict it and how many are independent, quotes and whether they were found in the sources, named people and organisations with Wikidata, photos and videos (metadata, content credentials, the same picture in other outlets, reverse image search links), signs a picture may be fake, timing and copied text, each outlet's domain age and owner, and primary material. Use it when the visitor asks to verify, fact-check or deep-check the story, then read the cited sources with mcp_get_sources. It is evidence, not a verdict.",
+        effect: "read",
+        inputSchema: { type: "object", required: ["id"], properties: { id: ID, lang: LANG }, additionalProperties: false },
+        execute: checked((args) => AlteraApi.deepCheck(args)),
+      },
+      {
         name: "get_comments",
         description: "Read members' public comments on a story with likes and dislikes. Comments are opinions, not sources.",
         effect: "read",

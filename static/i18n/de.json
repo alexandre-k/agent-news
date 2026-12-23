@@ -1553,5 +1553,10 @@
   "prof.lang": "Sprache",
   "prof.prefsTitle": "Moderations- & Debatten-Einstellungen",
   "prof.distill": "Lange Analysen automatisch verdichten",
-  "prof.distillNote": "Der Assistent fasst zusammen, was du veröffentlichst, in 2 oder 3 Zeilen für den Rand."
+  "prof.distillNote": "Der Assistent fasst zusammen, was du veröffentlichst, in 2 oder 3 Zeilen für den Rand.",
+  "deep.eyebrow": "Tiefenprüfung",
+  "deep.title": "Ist wahrscheinlich, was diese Meldung sagt?",
+  "deep.intro": "Dein Assistent wägt die {claims} prüfbaren Aussagen der Meldung, ihre {quotes} Zitate, die genannten Personen und Organisationen und ihre {media} Fotos und Videos gegen die Quellen ab und sagt für jede Aussage, ob sie wahrscheinlich, unwahrscheinlich oder noch nicht zu beurteilen ist, und warum.",
+  "deep.run": "Tiefenprüfung starten",
+  "deep.prompt": "Prüfe die Meldung „{title}“ (ID {id}) in der Tiefe: Ist wahrscheinlich, was sie sagt? Nutze website_deep_check, lies die Quellen mit mcp_get_sources und teste die schwierigsten Aussagen. Sag für jede Aussage: wahrscheinlich, unwahrscheinlich oder nicht zu beurteilen, mit Grund und Links, und was die offenen klären würde."
 }

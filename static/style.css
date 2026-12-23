@@ -1524,3 +1524,5 @@ main.wrap:has(.dos){padding-top:32px}
 .set-card{background:var(--s1);border:1px solid var(--line);border-radius:8px}
 @media(max-width:900px){.prof-grid,.prof-fields{grid-template-columns:minmax(0,1fr)}}
 .rail-tab .ico{display:none}
+.art-sec.deep{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:20px}
+.art-sec.deep .row{margin-top:4px}

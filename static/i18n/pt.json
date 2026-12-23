@@ -1553,5 +1553,10 @@
   "prof.lang": "Idioma",
   "prof.prefsTitle": "Preferências de moderação e debate",
   "prof.distill": "Resumir automaticamente minhas análises longas",
-  "prof.distillNote": "O assistente resume o que você publica em 2 ou 3 linhas para a margem."
+  "prof.distillNote": "O assistente resume o que você publica em 2 ou 3 linhas para a margem.",
+  "deep.eyebrow": "Verificação a fundo",
+  "deep.title": "O que esta notícia diz é provável?",
+  "deep.intro": "Seu assistente confronta com as fontes as {claims} afirmações verificáveis da notícia, suas {quotes} citações, as pessoas e organizações que ela cita e suas {media} fotos e vídeos, e diz para cada afirmação se é provável, improvável ou ainda impossível de dizer, e por quê.",
+  "deep.run": "Fazer uma verificação a fundo",
+  "deep.prompt": "Faça uma verificação a fundo da notícia “{title}” (id {id}): o que ela diz é provável? Use website_deep_check, leia as fontes com mcp_get_sources e teste as afirmações mais difíceis. Para cada afirmação, diga provável, improvável ou impossível de dizer, com o motivo e links, e o que resolveria as que ficam em aberto."
 }

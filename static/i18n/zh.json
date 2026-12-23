@@ -1553,5 +1553,10 @@
   "prof.lang": "语言",
   "prof.prefsTitle": "审核与讨论偏好",
   "prof.distill": "自动浓缩我的长篇分析",
-  "prof.distillNote": "助手会把你发布的内容概括为 2 到 3 行放在页边。"
+  "prof.distillNote": "助手会把你发布的内容概括为 2 到 3 行放在页边。",
+  "deep.eyebrow": "深度核查",
+  "deep.title": "这篇报道所说的可信吗?",
+  "deep.intro": "你的助手会把报道中 {claims} 条可核查的说法、{quotes} 条引语、提到的人物和机构,以及 {media} 张照片和视频与来源对照,并就每条说法给出“可能属实”“不太可能”或“尚无法判断”,并说明理由。",
+  "deep.run": "进行深度核查",
+  "deep.prompt": "请对报道“{title}”(id {id})做深度核查:它所说的可信吗?使用 website_deep_check,用 mcp_get_sources 阅读来源,并检验最难的说法。对每条说法给出“可能属实”“不太可能”或“无法判断”,附理由和链接,再说明什么能解决尚未定论的部分。"
 }

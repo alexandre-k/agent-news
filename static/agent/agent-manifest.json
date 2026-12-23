@@ -87,6 +87,7 @@
       "search_stories",
       "check_claim",
       "get_story",
+      "deep_check",
       "get_comments",
       "get_analyses",
       "get_trends",
