@@ -4383,6 +4383,14 @@ function withPageNote(engine) {
   if (!engine || engine._pageNote || typeof engine.visitorNote !== "function") return;
   const base = engine.visitorNote.bind(engine);
   engine.visitorNote = () => [base(), pageNote()].filter(Boolean).join("\n\n");
+  // page-side-agent sends a message with no @mention straight to the model, with no
+  // instructions, tools or note (its ui.js passes agents: [], engine.runTurn's
+  // "direct LLM mode"): such a turn never sees the page. On this site every message
+  // goes to the site's own front agent, which reads this note and has the site's tools.
+  if (typeof engine.runTurn === "function") {
+    const run = engine.runTurn.bind(engine);
+    engine.runTurn = (text, opts = {}) => run(text, Array.isArray(opts.agents) && !opts.agents.length ? { ...opts, agents: undefined } : opts);
+  }
   engine._pageNote = true;
 }
 
