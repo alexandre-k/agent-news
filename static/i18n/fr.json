@@ -1558,5 +1558,21 @@
   "deep.title": "Ce que dit cet article est-il probable ?",
   "deep.intro": "Votre assistant confronte aux sources les {claims} affirmations vérifiables de l'article, ses {quotes} citations, les personnes et organisations qu'il nomme et ses {media} photos et vidéos, puis dit pour chaque affirmation si elle est probable, improbable ou impossible à trancher pour l'instant, et pourquoi.",
   "deep.run": "Lancer une vérification approfondie",
-  "deep.prompt": "Fais une vérification approfondie de l'article « {title} » (id {id}) : ce qu'il dit est-il probable ? Utilise website_deep_check, lis les sources avec mcp_get_sources et teste les affirmations les plus difficiles. Pour chaque affirmation, dis probable, improbable ou impossible à trancher, avec la raison et les liens, puis ce qui trancherait les questions ouvertes."
+  "deep.prompt": "Fais une vérification approfondie de l'article « {title} » (id {id}) : ce qu'il dit est-il probable ? Utilise website_deep_check, lis les sources avec mcp_get_sources et teste les affirmations les plus difficiles. Pour chaque affirmation, dis probable, improbable ou impossible à trancher, avec la raison et les liens, puis ce qui trancherait les questions ouvertes.",
+  "exp.title": "Télécharger tout l'article en fichier Markdown",
+  "exp.from": "Depuis Altera News, {date} : {url}",
+  "exp.notes": "Notes et analyses des lecteurs",
+  "exp.reply": "Réponse",
+  "art.export": "Exporter",
+  "art.share": "Partager",
+  "art.linkCopied": "Lien copié",
+  "art.tabs": "Parties de l'article",
+  "art.tabResearch": "Recherche approfondie",
+  "art.tabQuestion": "Question centrale",
+  "art.tabRecord": "Le dossier",
+  "art.tabCheck": "Vérification approfondie",
+  "art.explore": "Explorer les à-côtés",
+  "art.exQuestion": "Comparer le pour et le contre",
+  "art.exRecord": "Ce que le dossier établit",
+  "art.exCheck": "Voir la vérification ({n} sources)"
 }

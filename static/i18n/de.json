@@ -1558,5 +1558,21 @@
   "deep.title": "Ist wahrscheinlich, was diese Meldung sagt?",
   "deep.intro": "Dein Assistent wägt die {claims} prüfbaren Aussagen der Meldung, ihre {quotes} Zitate, die genannten Personen und Organisationen und ihre {media} Fotos und Videos gegen die Quellen ab und sagt für jede Aussage, ob sie wahrscheinlich, unwahrscheinlich oder noch nicht zu beurteilen ist, und warum.",
   "deep.run": "Tiefenprüfung starten",
-  "deep.prompt": "Prüfe die Meldung „{title}“ (ID {id}) in der Tiefe: Ist wahrscheinlich, was sie sagt? Nutze website_deep_check, lies die Quellen mit mcp_get_sources und teste die schwierigsten Aussagen. Sag für jede Aussage: wahrscheinlich, unwahrscheinlich oder nicht zu beurteilen, mit Grund und Links, und was die offenen klären würde."
+  "deep.prompt": "Prüfe die Meldung „{title}“ (ID {id}) in der Tiefe: Ist wahrscheinlich, was sie sagt? Nutze website_deep_check, lies die Quellen mit mcp_get_sources und teste die schwierigsten Aussagen. Sag für jede Aussage: wahrscheinlich, unwahrscheinlich oder nicht zu beurteilen, mit Grund und Links, und was die offenen klären würde.",
+  "exp.title": "Den ganzen Artikel als Markdown-Datei herunterladen",
+  "exp.from": "Von Altera News, {date}: {url}",
+  "exp.notes": "Notizen und Analysen der Leser",
+  "exp.reply": "Erwiderung",
+  "art.export": "Exportieren",
+  "art.share": "Teilen",
+  "art.linkCopied": "Link kopiert",
+  "art.tabs": "Teile des Artikels",
+  "art.tabResearch": "Tiefenrecherche",
+  "art.tabQuestion": "Zentrale Frage",
+  "art.tabRecord": "Die Faktenlage",
+  "art.tabCheck": "Tiefenprüfung",
+  "art.explore": "Nebenaspekte erkunden",
+  "art.exQuestion": "Dafür und dagegen vergleichen",
+  "art.exRecord": "Was die Faktenlage belegt",
+  "art.exCheck": "Tiefenprüfung ansehen ({n} Quellen)"
 }

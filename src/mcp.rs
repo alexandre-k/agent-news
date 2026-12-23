@@ -424,8 +424,78 @@ Do not invent sources, numbers or quotes. Say plainly what you could not check."
     }))
 }
 
-fn ok(v: Value) -> Value {
+fn ok(mut v: Value) -> Value {
+    if plain_links(&mut v) > 0
+        && let Some(o) = v.as_object_mut()
+    {
+        o.insert("linksLeftOut".into(), json!(LINKS_LEFT_OUT));
+    }
     json!({"content": [{"type": "text", "text": v.to_string()}], "structuredContent": v, "isError": false})
+}
+
+const LINKS_LEFT_OUT: &str = "Some addresses were left out or cut to their site: they carry long encoded parts (Google News redirects, content hashes), which assistants' safety checks block as hidden text. Find those sources by their title and outlet instead.";
+
+/// True when a link carries a long encoded part, as Agent Customs' encoded-text rule
+/// sees one: a run of 80 or more Base64 characters (letters, digits, `+/_-`) holding a
+/// piece of 20 or more with a digit or a capital, such as a Google News redirect id or
+/// a Bluesky content hash. Word slugs, numeric ids and hex hashes stay.
+fn opaque_link(url: &str) -> bool {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let path = rest.find(['/', '?', '#']).map_or("", |i| &rest[i..]);
+    let b64 = |c: char| c.is_ascii_alphanumeric() || "+/_-".contains(c);
+    path.split(|c: char| !b64(c)).any(|run| {
+        run.len() >= 80
+            && !run.chars().all(|c| c.is_ascii_hexdigit() || c == '/')
+            && run.split(['/', '-', '_', '+']).any(|p| p.len() >= 20 && p.chars().any(|c| c.is_ascii_digit() || c.is_ascii_uppercase()))
+    })
+}
+
+/// The site part of a link: `https://host/`.
+fn link_site(url: &str) -> String {
+    let (scheme, rest) = url.split_once("://").unwrap_or(("https", url));
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    format!("{scheme}://{host}/")
+}
+
+/// Leave encoded links out of a reply: a field that is only such a link becomes "",
+/// and such a link inside text is cut to its site. Returns how many were changed.
+fn plain_links(v: &mut Value) -> usize {
+    match v {
+        Value::String(s) => {
+            let t = s.trim();
+            if (t.starts_with("http://") || t.starts_with("https://")) && !t.contains(char::is_whitespace) {
+                if opaque_link(t) {
+                    s.clear();
+                    return 1;
+                }
+                return 0;
+            }
+            let mut out = String::with_capacity(s.len());
+            let mut n = 0;
+            let mut rest = s.as_str();
+            while let Some(i) = rest.find("http://").into_iter().chain(rest.find("https://")).min() {
+                out.push_str(&rest[..i]);
+                let tail = &rest[i..];
+                let end = tail.find(|c: char| c.is_whitespace() || "\"'<>()[]{}`|".contains(c)).unwrap_or(tail.len());
+                let url = &tail[..end];
+                if opaque_link(url) {
+                    out.push_str(&link_site(url));
+                    n += 1;
+                } else {
+                    out.push_str(url);
+                }
+                rest = &tail[end..];
+            }
+            if n > 0 {
+                out.push_str(rest);
+                *s = out;
+            }
+            n
+        }
+        Value::Array(a) => a.iter_mut().map(plain_links).sum(),
+        Value::Object(o) => o.values_mut().map(plain_links).sum(),
+        _ => 0,
+    }
 }
 fn fail(msg: &str) -> Value {
     json!({"content": [{"type": "text", "text": msg}], "isError": true})
@@ -631,6 +701,25 @@ mod tests {
         let t = p["messages"][0]["content"]["text"].as_str().unwrap();
         assert!(t.contains("signals.media") && t.contains("reverse image search") && t.contains("section `media`"));
         assert!(prompt("improve_story", &json!({"id": "d-1"})).unwrap()["messages"][0]["content"]["text"].as_str().unwrap().contains("`provenance`"));
+    }
+
+    #[test]
+    fn encoded_links_are_left_out() {
+        let g = "https://news.google.com/rss/articles/CBMikAFBVV95cUxPVGVOekpaaVBWY3lSSElJa0JPS1RMRFVmR3VlSEE3dDdVNVB6cmlSeWxYWFliS1N0cERUd241R2hmRW9TaUo2SkFEenVZSXRlRld3Um03SjEyNDhZZk5GekdGTlMwQ3FNd1FFWm4tSGZnbVpFaDNEYm5naGFhUFUwQjc0QTB1SzZoc1FwRnVVWjk?oc=5";
+        let cid = "https://cdn.bsky.app/img/avatar_thumbnail/plain/did:plc:4tnunc56jpmenycorkuql2gb/bafkreihxsrzlwbawdkhjavkz7kjnouicimi7ysq4yfe4pt6odwgprg2nfa";
+        let fine = ["https://bsky.app/profile/theophite.bsky.social/post/3n56uzqy3as2e", "https://mstdn.social/@dadamsda/117826746662552133",
+                    "https://news.packetwraith.site/story/2026-12-22-pangram-dishonesty-claims-and-metascience-debate",
+                    "https://lh3.googleusercontent.com/J6_coFbogxhRI9iM864NL_liGXvsQp2AupsKei7z0cNNfDvGUmWUy20nuUhkREQyrpY4bEeIBuc=s0-w300"];
+        let r = ok(json!({"refs": [{"url": g}, {"url": fine[0]}], "photo": cid, "text": format!("see {g} and {} too", fine[1]), "link": fine[2], "image": fine[3]}));
+        let v = &r["structuredContent"];
+        assert_eq!(v["refs"][0]["url"], "");
+        assert_eq!(v["refs"][1]["url"], fine[0]);
+        assert_eq!(v["photo"], "");
+        assert_eq!(v["text"], format!("see https://news.google.com/ and {} too", fine[1]));
+        assert_eq!(v["link"], fine[2]);
+        assert_eq!(v["image"], fine[3]);
+        assert!(v["linksLeftOut"].is_string());
+        assert!(ok(json!({"link": fine[2]}))["structuredContent"].get("linksLeftOut").is_none());
     }
 
     #[test]

@@ -1558,5 +1558,21 @@
   "deep.title": "この記事の内容はありそうなことか?",
   "deep.intro": "アシスタントが、記事の検証できる主張 {claims} 件、引用 {quotes} 件、登場する人物や組織、写真と動画 {media} 件を情報源と照らし合わせ、主張ごとに「ありそう」「ありそうにない」「まだ判断できない」とその理由を示します。",
   "deep.run": "詳細チェックを実行",
-  "deep.prompt": "記事「{title}」(id {id})を詳細チェックしてください。書かれていることはありそうですか? website_deep_check を使い、mcp_get_sources で情報源を読み、難しい主張を検証してください。主張ごとに「ありそう」「ありそうにない」「判断できない」を理由とリンク付きで示し、未解決の点を決着させるのに何が必要かも書いてください。"
+  "deep.prompt": "記事「{title}」(id {id})を詳細チェックしてください。書かれていることはありそうですか? website_deep_check を使い、mcp_get_sources で情報源を読み、難しい主張を検証してください。主張ごとに「ありそう」「ありそうにない」「判断できない」を理由とリンク付きで示し、未解決の点を決着させるのに何が必要かも書いてください。",
+  "exp.title": "記事全体をMarkdownファイルとしてダウンロード",
+  "exp.from": "Altera News、{date}：{url}",
+  "exp.notes": "読者のメモと分析",
+  "exp.reply": "反論",
+  "art.export": "エクスポート",
+  "art.share": "共有",
+  "art.linkCopied": "リンクをコピーしました",
+  "art.tabs": "記事の構成",
+  "art.tabResearch": "詳細リサーチ",
+  "art.tabQuestion": "中心となる問い",
+  "art.tabRecord": "記録",
+  "art.tabCheck": "徹底チェック",
+  "art.explore": "関連する側面を見る",
+  "art.exQuestion": "賛成論と反対論を比べる",
+  "art.exRecord": "記録で確かなこと",
+  "art.exCheck": "徹底チェックを見る（情報源{n}件）"
 }

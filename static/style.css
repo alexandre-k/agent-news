@@ -1526,3 +1526,25 @@ main.wrap:has(.dos){padding-top:32px}
 .rail-tab .ico{display:none}
 .art-sec.deep{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:20px}
 .art-sec.deep .row{margin-top:4px}
+
+/* The article in tabs (Deep Research, Central Question, The Record, Deep Check),
+   Export and Share at its top, and the way to the other tabs under the research. */
+.art-head{position:relative}
+.art-acts{display:flex;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap}
+.art-acts .ghost{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:999px;padding:6px 16px;font:500 14px/18px var(--sans)}
+.art-acts .ghost .ico{width:16px;height:16px}
+.art-tabbed{display:flex;flex-direction:column;gap:24px}
+.art-tabs{display:flex;gap:24px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none;position:sticky;top:60px;background:var(--bg);z-index:4}
+.art-tabs::-webkit-scrollbar{display:none}
+.art-tab{flex:none;display:inline-flex;align-items:center;gap:6px;background:none;border:0;border-radius:0;min-height:0;padding:10px 0;color:var(--mute);font:500 14px/18px var(--sans);box-shadow:inset 0 -2px 0 transparent;cursor:pointer}
+.art-tab:hover{color:var(--ink)}
+.art-tab[aria-selected=true]{color:var(--ink);font-weight:700;box-shadow:inset 0 -2px 0 var(--ink)}
+.art-tab .ico{width:15px;height:15px}
+.art-tab-n{font:500 11px/16px var(--mono);background:var(--s3);color:var(--mute);border-radius:999px;padding:0 6px}
+.art-pane{display:flex;flex-direction:column;gap:28px}
+.art-pane[hidden]{display:none}
+.art-explore{border:1px solid var(--line);background:var(--s1);border-radius:8px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.art-explore .row{display:flex;flex-wrap:wrap;gap:8px}
+.art-explore .pill{display:inline-flex;align-items:center;gap:6px}
+.art-explore .pill .ico{width:14px;height:14px}
+@media (max-width:900px){.art-tabs{top:138px;gap:18px}}

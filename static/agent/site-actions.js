@@ -30,8 +30,46 @@ function checked(fn) {
     }
     if (args.url !== undefined && !URL_RE.test(args.url)) return { ok: false, reason: "Give a link that starts with http:// or https://.", field: "url" };
     if (args.job !== undefined && !/^[A-Za-z0-9_-]{4,80}$/.test(args.job)) return { ok: false, reason: "That is not a job id.", field: "job" };
-    return fn(args);
+    const out = await fn(args);
+    return plainLinks(out) && out && typeof out === "object" && !Array.isArray(out) ? { ...out, linksLeftOut: LINKS_LEFT_OUT } : out;
   };
+}
+
+const LINKS_LEFT_OUT = "Some addresses were left out or cut to their site: they carry long encoded parts (Google News redirects, content hashes), which assistants' safety checks block as hidden text. Find those sources by their title and outlet instead.";
+const URL_IN_TEXT = /https?:\/\/[^\s"'<>()[\]{}`|\\]+/g;
+
+/**
+ * True when a link carries a long encoded part, as Agent Customs' encoded-text rule sees
+ * one: a run of 80 or more Base64 characters holding a piece of 20 or more with a digit
+ * or a capital (a Google News redirect id, a Bluesky content hash). The site's MCP server
+ * (src/mcp.rs, opaque_link) applies the same rule. Word slugs, numeric ids and hex stay.
+ */
+function opaqueLink(url) {
+  const m = /^https?:\/\/[^/?#]*(.*)$/i.exec(url);
+  return (m ? m[1] : "").split(/[^A-Za-z0-9+/_-]/).some((run) => run.length >= 80
+    && !/^[0-9a-f/]+$/i.test(run)
+    && run.split(/[/_+-]/).some((p) => p.length >= 20 && /[0-9A-Z]/.test(p)));
+}
+
+/**
+ * Leave encoded links out of an action's reply, in place: a field that is only such a
+ * link becomes "", and such a link inside text is cut to its site.
+ *
+ * :return: How many links were changed.
+ */
+function plainLinks(v) {
+  let n = 0;
+  const fix = (s) => {
+    const t = s.trim();
+    if (/^https?:\/\/\S+$/i.test(t)) return opaqueLink(t) ? (n++, "") : s;
+    return s.replace(URL_IN_TEXT, (u) => (opaqueLink(u) ? (n++, u.replace(/^(https?:\/\/[^/?#]*).*$/i, "$1/")) : u));
+  };
+  const walk = (x) => {
+    if (Array.isArray(x)) x.forEach((e, i) => { if (typeof e === "string") x[i] = fix(e); else walk(e); });
+    else if (x && typeof x === "object") for (const k of Object.keys(x)) { if (typeof x[k] === "string") x[k] = fix(x[k]); else walk(x[k]); }
+  };
+  walk(v);
+  return n;
 }
 
 const ID = { type: "string", minLength: 1, maxLength: 120, description: "A story id: the part after /story/ in a link, or an id from a story list. Letters, digits, dots, dashes and underscores." };
@@ -327,7 +365,7 @@ class SiteActions {
   }
 }
 
-export { SiteActions };
+export { SiteActions, plainLinks };
 
 // The runtime calls the module's registerActions export.
 export const registerActions = SiteActions.registerActions;

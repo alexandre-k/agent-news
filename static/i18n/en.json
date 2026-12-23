@@ -1558,5 +1558,21 @@
   "deep.title": "Is what this story says likely?",
   "deep.intro": "Your assistant weighs the story's {claims} checkable claims, its {quotes} quotes, the people and organisations it names, and its {media} photos and videos against the sources, then says for each claim whether it is likely, unlikely or can't be told yet, and why.",
   "deep.run": "Run a deep check",
-  "deep.prompt": "Do a deep check of the story “{title}” (id {id}): is what it says likely? Use website_deep_check, read the sources with mcp_get_sources and test the hardest claims. For each claim, say likely, unlikely or can't tell, with the reason and links, then what would settle the open ones."
+  "deep.prompt": "Do a deep check of the story “{title}” (id {id}): is what it says likely? Use website_deep_check, read the sources with mcp_get_sources and test the hardest claims. For each claim, say likely, unlikely or can't tell, with the reason and links, then what would settle the open ones.",
+  "exp.title": "Download the whole article as a Markdown file",
+  "exp.from": "From Altera News, {date}: {url}",
+  "exp.notes": "Readers' notes and analyses",
+  "exp.reply": "Reply",
+  "art.export": "Export",
+  "art.share": "Share",
+  "art.linkCopied": "Link copied",
+  "art.tabs": "Parts of the article",
+  "art.tabResearch": "Deep Research",
+  "art.tabQuestion": "Central Question",
+  "art.tabRecord": "The Record",
+  "art.tabCheck": "Deep Check",
+  "art.explore": "Explore side aspects",
+  "art.exQuestion": "Compare case for vs. against",
+  "art.exRecord": "What the record establishes",
+  "art.exCheck": "Inspect Deep Check ({n} sources)"
 }

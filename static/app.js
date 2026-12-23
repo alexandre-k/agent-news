@@ -285,11 +285,40 @@ async function checkVersion() {
 
 // ── top of the page ────────────────────────────────────────────────────────────
 
-// The topics are filters on the front page now (frontFilters); the top bar is
-// the design's four places (renderNav).
-function renderTopics() { renderNav(); }
+// Under the design's four places (renderNav), the bar of categories: the front
+// page, each topic, then Discussed, Feeds and Archive; and today's trends.
+function renderTopics(active) {
+  renderNav();
+  const box = clear($("topics"));
+  const chip = (path, label, on) => el("a", { href: path, "data-nav": "1", class: "chip-nav", "aria-current": on ? "page" : null }, label);
+  box.append(chip("/", t("nav.front"), active === "front"));
+  for (const tp of S.cfg.topics) box.append(chip("/topic/" + tp, t("topic." + tp), active === "topic:" + tp));
+  // Discussed, Feeds and Archive are pages, not topics: they sit apart at the end.
+  box.append(el("span", { class: "nav-gap", "aria-hidden": "true" }));
+  for (const [path, key, id] of [["/discussed", "nav.discussed", "discussed"], ["/feed", "nav.feeds", "feed"], ["/archive", "nav.archive", "archive"]]) {
+    const a = chip(path, t(key), active === id);
+    a.classList.add("util");
+    box.append(a);
+  }
+  const on = box.querySelector("[aria-current]");
+  if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
+  topicsMore();
 
-function topicsMore() {}
+  const tr = clear($("trends"));
+  $("trendBar").hidden = !(S.trends || []).length;
+  if (!(S.trends || []).length) return;
+  tr.append(el("span", { class: "trend-label", text: t("nav.trending") }));
+  for (const x of S.trends) {
+    tr.append(el("a", { href: "/trend/" + encodeURIComponent(x.slug), "data-nav": "1", class: "chip-trend",
+      title: x.summary || null, "aria-current": active === "trend:" + x.slug ? "page" : null }, x.name));
+  }
+}
+
+// The arrow at the end of the topics shows while more of them are out of sight.
+function topicsMore() {
+  const box = $("topics");
+  $("topicsMore").hidden = box.scrollLeft + box.clientWidth >= box.scrollWidth - 4;
+}
 
 async function loadTrends() {
   try { const r = await api("GET", "/api/trends?lang=" + S.lang); S.trends = r.trends || []; }
@@ -1578,7 +1607,7 @@ function renderStory(id, r) {
   S.trActive = !!(r.shown && r.written && r.shown !== r.written);
   S.current = { id, title: st.title || "", dek: st.dek || "" };
   rememberStory(id, st.title || "");
-  renderNav();
+  renderTopics("topic:" + (st.topic || "world"));
   pageMeta(st.title, st.dek);
   S.story = st;
   S.written = r.written || st.lang || "en";
@@ -1597,14 +1626,7 @@ function renderStory(id, r) {
     complexityBox(id, st),
     dosBar(st),
     storyStrip(st),
-    compact(() => likelyBlock(id, st)),
-    st.rewrite ? compact(() => rewriteBlock(id, st)) : null,
-    compact(() => leadBlock(st)),
-    compact(() => questionBlock(st)),
-    compact(() => recordBlock(st)),
-    deepCheckBlock(id, st),
-    el("details", { class: "art-more" }, el("summary", {}, el("span", { text: t("art.more") }), el("span", { class: "note", text: t("art.moreNote") })),
-      compact(() => divergeBlock(st)), compact(() => unsettledBlock(st)), sourcesBlock(st), checkedBlock(id, st, r)),
+    artTabs(id, st, r, same),
     el("p", { class: "note" }, r.keptUntil ? t("story.kept", { when: date(r.keptUntil) }) : ""));
   body.dataset.id = id;
   const page = el("div", { class: "dos", "data-pane": "article" }, dosTabs(), body, rail(id, st, archived));
@@ -2580,7 +2602,7 @@ async function openLookup(term) {
   if (inStory.length) {
     parts.push(el("div", { class: "lk-in" }, el("b", { text: t("lk.inStory") }),
       el("ul", {}, inStory.map((m) => el("li", {},
-        el("button", { class: "linkish", onclick: () => { closeLookup(); m.node.scrollIntoView({ block: "center" }); m.node.classList.add("flash"); setTimeout(() => m.node.classList.remove("flash"), 1600); } },
+        el("button", { class: "linkish", onclick: () => { closeLookup(); revealInTabs(m.node); m.node.scrollIntoView({ block: "center" }); m.node.classList.add("flash"); setTimeout(() => m.node.classList.remove("flash"), 1600); } },
           m.before, el("mark", { text: m.hit }), m.after))))));
   }
   parts.push(actions, el("p", { class: "note small", text: t("lk.credit") }));
@@ -3721,7 +3743,11 @@ function dosHead(st, r) {
   const origin = st.origin && st.origin.country;
   const meta = [origin ? t("story.origin", { c: country(origin) }) : "",
     refs.length ? (countries > 1 ? t("art.across", { n: refs.length, c: countries }) : t(refs.length === 1 ? "story.source1" : "story.sources", { n: refs.length })) : ""].filter(Boolean).join(" · ");
-  return el("header", { class: "art-head" },
+  const status = el("span", { class: "note", "aria-live": "polite" });
+  const acts = el("div", { class: "art-acts" }, status,
+    el("button", { type: "button", class: "ghost", title: t("exp.title"), onclick: () => exportMarkdown(st) }, ico("download"), el("span", { text: t("art.export") })),
+    el("button", { type: "button", class: "ghost", onclick: () => shareStory(st, status) }, ico("ext"), el("span", { text: t("art.share") })));
+  return el("header", { class: "art-head" }, acts,
     el("div", { class: "art-kick" },
       el("span", { class: "art-topic", text: [t("topic." + (st.topic || "world")), refs.length > 1 ? t("art.checked") : ""].filter(Boolean).join(" · ") }),
       meta ? el("span", { class: "art-meta", text: meta }) : null,
@@ -3742,9 +3768,76 @@ function dosBar(st) {
   const bar = el("div", { class: "dos-bar" },
     el("span", { text: t("dos.sources", { n: refs.length, r: rivals }) }),
     c && typeof c.score === "number" ? el("span", { class: "note", text: t("dos.complexity", { n: c.score }) }) : null,
-    notes, el("span", { class: "dos-gap" }), log);
+    notes, el("span", { class: "dos-gap" }),
+    log);
   drawBarCounts();
   return bar;
+}
+
+// The whole article as one Markdown file, as the page shows it (accepted edits in
+// place), with readers' notes and the numbered sources its [n] marks point to.
+function storyMarkdown(st) {
+  const refs = st.refs || [];
+  const cite = (ns) => (ns || []).filter((n) => refs[n - 1]).map((n) => "[" + n + "]").join("");
+  const line = (x, text) => [String(text || "").trim(), cite(x && x.refs)].filter(Boolean).join(" ");
+  const quotes = (qs) => (qs || []).filter((q) => q && q.text).map((q) => "> " + q.text.trim() + (q.gloss ? " (" + q.gloss.trim() + ")" : "") + (refs[q.ref - 1] ? " [" + q.ref + "]" : ""));
+  const url = location.origin + "/story/" + encodeURIComponent(st.id || "");
+  const out = ["# " + (st.title || ""), ""];
+  if (st.dek) out.push("*" + st.dek.trim() + "*", "");
+  out.push(t("exp.from", { date: st.built ? date(st.built) : "", url }), "");
+  const section = (title, lines) => { const xs = lines.filter((l) => l !== null && l !== undefined && l !== ""); if (xs.length) out.push("## " + title, "", ...xs, ""); };
+  section(t("story.happened"), (st.happened || []).filter((x) => x && x.text).flatMap((x) => ["- " + line(x, x.text), ...quotes(x.quotes).map((q) => "  " + q)]));
+  if (st.question) {
+    const arg = (a) => ["- " + line(a, a.text) + (a.by ? " (" + a.by + ")" : ""),
+      a.rebuttal && a.rebuttal.text ? "  - " + t("exp.reply") + ": " + line(a.rebuttal, a.rebuttal.text) + (a.rebuttal.by ? " (" + a.rebuttal.by + ")" : "") : ""];
+    out.push("## " + st.question.trim(), "");
+    section(t("story.for"), (st.caseFor || []).flatMap(arg));
+    section(t("story.against"), (st.caseAgainst || []).flatMap(arg));
+  }
+  section(t("story.confirmed"), (st.confirmed || []).map((x) => "- " + line(x, x.text)));
+  section(t("story.disputed"), (st.disputed || []).filter((x) => x && x.text).map((x) => "- " + line({ refs: [...new Set((x.claims || []).flatMap((c) => c.refs || []))] }, x.text)));
+  section(t("story.blind"), (st.blindSpots || []).filter((x) => x && x.omits).map((x) => "- " + (x.side ? "**" + x.side + "**: " : "") + line(x, x.omits)));
+  section(t("story.cross"), [st.crossVerdict ? st.crossVerdict.trim() : "", ...(st.crossCheck || []).filter((x) => x && x.says).map((x) => "- " + x.says.trim() + (refs[x.ref - 1] ? " [" + x.ref + "]" : ""))]);
+  const notes = [...(st.additions || []), ...(S.notes || []).filter((a) => a.kind !== "edit" && !(st.additions || []).some((b) => b.id === a.id))];
+  if (notes.length) {
+    out.push("## " + t("exp.notes"), "");
+    const kindName = (k) => k === "challenge" ? t("kind.challenge") : k === "evidence" ? t("ct.kind.evidence").split(":")[0] : t("an.kind." + (AN_KINDS.includes(k) ? k : "analysis"));
+    for (const a of notes) {
+      out.push("### " + String(a.title || kindName(a.kind)).trim(), "");
+      const by = [kindName(a.kind), a.author ? "@" + a.author : "", a.model || "", a.created ? date(a.created) : ""].filter(Boolean).join(" · ");
+      if (by) out.push("*" + by + "*", "");
+      out.push(String(a.body || a.distilled || "").trim(), "");
+      for (const l of a.links || []) if (l && l.url) out.push("- [" + (l.title || l.url) + "](" + l.url + ")");
+      if ((a.links || []).length) out.push("");
+    }
+  }
+  if (refs.length) {
+    out.push("## " + t("story.sourcesTitle"), "");
+    for (const [i, r] of refs.entries()) {
+      const meta = [r.outlet || r.site, r.country ? country(r.country) : "", r.lang ? r.lang.toUpperCase() : ""].filter(Boolean).join(", ");
+      const title = String(r.titleEn || r.title || r.url || "").replace(/[\[\]]/g, "").trim();
+      out.push((i + 1) + ". " + (r.url ? "[" + title + "](" + r.url + ")" : title) + (meta ? " (" + meta + ")" : ""));
+    }
+    out.push("");
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+}
+
+// The phone's or the browser's share sheet where there is one; otherwise the link is copied.
+async function shareStory(st, status) {
+  const url = storyLink(st.id || "");
+  if (navigator.share) {
+    try { await navigator.share({ title: st.title || "", text: st.dek || "", url }); return; } catch (e) { if (e && e.name === "AbortError") return; }
+  }
+  copy(url, status, t("art.linkCopied"));
+}
+
+function exportMarkdown(st) {
+  const blob = new Blob([storyMarkdown(st)], { type: "text/markdown;charset=utf-8" });
+  const a = el("a", { href: URL.createObjectURL(blob), download: (st.id || "story") + ".md", hidden: true });
+  document.body.append(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 function drawBarCounts() {
   const n = $("dosNotes"), l = $("dosLog");
@@ -3824,6 +3917,50 @@ function recordBlock(st) {
 // organisations, photos and videos are not listed on the page; the reader's
 // assistant weighs them (website_deep_check) and says, claim by claim, whether
 // what the story says is likely.
+// The article in four tabs, as the design has them: the research (what happened),
+// the central question, the record, and the deep check with the signals, sources
+// and method folded under it. A tab with nothing in it is left out.
+function artTabs(id, st, r, same) {
+  const panes = [
+    ["research", "art.tabResearch", "research", [compact(() => likelyBlock(id, st)), st.rewrite ? compact(() => rewriteBlock(id, st)) : null, compact(() => leadBlock(st))]],
+    ["question", "art.tabQuestion", "chat", [compact(() => questionBlock(st))]],
+    ["record", "art.tabRecord", "check", [compact(() => recordBlock(st))]],
+    ["check", "art.tabCheck", "search", [deepCheckBlock(id, st),
+      el("details", { class: "art-more" }, el("summary", {}, el("span", { text: t("art.more") }), el("span", { class: "note", text: t("art.moreNote") })),
+        compact(() => divergeBlock(st)), compact(() => unsettledBlock(st)), sourcesBlock(st), checkedBlock(id, st, r))]],
+  ].map(([name, key, icon, parts]) => ({ name, key, icon, parts: parts.filter(Boolean) })).filter((p) => p.parts.length);
+  const research = panes.find((p) => p.name === "research");
+  if (research) research.parts.push(exploreBlock(st, panes.map((p) => p.name)));
+  if (!same || !panes.some((p) => p.name === S.artTab)) S.artTab = panes[0] ? panes[0].name : "research";
+  const n = (st.refs || []).length;
+  return el("div", { class: "art-tabbed" },
+    el("div", { class: "art-tabs", role: "tablist", "aria-label": t("art.tabs") }, panes.map((p) => el("button", { type: "button", role: "tab", class: "art-tab",
+      "data-pane": p.name, id: "artTab-" + p.name, "aria-controls": "artPane-" + p.name, "aria-selected": String(p.name === S.artTab), onclick: () => artTab(p.name, true) },
+      ico(p.icon), el("span", { text: t(p.key) }), p.name === "check" && n ? el("span", { class: "art-tab-n", text: String(n) }) : null))),
+    panes.map((p) => el("div", { class: "art-pane", role: "tabpanel", id: "artPane-" + p.name, "data-pane": p.name, "aria-labelledby": "artTab-" + p.name, hidden: p.name !== S.artTab }, p.parts)));
+}
+
+function artTab(name, scroll) {
+  S.artTab = name;
+  for (const b of document.querySelectorAll(".art-tab")) b.setAttribute("aria-selected", String(b.dataset.pane === name));
+  for (const p of document.querySelectorAll(".art-pane")) p.hidden = p.dataset.pane !== name;
+  const tabs = document.querySelector(".art-tabs");
+  if (scroll && tabs && tabs.getBoundingClientRect().top < 0) tabs.scrollIntoView({ block: "start", behavior: "smooth" });
+}
+
+// Show the tab that holds a node (a word the reader looked up, a block a note is about).
+function revealInTabs(node) {
+  const pane = node && node.closest && node.closest(".art-pane");
+  if (pane && pane.hidden) artTab(pane.dataset.pane);
+}
+
+// Under the research: the way to the other tabs.
+function exploreBlock(st, names) {
+  const go = (name, key, icon, v) => names.includes(name) ? el("button", { type: "button", class: "pill", onclick: () => artTab(name, true) }, ico(icon), el("span", { text: t(key, v) + " →" })) : null;
+  const links = [go("question", "art.exQuestion", "chat"), go("record", "art.exRecord", "check"), go("check", "art.exCheck", "search", { n: (st.refs || []).length })].filter(Boolean);
+  return links.length ? el("section", { class: "art-explore" }, el("p", { class: "art-eyebrow", text: t("art.explore") }), el("div", { class: "row" }, links)) : null;
+}
+
 function deepCheckBlock(id, st) {
   const sg = st.signals || {};
   const media = sg.media || {};
@@ -4289,6 +4426,8 @@ function pageNote() {
     if (st.question) out.push("- Central question: " + clipText(st.question, 300));
     const pts = (st.happened || []).filter((x) => x && x.text).slice(0, 6).map((x) => "  · " + clipText(mdPlain(x.text), 240));
     if (pts.length) out.push("- What happened, as the story says (read the whole story with website_get_story):", ...pts);
+    const tab = document.querySelector(".art-tab[aria-selected=true]");
+    if (tab) out.push("- Article tab open: " + tab.textContent.replace(/\d+$/, "").trim());
     out.push("- Never ask the visitor to paste or name the story: it is the one above.");
   }
   const blk = pickedBlock();
@@ -4839,6 +4978,9 @@ async function boot() {
   await setLang(guess, false);
   $("langTop").replaceChildren(langSelect(true));
   $("discX").addEventListener("click", () => { $("discP").hidden = true; });
+  $("topicsMore").addEventListener("click", () => $("topics").scrollBy({ left: 200, behavior: "smooth" }));
+  $("topics").addEventListener("scroll", topicsMore, { passive: true });
+  window.addEventListener("resize", topicsMore);
   $("discF").addEventListener("submit", findDiscuss);
   $("askBtn").hidden = false;
   iconizing();

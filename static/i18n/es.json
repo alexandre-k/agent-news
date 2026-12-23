@@ -1558,5 +1558,21 @@
   "deep.title": "¿Es probable lo que dice esta noticia?",
   "deep.intro": "Tu asistente contrasta con las fuentes las {claims} afirmaciones comprobables de la noticia, sus {quotes} citas, las personas y organizaciones que nombra y sus {media} fotos y vídeos, y dice para cada afirmación si es probable, improbable o aún no se puede saber, y por qué.",
   "deep.run": "Hacer una verificación a fondo",
-  "deep.prompt": "Haz una verificación a fondo de la noticia «{title}» (id {id}): ¿es probable lo que dice? Usa website_deep_check, lee las fuentes con mcp_get_sources y pon a prueba las afirmaciones más difíciles. Para cada afirmación, di probable, improbable o no se puede saber, con el motivo y enlaces, y qué resolvería las abiertas."
+  "deep.prompt": "Haz una verificación a fondo de la noticia «{title}» (id {id}): ¿es probable lo que dice? Usa website_deep_check, lee las fuentes con mcp_get_sources y pon a prueba las afirmaciones más difíciles. Para cada afirmación, di probable, improbable o no se puede saber, con el motivo y enlaces, y qué resolvería las abiertas.",
+  "exp.title": "Descargar el artículo completo como archivo Markdown",
+  "exp.from": "De Altera News, {date}: {url}",
+  "exp.notes": "Notas y análisis de los lectores",
+  "exp.reply": "Respuesta",
+  "art.export": "Exportar",
+  "art.share": "Compartir",
+  "art.linkCopied": "Enlace copiado",
+  "art.tabs": "Partes del artículo",
+  "art.tabResearch": "Investigación a fondo",
+  "art.tabQuestion": "Pregunta central",
+  "art.tabRecord": "El registro",
+  "art.tabCheck": "Verificación a fondo",
+  "art.explore": "Explorar otros aspectos",
+  "art.exQuestion": "Comparar a favor y en contra",
+  "art.exRecord": "Lo que establece el registro",
+  "art.exCheck": "Ver la verificación ({n} fuentes)"
 }
