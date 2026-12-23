@@ -1940,8 +1940,8 @@ pub(crate) async fn rewrite_publish(State(app): St, h: HeaderMap, Path(id): Path
     let s = admin_of(&app, &h).await?;
     let r = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
     let body = crate::rhetoric::normalize_spans(b.body.trim());
-    if body.chars().count() < 40 || body.chars().count() > 16_000 || b.title.chars().count() > 200 || b.dek.chars().count() > 400 {
-        return Err(err(StatusCode::BAD_REQUEST, "length", "a text of 40 to 16,000 characters"));
+    if body.chars().count() < 40 || body.chars().count() > 60_000 || crate::synth::read_minutes(&body) > 20 || b.title.chars().count() > 200 || b.dek.chars().count() > 400 {
+        return Err(err(StatusCode::BAD_REQUEST, "length", "a text of 40 characters to a 20-minute read (about 4,000 words)"));
     }
     let now = crate::now();
     let key = format!("rewrite:{id}");
