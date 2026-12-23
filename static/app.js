@@ -1567,7 +1567,7 @@ function madeByBlock(st, r) {
 // The measured signals and the rest of the analysis, folded.
 function checkedBlock(id, st, r) {
   const parts = [madeByBlock(st, r || {}), adminDetails(id, st), sentimentBlock(id, st), languageBlock(id, st), crossBlock(st), triangulationBlock(id, st), provenanceBlock(id, st),
-    temporalBlock(id, st), mediaBlock(id, st), coverageBlock(st)].filter(Boolean);
+    coverageBlock(st)].filter(Boolean);
   if (!parts.length) return null;
   return el("details", { class: "art-checked", id: "checked" },
     el("summary", {}, el("span", { text: t("art.howChecked") }), el("span", { class: "note", text: t("art.checkedNote") })), ...parts);
@@ -1793,56 +1793,7 @@ function provenanceBlock(id, st) {
     limitsNote(st, ["rdapPartial", "enrichTimeout"]));
 }
 
-function temporalBlock(id, st) {
-  const m = sigOf(st, "temporal");
-  if (!m) return null;
-  const tl = (m.timeline || []).map((x) => el("li", { class: x.ref === m.first ? "first" : null },
-    el("span", { class: "tl-at", text: date(x.at, true) }), " ", el("b", { text: refName(st, x.ref) }),
-    x.ref === m.first ? [" ", badge("q-ok", t("tm.first"))] : null,
-    x.from === "search" ? el("span", { class: "note", text: " · " + t("tm.fromSearch") }) : null,
-    x.edited ? el("span", { class: "note", text: " · " + t("tm.edited", { d: date(x.edited, true) }) }) : null));
-  const bursts = (m.bursts || []).map((b) => el("li", {}, t("tm.burst", { n: b.refs.length, d: date(b.from, true) }), " ", refChips(st, b.refs)));
-  const co = (m.coordination || []).map((c) => el("li", {}, badge(c.kind === "wire" ? "q-ok" : c.kind === "sameTextFast" ? "q-no" : "q-close", t("co." + c.kind)), " ",
-    t("co.overlap", { p: Math.round((c.overlap || 0) * 100) }), " ", refChips(st, c.refs)));
-  return signalSection(id, "temporal", t("sec.temporal"), t("sec.temporalIntro"),
-    typeof m.spanHours === "number" ? el("p", {}, t("tm.span", { h: m.spanHours, n: (m.timeline || []).length })) : null,
-    tl.length ? el("ol", { class: "sig-list timeline" }, tl) : el("p", { class: "note", text: t("tm.none") }),
-    bursts.length ? el("div", { class: "sig-sub" }, el("h3", { text: t("tm.burstsTitle") }), el("ul", { class: "sig-list plain" }, bursts)) : null,
-    el("div", { class: "sig-sub" }, el("h3", { text: t("tm.coTitle") }),
-      co.length ? el("ul", { class: "sig-list plain" }, co) : el("p", { class: "note", text: t("tm.noCo") })),
-    reading(m.note));
-}
 
-function mediaBlock(id, st) {
-  const m = sigOf(st, "media");
-  if (!m) return null;
-  const imgs = (m.images || []).map((i) => {
-    const x = i.exif || {};
-    const facts = [
-      i.width ? t("md.size", { w: i.width, h: i.height, kb: Math.round((i.bytes || 0) / 1024) }) : "",
-      x.taken ? t("md.taken", { d: x.taken }) : "",
-      x.camera ? t("md.camera", { c: x.camera }) : "",
-      x.software ? t("md.software", { s: x.software }) : "",
-      x.artist || x.copyright ? t("md.credit", { c: [x.artist, x.copyright].filter(Boolean).join(" / ") }) : "",
-      x.gps ? t("md.gps") : "",
-    ].filter(Boolean);
-    const rv = i.reverse || {};
-    return el("li", { class: "sig-row" },
-      el("div", { class: "sig-h" }, ext(i.url, t("md.photo")), refChips(st, i.refs),
-        i.c2pa ? badge("q-ok", t("md.c2pa")) : null,
-        (i.sameAs || []).length ? badge("q-close", t("md.same", { o: i.sameAs.map((r) => refName(st, r)).join(", ") })) : null),
-      el("p", { class: "note", text: i.fetched === false ? t("md.notFetched") : facts.length ? facts.join(" · ") : t("md.noExif") }),
-      el("p", { class: "note" }, t("md.reverse"), " ", ext(rv.google, "Google Lens"), " · ", ext(rv.tineye, "TinEye"), " · ", ext(rv.yandex, "Yandex"), " · ", ext(rv.bing, "Bing")));
-  });
-  const vids = (m.videos || []).map((v) => el("li", {}, ext(v.url, t("md.video")), " ", refChips(st, [v.ref])));
-  return signalSection(id, "media", t("sec.media"), t("sec.mediaIntro"),
-    (m.authenticity || []).length ? el("div", { class: "sig-sub auth" }, el("h3", { text: t("auth.title") }), el("p", { class: "note", text: t("auth.note") }),
-      el("ul", { class: "sig-list" }, m.authenticity.map((a) => el("li", {}, el("span", { class: "tag tag-emotion", text: t("auth." + a.what) }), " ", a.sign, " ", a.ref ? refChips(st, [a.ref]) : null)))) : null,
-    imgs.length ? el("ul", { class: "sig-list" }, imgs) : el("p", { class: "note", text: t("md.none") }),
-    vids.length ? el("div", { class: "sig-sub" }, el("h3", { text: t("md.videos") }), el("p", { class: "note", text: t("md.videoHow") }), el("ul", { class: "sig-list plain" }, vids)) : null,
-    reading(m.note),
-    limitsNote(st, ["imagesCapped", "enrichTimeout"]));
-}
 
 function triangulationBlock(id, st) {
   const tr = sigOf(st, "triangulation");
@@ -1870,7 +1821,7 @@ function triangulationBlock(id, st) {
 
 // ── improving a story with your own AI, over MCP ───────────────────────────────
 
-const SECTION_KEYS = ["sentiment", "language", "provenance", "temporal", "media", "triangulation", "debate", "facts"];
+const SECTION_KEYS = ["sentiment", "language", "provenance", "triangulation", "debate", "facts"];
 function mcpUrl() { return S.cfg.mcp || location.origin + "/mcp"; }
 function improvePrompt(id, section) { return t("imp.prompt", { id, section }); }
 
@@ -4880,7 +4831,7 @@ function ownAiExample(open) {
   const conf = JSON.stringify({ mcpServers: { "altera-news": { type: "http", url, headers: { Authorization: "Bearer YOUR_BILLING_KEY" } } } }, null, 2);
   const ask = t("ex.ask", { id });
   const call = JSON.stringify({ name: "improve_story", arguments: {
-    id, section: "media", title: t("ex.callTitle"), body: t("ex.callBody"),
+    id, section: "provenance", title: t("ex.callTitle"), body: t("ex.callBody"),
     links: [{ url: "https://tineye.com/search?url=…", title: "TinEye" }, { url: "https://web.archive.org/web/2025/https://example.org/photo", title: "Archive" }],
     model: "claude-opus-5-5" } }, null, 2);
   box.replaceChildren(
