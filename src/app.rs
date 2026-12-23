@@ -122,6 +122,12 @@ impl App {
         e.1 += 1;
         e.1 <= max
     }
+
+    /// Seconds until the window of `allow(key, _, window)` starts again.
+    pub(crate) fn wait_for(&self, key: &str, window: i64) -> i64 {
+        let m = self.limiter.lock().unwrap();
+        m.get(key).map_or(0, |(t, _)| (window - (crate::now() - t)).max(1))
+    }
 }
 
 // ── errors ─────────────────────────────────────────────────────────────────────
@@ -2625,8 +2631,13 @@ pub(crate) struct FindB {
 
 pub(crate) async fn discuss_find(State(app): St, h: HeaderMap, Json(b): Json<FindB>) -> R<Json<Value>> {
     let (s, _) = member(&app, &h).await?;
-    if !app.allow(&format!("find:{}", s.sub), 30, 600) {
-        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "too many searches, wait a few minutes"));
+    // Searches cost no model, but every one asks the news and web backends: 100 in
+    // ten minutes is far more than a person (and their assistant's agents) needs.
+    // Past it, `retry` says when the window starts again, so the page can try then.
+    let key = format!("find:{}", s.sub);
+    if !app.allow(&key, 100, 600) {
+        let wait = app.wait_for(&key, 600);
+        return Err(ApiError(StatusCode::TOO_MANY_REQUESTS, json!({"error": "busy", "message": format!("too many searches in ten minutes: try again in {wait} s"), "retry": wait})));
     }
     let input = b.input.trim();
     if input.len() < 3 || input.chars().count() > 500 {

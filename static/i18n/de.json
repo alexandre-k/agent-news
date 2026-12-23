@@ -1628,6 +1628,7 @@
   "log.f.review": "Prüfungen ({n})",
   "log.k.skipped": "Nichts hinzuzufügen",
   "log.t.skipped": "{by} hat die Geschichte gelesen und nichts hinzuzufügen: {detail}",
+  "disc.retrying": "Viele Suchen in den letzten Minuten. Neuer Versuch automatisch in etwa {n} Min.",
   "log.k.reopened": "Debatte wieder eröffnet",
   "log.t.reopened": "{by} hat die Debatte zu {where} wieder eröffnet: {detail}"
 }

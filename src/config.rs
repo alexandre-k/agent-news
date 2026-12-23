@@ -64,6 +64,8 @@ pub struct Config {
     pub openalex_api_key: Option<String>,
     pub model_analysis: String,
     pub model_fast: String,
+    /// The last model tried when a call failed on its own model and its group (MODEL_LAST).
+    pub model_last: String,
     /// The newsroom's agents (newsroom.rs): a JSON list, from NEWSROOM_AGENTS, or the
     /// file NEWSROOM_AGENTS_FILE names (a mounted ConfigMap).
     pub newsroom_agents: String,
@@ -197,6 +199,7 @@ impl Config {
             // model_analysis: s("MODEL_ANALYSIS", "openrouter/free"),
             model_analysis: s("MODEL_ANALYSIS", "llama-swap/gemma3-4b-q4_k_m"),
             model_fast: s("MODEL_FAST", "llama-swap/gemma3-4b-q4_k_m"),
+            model_last: s("MODEL_LAST", ""),
             newsroom_agents: match opt("NEWSROOM_AGENTS_FILE") {
                 Some(f) => std::fs::read_to_string(&f).unwrap_or_else(|e| {
                     eprintln!("NEWSROOM_AGENTS_FILE {f}: {e}");

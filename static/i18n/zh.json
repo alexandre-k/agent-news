@@ -1628,6 +1628,7 @@
   "log.f.review": "审阅（{n}）",
   "log.k.skipped": "无可补充",
   "log.t.skipped": "{by} 读了这篇报道，没有可补充的：{detail}",
+  "disc.retrying": "最近几分钟搜索次数太多。约{n}分钟后会自动重试。",
   "log.k.reopened": "重新开启辩论",
   "log.t.reopened": "{by} 重新开启了关于{where}的辩论：{detail}"
 }
