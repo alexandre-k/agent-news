@@ -62,8 +62,20 @@ fn unreachable(e: &reqwest::Error) -> LlmErr {
     }
 }
 
-/// How long calls skip a site model the gateway refused before trying it again.
+/// How long calls skip a site model the gateway refused before trying it again:
+/// longer when the model itself is gone or has no working deployment, shorter when
+/// it was only busy, slow or failing for a moment.
 const SITE_REFUSED_FOR: Duration = Duration::from_secs(30 * 60);
+const SITE_BUSY_FOR: Duration = Duration::from_secs(5 * 60);
+
+/// An error that says the gateway has nowhere to send this model now: no healthy
+/// deployment and no fallback group (a free model that OpenRouter dropped, or that
+/// is rate-limited everywhere). The configured groups (fast, smart, tools) have
+/// fallbacks, so a call sent to them instead can still be answered.
+pub fn no_deployment(e: &str) -> bool {
+    let e = e.to_ascii_lowercase();
+    ["no healthy deployments", "no fallback model group", "no deployments available"].iter().any(|p| e.contains(p))
+}
 
 /// An error that says the model itself can't serve a chat (not a chat model,
 /// unknown, retired), as opposed to a busy or slow one.
@@ -98,7 +110,7 @@ pub struct Llm {
     site_follow: Arc<std::sync::atomic::AtomicBool>,
     /// The site's model when the gateway refused it as unusable (not a chat model,
     /// not found), and when: calls go to the configured models for a while.
-    site_refused: Arc<std::sync::RwLock<Option<(String, std::time::Instant)>>>,
+    site_refused: Arc<std::sync::RwLock<Option<(String, std::time::Instant, Duration)>>>,
 }
 
 impl Llm {
@@ -159,10 +171,10 @@ impl Llm {
         if m.is_empty() || self.refused(&m) { model.to_string() } else { m }
     }
 
-    /// Whether the gateway refused this site model as unusable in the last half hour.
+    /// Whether this site model failed recently (see `refuse_site`).
     fn refused(&self, m: &str) -> bool {
         let g = self.site_refused.read().unwrap_or_else(|e| e.into_inner());
-        g.as_ref().is_some_and(|(r, at)| r == m && at.elapsed() < SITE_REFUSED_FOR)
+        matches!(&*g, Some((r, at, d)) if r == m && at.elapsed() < *d)
     }
 
     /// The site model the gateway refused, if it still stands: shown to admins.
@@ -171,11 +183,12 @@ impl Llm {
         (!m.is_empty() && self.refused(&m)).then_some(m)
     }
 
-    /// After the site's model failed as unusable: send calls to the configured
-    /// models for a while, so one bad choice in the assistant can't stop the site.
+    /// After the site's model failed: send calls to the configured models (which
+    /// have fallbacks) for a while, so one model an admin chose can't stop the site.
     fn refuse_site(&self, m: &str, why: &str) {
-        tracing::error!("llm: the site's model {m} can't be used ({why}); using the configured models for {} minutes", SITE_REFUSED_FOR.as_secs() / 60);
-        *self.site_refused.write().unwrap_or_else(|e| e.into_inner()) = Some((m.to_string(), std::time::Instant::now()));
+        let d = if unusable(why) || no_deployment(why) { SITE_REFUSED_FOR } else { SITE_BUSY_FOR };
+        tracing::error!("llm: the site's model {m} failed ({why}); using the configured models for {} minutes", d.as_secs() / 60);
+        *self.site_refused.write().unwrap_or_else(|e| e.into_inner()) = Some((m.to_string(), std::time::Instant::now(), d));
     }
 
     /// Model calls at once (LLM_CONCURRENCY), and how many are free now.
@@ -192,7 +205,8 @@ impl Llm {
     pub async fn json(&self, payer: &Payer, model: &str, system: &str, user: &str, max_tokens: u32) -> Result<Value, LlmErr> {
         let routed = self.route(model);
         match self.json_inner(payer, &routed, system, user, max_tokens, None).await {
-            Err(LlmErr::Failed(e)) if routed != model && unusable(&e) => {
+            // The site's own model failed: the configured group, with its fallbacks, answers.
+            Err(LlmErr::Failed(e)) if routed != model => {
                 self.refuse_site(&routed, &e);
                 self.json_inner(payer, model, system, user, max_tokens, None).await
             }
@@ -216,7 +230,6 @@ impl Llm {
         let mut r = self.chat_streamed(&key, payer.who(), &routed, system, user, max_tokens, false, progress).await;
         if let Err(LlmErr::Failed(e)) = &r
             && routed != model
-            && unusable(e)
         {
             self.refuse_site(&routed, e);
             r = self.chat_streamed(&key, payer.who(), model, system, user, max_tokens, false, progress).await;
@@ -289,7 +302,7 @@ impl Llm {
                     }
                 },
                 // The model can't serve this at all: trying again only waits.
-                Err(LlmErr::Failed(e)) if unusable(&e) => {
+                Err(LlmErr::Failed(e)) if unusable(&e) || no_deployment(&e) => {
                     act.fail(&e);
                     return Err(LlmErr::Failed(e));
                 }
@@ -600,6 +613,54 @@ mod tests {
         // Choosing another model clears it.
         llm.set_site_model("z-ai/glm-5.3:free");
         assert_eq!(llm.route("fast"), "z-ai/glm-5.3:free");
+    }
+
+    /// A site model with no healthy deployment and no fallback group (the error of
+    /// Dec 23 on nvidia/nemotron-3.5-lightning:free): the call goes to the
+    /// configured group, which has fallbacks, instead of stopping the story.
+    #[tokio::test]
+    async fn site_model_without_deployment_falls_back() {
+        use axum::{Json, Router, routing::post};
+        use serde_json::{Value, json};
+        const BAD: &str = "nvidia/nemotron-3.5-lightning:free";
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let s2 = seen.clone();
+        let gw = Router::new().route(
+            "/v1/chat/completions",
+            post(move |Json(b): Json<Value>| {
+                let s2 = s2.clone();
+                async move {
+                    let m = b["model"].as_str().unwrap_or("").to_string();
+                    s2.lock().unwrap().push(m.clone());
+                    if m == BAD {
+                        (axum::http::StatusCode::BAD_REQUEST, Json(json!({"error": {"message": "litellm.BadRequestError: You passed in model=nvidia/nemotron-3.5-lightning:free. There are no healthy deployments for this model. No fallback model group found for original model_group=nvidia/nemotron-3.5-lightning:free. Fallbacks=[{'fast': ['free-backup']}]"}})))
+                    } else {
+                        (axum::http::StatusCode::OK, Json(json!({"choices": [{"message": {"content": "{\"ok\": true}"}, "finish_reason": "stop"}]})))
+                    }
+                }
+            }),
+        );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, gw).await.unwrap() });
+        let llm = super::Llm {
+            url,
+            house: Some("bk_test".into()),
+            json_mode: true,
+            http: reqwest::Client::new(),
+            gate: std::sync::Arc::new(tokio::sync::Semaphore::new(2)),
+            slots: 2,
+            site_model: std::sync::Arc::new(std::sync::RwLock::new(String::new())),
+            site_follow: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            site_refused: std::sync::Arc::new(std::sync::RwLock::new(None)),
+        };
+        llm.set_site_model(BAD);
+        let v = llm.json(&super::Payer::House, "fast", "s", "u", 100).await.expect("answered by the configured group");
+        assert_eq!(v["ok"], true);
+        llm.json(&super::Payer::House, "smart", "s", "u", 100).await.unwrap();
+        // One try on the bad model (no second try without JSON mode), then the groups.
+        assert_eq!(*seen.lock().unwrap(), vec![BAD, "fast", "smart"]);
+        assert!(super::no_deployment("llm 400: litellm.BadRequestError: You passed in model=x:free. There are no healthy deployments for this model"));
     }
 
     #[test]
