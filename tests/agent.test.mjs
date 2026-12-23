@@ -1,4 +1,4 @@
-// Checks for the Altera News agent network: the published files agree with each other,
+// Checks for the Agent News agent network: the published files agree with each other,
 // every action follows the runtime's rules, and the actions call the site's API the
 // way the page does. Run with: node --test tests/
 import { test } from "node:test";
@@ -63,7 +63,7 @@ test("every action has a description, an effect and an allowed schema", () => {
     checkSchema(d.inputSchema, d.name);
   }
   assert.equal(byName.open_page.effect, "write");
-  for (const n of ["discuss_story", "ask_story", "post_comment", "add_analysis", "improve_story"]) assert.equal(byName[n].effect, "irreversible", n);
+  for (const n of ["discuss_story", "ask_story", "add_analysis", "improve_story"]) assert.equal(byName[n].effect, "irreversible", n);
   assert.equal(byName.vote_claim, undefined, "verdict votes are gone with the truth check");
 });
 
@@ -76,7 +76,7 @@ test("each irreversible action has its own dialog words", () => {
   }
 });
 
-test("the bridge shares only public reads, with every site", async () => {
+test("the bridge shares only public reads, with the sites in friends.callers", async () => {
   const { registerActions } = await import(new URL("bridge/bridge-actions.js", AGENT));
   const shared = [];
   registerActions({ register: (d) => shared.push(d) });
@@ -84,7 +84,7 @@ test("the bridge shares only public reads, with every site", async () => {
   for (const d of shared) {
     assert.equal(d.effect, "read", d.name);
     assert.equal(d.availability, "bridge");
-    assert.deepEqual(d.callerOrigins, ["*"]);
+    assert.deepEqual(d.callerOrigins, ["https://lingo-bridge-271272218381.us-central1.run.app"]);
   }
   assert.ok(!shared.some((d) => ["get_current_view", "find_coverage", "read_feed"].includes(d.name)));
 });
@@ -120,19 +120,22 @@ test("get_story passes on facts, labels, appeal, tone and links", async () => {
 });
 
 test("member writes send the site's CSRF header and read its answers", async () => {
-  ROUTES = {
-    "POST /api/stories/s1/comments": [200, { id: 42 }],
-    "POST /api/stories/s1/analyses": [200, { id: 7 }],
-  };
+  ROUTES = { "POST /api/stories/s1/analyses": [200, { id: 7 }] };
+  // The site is for agents: there are no members' comments to post.
+  assert.equal(byName.post_comment, undefined);
   calls.length = 0;
-  const c = await byName.post_comment.execute({ id: "s1", body: "Hello", lang: "en" });
-  assert.deepEqual(c.comment, { id: 42 });
-  assert.equal(calls[0].headers["X-News"], "1");
-  assert.deepEqual(calls[0].body, { body: "Hello", lang: "en" });
+  calls.push({});
   const a = await byName.add_analysis.execute({ id: "s1", kind: "factcheck", title: "Checked", body: "Holds up.", links: [{ url: "https://x.example" }], model: "m1" });
   assert.deepEqual(a.analysis, { id: 7 });
   assert.equal(calls[1].headers["X-News"], "1");
-  assert.deepEqual(calls[1].body, { kind: "factcheck", title: "Checked", body: "Holds up.", links: [{ url: "https://x.example" }], model: "m1", lang: "en" });
+  assert.deepEqual(calls[1].body, { kind: "factcheck", title: "Checked", body: "Holds up.", links: [{ url: "https://x.example" }], model: "m1", lang: "en", anchor: "", distilled: "" });
+  // A note on one block, distilled, revising the reader's own earlier one in place.
+  ROUTES["POST /api/stories/s1/analyses"] = [200, { id: 7, revised: true, link: "https://news.example/story/s1#note-7" }];
+  const e = await byName.add_analysis.execute({ id: "s1", kind: "edit", anchor: "happened.2", title: "Clearer", body: "New text [1].", distilled: "Clearer wording.", replaces: 7 });
+  assert.equal(e.revised, true);
+  assert.deepEqual(calls[2].body, { kind: "edit", title: "Clearer", body: "New text [1].", links: [], model: "", lang: "en", anchor: "happened.2", distilled: "Clearer wording.", replaces: 7 });
+  ROUTES["POST /api/stories/s1/analyses"] = [200, { id: 7 }];
+  calls.splice(2);
   const f = await byName.improve_story.execute({ id: "s1", section: "provenance", title: "Ref 3 rewrites ref 1", body: "Same text, two hours later." });
   assert.equal(f.section, "provenance");
   assert.deepEqual(calls[2].body, { kind: "correction", section: "provenance", title: "Ref 3 rewrites ref 1", body: "Same text, two hours later.", links: [], model: "", lang: "en" });
@@ -147,6 +150,32 @@ test("refusals come back as reasons, and bad input never reaches the site", asyn
   assert.equal((await byName.get_story.execute({ id: "../etc" })).field, "id");
   assert.equal((await byName.read_feed.execute({ url: "javascript:alert(1)" })).field, "url");
   assert.equal(calls.length, 0);
+});
+
+test("deep_check gathers the evidence to weigh, claim by claim", async () => {
+  ROUTES = {
+    "GET /api/stories/s1": [200, { story: {
+      title: "T", refs: [{ outlet: "A", url: "https://a.example/1", rival: true }, { outlet: "B", url: "https://b.example/2" }],
+      happened: [{ text: "x happened", refs: [1], weight: "prior", kind: "claim" }],
+      signals: {
+        claims: [{ text: "x happened", independent: 1, support: [1], oppose: [2] }],
+        language: { quotes: [{ text: "we did it", status: "notFound", foundIn: [] }], entities: [{ name: "Acme", type: "org", mentions: 2, wikidata: { id: "Q1", url: "https://www.wikidata.org/wiki/Q1" } }] },
+        media: { images: [{ url: "https://a.example/p.jpg", refs: [1], sameAs: [2], c2pa: false, reverse: { google: "https://lens.google.com/x" } }], videos: [{ url: "https://v.example", ref: 2 }],
+          authenticity: [{ what: "reused", sign: "seen in 2023", ref: 1 }] },
+      },
+    } }],
+  };
+  const r = await byName.deep_check.execute({ id: "s1", lang: "en" });
+  assert.equal(r.ok, true);
+  assert.equal(r.points[0].anchor, "happened.0");
+  assert.equal(r.claims[0].oppose[0].outlet, "B");
+  assert.equal(r.quotes[0].status, "notFound");
+  assert.equal(r.entities[0].wikidata.id, "Q1");
+  assert.equal(r.photos[0].sameInOtherOutlets[0].outlet, "B");
+  assert.equal(r.photos[0].reverseImageSearch.google, "https://lens.google.com/x");
+  assert.equal(r.videos[0].source.outlet, "B");
+  assert.equal(r.authenticitySigns[0].sign, "seen in 2023");
+  assert.match(r.method, /likely, unlikely or can't tell/);
 });
 
 test("lookup_term returns definitions and background with links", async () => {

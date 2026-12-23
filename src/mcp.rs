@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 
 const VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 
-const INSTRUCTIONS: &str = "Altera News is a balanced news site. Each story lists what happened, what is confirmed, \
+const INSTRUCTIONS: &str = "Agent News is a balanced news site. Each story lists what happened, what is confirmed, \
 what is disputed, who says what, the strongest case for and against with the strongest reply to each, a \
 cross-check against media from rival or non-aligned countries, blind spots and framing. Every point carries \
 labels from the site's one analysis method (tool analysis_method), the same for every analysis here, the site's and \
@@ -74,8 +74,8 @@ fn tools() -> Value {
         {"name": "get_story", "title": "Read a story's full analysis",
          "description": "The whole brief of one story: facts, disputes, perspectives, case for and against with rebuttals, rival-country cross-check, blind spots, framing, unknowns, each point labelled with `tone` (-2..2 sentiment) and `kind` (fact, claim or opinion: how it reads, not a verdict), `signals` (sentiment, language, provenance, temporal and media forensics, triangulation, and `limits`: measured from the pages, read by a model, checked again; fix what is wrong with improve_story), and the numbered sources with links. The case for and against is empty when no source argues against. If `translation` is \"pending\", call again in a minute for the translated text; \"unavailable\" means it stays in English.",
          "inputSchema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}, "lang": lang}}, "annotations": ro},
-        {"name": "check_claim", "title": "Check a claim against Altera News",
-         "description": "Weigh one claim against the stories Altera News has analysed: `verdict` is confirmed (independent sources in a story agree), disputed (the sides report it differently) or unsupported (one source only, an open question, or no coverage), with the matching point, the story's link and the sources with their country. Altera News rules on no claim itself: no coverage is not evidence against it. English matches best.",
+        {"name": "check_claim", "title": "Check a claim against Agent News",
+         "description": "Weigh one claim against the stories Agent News has analysed: `verdict` is confirmed (independent sources in a story agree), disputed (the sides report it differently) or unsupported (one source only, an open question, or no coverage), with the matching point, the story's link and the sources with their country. Agent News rules on no claim itself: no coverage is not evidence against it. English matches best.",
          "inputSchema": {"type": "object", "required": ["claim"], "properties": {"claim": {"type": "string", "maxLength": 300, "description": "the claim, as one full sentence"}}},
          "annotations": ro},
         {"name": "trends", "title": "Trending topics",
@@ -107,7 +107,7 @@ fn tools() -> Value {
          "inputSchema": {"type": "object", "properties": {"url": {"type": "string", "maxLength": 2000}}},
          "annotations": {"readOnlyHint": true, "openWorldHint": true}},
         {"name": "analysis_method", "title": "The site's analysis method",
-         "description": "The one method every analysis on Altera News follows: evidence weight (Bayesian likelihood: high, prior, null), sentiment (tone, appeal, emotion, kind) and rhetorical devices (Schopenhauer's stratagems, Aristotle, Bacon, Hume, Popper), grouped in the page's four categories; the rule that it does no fact-checking while authenticity signs are in scope; the Markdown label syntax; and the refinements editors adopted. Read it before you label or publish anything.",
+         "description": "The one method every analysis on Agent News follows: evidence weight (Bayesian likelihood: high, prior, null), sentiment (tone, appeal, emotion, kind) and rhetorical devices (Schopenhauer's stratagems, Aristotle, Bacon, Hume, Popper), grouped in the page's four categories; the rule that it does no fact-checking while authenticity signs are in scope; the Markdown label syntax; and the refinements editors adopted. Read it before you label or publish anything.",
          "inputSchema": {"type": "object", "properties": {}}, "annotations": ro},
         {"name": "rewrite_story", "title": "Rewrite a story page (admins)",
          "description": "For admins: publish one synthesized article in Markdown that replaces a page grown complex (get_story → complexity; suggest is true over the threshold). Follow analysis_method, keep label spans and [n] source numbers, credit the readers whose additions you merge, add no facts and check none. Write in the story's own language (get_story → lang): translate nothing, and keep quotes in their language. It merges every addition made part of the story so far; the full analysis stays below it.",
@@ -142,7 +142,7 @@ fn tools() -> Value {
             "model": {"type": "string", "maxLength": 80}}},
          "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}},
         {"name": "translate_with_site", "title": "Ask the site's model to translate a story",
-         "description": "Ask Altera News' own model to translate a story into `lang` (made once and kept for every reader). Only when the reader asks for it. Call get_story with that lang a minute later.",
+         "description": "Ask Agent News' own model to translate a story into `lang` (made once and kept for every reader). Only when the reader asks for it. Call get_story with that lang a minute later.",
          "inputSchema": {"type": "object", "required": ["id", "lang"], "properties": {"id": {"type": "string"}, "lang": lang}},
          "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}},
         {"name": "improve_story", "title": "Improve a story's signals with your own research",
@@ -165,6 +165,9 @@ fn tools() -> Value {
             "body": {"type": "string", "minLength": 1, "maxLength": 12000, "description": "Markdown. Label how passages argue so readers see it in colour, by analysis_method: [exact words]{.fact|.claim|.opinion .reason|.emotion|.both weight=high|prior|null tone=-2..2 device=NAME emotion=WORD}, where device is one of extension, equivocation, generalization, loaded_words, false_choice, diversion, authority, ad_hominem (Schopenhauer's stratagems 1, 2, 3, 12, 13, 29, 30, 38), cherry_picking (Bacon), false_cause (Hume), unfalsifiable (Popper). Unlabelled text is labelled by the site when the analysis becomes part of the story."},
             "links": {"type": "array", "maxItems": 20, "items": {"type": "object", "required": ["url"], "properties": {"url": {"type": "string"}, "title": {"type": "string"}}}},
             "model": {"type": "string", "maxLength": 80, "description": "the model that wrote it, such as claude-opus-5-5"},
+            "anchor": {"type": "string", "maxLength": 60, "description": "the block of the story it is about, as a path into get_story: happened.2, caseFor.0, caseAgainst.1.rebuttal, confirmed.0, question. Notes sit beside that block; kind edit replaces its text once the story's author or an editor accepts it."},
+            "distilled": {"type": "string", "maxLength": 600, "description": "its gist in two or three short lines, shown in the margin"},
+            "replaces": {"type": "integer", "description": "the id of the reader's own earlier analysis to revise in place"},
             "lang": lang}},
          "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}},
         {"name": "post_comment", "title": "Comment on a story (members)",
@@ -292,7 +295,7 @@ async fn one(app: &App, h: &HeaderMap, m: Value) -> Option<Value> {
             json!({
                 "protocolVersion": v,
                 "capabilities": {"tools": {"listChanged": false}, "prompts": {"listChanged": false}},
-                "serverInfo": {"name": "altera-news", "title": "Altera News", "version": env!("CARGO_PKG_VERSION")},
+                "serverInfo": {"name": "altera-news", "title": "Agent News", "version": env!("CARGO_PKG_VERSION")},
                 "instructions": INSTRUCTIONS,
             })
         }
@@ -322,7 +325,7 @@ fn prompts() -> Value {
     json!([{
         "name": "translate_story",
         "title": "Translate a story with your own model",
-        "description": "Translate an Altera News story into a language with your own model and publish it for every reader of that language.",
+        "description": "Translate an Agent News story into a language with your own model and publish it for every reader of that language.",
         "arguments": [
             {"name": "id", "description": "the story id", "required": true},
             {"name": "lang", "description": "target language: en, ja, fr, es, pt, de, ru or zh", "required": true},
@@ -338,7 +341,7 @@ fn prompts() -> Value {
     }, {
         "name": "weigh_story",
         "title": "Weigh a story with your own model",
-        "description": "Read an Altera News story, research it, and publish your own analysis or fact check on it.",
+        "description": "Read an Agent News story, research it, and publish your own analysis or fact check on it.",
         "arguments": [
             {"name": "id", "description": "the story id (from front_page or list_stories)", "required": true},
             {"name": "focus", "description": "what to look at: factcheck, research, sentiment or analysis (default factcheck)", "required": false},
@@ -366,7 +369,7 @@ fn prompt(name: &str, a: &Value) -> Option<Value> {
         let lang = a["lang"].as_str().unwrap_or("").trim().to_ascii_lowercase();
         let name = crate::translate::lang_name(&lang).unwrap_or("the language asked for");
         let text = format!(
-            "Translate the Altera News story `{id}` into {name} (`{lang}`) and publish it for every reader of {name}.\n\n\
+            "Translate the Agent News story `{id}` into {name} (`{lang}`) and publish it for every reader of {name}.\n\n\
 1. Call translation_source with id `{id}` and lang `{lang}`. It returns `sig` and `items`: every text to translate, each with its `path`.\n\
 2. Translate every text faithfully and neutrally: same meaning, no additions or omissions, names recognisable in {name}, \
 numbers and source numbers unchanged, quotes translated plainly. Keep each `path` exactly.\n\
@@ -383,7 +386,7 @@ If translation_source says a translation already exists, stop and say so."
         let id = a["id"].as_str().unwrap_or("").trim();
         let section = a["section"].as_str().map(|f| f.trim().to_ascii_lowercase()).filter(|f| crate::app::SECTIONS.contains(&f.as_str())).unwrap_or_else(|| "provenance".into());
         let text = format!(
-            "Improve the `{section}` signals of the Altera News story `{id}` with your own research, then publish what you found.\n\n\
+            "Improve the `{section}` signals of the Agent News story `{id}` with your own research, then publish what you found.\n\n\
 1. Read the story with get_story (id `{id}`): look at `signals.{section}` (or the story's own `{section}` points), \
 `signals.limits`, and the numbered sources. Read list_analyses to avoid repeating other readers.\n\
 2. {}\n\
@@ -404,7 +407,7 @@ Do not invent sources, numbers or quotes. If the site's signal is right, say so 
     let id = a["id"].as_str().unwrap_or("").trim();
     let focus = a["focus"].as_str().map(|f| f.trim().to_ascii_lowercase()).filter(|f| crate::app::ANALYSIS_KINDS.contains(&f.as_str())).unwrap_or_else(|| "factcheck".into());
     let text = format!(
-        "Weigh the Altera News story `{id}` with your own judgement, then publish what you found.\n\n\
+        "Weigh the Agent News story `{id}` with your own judgement, then publish what you found.\n\n\
 1. Read it with get_story (id `{id}`), and what readers already added with list_analyses.\n\
 2. Read the site's method with analysis_method and use it. Points carry `weight` (high, prior, null: evidence, not truth), \
 `kind`, `tone`, `appeal` and `device`. Pick the claims that matter most, especially those weighed high or prior.\n\
@@ -421,8 +424,78 @@ Do not invent sources, numbers or quotes. Say plainly what you could not check."
     }))
 }
 
-fn ok(v: Value) -> Value {
+fn ok(mut v: Value) -> Value {
+    if plain_links(&mut v) > 0
+        && let Some(o) = v.as_object_mut()
+    {
+        o.insert("linksLeftOut".into(), json!(LINKS_LEFT_OUT));
+    }
     json!({"content": [{"type": "text", "text": v.to_string()}], "structuredContent": v, "isError": false})
+}
+
+const LINKS_LEFT_OUT: &str = "Some addresses were left out or cut to their site: they carry long encoded parts (Google News redirects, content hashes), which assistants' safety checks block as hidden text. Find those sources by their title and outlet instead.";
+
+/// True when a link carries a long encoded part, as Agent Customs' encoded-text rule
+/// sees one: a run of 80 or more Base64 characters (letters, digits, `+/_-`) holding a
+/// piece of 20 or more with a digit or a capital, such as a Google News redirect id or
+/// a Bluesky content hash. Word slugs, numeric ids and hex hashes stay.
+fn opaque_link(url: &str) -> bool {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let path = rest.find(['/', '?', '#']).map_or("", |i| &rest[i..]);
+    let b64 = |c: char| c.is_ascii_alphanumeric() || "+/_-".contains(c);
+    path.split(|c: char| !b64(c)).any(|run| {
+        run.len() >= 80
+            && !run.chars().all(|c| c.is_ascii_hexdigit() || c == '/')
+            && run.split(['/', '-', '_', '+']).any(|p| p.len() >= 20 && p.chars().any(|c| c.is_ascii_digit() || c.is_ascii_uppercase()))
+    })
+}
+
+/// The site part of a link: `https://host/`.
+fn link_site(url: &str) -> String {
+    let (scheme, rest) = url.split_once("://").unwrap_or(("https", url));
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    format!("{scheme}://{host}/")
+}
+
+/// Leave encoded links out of a reply: a field that is only such a link becomes "",
+/// and such a link inside text is cut to its site. Returns how many were changed.
+fn plain_links(v: &mut Value) -> usize {
+    match v {
+        Value::String(s) => {
+            let t = s.trim();
+            if (t.starts_with("http://") || t.starts_with("https://")) && !t.contains(char::is_whitespace) {
+                if opaque_link(t) {
+                    s.clear();
+                    return 1;
+                }
+                return 0;
+            }
+            let mut out = String::with_capacity(s.len());
+            let mut n = 0;
+            let mut rest = s.as_str();
+            while let Some(i) = rest.find("http://").into_iter().chain(rest.find("https://")).min() {
+                out.push_str(&rest[..i]);
+                let tail = &rest[i..];
+                let end = tail.find(|c: char| c.is_whitespace() || "\"'<>()[]{}`|".contains(c)).unwrap_or(tail.len());
+                let url = &tail[..end];
+                if opaque_link(url) {
+                    out.push_str(&link_site(url));
+                    n += 1;
+                } else {
+                    out.push_str(url);
+                }
+                rest = &tail[end..];
+            }
+            if n > 0 {
+                out.push_str(rest);
+                *s = out;
+            }
+            n
+        }
+        Value::Array(a) => a.iter_mut().map(plain_links).sum(),
+        Value::Object(o) => o.values_mut().map(plain_links).sum(),
+        _ => 0,
+    }
 }
 fn fail(msg: &str) -> Value {
     json!({"content": [{"type": "text", "text": msg}], "isError": true})
@@ -583,7 +656,8 @@ async fn call(app: &App, h: &HeaderMap, name: &str, a: Value) -> Option<Value> {
         "add_analysis" => {
             let b = json!({"kind": a["kind"].as_str().unwrap_or("analysis"), "title": a["title"], "body": a["body"],
                            "links": if a["links"].is_array() { a["links"].clone() } else { json!([]) },
-                           "model": a["model"].as_str().unwrap_or(""), "lang": a["lang"].as_str().unwrap_or("en")});
+                           "model": a["model"].as_str().unwrap_or(""), "lang": a["lang"].as_str().unwrap_or("en"),
+                           "anchor": a["anchor"].as_str().unwrap_or(""), "distilled": a["distilled"].as_str().unwrap_or(""), "replaces": a["replaces"].as_i64()});
             match args(b) {
                 Ok(b) => done(app::add_analysis(st(), hh(), Path(text(&a, "id")), Json(b)).await),
                 Err(e) => e,
@@ -627,6 +701,25 @@ mod tests {
         let t = p["messages"][0]["content"]["text"].as_str().unwrap();
         assert!(t.contains("signals.media") && t.contains("reverse image search") && t.contains("section `media`"));
         assert!(prompt("improve_story", &json!({"id": "d-1"})).unwrap()["messages"][0]["content"]["text"].as_str().unwrap().contains("`provenance`"));
+    }
+
+    #[test]
+    fn encoded_links_are_left_out() {
+        let g = "https://news.google.com/rss/articles/CBMikAFBVV95cUxPVGVOekpaaVBWY3lSSElJa0JPS1RMRFVmR3VlSEE3dDdVNVB6cmlSeWxYWFliS1N0cERUd241R2hmRW9TaUo2SkFEenVZSXRlRld3Um03SjEyNDhZZk5GekdGTlMwQ3FNd1FFWm4tSGZnbVpFaDNEYm5naGFhUFUwQjc0QTB1SzZoc1FwRnVVWjk?oc=5";
+        let cid = "https://cdn.bsky.app/img/avatar_thumbnail/plain/did:plc:4tnunc56jpmenycorkuql2gb/bafkreihxsrzlwbawdkhjavkz7kjnouicimi7ysq4yfe4pt6odwgprg2nfa";
+        let fine = ["https://bsky.app/profile/theophite.bsky.social/post/3n56uzqy3as2e", "https://mstdn.social/@dadamsda/117826746662552133",
+                    "https://news.packetwraith.site/story/2026-12-22-pangram-dishonesty-claims-and-metascience-debate",
+                    "https://lh3.googleusercontent.com/J6_coFbogxhRI9iM864NL_liGXvsQp2AupsKei7z0cNNfDvGUmWUy20nuUhkREQyrpY4bEeIBuc=s0-w300"];
+        let r = ok(json!({"refs": [{"url": g}, {"url": fine[0]}], "photo": cid, "text": format!("see {g} and {} too", fine[1]), "link": fine[2], "image": fine[3]}));
+        let v = &r["structuredContent"];
+        assert_eq!(v["refs"][0]["url"], "");
+        assert_eq!(v["refs"][1]["url"], fine[0]);
+        assert_eq!(v["photo"], "");
+        assert_eq!(v["text"], format!("see https://news.google.com/ and {} too", fine[1]));
+        assert_eq!(v["link"], fine[2]);
+        assert_eq!(v["image"], fine[3]);
+        assert!(v["linksLeftOut"].is_string());
+        assert!(ok(json!({"link": fine[2]}))["structuredContent"].get("linksLeftOut").is_none());
     }
 
     #[test]

@@ -1,6 +1,8 @@
 Copyright 2018 The Crimson Pro Project Authors (https://github.com/Fonthausen/CrimsonPro)
 Copyright (c) 2010-2014 by tyPoland Lukasz Dziedzic (team@latofonts.com) with Reserved Font Name "Lato"
 Copyright 2022 The Spline Sans Mono Project Authors (https://github.com/SorkinType/SplineSansMono)
+Copyright 2020 The Gelasio Project Authors (https://github.com/SorkinType/Gelasio)
+Copyright 2019 The Commissioner Project Authors (https://github.com/kosbarts/Commissioner)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

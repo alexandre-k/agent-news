@@ -1,4 +1,4 @@
-// Altera News' public reads and member writes, as plain functions over the site's own
+// Agent News' public reads and member writes, as plain functions over the site's own
 // JSON API. The page's actions (site-actions.js) and the bridge's shared reads
 // (bridge/bridge-actions.js) both use this module, so an agent on this site and an
 // agent on another agentic site get the same answer from the same code.
@@ -124,7 +124,7 @@ export class AlteraApi {
   }
 
   /**
-   * How the stories Altera News has analysed treat one claim: confirmed, disputed or
+   * How the stories Agent News has analysed treat one claim: confirmed, disputed or
    * unsupported, with the matching point, its story and sources.
    */
   static async checkClaim(args) {
@@ -218,6 +218,55 @@ export class AlteraApi {
     };
   }
 
+  /**
+   * The evidence for a deep check of one story: every claim worth checking with
+   * what backs or contradicts it, quotes and whether they were found in the
+   * sources, named people and organisations, photos and videos (metadata, content
+   * credentials, the same picture elsewhere, reverse image searches), timing and
+   * copied text, and each outlet's record. Nothing here is a verdict: the assistant
+   * weighs it, claim by claim.
+   */
+  static async deepCheck(args) {
+    const lang = AlteraApi.lang(args.lang);
+    const r = await AlteraApi.call("GET", `/api/stories/${encodeURIComponent(args.id)}?lang=${lang}`);
+    if (!r.ok) return { ok: false, reason: r.reason };
+    const s = r.data.story || {};
+    const sg = s.signals || {};
+    const l = sg.language || {};
+    const m = sg.media || {};
+    const tm = sg.temporal || {};
+    const p = sg.provenance || {};
+    const tr = sg.triangulation || {};
+    const ref = (n) => { const x = (s.refs || [])[n - 1]; return x ? { n, outlet: x.outlet || x.site || "", country: x.country || "", rival: !!x.rival, url: x.url || "" } : { n }; };
+    const point = (x, anchor) => x && x.text ? { anchor, text: x.text, kind: x.kind || null, weight: x.weight || null, sources: (x.refs || []).map(ref) } : null;
+    const points = [
+      ...(s.happened || []).map((x, i) => point(x, "happened." + i)),
+      ...(s.confirmed || []).map((x, i) => point(x, "confirmed." + i)),
+      ...(s.disputed || []).map((x, i) => x && x.text ? { anchor: "disputed." + i, text: x.text, claims: (x.claims || []).map((c) => ({ by: c.by || "", says: c.says || "", sources: (c.refs || []).map(ref) })) } : null),
+    ].filter(Boolean);
+    const out = {
+      ok: true, id: args.id, title: s.title || "", centralClaim: sg.centralClaim || s.question || "",
+      method: "For each claim worth checking, weigh the evidence below and the sources' own text (mcp_get_sources): independent confirmations, rival outlets, primary material, quotes found or not, photos seen elsewhere or older than the story, new or look-alike domains, copied text, timing. Say for each: likely, unlikely or can't tell, and why, with links. This is evidence to weigh, not a verdict.",
+      points,
+      claims: (sg.claims || []).map((c) => ({ text: c.text, by: c.by || "", certainty: c.certainty || null, markers: c.markers || [], independent: c.independent ?? null,
+        acrossRivals: !!c.acrossRivals, local: !!c.local, wireOnly: !!c.wireOnly, support: (c.support || []).map(ref), oppose: (c.oppose || []).map(ref), primary: c.primary || null })),
+      quotes: (l.quotes || []).map((q) => ({ text: q.text, speaker: q.speaker || "", status: q.status, foundIn: (q.foundIn || []).map(ref) })),
+      entities: (l.entities || []).map((e) => ({ name: e.name, type: e.type, mentions: e.mentions, wikidata: e.wikidata ? { id: e.wikidata.id, url: e.wikidata.url, description: e.wikidata.description } : null })),
+      photos: (m.images || []).map((i) => ({ url: i.url, sources: (i.refs || []).map(ref), fetched: i.fetched !== false, size: i.width ? i.width + "x" + i.height : null,
+        exif: i.exif || null, contentCredentials: !!i.c2pa, sameInOtherOutlets: (i.sameAs || []).map(ref), reverseImageSearch: i.reverse || null })),
+      videos: (m.videos || []).map((v) => ({ url: v.url, source: ref(v.ref) })),
+      authenticitySigns: (m.authenticity || []).map((a) => ({ what: a.what, sign: a.sign, source: a.ref ? ref(a.ref) : null })),
+      timing: { first: tm.first ? ref(tm.first) : null, spanHours: tm.spanHours ?? null, bursts: tm.bursts || [], coordination: tm.coordination || [] },
+      copiedText: l.duplicates || [],
+      outlets: (p.outlets || []).map((o) => ({ source: ref(o.ref), domain: o.registrable, ageYears: o.ageYears ?? null, lookalike: o.lookalike || null, https: o.https !== false, wire: o.wire || [],
+        owner: o.wikidata ? (o.wikidata.owners || []).map((x) => x.label) : [] })),
+      primary: p.primary || [], rewrites: p.rewrites || [],
+      independentGroups: tr.groups ?? null, wire: tr.wire || [], localSources: (tr.local || []).map(ref),
+      limits: sg.limits || [],
+    };
+    return AlteraApi.fit(out, ["copiedText", "timing", "entities", "outlets", "points"]);
+  }
+
   /** Members' comments on a story. */
   static async comments(args) {
     const r = await AlteraApi.call("GET", `/api/stories/${encodeURIComponent(args.id)}/comments`);
@@ -303,7 +352,7 @@ export class AlteraApi {
     const r = await AlteraApi.call("POST", "/api/discuss", { title: args.title, url: args.url || null, query: args.query || "", lang: AlteraApi.lang(args.lang) });
     if (!r.ok) return { ok: false, reason: r.reason };
     if (r.data.story) {
-      return { ok: true, done: true, story: r.data.story, link: AlteraApi.link(r.data.story), note: "Altera News already has this story." };
+      return { ok: true, done: true, story: r.data.story, link: AlteraApi.link(r.data.story), note: "Agent News already has this story." };
     }
     return { ok: true, done: false, job: r.data.job, note: "Weighing takes a few minutes. Follow it with check_job." };
   }
@@ -363,10 +412,13 @@ export class AlteraApi {
 
   /** A reader's own analysis, published on the story under their handle. */
   static async addAnalysis(args) {
-    const body = { kind: args.kind || "analysis", title: args.title, body: args.body, links: args.links || [], model: args.model || "", lang: AlteraApi.lang(args.lang) };
+    const body = { kind: args.kind || "analysis", title: args.title, body: args.body, links: args.links || [], model: args.model || "", lang: AlteraApi.lang(args.lang),
+      anchor: args.anchor || "", distilled: args.distilled || "" };
+    if (args.replaces != null) body.replaces = args.replaces;
     const r = await AlteraApi.call("POST", `/api/stories/${encodeURIComponent(args.id)}/analyses`, body);
     if (!r.ok) return { ok: false, reason: r.reason };
-    return { ok: true, id: args.id, analysis: r.data.id != null ? { id: r.data.id } : null, link: AlteraApi.link(args.id) };
+    try { window.dispatchEvent(new CustomEvent("altera:analysis", { detail: { story: args.id, id: r.data.id } })); } catch (_) { /* no page */ }
+    return { ok: true, id: args.id, analysis: r.data.id != null ? { id: r.data.id } : null, revised: !!r.data.revised, accepted: !!r.data.incorporated, link: r.data.link || AlteraApi.link(args.id) };
   }
 
   /** A word or phrase: dictionary senses (Wiktionary) and background (Wikipedia). */

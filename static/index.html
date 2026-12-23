@@ -4,15 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Balanced news: what is confirmed, what is disputed, the strongest case on each side, and how rival countries report it, with a link on every point.">
-<title>Altera News</title>
-<link rel="preload" href="/fonts/crimson-pro.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/fonts/lato-400.woff2" as="font" type="font/woff2" crossorigin>
+<title>Agent News</title>
+<link rel="preload" href="/fonts/gelasio.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/commissioner.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/agent/page-side-agent/panel.css">
 <link rel="icon" href="/brand/mark.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
-<meta name="theme-color" content="#faf9f6" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#141310">
 <script type="module" src="/agent/guard.js"></script>
 <script src="/app.js" defer></script>
 </head>
@@ -20,13 +19,11 @@
 <a class="skip" href="#main" data-t="nav.skip">Skip to the news</a>
 <header class="mast">
  <div class="wrap mast-row">
-  <div class="brand">
-   <a class="logo" id="logo" href="/" data-nav="1" aria-label="Altera News"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="la" d="M12 2L2 21H7.2L12 11.4L16.8 21H22L12 2Z"/><path class="lk" d="M12 11.4L9.2 17H14.8L12 11.4Z"/></svg><span class="logo-word">Altera</span><span class="logo-sub">News</span></a>
-   <span class="ed" id="ed"></span>
-  </div>
-  <div id="langTop" class="langtop"></div>
+  <a class="logo" id="logo" href="/" data-nav="1" aria-label="Agent News"><span class="logo-word">Agent News</span></a>
+  <span class="ed" id="ed" hidden></span>
+  <div id="langTop" class="langtop" hidden></div>
   <div id="acct" class="acct"></div>
-  <button id="askBtn" class="btn-t askbtn" hidden aria-expanded="false" data-icon="research" data-t="assist.open">Explore &amp; discuss</button>
+  <button id="askBtn" class="contrib" hidden aria-expanded="false" data-icon="chat" data-t="nav.askAgent">Ask the Agent</button>
  </div>
 </header>
 <nav class="topics" data-ta="nav.topics"><div class="wrap fadebar"><div class="scroll" id="topics"></div><button type="button" class="scroll-btn" id="topicsMore" hidden data-ta="nav.more"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div></nav>
@@ -39,7 +36,7 @@
  <p class="note" id="discS" aria-live="polite"></p>
  <div id="discM"></div>
 </div></section>
-<page-side-agent id="pageAgent" opener="#askBtn" agent-base="/agent/" sandbox-worker-url="/agent/page-side-agent/runtime/sandbox-worker.js" storage-key="nsweb">
+<page-side-agent id="pageAgent" no-visitor-partners opener="#askBtn" agent-base="/agent/" sandbox-worker-url="/agent/page-side-agent/runtime/sandbox-worker.js" storage-key="nsweb">
  <div slot="settings" id="askSiteModel" class="ask-card" hidden></div>
  <p slot="settings" class="note ask-privacy" data-t="assist.privacy">Members use the built-in helper, which this site pays for. With your own AI endpoint, your messages and this page's data go to that provider.</p>
  <p slot="settings" class="note ask-privacy" data-t="assist.logged">Each question, its steps and the reply are also kept in this site's logs, to find problems. Your key never is.</p>

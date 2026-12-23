@@ -132,7 +132,7 @@ pub async fn resource_metadata(State(app): State<App>, uri: axum::http::Uri) -> 
         "authorization_servers": [iss],
         "scopes_supported": [SCOPE],
         "bearer_methods_supported": ["header"],
-        "resource_name": "Altera News",
+        "resource_name": "Agent News",
         "resource_documentation": format!("{iss}/llms.txt"),
     }))
 }
@@ -171,7 +171,7 @@ pub fn challenge(app: &App, path: &str, expired: bool) -> Response {
         v.push_str(", error=\"invalid_token\", error_description=\"the access token has expired or was revoked\"");
     }
     let mut r = json_cors(json!({"error": if expired { "invalid_token" } else { "unauthorized" },
-        "error_description": "sign in to Altera News: this address needs an OAuth access token"}));
+        "error_description": "sign in to Agent News: this address needs an OAuth access token"}));
     *r.status_mut() = StatusCode::UNAUTHORIZED;
     let h = r.headers_mut();
     if let Ok(v) = HeaderValue::from_str(&v) {
@@ -270,9 +270,9 @@ fn page(status: StatusCode, title: &str, body: &str) -> Response {
     let html = format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"robots\" content=\"noindex\">\
-<title>{} · Altera News</title><link rel=\"stylesheet\" href=\"/style.css\"></head>\
+<title>{} · Agent News</title><link rel=\"stylesheet\" href=\"/style.css\"></head>\
 <body><main class=\"oauth\" style=\"max-width:30rem;margin:3rem auto;padding:0 1rem\">\
-<p><a href=\"/\"><img src=\"/brand/mark.svg\" alt=\"Altera News\" style=\"height:2.5rem\"></a></p>{body}</main></body></html>",
+<p><a href=\"/\"><img src=\"/brand/mark.svg\" alt=\"Agent News\" style=\"height:2.5rem\"></a></p>{body}</main></body></html>",
         esc(title)
     );
     let mut r = (status, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], html).into_response();
@@ -338,8 +338,8 @@ fn sign_in_form(name: &str, ru: &str, req: &str, signed_in: Option<&Session>, no
     let note = if note.is_empty() { String::new() } else { format!("<p role=\"alert\"><strong>{}</strong></p>", esc(note)) };
     let cred_required = if signed_in.is_some() { "" } else { " required" };
     let body = format!(
-        "<h1>Connect an app to Altera News</h1>\
-<p><strong>{name}</strong> (the name the app gave itself) asks to use your Altera News account. \
+        "<h1>Connect an app to Agent News</h1>\
+<p><strong>{name}</strong> (the name the app gave itself) asks to use your Agent News account. \
 After you allow it, you will be sent back to <strong>{host}</strong>.</p>\
 <p>It will be able to read stories and to do what members do here: find and discuss stories, ask questions about them, \
 comment and vote. Those cost what they cost on the site, from your monthly allowance first, then your own credit. \

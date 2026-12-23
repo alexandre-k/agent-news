@@ -41,7 +41,7 @@
 
 use crate::billing::{BillErr, Billing};
 use crate::config::Config;
-use crate::db::{Db, Member};
+use crate::db::{self, Db, Member};
 use crate::llm::{Llm, LlmErr, Payer};
 use crate::pipeline::{self, BuildErr, Seed, TOPICS};
 use crate::search::Search;
@@ -382,7 +382,26 @@ fn summary(r: &crate::db::StoryRow, tr: Option<&(String, String)>) -> Value {
         "built": d["built"], "created": r.created, "keptUntil": r.kept_until, "archived": r.archived,
         "translated": tr.is_some(),
         "post": rests_on_post(d),
+        "status": story_status(d),
+        "tone": d["signals"]["sentiment"]["overall"],
     })
+}
+
+/// What the evidence comes to, for a story's badge: "disputed" (sides contradict
+/// each other), "verified" (a point confirmed by high-likelihood evidence),
+/// "prior" (it rests on what the sources report), or "open".
+fn story_status(d: &Value) -> &'static str {
+    let any = |k: &str| d[k].as_array().is_some_and(|a| !a.is_empty());
+    let weighs = |k: &str, w: &str| d[k].as_array().into_iter().flatten().any(|x| x["weight"] == w);
+    if any("disputed") {
+        "disputed"
+    } else if weighs("confirmed", "high") || weighs("happened", "high") {
+        "verified"
+    } else if weighs("happened", "prior") || weighs("confirmed", "prior") {
+        "prior"
+    } else {
+        "open"
+    }
 }
 
 /// A story that starts from one social post and has nothing confirmed: the front
@@ -427,7 +446,17 @@ async fn summaries(app: &App, rows: &[crate::db::StoryRow], lang: &str) -> R<Vec
         let ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
         app.db.translated_heads(&ids, lang).await.map_err(dbe)?
     };
-    Ok(rows.iter().map(|r| summary(r, tr.get(&r.id))).collect())
+    let ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+    let notes = app.db.note_counts(&ids).await.map_err(dbe)?;
+    Ok(rows
+        .iter()
+        .map(|r| {
+            let mut v = summary(r, tr.get(&r.id));
+            let (n, distilled, challenges) = notes.get(&r.id).copied().unwrap_or((0, 0, 0));
+            v["notes"] = json!({"count": n, "distilled": distilled, "challenges": challenges});
+            v
+        })
+        .collect())
 }
 
 // ── static files ───────────────────────────────────────────────────────────────
@@ -435,7 +464,7 @@ async fn summaries(app: &App, rows: &[crate::db::StoryRow], lang: &str) -> R<Vec
 const INDEX: &str = include_str!("../static/index.html");
 const APP_JS: &str = include_str!("../static/app.js");
 const STYLE: &str = include_str!("../static/style.css");
-/// The Altera News mark, redrawn as SVG from the logo, plus raster icons.
+/// The Agent News mark, redrawn as SVG from the logo, plus raster icons.
 const BRAND: &[(&str, &str, &[u8])] = &[
     ("mark.svg", "image/svg+xml", include_bytes!("../static/brand/mark.svg")),
     ("apple-touch-icon.png", "image/png", include_bytes!("../static/brand/apple-touch-icon.png")),
@@ -445,6 +474,9 @@ const BRAND: &[(&str, &str, &[u8])] = &[
 ];
 /// The page's typefaces (latin subsets, SIL Open Font License, see static/fonts/OFL.txt).
 const FONTS: &[(&str, &[u8])] = &[
+    ("gelasio.woff2", include_bytes!("../static/fonts/gelasio.woff2")),
+    ("gelasio-italic.woff2", include_bytes!("../static/fonts/gelasio-italic.woff2")),
+    ("commissioner.woff2", include_bytes!("../static/fonts/commissioner.woff2")),
     ("crimson-pro.woff2", include_bytes!("../static/fonts/crimson-pro.woff2")),
     ("crimson-pro-italic.woff2", include_bytes!("../static/fonts/crimson-pro-italic.woff2")),
     ("lato-400.woff2", include_bytes!("../static/fonts/lato-400.woff2")),
@@ -656,6 +688,8 @@ pub fn router(app: App) -> Router {
     Router::new()
         .route("/", get(index))
         .route("/story/{id}", get(story_index))
+        .route("/story/{id}/history", get(index))
+        .route("/agent-log", get(index))
         .route("/topic/{t}", get(index))
         .route("/trend/{t}", get(index))
         .route("/discussed", get(index))
@@ -682,6 +716,9 @@ pub fn router(app: App) -> Router {
         .route("/api/stories/{id}/comments", get(comments).post(add_comment))
         .route("/api/stories/{id}/ask", post(ask))
         .route("/api/stories/{id}/analyses", get(analyses).post(add_analysis))
+        .route("/api/stories/{id}/revisions", get(revisions))
+        .route("/api/agent-log", get(agent_log))
+        .route("/api/agents", get(agents_status))
         .route("/api/stories/{id}/translation-source", get(translation_source))
         .route("/api/stories/{id}/translations", post(add_translation))
         .route("/api/analyses/{id}", delete(delete_analysis))
@@ -884,7 +921,7 @@ pub(crate) struct CheckQ {
     claim: Option<String>,
 }
 
-/// "Check this claim": how the stories Altera News has analysed treat a claim
+/// "Check this claim": how the stories Agent News has analysed treat a claim
 /// (claims.rs). Public, for any site: it reads only what the story pages show.
 pub(crate) async fn check_claim(State(app): St, Query(q): Query<CheckQ>) -> R<Json<Value>> {
     let claim = util::clip(q.claim.as_deref().unwrap_or("").trim(), 300);
@@ -924,6 +961,142 @@ fn readable(r: &crate::db::StoryRow) -> bool {
 }
 
 /// The language a story was written in (older stories: English).
+/// The block an anchor names ("happened.2", "caseFor.0.rebuttal", "question"):
+/// a path into the story, each part a key or an index.
+fn block_at<'a>(data: &'a Value, anchor: &str) -> Option<&'a Value> {
+    anchor.split('.').filter(|p| !p.is_empty()).try_fold(data, |v, p| match p.parse::<usize>() {
+        Ok(i) => v.get(i),
+        Err(_) => v.get(p),
+    })
+}
+
+/// A block's own text ("" when the anchor names none).
+pub(crate) fn block_text(data: &Value, anchor: &str) -> String {
+    match block_at(data, anchor) {
+        Some(Value::String(t)) => t.clone(),
+        Some(v) => v["text"].as_str().unwrap_or("").to_string(),
+        None => String::new(),
+    }
+}
+
+/// A text's [n] source numbers, taken out of it: "B, as X says [2] [3]." gives
+/// ("B, as X says.", [2, 3]).
+pub(crate) fn strip_refs(text: &str) -> (String, Vec<i64>) {
+    let mut out = String::with_capacity(text.len());
+    let mut refs = vec![];
+    let mut rest = text;
+    while let Some(i) = rest.find('[') {
+        let after = &rest[i + 1..];
+        let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if (1..=3).contains(&digits.len()) && after[digits.len()..].starts_with(']') {
+            out.push_str(rest[..i].trim_end());
+            refs.push(digits.parse().unwrap_or(0));
+            rest = &after[digits.len() + 1..];
+        } else {
+            out.push_str(&rest[..=i]);
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    refs.retain(|n| *n > 0);
+    (out.trim().to_string(), refs)
+}
+
+/// Put accepted edits and merged notes in their blocks, oldest first, so the latest
+/// wins. A note the reviewing agent merged brings the text it wrote, and its links
+/// join the story's sources.
+pub(crate) fn apply_accepted(data: &mut Value, additions: &[Value]) {
+    for a in additions.iter().filter(|a| a["kind"] == "edit" || !a["mergedText"].as_str().unwrap_or("").is_empty()) {
+        let mark = json!({"id": a["id"], "by": a["author"], "at": a["incorporated"], "lang": a["lang"], "agent": a["incorporatedBy"] == "agent"});
+        let text = if a["kind"] == "edit" {
+            a["translation"]["body"].as_str().or(a["body"].as_str()).unwrap_or("").to_string()
+        } else {
+            link_sources(data, &a["links"], a["mergedText"].as_str().unwrap_or(""))
+        };
+        if !text.is_empty() {
+            apply_edit(data, a["anchor"].as_str().unwrap_or(""), &text, mark);
+        }
+    }
+}
+
+/// A story's data as readers see it: with its accepted edits and merged notes.
+pub(crate) async fn current_data(app: &App, id: &str) -> Result<Option<Value>, String> {
+    let Some(st) = app.db.story(id).await.map_err(|e| e.to_string())? else { return Ok(None) };
+    let mut data = st.data;
+    let additions = app.db.story_additions(id).await.map_err(|e| e.to_string())?;
+    apply_accepted(&mut data, &additions);
+    Ok(Some(data))
+}
+
+/// Add a merged note's links to the story's sources, once each by address, and put
+/// their numbers in place of the [L1], [L2]… the reviewing agent cited them by.
+pub(crate) fn link_sources(data: &mut Value, links: &Value, text: &str) -> String {
+    let mut text = text.to_string();
+    if !data["refs"].is_array() {
+        data["refs"] = json!([]);
+    }
+    for (i, l) in links.as_array().into_iter().flatten().enumerate() {
+        let tag = format!("[L{}]", i + 1);
+        let Some(url) = l["url"].as_str().filter(|u| u.starts_with("https://") || u.starts_with("http://")) else {
+            text = text.replace(&tag, "");
+            continue;
+        };
+        let refs = data["refs"].as_array_mut().expect("refs is an array");
+        let n = match refs.iter().position(|r| r["url"].as_str() == Some(url)) {
+            Some(p) => p + 1,
+            None => {
+                let host = url.split("://").nth(1).unwrap_or("").split(['/', '?', '#']).next().unwrap_or("").trim_start_matches("www.").to_string();
+                refs.push(json!({"n": refs.len() + 1, "url": url, "title": l["title"].as_str().filter(|t| !t.is_empty()).unwrap_or(url),
+                                 "outlet": host, "site": host, "reader": true, "type": "reader", "country": "", "lang": "", "origin": false, "rival": false}));
+                refs.len()
+            }
+        };
+        text = text.replace(&tag, &format!("[{n}]"));
+    }
+    // A link number the note does not have.
+    while let Some(i) = text.find("[L") {
+        let end = text[i..].find(']').map_or(text.len(), |e| i + e + 1);
+        text.replace_range(i..end, "");
+    }
+    text
+}
+
+/// Put an accepted edit's text in its block, and mark the block as edited. The
+/// block's sources are the [n] numbers the edit cites, shown as its chips, or, when
+/// it cites none, the ones the block had.
+fn apply_edit(data: &mut Value, anchor: &str, text: &str, mark: Value) -> bool {
+    let (plain, cited) = strip_refs(text);
+    let text = plain.as_str();
+    let mut v = &mut *data;
+    for p in anchor.split('.').filter(|p| !p.is_empty()) {
+        let next = match p.parse::<usize>() {
+            Ok(i) => v.get_mut(i),
+            Err(_) => v.get_mut(p),
+        };
+        match next {
+            Some(n) => v = n,
+            None => return false,
+        }
+    }
+    match v {
+        Value::String(t) => {
+            *t = text.to_string();
+            true
+        }
+        Value::Object(o) => {
+            o.insert("text".into(), json!(text));
+            if !cited.is_empty() {
+                let mut refs = cited.clone();
+                refs.dedup();
+                o.insert("refs".into(), json!(refs));
+            }
+            o.insert("edited".into(), mark);
+            true
+        }
+        _ => false,
+    }
+}
+
 pub(crate) fn story_lang(data: &Value) -> String {
     data["lang"].as_str().filter(|l| translate::lang_name(l).is_some()).unwrap_or("en").to_string()
 }
@@ -997,6 +1170,7 @@ pub(crate) async fn story(State(app): St, Path(id): Path<String>, Query(q): Quer
             }
             out.push(a);
         }
+        apply_accepted(&mut data, &out);
         data["additions"] = json!(out);
     }
     Ok(Json(json!({
@@ -1265,7 +1439,18 @@ async fn vote(State(app): St, h: HeaderMap, Path(id): Path<i64>, Json(b): Json<V
 
 /// "method" proposes a refinement of the site's one analysis method (rhetoric.rs);
 /// editors adopt it by adding it to its story, and then it applies everywhere.
-pub const ANALYSIS_KINDS: &[&str] = &["analysis", "research", "sentiment", "factcheck", "correction", "method"];
+/// "evidence" and "challenge" are short notes on one block of the story (its
+/// `anchor`); "edit" rewrites that block, as on a wiki: it replaces the block's text
+/// once the story's author or an admin accepts it (theirs apply at once).
+pub const ANALYSIS_KINDS: &[&str] = &["analysis", "research", "sentiment", "factcheck", "correction", "method", "evidence", "challenge", "edit"];
+
+/// A block of a story a note or an edit is about: "happened.2", "caseFor.0",
+/// "caseAgainst.1.rebuttal", "question", "dek", "record.3", "addition.17".
+fn clean_anchor(a: &str) -> Option<String> {
+    let a = a.trim();
+    let ok = a.len() <= 60 && a.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-');
+    ok.then(|| a.to_string())
+}
 
 /// The parts of a story a reader's work can improve ("" = the story as a whole).
 pub const SECTIONS: &[&str] = &["sentiment", "language", "provenance", "temporal", "media", "triangulation", "debate", "facts"];
@@ -1299,6 +1484,16 @@ pub(crate) struct AnalysisB {
     model: String,
     #[serde(default)]
     lang: String,
+    /// The block of the story it is about (see clean_anchor), or "".
+    #[serde(default)]
+    anchor: String,
+    /// Its gist in two or three short lines, as the reader's assistant distilled
+    /// it: the margin shows this, and the full text opens on demand.
+    #[serde(default)]
+    distilled: String,
+    /// One of the reader's own earlier analyses this one revises in place.
+    #[serde(default)]
+    replaces: Option<i64>,
 }
 
 /// Links as [{url, title}], public http(s) only, at most 20.
@@ -1323,8 +1518,13 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
     let kind = b.kind.trim().to_ascii_lowercase();
     let kind = if kind.is_empty() { "analysis".to_string() } else { kind };
     if !ANALYSIS_KINDS.contains(&kind.as_str()) {
-        return Err(err(StatusCode::BAD_REQUEST, "kind", "kind is analysis, research, sentiment, factcheck, correction or method"));
+        return Err(err(StatusCode::BAD_REQUEST, "kind", "kind is analysis, research, sentiment, factcheck, correction, method, evidence, challenge or edit"));
     }
+    let anchor = clean_anchor(&b.anchor).ok_or(err(StatusCode::BAD_REQUEST, "anchor", "anchor names one block, like happened.2"))?;
+    if kind == "edit" && anchor.is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "anchor", "an edit names the block it rewrites, like happened.2"));
+    }
+    let distilled = util::clip(&crate::rhetoric::plain(b.distilled.trim()), 600);
     let section = b.section.trim().to_ascii_lowercase();
     if !section.is_empty() && !SECTIONS.contains(&section.as_str()) {
         return Err(err(StatusCode::BAD_REQUEST, "section", "section is sentiment, language, provenance, temporal, media, triangulation, debate or facts"));
@@ -1345,11 +1545,31 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
     }
     let lang = lang_of(Some(&b.lang));
     let model = util::clip(b.model.trim(), 80);
+    let links = clean_links(&b.links);
+    // A revision of the reader's own earlier note keeps its place and its id.
+    if let Some(old) = b.replaces {
+        let (story, by, okind, _, before) = app.db.analysis_meta(old).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such analysis"))?;
+        if story != id || by != s.sub {
+            return Err(err(StatusCode::FORBIDDEN, "notyours", "you can revise only your own analyses of this story"));
+        }
+        app.db.revise_analysis(old, &kind, &section, title, body, &links, &model, &lang, &anchor, &distilled).await.map_err(dbe)?;
+        app.db.log_change(&db::LogEntry { story: &id, at: now, subject: &s.sub, kind: "revised", title, detail: &distilled, anchor: &anchor,
+            removed: &util::clip(&before, 4000), added: &util::clip(body, 4000), analysis: Some(old), model: &model }).await;
+        tracing::info!(story = %id, "analysis {old} ({okind}) revised by {}", util::handle(&s.sub));
+        return Ok(Json(json!({"id": old, "revised": true, "link": format!("{}/story/{}#note-{old}", app.cfg.public_url, id)})));
+    }
     let aid = app
         .db
-        .add_analysis(&id, &s.sub, &kind, &section, title, body, &clean_links(&b.links), &model, &lang, now)
+        .add_note(&id, &s.sub, &kind, &section, title, body, &links, &model, &lang, now, &anchor, &distilled)
         .await
         .map_err(dbe)?;
+    let removed = if kind == "edit" { util::clip(&block_text(&st.data, &anchor), 4000) } else { String::new() };
+    app.db.log_change(&db::LogEntry { story: &id, at: now, subject: &s.sub, kind: if kind == "edit" { "proposed" } else { "note" }, title, detail: &distilled,
+        anchor: &anchor, removed: &removed, added: &util::clip(body, 4000), analysis: Some(aid), model: &model }).await;
+    if !distilled.is_empty() {
+        app.db.log_change(&db::LogEntry { story: &id, at: now, subject: "", kind: "distilled", title, detail: &distilled, anchor: if anchor.is_empty() { "margin" } else { &anchor },
+            analysis: Some(aid), model: &model, ..Default::default() }).await;
+    }
     tracing::info!(story = %id, kind = %kind, section = %section, model = %model, "analysis {aid} added to {id} by {} ({kind} {section}, model {model:?})", util::handle(&s.sub));
     // The story's own author, or an admin, adds to the story itself, not beside it.
     let author = app.db.story_author(&id).await.map_err(dbe)?.is_some_and(|by| by == s.sub);
@@ -1357,28 +1577,81 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
     let own = author || admin;
     if own {
         app.db.incorporate(aid, Some(if author { "author" } else { &s.sub }), now).await.map_err(dbe)?;
-        if kind != "method" {
+        if kind == "edit" {
+            app.db.log_change(&db::LogEntry { story: &id, at: now, subject: &s.sub, kind: "edited", title, anchor: &anchor, removed: &removed,
+                added: &util::clip(body, 4000), analysis: Some(aid), model: &model, ..Default::default() }).await;
+        }
+        if kind != "method" && kind != "edit" {
             crate::rhetoric::label_later(&app, aid);
         }
         tracing::info!(story = %id, "analysis {aid} is part of story {id}: written by its {}", if author { "author" } else { "admin" });
     }
-    let anchor = if own { "additions" } else { "analyses" };
-    Ok(Json(json!({"id": aid, "incorporated": own, "link": format!("{}/story/{}#{anchor}", app.cfg.public_url, id)})))
+    // The reviewing agent merges the note into the text (or keeps it beside the
+    // article). An own note is in the story already: the agent works it into its block.
+    if !(own && kind == "edit") {
+        crate::review::review_later(&app, crate::review::Note { id: aid, own, by: s.sub.clone(), links: links.clone(), story: id.clone(), kind: kind.clone(), title: title.to_string(), body: body.to_string(), anchor: anchor.clone() });
+    }
+    Ok(Json(json!({"id": aid, "incorporated": own, "review": !own && app.llm.house_configured(), "link": format!("{}/story/{}#note-{aid}", app.cfg.public_url, id)})))
+}
+
+/// Log an addition going into its story or out of it again.
+async fn log_incorporation(app: &App, id: i64, by: &str, into: bool) {
+    let Ok(Some((story, _, kind, anchor, body))) = app.db.analysis_meta(id).await else { return };
+    let Ok(Some(st)) = app.db.story(&story).await else { return };
+    let block = if anchor.is_empty() { String::new() } else { util::clip(&block_text(&st.data, &anchor), 4000) };
+    let body = util::clip(&body, 4000);
+    let (kind, removed, added) = match (kind == "edit", into) {
+        (true, true) => ("edited", block, body),
+        (true, false) => ("reverted", body, block),
+        (false, true) => ("incorporated", String::new(), body),
+        (false, false) => ("unincorporated", body, String::new()),
+    };
+    app.db.log_change(&db::LogEntry { story: &story, at: crate::now(), subject: by, kind, anchor: &anchor, removed: &removed, added: &added, analysis: Some(id), ..Default::default() }).await;
 }
 
 async fn incorporate(State(app): St, h: HeaderMap, Path(id): Path<i64>) -> R<Json<Value>> {
     let s = admin_of(&app, &h).await?;
+    log_incorporation(&app, id, &s.sub, true).await;
     let story = app.db.incorporate(id, Some(&s.sub), crate::now()).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such analysis"))?;
-    crate::rhetoric::label_later(&app, id);
+    if app.db.analysis_meta(id).await.ok().flatten().is_some_and(|m| m.2 != "edit") {
+        crate::rhetoric::label_later(&app, id);
+    }
     tracing::info!(story = %story, "analysis {id} made part of story {story} by admin {}", util::handle(&s.sub));
     Ok(Json(json!({"incorporated": true, "story": story})))
 }
 
 async fn unincorporate(State(app): St, h: HeaderMap, Path(id): Path<i64>) -> R<Json<Value>> {
     let s = admin_of(&app, &h).await?;
+    log_incorporation(&app, id, &s.sub, false).await;
     let story = app.db.incorporate(id, None, crate::now()).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such analysis"))?;
     tracing::info!(story = %story, "analysis {id} taken out of story {story} by admin {}", util::handle(&s.sub));
     Ok(Json(json!({"incorporated": false, "story": story})))
+}
+
+/// A story's revision history: each change, oldest first, with what it removed
+/// and added, and the story's first version.
+async fn revisions(State(app): St, Path(id): Path<String>) -> R<Json<Value>> {
+    let r = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
+    let log = app.db.story_log(Some(&id), 300).await.map_err(dbe)?;
+    let sources = r.data["refs"].as_array().map_or(0, Vec::len);
+    Ok(Json(json!({"story": id, "title": r.data["title"], "created": r.created, "sources": sources, "changes": log})))
+}
+
+#[derive(Deserialize)]
+struct LogQ {
+    #[serde(default)]
+    limit: Option<i64>,
+}
+
+/// The newsroom's agents and what each is doing (newsroom.rs).
+async fn agents_status(State(app): St) -> Json<Value> {
+    Json(crate::newsroom::status(&app))
+}
+
+/// The latest changes on the whole site: what readers added, what their
+/// assistants distilled and where it went, what editors accepted or reverted.
+async fn agent_log(State(app): St, Query(q): Query<LogQ>) -> R<Json<Value>> {
+    Ok(Json(json!({"changes": app.db.story_log(None, q.limit.unwrap_or(100)).await.map_err(dbe)?})))
 }
 
 // ── fetching today's news for one section (admins) ────────────────────────────
@@ -1601,11 +1874,14 @@ pub(crate) async fn rewrite_publish(State(app): St, h: HeaderMap, Path(id): Path
         "v": v, "title": b.title.trim(), "dek": b.dek.trim(), "body": body, "lang": story_lang(&r.data),
         "model": util::clip(b.model.trim(), 80), "by": util::handle(&s.sub), "at": now, "merged": merged,
     });
+    let prev_text = prev.as_ref().and_then(|p| p["body"].as_str()).unwrap_or("").to_string();
     if let Some(p) = prev {
         app.db.kv_set(&format!("rewrite_prev:{id}"), &p, now).await.map_err(dbe)?;
     }
     app.db.kv_set(&key, &rw, now).await.map_err(dbe)?;
     let _ = app.db.kv_del(&format!("rewrite_draft:{id}")).await;
+    app.db.log_change(&db::LogEntry { story: &id, at: now, subject: &s.sub, kind: "rewritten", title: b.title.trim(), detail: &format!("version {v}, merges {} additions", merged.len()),
+        removed: &util::clip(&prev_text, 4000), added: &util::clip(&body, 4000), model: &util::clip(b.model.trim(), 80), ..Default::default() }).await;
     tracing::info!(story = %id, "story {id} rewritten by admin {} (version {v}, merges {} additions)", util::handle(&s.sub), merged.len());
     Ok(Json(rw))
 }
@@ -1772,8 +2048,12 @@ pub(crate) async fn method(State(app): St) -> R<Json<Value>> {
 
 async fn delete_analysis(State(app): St, h: HeaderMap, Path(id): Path<i64>) -> R<Json<Value>> {
     let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
+    let meta = app.db.analysis_meta(id).await.map_err(dbe)?;
     if !app.db.delete_analysis(id, &s.sub).await.map_err(dbe)? {
         return Err(err(StatusCode::NOT_FOUND, "notfound", "no such analysis of yours"));
+    }
+    if let Some((story, _, _, anchor, body)) = meta {
+        app.db.log_change(&db::LogEntry { story: &story, at: crate::now(), subject: &s.sub, kind: "deleted", anchor: &anchor, removed: &util::clip(&body, 4000), ..Default::default() }).await;
     }
     Ok(Json(json!({"deleted": true})))
 }
@@ -2623,6 +2903,40 @@ async fn admin_remove(State(app): St, h: HeaderMap, Path(handle): Path<String>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edits_replace_their_block() {
+        let mut d = json!({"happened": [{"text": "a", "refs": [1]}, {"text": "b"}], "caseFor": [{"text": "c", "rebuttal": {"text": "r"}}], "question": "q?"});
+        assert_eq!(block_text(&d, "happened.1"), "b");
+        assert_eq!(block_text(&d, "caseFor.0.rebuttal"), "r");
+        assert_eq!(block_text(&d, "question"), "q?");
+        assert_eq!(block_text(&d, "happened.9"), "");
+        let mut l = json!({"refs": [{"url": "https://a.example/1"}]});
+        let t = link_sources(&mut l, &json!([{"url": "https://new.example/x", "title": "X"}, {"url": "https://a.example/1"}]), "B [L1], as before [L2] [1] [L3].");
+        assert_eq!(t, "B [2], as before [1] [1] .");
+        assert_eq!(l["refs"][1]["outlet"], "new.example");
+        assert_eq!(l["refs"].as_array().unwrap().len(), 2);
+        assert!(apply_edit(&mut d, "happened.0", "A", json!({"id": 3})));
+        assert_eq!(d["happened"][0]["text"], "A");
+        assert_eq!(d["happened"][0]["refs"], json!([1]), "an edit that cites nothing keeps the block's sources");
+        assert!(apply_edit(&mut d, "happened.1", "B, as two outlets say [2] [3].", json!({"id": 4})));
+        assert_eq!((d["happened"][1]["text"].as_str(), &d["happened"][1]["refs"]), (Some("B, as two outlets say."), &json!([2, 3])));
+        assert_eq!(d["happened"][0]["edited"]["id"], 3);
+        assert!(apply_edit(&mut d, "question", "Q?", json!({})));
+        assert_eq!(d["question"], "Q?");
+        assert!(!apply_edit(&mut d, "caseAgainst.0", "x", json!({})));
+        assert_eq!(clean_anchor(" happened.2 "), Some("happened.2".into()));
+        assert_eq!(clean_anchor(""), Some(String::new()));
+        assert!(clean_anchor("happened[0]").is_none() && clean_anchor(&"a".repeat(61)).is_none());
+    }
+
+    #[test]
+    fn story_status_follows_the_evidence() {
+        assert_eq!(story_status(&json!({"disputed": [{"text": "x"}], "confirmed": [{"weight": "high"}]})), "disputed");
+        assert_eq!(story_status(&json!({"confirmed": [{"weight": "high"}]})), "verified");
+        assert_eq!(story_status(&json!({"happened": [{"weight": "prior"}]})), "prior");
+        assert_eq!(story_status(&json!({})), "open");
+    }
 
     #[test]
     fn versioned_page() {

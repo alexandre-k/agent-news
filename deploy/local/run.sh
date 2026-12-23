@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run Altera News on this computer as its owner, with the k3s server's models.
+# Run Agent News on this computer as its owner, with the k3s server's models.
 #
 #   ./run.sh            first time: makes .env; then: starts the database and the app (cargo)
 #   ./run.sh docker     the same, with the app in a container
@@ -27,7 +27,7 @@ case "${1:-cargo}" in
   cargo)
     docker compose up -d --wait db
     load
-    echo "Altera News: $PUBLIC_URL  (sign in under Settings with OWNER_KEY from deploy/local/.env)"
+    echo "Agent News: $PUBLIC_URL  (sign in under Settings with OWNER_KEY from deploy/local/.env)"
     panel && cd ../.. && exec cargo run --release -- serve ;;
   docker)
     docker compose --profile docker up --build ;;

@@ -86,7 +86,11 @@ pub fn sig(v: &Value) -> String {
 }
 
 /// Public handle of a member: a short, stable tag of their pseudonymous subject.
+/// A newsroom agent (subject `agent:<name>`) signs with its name.
 pub fn handle(subject: &str) -> String {
+    if let Some(name) = subject.strip_prefix("agent:") {
+        return name.to_string();
+    }
     hash(&format!("handle:{subject}"))[..6].to_string()
 }
 

@@ -177,13 +177,13 @@ in `agent-manifest.json` (ignored when `mock` is true). Then:
   the model check before Save and start skips a keyed request to `base_url`.
 - `in-use-line.js` says the site pays and shows no key.
 
-- `ui.js` and `cruse-render.js` (Altera News, Dec 22, 2026): a streaming paint still
+- `ui.js` and `cruse-render.js` (Agent News, Dec 22, 2026): a streaming paint still
   queued when the answer ends is dropped, so it can no longer replace the formatted
   answer with its raw Markdown. The Markdown subset also shows bare and `<angle>`
   addresses as links named by their site (the full address in the title), opening in a
   new tab, and `<br>` as a line break. Any other HTML still shows as text.
 
-- `engine.js` (Altera News, Dec 22, 2026): before it checks whether a saved model router
+- `engine.js` (Agent News, Dec 22, 2026): before it checks whether a saved model router
   is another site's published mock, it skips well-known model providers (such as
   openrouter.ai) and model servers on the visitor's own computer. They publish no
   `agent-manifest.json` and send no CORS headers, so the check only put a CORS error in

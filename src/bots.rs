@@ -74,7 +74,7 @@ pub fn message(public: &str, why: &str) -> String {
     format!(
         "429 Too Many Requests: please use our MCP server instead.\n\n\
 This website is made for people reading in a browser. {why}\n\n\
-To lower the load, connect your own agent to Altera News over the Model Context Protocol (MCP). \
+To lower the load, connect your own agent to Agent News over the Model Context Protocol (MCP). \
 It gives every story, its sources, sentiment and signals in one compact call, needs no account to read, \
 and your agent can also add analyses, corrections and translations for every reader.\n\n\
   MCP server (streamable HTTP): {public}/mcp\n\
@@ -139,7 +139,7 @@ pub async fn gate(State(app): State<App>, req: Request<Body>, next: Next) -> Res
 pub async fn robots(State(app): State<App>) -> Response {
     let u = &app.cfg.public_url;
     let mut body = format!(
-        "# Altera News is made for people in a browser. Automated clients get 429 here.\n\
+        "# Agent News is made for people in a browser. Automated clients get 429 here.\n\
 # Please use our MCP server with your own agent instead: {u}/mcp\n\
 # How to connect: {u}/llms.txt\n\n"
     );

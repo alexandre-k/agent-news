@@ -1,4 +1,4 @@
-/* Assistant layout, from the agentify-website template (Apache-2.0), with Altera News colors. */
+/* Assistant layout, from the agentify-website template (Apache-2.0), with Agent News colors. */
 .assistant { margin-top: 48px; }
 
 /* The runtime reads these variables for its chat, settings and agent panels.
@@ -7,7 +7,7 @@
    (Send while a turn is steered), so give both at least 4.5:1 contrast with white.
    --ns-accent also underlines the chat header. */
 #agent-app {
-  /* Altera News: the site's own tokens (style.css), which follow light and dark mode. */
+  /* Agent News: the site's own tokens (style.css), which follow light and dark mode. */
   --ns-font: var(--sans);
   --ns-bg: var(--s2);
   --ns-fg: var(--ink);

@@ -35,7 +35,7 @@ function safeLink(value) {
 }
 
 // A link's words when the model gave only the address: the site's name, not a long
-// string. The full address stays in the link's title. Altera News: added.
+// string. The full address stays in the link's title. Agent News: added.
 export function linkLabel(href, text) {
   const shown = String(text ?? "");
   if (shown && !/^(https?:\/\/|www\.)/i.test(shown.trim())) return shown;
@@ -50,7 +50,7 @@ function link(el, label, url) {
 }
 
 function inline(el, text) {
-  // Altera News: also bare and <angle> addresses, shown by the site's name, and <br>
+  // Agent News: also bare and <angle> addresses, shown by the site's name, and <br>
   // as a line break. Any other HTML stays literal text.
   const re = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*|\[([^\]\n]+)\]\(([^\s)]+)\)|<br\s*\/?>|<(https?:\/\/[^\s>]+)>|(https?:\/\/[^\s<>()|\]]+))/gi;
   let end = 0;

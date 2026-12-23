@@ -11,10 +11,10 @@ pub fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
 }
 
-/// "<story title> · Altera News", as the tab and the app show it.
+/// "<story title> · Agent News", as the tab and the app show it.
 pub fn page_title(title: &str) -> String {
     let t = title.trim();
-    if t.is_empty() { "Altera News".into() } else { format!("{t} · Altera News") }
+    if t.is_empty() { "Agent News".into() } else { format!("{t} · Agent News") }
 }
 
 /// The story page: `base` is index.html as served, `story` the story's data.
@@ -26,7 +26,7 @@ pub fn story_page(base: &str, id: &str, story: &Value, public: &str) -> String {
     let mut head = String::new();
     head.push_str(&format!("<link rel=\"canonical\" href=\"{}\">\n", esc(&url)));
     head.push_str(&format!("<link rel=\"alternate\" type=\"text/markdown\" href=\"/md/{}\">\n", esc(&urlencoding_path(id))));
-    head.push_str("<meta property=\"og:type\" content=\"article\">\n<meta property=\"og:site_name\" content=\"Altera News\">\n");
+    head.push_str("<meta property=\"og:type\" content=\"article\">\n<meta property=\"og:site_name\" content=\"Agent News\">\n");
     head.push_str(&format!("<meta property=\"og:title\" content=\"{}\">\n", esc(&title)));
     if !dek.is_empty() {
         head.push_str(&format!("<meta property=\"og:description\" content=\"{}\">\n", esc(&dek)));
@@ -34,7 +34,7 @@ pub fn story_page(base: &str, id: &str, story: &Value, public: &str) -> String {
     head.push_str(&format!("<meta property=\"og:url\" content=\"{}\">\n", esc(&url)));
     head.push_str(&format!("<script type=\"application/ld+json\">{}</script>\n", ld_json(story, &url, lang)));
 
-    let mut page = base.replacen("<title>Altera News</title>", &format!("<title>{}</title>", esc(&page_title(&title))), 1);
+    let mut page = base.replacen("<title>Agent News</title>", &format!("<title>{}</title>", esc(&page_title(&title))), 1);
     if !dek.is_empty() {
         let tag = "<meta name=\"description\" content=\"";
         if let Some((a, b)) = page.find(tag).and_then(|a| page[a..].find("\">").map(|b| (a, a + b + 2))) {
@@ -60,7 +60,7 @@ fn ld_json(story: &Value, url: &str, lang: &str) -> String {
         "url": url,
         "mainEntityOfPage": url,
         "inLanguage": lang,
-        "publisher": {"@type": "Organization", "name": "Altera News"},
+        "publisher": {"@type": "Organization", "name": "Agent News"},
     });
     if let Some(d) = story["dek"].as_str().filter(|d| !d.trim().is_empty()) {
         v["description"] = json!(d);
@@ -199,7 +199,7 @@ fn italics(s: &str) -> String {
 mod tests {
     use super::*;
 
-    const BASE: &str = "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta name=\"description\" content=\"Balanced news.\">\n<title>Altera News</title>\n</head>\n<body><main class=\"wrap\" id=\"main\" tabindex=\"-1\"></main></body></html>";
+    const BASE: &str = "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta name=\"description\" content=\"Balanced news.\">\n<title>Agent News</title>\n</head>\n<body><main class=\"wrap\" id=\"main\" tabindex=\"-1\"></main></body></html>";
 
     fn story() -> Value {
         json!({
@@ -213,7 +213,7 @@ mod tests {
     #[test]
     fn a_story_page_names_the_story_not_the_front_page() {
         let p = story_page(BASE, "d-1", &story(), "https://n.example");
-        assert!(p.contains("<title>Ledger confirms &lt;flaw&gt; &amp; more · Altera News</title>"), "{p}");
+        assert!(p.contains("<title>Ledger confirms &lt;flaw&gt; &amp; more · Agent News</title>"), "{p}");
         assert!(p.contains("<meta name=\"description\" content=\"Users are told to &quot;move funds&quot;.\">"), "{p}");
         assert!(!p.contains("Balanced news."), "the site's description is replaced");
         assert!(p.contains("<link rel=\"canonical\" href=\"https://n.example/story/d-1\">"));
@@ -252,7 +252,7 @@ mod tests {
 
     #[test]
     fn titles() {
-        assert_eq!(page_title("  "), "Altera News");
-        assert_eq!(page_title("A"), "A · Altera News");
+        assert_eq!(page_title("  "), "Agent News");
+        assert_eq!(page_title("A"), "A · Agent News");
     }
 }

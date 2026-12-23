@@ -1,4 +1,4 @@
-//! "Check this claim": a claim weighed against the stories Altera News has already
+//! "Check this claim": a claim weighed against the stories Agent News has already
 //! analysed. It finds the published point that says the same thing and reports how
 //! that analysis treats it: confirmed (independent sources agree), disputed (sides
 //! report it differently) or unsupported (no independent evidence, or no coverage).
@@ -146,7 +146,7 @@ fn source(d: &Value, n: u64) -> Option<Value> {
 /// The claim weighed against `stories` (id, title and analysis of each).
 pub fn check(claim: &str, stories: &[(String, String, Value)], public_url: &str) -> Value {
     let cw = words(claim);
-    let method = "Matched against the analyses Altera News has published, which weigh reporting from rival countries. Altera News does not rule on claims itself: the verdict says how its sources treat the claim.";
+    let method = "Matched against the analyses Agent News has published, which weigh reporting from rival countries. Agent News does not rule on claims itself: the verdict says how its sources treat the claim.";
     if cw.len() < MIN_WORDS {
         return json!({"claim": claim, "verdict": "unsupported", "basis": "too_short",
             "note": "The claim is too short to match. Give it as a full sentence.", "sources": [], "method": method});
@@ -173,7 +173,7 @@ pub fn check(claim: &str, stories: &[(String, String, Value)], public_url: &str)
     };
     let Some((best, i)) = hits.first() else {
         return json!({"claim": claim, "verdict": "unsupported", "basis": "no_coverage",
-            "note": "No story Altera News has analysed reports this claim. That is not evidence against it.", "sources": [], "method": method});
+            "note": "No story Agent News has analysed reports this claim. That is not evidence against it.", "sources": [], "method": method});
     };
     let mut out = shown(best, *i);
     out["claim"] = json!(claim);

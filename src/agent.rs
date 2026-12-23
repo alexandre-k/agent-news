@@ -86,7 +86,7 @@ pub fn manifest(app: &App) -> Value {
         "publisher_funded": true,
         "mock": false,
         "byok_router": byok,
-        "note": "Members of Altera News use the site's model. Anyone can add their own key in the assistant's settings instead.",
+        "note": "Members of Agent News use the site's model. Anyone can add their own key in the assistant's settings instead.",
     });
     m
 }
@@ -306,7 +306,7 @@ pub fn sanitize(body: &Value, model: &str, cap: u32) -> Option<Value> {
 
 pub async fn chat(State(app): St, h: HeaderMap, body: axum::body::Bytes) -> Response {
     if !same_origin(&app, &h) {
-        return plain(StatusCode::FORBIDDEN, "This model route serves the Altera News page only. Add your own key in the assistant's settings to use it elsewhere.".into());
+        return plain(StatusCode::FORBIDDEN, "This model route serves the Agent News page only. Add your own key in the assistant's settings to use it elsewhere.".into());
     }
     let ip = client_ip(&app, &h);
     if !app.allow(&format!("agent:{ip}"), 30, 60) {
@@ -367,7 +367,7 @@ pub async fn chat(State(app): St, h: HeaderMap, body: axum::body::Bytes) -> Resp
             Payer::House
         }
         None => {
-            return plain(StatusCode::PAYMENT_REQUIRED, "Sign in as an Altera News member to use the assistant here, or add your own model key in the assistant's settings.".into());
+            return plain(StatusCode::PAYMENT_REQUIRED, "Sign in as an Agent News member to use the assistant here, or add your own model key in the assistant's settings.".into());
         }
     };
 
@@ -380,7 +380,7 @@ pub async fn chat(State(app): St, h: HeaderMap, body: axum::body::Bytes) -> Resp
                 let _ = app.db.refund_allowance(sub, &period, "agent").await;
             }
             return match e {
-                LlmErr::Funds => plain(StatusCode::PAYMENT_REQUIRED, format!("Your Altera News credit has run out. Add credit at {topup}, or add your own model key in the assistant's settings.")),
+                LlmErr::Funds => plain(StatusCode::PAYMENT_REQUIRED, format!("Your Agent News credit has run out. Add credit at {topup}, or add your own model key in the assistant's settings.")),
                 LlmErr::Denied => plain(StatusCode::FORBIDDEN, "Your account key may not use the model. Sign in again, or add your own model key in the assistant's settings.".into()),
                 LlmErr::NoHouseKey => plain(StatusCode::SERVICE_UNAVAILABLE, "The site's model is switched off. Add your own model key in the assistant's settings.".into()),
                 LlmErr::Failed(m) => {
@@ -421,7 +421,7 @@ pub async fn models() -> Response {
 pub async fn llms_txt(State(app): St) -> Response {
     let u = &app.cfg.public_url;
     let body = format!(
-        "# Altera News\n\n\
+        "# Agent News\n\n\
 > Balanced news: what is confirmed, what is disputed, the strongest case on each side, \
 how rival countries report it, with every point labelled by sentiment and by whether it reads as fact, claim or opinion, \
 and a link on every point. Readers add their own analyses and fact checks with their own AI models over MCP.\n\n\
@@ -572,7 +572,7 @@ pub fn story_md(story: &Value, public: &str) -> String {
     let s = |k: &str| md_escape(story[k].as_str().unwrap_or(""));
     let mut o = format!("# {}\n\n{}\n\n", s("title"), s("dek"));
     if let Some(id) = story["id"].as_str() {
-        o.push_str(&format!("Read on Altera News: {public}/story/{id}\n\n"));
+        o.push_str(&format!("Read on Agent News: {public}/story/{id}\n\n"));
     }
     // An editor's rewrite of the whole page comes first: it is the page now.
     if let Some(body) = story["rewrite"]["body"].as_str().filter(|b| !b.trim().is_empty()) {
