@@ -82,7 +82,7 @@
   "tr.failed": "本站模型暂时无法翻译。请试试浏览器的翻译功能或你自己的 AI。",
   "tr.off": "本站未开启模型翻译。请试试浏览器的翻译功能或你自己的 AI。",
   "ask.title": "就这条新闻提问",
-  "ask.intro": "会员可以追问，回答引用同样的来源。",
+  "ask.intro": "可以追问：页面旁的助手会根据这篇报道的来源回答。",
   "ask.placeholder": "在这里输入你的问题…",
   "ask.go": "提问",
   "ask.thinking": "正在阅读来源…",
@@ -1355,5 +1355,6 @@
   "byok.address_key-in-url": "请将密钥填在 API 密钥栏中，而不是地址里。",
   "byok.key_needed": "此服务器不在本机上，因此需要 API 密钥。",
   "byok.model_needed": "服务器未列出任何模型。请输入模型名称。",
-  "byok.server_unreachable": "无法连接到 {host}。请检查服务器是否正在运行并允许来自此页面的请求。"
+  "byok.server_unreachable": "无法连接到 {host}。请检查服务器是否正在运行并允许来自此页面的请求。",
+  "ask.inPanel": "关于报道《{title}》（id {id}），请根据它自己的来源回答：{q}"
 }

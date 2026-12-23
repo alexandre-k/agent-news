@@ -82,7 +82,7 @@
   "tr.failed": "O modelo do site não conseguiu traduzir agora. Tente o tradutor do navegador ou sua própria IA.",
   "tr.off": "O modelo do site está desligado aqui. Tente o tradutor do navegador ou sua própria IA.",
   "ask.title": "Perguntar sobre esta notícia",
-  "ask.intro": "Membros podem fazer uma pergunta complementar. A resposta cita as mesmas fontes.",
+  "ask.intro": "Faça uma pergunta complementar: o assistente ao lado da página responde com as fontes desta matéria.",
   "ask.placeholder": "Digite sua pergunta aqui…",
   "ask.go": "Perguntar",
   "ask.thinking": "Lendo as fontes…",
@@ -1355,5 +1355,6 @@
   "byok.address_key-in-url": "Coloque a chave no campo Chave API, não no endereço.",
   "byok.key_needed": "Este servidor não está neste computador e precisa de uma chave API.",
   "byok.model_needed": "O servidor não lista modelos. Digite o nome do modelo.",
-  "byok.server_unreachable": "Não foi possível alcançar {host}. Verifique se o servidor está ativo e aceita requisições desta página."
+  "byok.server_unreachable": "Não foi possível alcançar {host}. Verifique se o servidor está ativo e aceita requisições desta página.",
+  "ask.inPanel": "Sobre a matéria \"{title}\" (id {id}), responda com as próprias fontes dela: {q}"
 }

@@ -82,7 +82,7 @@
   "tr.failed": "Das Modell der Seite konnte gerade nicht übersetzen. Versuchen Sie den Übersetzer Ihres Browsers oder Ihre eigene KI.",
   "tr.off": "Das Modell der Seite ist hier abgeschaltet. Versuchen Sie den Übersetzer Ihres Browsers oder Ihre eigene KI.",
   "ask.title": "Eine Frage zu dieser Meldung",
-  "ask.intro": "Mitglieder können eine Nachfrage stellen. Die Antwort zitiert dieselben Quellen.",
+  "ask.intro": "Stellen Sie eine Nachfrage: Der Assistent neben der Seite antwortet aus den Quellen dieser Geschichte.",
   "ask.placeholder": "Ihre Frage hier eingeben…",
   "ask.go": "Fragen",
   "ask.thinking": "Die Quellen werden gelesen…",
@@ -1355,5 +1355,6 @@
   "byok.address_key-in-url": "Gib den Schlüssel im Feld API-Schlüssel ein, nicht in der Adresse.",
   "byok.key_needed": "Dieser Server läuft nicht auf diesem Computer und benötigt einen API-Schlüssel.",
   "byok.model_needed": "Der Server listet keine Modelle. Gib den Modellnamen ein.",
-  "byok.server_unreachable": "{host} konnte nicht erreicht werden. Prüfe, ob der Server läuft und Anfragen von dieser Seite erlaubt."
+  "byok.server_unreachable": "{host} konnte nicht erreicht werden. Prüfe, ob der Server läuft und Anfragen von dieser Seite erlaubt.",
+  "ask.inPanel": "Zur Geschichte „{title}“ (ID {id}), antworte aus ihren eigenen Quellen: {q}"
 }

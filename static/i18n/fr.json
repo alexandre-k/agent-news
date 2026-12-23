@@ -82,7 +82,7 @@
   "tr.failed": "Le modèle du site n'a pas pu traduire pour l'instant. Essayez le traducteur de votre navigateur ou votre propre IA.",
   "tr.off": "Le modèle du site est désactivé ici. Essayez le traducteur de votre navigateur ou votre propre IA.",
   "ask.title": "Poser une question sur ce sujet",
-  "ask.intro": "Les membres peuvent poser une question de suivi. La réponse cite les mêmes sources.",
+  "ask.intro": "Posez une question de suivi : l'assistant à côté de la page répond à partir des sources de cet article.",
   "ask.placeholder": "Tapez votre question ici…",
   "ask.go": "Demander",
   "ask.thinking": "Lecture des sources…",
@@ -1355,5 +1355,6 @@
   "byok.address_key-in-url": "Mettez la clé dans le champ Clé API, pas dans l’adresse.",
   "byok.key_needed": "Ce serveur n’est pas sur cet ordinateur, une clé API est donc nécessaire.",
   "byok.model_needed": "Le serveur ne liste aucun modèle. Saisissez le nom du modèle.",
-  "byok.server_unreachable": "Impossible de joindre {host}. Vérifiez que le serveur tourne et accepte les requêtes de cette page."
+  "byok.server_unreachable": "Impossible de joindre {host}. Vérifiez que le serveur tourne et accepte les requêtes de cette page.",
+  "ask.inPanel": "À propos de l'article « {title} » (id {id}), réponds à partir de ses propres sources : {q}"
 }

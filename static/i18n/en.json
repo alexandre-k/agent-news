@@ -82,7 +82,7 @@
   "tr.failed": "The site's model could not translate it right now. Try your browser's translator or your own AI.",
   "tr.off": "The site's model is switched off here. Try your browser's translator or your own AI.",
   "ask.title": "Ask about this story",
-  "ask.intro": "Members can ask a follow-up question. The answer cites the same sources.",
+  "ask.intro": "Ask a follow-up question: the assistant beside the page answers from this story's sources.",
   "ask.placeholder": "Type your question here…",
   "ask.go": "Ask",
   "ask.thinking": "Reading the sources…",
@@ -1355,5 +1355,6 @@
   "byok.address_key-in-url": "Put the key in the API key field, not in the address.",
   "byok.key_needed": "This server isn't on this computer, so it needs an API key.",
   "byok.model_needed": "The server lists no models. Type the model's name.",
-  "byok.server_unreachable": "This page couldn't reach {host}. Check that the server is running and accepts requests from this page."
+  "byok.server_unreachable": "This page couldn't reach {host}. Check that the server is running and accepts requests from this page.",
+  "ask.inPanel": "About the story \"{title}\" (id {id}), answer from its own sources: {q}"
 }

@@ -844,54 +844,85 @@ function dossierClicks(root) {
 // they are labelled, with Research: checking one claim is the reader's own choice,
 // so the site's analysis never does it for everything.
 let selBarEl = null;
+// The words picked last in the story, kept after the browser's own selection is
+// gone (a click on the bar clears it), for the assistant's page note.
+let selLast = null;
+function selectedPassage() { return selLast && selLast.at > Date.now() - 10 * 60000 ? selLast.text : ""; }
+// The passage is read once, when the reader lets go of the mouse (or the keys),
+// never while they drag or scroll: reading a long selection again and again is
+// what made big selections slow. A long passage keeps its first 4,000 characters.
+const SEL_MAX = 4000;
 function selectionBar() {
   selBarEl = el("div", { id: "selBar", class: "sel-bar", role: "toolbar", "aria-label": t("sel.label"), hidden: true });
   document.body.append(selBarEl);
+  let range = null;
   const picked = () => {
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
-    const text = sel.toString().replace(/\s+/g, " ").trim();
     const r = sel.getRangeAt(0);
-    const node = r.commonAncestorContainer.nodeType === 1 ? r.commonAncestorContainer : r.commonAncestorContainer.parentElement;
-    if (text.length < 4 || text.length > 1200 || !node || !node.closest("#story") || node.closest("input,textarea,.dossier,.psa-panel")) return null;
-    return { text, rect: r.getBoundingClientRect() };
+    const within = (n) => { const e = n && (n.nodeType === 1 ? n : n.parentElement); return e && e.closest("#story") && !e.closest("input,textarea,.dos-open,.psa-panel,.sel-bar"); };
+    // A selection may start or end outside the story's text (a heading, the rail):
+    // it counts when either end is in the story.
+    if (!within(r.startContainer) && !within(r.endContainer)) return null;
+    const raw = sel.toString();
+    if (raw.replace(/\s+/g, "").length < 4) return null;
+    const text = raw.replace(/\s+/g, " ").trim();
+    return { text: text.length > SEL_MAX ? text.slice(0, SEL_MAX - 1) + "…" : text, words: text.split(" ").length, range: r.cloneRange() };
   };
   const ask = (key) => {
-    const p = picked() || selBarEl._last;
+    const p = selBarEl._last;
     selBarEl.hidden = true;
     window.getSelection().removeAllRanges();
     if (!p) return;
-    openAssistant(t(key, { text: p.text.slice(0, 600), title: (S.current && S.current.title) || "", id: (S.current && S.current.id) || "" }) + " " + t("sel.publish"));
+    openAssistant(t(key, { text: p.text.slice(0, 1500) + (p.text.length > 1500 ? "…" : ""), title: (S.current && S.current.title) || "", id: (S.current && S.current.id) || "" }) + " " + t("sel.publish"));
   };
   // The chosen words stay marked while Research works on them, even once the
   // browser's own selection is gone (CSS Custom Highlight API where there is one).
-  const mark = (range) => {
+  const mark = (r) => {
     if (!(window.CSS && CSS.highlights && window.Highlight)) return;
-    if (range) CSS.highlights.set("picked", new Highlight(range.cloneRange())); else CSS.highlights.delete("picked");
+    if (r) CSS.highlights.set("picked", new Highlight(r)); else CSS.highlights.delete("picked");
   };
   const count = el("span", { class: "sel-what", "aria-live": "polite" });
   const btn = (key, icon, starter) => el("button", { type: "button", "data-icon": icon, text: t(key),
     onpointerdown: (e) => e.preventDefault(), onclick: () => ask(starter) });
   selBarEl.append(count, btn("sel.verify", "search", "sel.verifyStarter"), btn("sel.refine", "research", "sel.refineStarter"), btn("sel.fake", "eye", "sel.fakeStarter"));
-  let timer = 0;
-  const update = () => {
-    const p = picked();
-    if (!p) { selBarEl.hidden = true; if (!assistantOpen()) mark(null); return; }
-    selBarEl._last = p;
-    mark(window.getSelection().getRangeAt(0));
-    count.textContent = t("sel.chosen", { n: p.text.split(" ").length });
-    selBarEl.hidden = false;
+  const place = () => {
+    if (!range || selBarEl.hidden) return;
     const narrow = window.matchMedia("(max-width:720px)").matches;
     selBarEl.classList.toggle("sheet", narrow);
     if (narrow) { selBarEl.style.left = selBarEl.style.top = ""; return; }
+    // The end of the selection is where the pointer let go, and the bar sits by it.
+    const rects = range.getClientRects();
+    const rect = rects.length ? rects[rects.length - 1] : range.getBoundingClientRect();
     const w = selBarEl.offsetWidth, h = selBarEl.offsetHeight;
-    const left = Math.max(8, Math.min(p.rect.left + p.rect.width / 2 - w / 2, window.innerWidth - w - 8));
-    const top = p.rect.top - h - 10 > 8 ? p.rect.top - h - 10 : p.rect.bottom + 10;
+    const left = Math.max(8, Math.min(rect.left + rect.width / 2 - w / 2, window.innerWidth - w - 8));
+    const top = rect.bottom + 10 + h < window.innerHeight ? rect.bottom + 10 : Math.max(8, rect.top - h - 10);
     selBarEl.style.left = left + "px";
     selBarEl.style.top = top + "px";
   };
-  document.addEventListener("selectionchange", () => { clearTimeout(timer); timer = setTimeout(update, 250); });
-  window.addEventListener("scroll", () => { if (!selBarEl.hidden) update(); }, { passive: true });
+  const update = () => {
+    const p = picked();
+    if (!p) { selBarEl.hidden = true; range = null; if (!assistantOpen()) mark(null); return; }
+    selBarEl._last = p;
+    selLast = { text: p.text, at: Date.now() };
+    range = p.range;
+    mark(range);
+    count.textContent = t("sel.chosen", { n: p.words });
+    selBarEl.hidden = false;
+    place();
+  };
+  let down = false, timer = 0;
+  const later = (ms) => { clearTimeout(timer); timer = setTimeout(update, ms); };
+  document.addEventListener("pointerdown", (e) => { if (!e.target.closest || !e.target.closest(".sel-bar")) { down = true; selBarEl.hidden = true; } });
+  document.addEventListener("pointerup", () => { if (down) { down = false; later(30); } });
+  document.addEventListener("pointercancel", () => { down = false; });
+  // Keyboard selections (Shift and the arrows, Ctrl+A) and phones, which select
+  // with handles and no pointerup: wait until the selection stops changing.
+  document.addEventListener("selectionchange", () => { if (!down) later(350); });
+  let frame = 0;
+  const follow = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(place); };
+  window.addEventListener("scroll", follow, { passive: true });
+  window.addEventListener("resize", follow, { passive: true });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") selBarEl.hidden = true; });
 }
 
@@ -2684,61 +2715,22 @@ function sourcesBlock(st) {
   return box;
 }
 
+// A follow-up question goes to the assistant beside the page, which answers from
+// this story's sources with the reader's own model (or the site's helper for
+// members): every call to a model starts there, not on the site's server.
 function askBlock(id, st) {
-  const out = el("div", { class: "answer", "aria-live": "polite" });
   const input = el("input", { maxlength: "600", autocomplete: "off", placeholder: t("ask.placeholder"), "aria-label": t("ask.title") });
   const btn = el("button", { class: "go", text: t("ask.go") });
   const form = el("form", { onsubmit: async (ev) => {
     ev.preventDefault();
-    if (!isMember()) { clear(out).append(memberPrompt()); return; }
     const q = input.value.trim();
     if (q.length < 3) return;
     btn.disabled = true;
-    const note = el("p", { class: "note", "aria-live": "polite", text: t("ask.thinking") });
-    clear(out).append(note);
     try {
-      const r = await askInBackground(id, q, note);
-      const a = r.answer || {};
-      // append writes a null argument as the text "null", so leave it out.
-      clear(out).append(...[el("p", { class: "ans" }, a.answer, " ", refChips(st, a.refs)),
-        a.unsure ? el("p", { class: "warn", text: t("ask.unsure") }) : null,
-        el("p", { class: "note", text: r.paidBy === "allowance" ? t("ask.allowance") : t("ask.credit") })].filter(Boolean));
-      loadMe();
-    } catch (e) { clear(out).append(el("p", { class: "warn" }, why(e), " ", fundsLink(e))); }
-    btn.disabled = false;
+      if (await askAssistant(t("ask.inPanel", { title: st.title || "", id, q }))) input.value = "";
+    } finally { btn.disabled = false; }
   } }, input, btn);
-  return el("section", { class: "ask blk panel" }, el("h2", { text: t("ask.title") }), el("p", { class: "note", text: t("ask.intro") }), form, out);
-}
-
-// A question is answered in the background, since an answer can take longer than the
-// proxy in front of the site waits for one reply. The job is read every few seconds,
-// and the note says what is happening and for how long.
-async function askInBackground(id, question, note) {
-  const { job } = await api("POST", "/api/stories/" + encodeURIComponent(id) + "/ask", { question, lang: S.lang, background: true });
-  const t0 = Date.now();
-  const secs = new Intl.NumberFormat(S.lang, { style: "unit", unit: "second", unitDisplay: "narrow" });
-  let step = "sources";
-  const draw = () => { note.textContent = t(step === "model" ? "ask.model" : "ask.thinking") + " " + secs.format(Math.round((Date.now() - t0) / 1000)); };
-  draw();
-  const tick = setInterval(draw, 1000);
-  try {
-    for (;;) {
-      await new Promise((r) => setTimeout(r, 3000));
-      let j;
-      try { j = await api("GET", "/api/jobs/" + encodeURIComponent(job)); }
-      catch (e) { if (e.status >= 500 || !e.status) continue; throw e; }
-      if (j.step) step = j.step;
-      if (j.status === "done" && j.ask) return j.ask;
-      if (j.status !== "running") {
-        const b = (j.ask && j.ask.error) || {};
-        const e = new Error(b.message || j.error || t("err.generic"));
-        e.code = b.error || "failed";
-        e.data = b;
-        throw e;
-      }
-      if (Date.now() - t0 > 15 * 60000) throw new Error(t("ask.slow"));
-    }
-  } finally { clearInterval(tick); }
+  return el("section", { class: "ask blk panel" }, el("h2", { text: t("ask.title") }), el("p", { class: "note", text: t("ask.intro") }), form);
 }
 
 function fundsLink(e) {
@@ -3878,6 +3870,39 @@ window.AlteraPage = {
   selection: () => (typeof selectedTerm === "function" ? selectedTerm() || "" : ""),
 };
 
+// What the assistant's front agent reads about the page at every turn, so a new
+// chat about "this story" knows the story even when a small model skips
+// website_get_current_view. The runtime adds engine.visitorNote() to the front
+// agent's instructions each turn (page-side-agent runner.js).
+function clipText(s, n) { s = String(s || "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; }
+function pageNote() {
+  const v = pageView();
+  const out = ["What the visitor sees right now, read from the page this turn. \"This story\", \"this page\", \"here\" and \"it\" mean what is listed here:"];
+  out.push("- Page: " + v.kind + " (" + v.path + ")");
+  const st = v.kind === "story" && S.story && S.current ? S.story : null;
+  if (st) {
+    out.push("- Story id: " + S.current.id + " (pass it as id to website_get_story and the other story tools)");
+    out.push("- Title: " + clipText(st.title, 200));
+    if (st.dek) out.push("- Summary: " + clipText(st.dek, 500));
+    if (st.question) out.push("- Central question: " + clipText(st.question, 300));
+    const pts = (st.happened || []).filter((x) => x && x.text).slice(0, 6).map((x) => "  · " + clipText(mdPlain(x.text), 240));
+    if (pts.length) out.push("- What happened, as the story says (read the whole story with website_get_story):", ...pts);
+    out.push("- Never ask the visitor to paste or name the story: it is the one above.");
+  }
+  const blk = typeof pickedBlock === "function" ? pickedBlock() : null;
+  if (blk) out.push("- Block the visitor picked to edit: " + blk.id + " (" + blk.kind + "): “" + clipText(blk.text, 600) + "”");
+  const sel = typeof selectedPassage === "function" ? selectedPassage() : "";
+  if (sel) out.push("- Words the visitor highlighted: “" + clipText(sel, 1500) + "”");
+  out.push("- Visitor's language: " + S.lang + (S.me && S.me.signedIn ? "; signed in" + (isMember() ? " as a member" : "") : "; not signed in"));
+  return out.join("\n");
+}
+function withPageNote(engine) {
+  if (!engine || engine._pageNote || typeof engine.visitorNote !== "function") return;
+  const base = engine.visitorNote.bind(engine);
+  engine.visitorNote = () => [base(), pageNote()].filter(Boolean).join("\n\n");
+  engine._pageNote = true;
+}
+
 function assistantPanel() { return document.querySelector(".psa-panel"); }
 function assistantOpen() { const p = assistantPanel(); return !!(p && !p.hidden); }
 function setAssistant(open) {
@@ -3981,6 +4006,7 @@ function ensurePageAgent() {
       };
       pa.addEventListener("psa-ready", (ev) => {
         S.engine = ev.detail?.engine || null;
+        withPageNote(S.engine);
         syncPageAgent();
         siteModelCard();
         resumeJobs();
@@ -4195,6 +4221,63 @@ async function siteJobInPanel(id, st, resume) {
   return last;
 }
 
+// An assistant reply as the Markdown it was written in, read back from its bubble:
+// the bubble's text (innerText) loses tables, bold, headings and lists, which is
+// how published analyses came out flat. Only the reply itself: not its time, its
+// buttons or "How this answer was made".
+const MD_SKIP = ".ns-msg-meta, .ns-provenance, .pub-row, button, time, script, style, [aria-hidden=true]";
+function domToMd(root) {
+  const esc = (s) => s.replace(/\|/g, "\\|");
+  const inline = (n) => {
+    if (n.nodeType === 3) return n.nodeValue.replace(/\s+/g, " ");
+    if (n.nodeType !== 1 || n.matches(MD_SKIP)) return "";
+    const inner = () => [...n.childNodes].map(inline).join("");
+    switch (n.tagName) {
+      case "STRONG": case "B": { const x = inner().trim(); return x ? "**" + x + "**" : ""; }
+      case "EM": case "I": { const x = inner().trim(); return x ? "*" + x + "*" : ""; }
+      case "DEL": case "S": { const x = inner().trim(); return x ? "~~" + x + "~~" : ""; }
+      case "CODE": return "`" + n.textContent + "`";
+      case "BR": return "\n";
+      case "A": { const h = n.getAttribute("href") || ""; const x = inner().trim(); return /^https?:\/\//.test(h) && x ? "[" + x + "](" + h + ")" : x; }
+      default: return inner();
+    }
+  };
+  const blocks = (n, depth) => {
+    const out = [];
+    for (const c of n.childNodes) {
+      if (c.nodeType === 3) { if (c.nodeValue.trim()) out.push(c.nodeValue.trim()); continue; }
+      if (c.nodeType !== 1 || c.matches(MD_SKIP)) continue;
+      const tag = c.tagName;
+      if (/^H[1-6]$/.test(tag)) out.push("#".repeat(Math.min(6, Number(tag[1]))) + " " + inline(c).trim());
+      else if (tag === "P") { const x = inline(c).trim(); if (x) out.push(x); }
+      else if (tag === "UL" || tag === "OL") out.push(list(c, depth));
+      else if (tag === "BLOCKQUOTE") out.push(blocks(c, depth).split("\n").map((l) => "> " + l).join("\n"));
+      else if (tag === "PRE") out.push("```\n" + c.textContent.replace(/\n$/, "") + "\n```");
+      else if (tag === "HR") out.push("---");
+      else if (tag === "TABLE") out.push(table(c));
+      else { const x = blocks(c, depth); if (x) out.push(x); }
+    }
+    return out.filter(Boolean).join("\n\n");
+  };
+  const list = (n, depth) => {
+    const ordered = n.tagName === "OL";
+    let k = Number(n.getAttribute("start")) || 1;
+    return [...n.children].filter((li) => li.tagName === "LI").map((li) => {
+      const own = [...li.childNodes].filter((c) => !(c.nodeType === 1 && (c.tagName === "UL" || c.tagName === "OL"))).map((c) => c.nodeType === 1 && c.tagName === "P" ? inline(c) : inline(c)).join(" ").replace(/\s+/g, " ").trim();
+      const subs = [...li.children].filter((c) => c.tagName === "UL" || c.tagName === "OL").map((c) => list(c, depth + 1));
+      return "  ".repeat(depth) + (ordered ? (k++) + ". " : "- ") + own + (subs.length ? "\n" + subs.join("\n") : "");
+    }).join("\n");
+  };
+  const table = (n) => {
+    const rows = [...n.querySelectorAll("tr")].map((tr) => [...tr.children].filter((c) => c.tagName === "TD" || c.tagName === "TH").map((c) => esc(inline(c).replace(/\s+/g, " ").trim())));
+    if (!rows.length) return "";
+    const w = Math.max(...rows.map((r) => r.length));
+    const line = (r) => "| " + Array.from({ length: w }, (_, i) => r[i] || "").join(" | ") + " |";
+    return [line(rows[0]), "|" + " --- |".repeat(w), ...rows.slice(1).map(line)].join("\n");
+  };
+  return blocks(root, 0).replace(/\n{3,}/g, "\n\n").trim();
+}
+
 // Small models often write the analysis but never call the tool that posts it. Under
 // each finished assistant reply on a story page, a button puts the reply into the
 // story's own analysis form, where the reader checks it and posts it themselves.
@@ -4235,7 +4318,7 @@ function publishButtons() {
     clearTimeout(timers.get(m));
     // Wait until the reply stops changing: it streams in.
     timers.set(m, setTimeout(() => {
-      const text = m.innerText || "";
+      const text = domToMd(m) || m.innerText || "";
       const next = m.nextElementSibling;
       if (text.length < 300 || (next && next.classList.contains("pub-row"))) return;
       if (!$("anWrite")) return;
@@ -4270,13 +4353,24 @@ function devTraceInView() {
   });
 }
 
+// Open the assistant and send `prompt` at once, as a starter does.
+async function askAssistant(prompt) {
+  const engine = await openAssistant(prompt);
+  const input = $("ns-input"), send = $("ns-send");
+  if (!engine || !input || !send) return false;
+  input.value = prompt;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  send.click();
+  return true;
+}
+
 async function openAssistant(prefill, opts) {
   const pa = await ensurePageAgent();
   if (!pa) return null;
   const example = !!(opts && opts.example);
   ownAiExample(example);
   const engine = await pa.open(prefill || "");
-  if (engine) S.engine = engine;
+  if (engine) { S.engine = engine; withPageNote(engine); }
   if (example && pa.panel) pa.panel.settings(true, $("ownAi")?.querySelector("summary") || null);
   return engine;
 }
