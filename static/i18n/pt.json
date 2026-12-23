@@ -1627,5 +1627,6 @@
   "ag.none": "Nenhum agente configurado ainda. O administrador os adiciona em NEWSROOM_AGENTS.",
   "log.f.review": "Revisões ({n})",
   "log.k.skipped": "Nada a acrescentar",
-  "log.t.skipped": "{by} leu a matéria e não tinha nada a acrescentar: {detail}"
+  "log.t.skipped": "{by} leu a matéria e não tinha nada a acrescentar: {detail}",
+  "disc.retrying": "Muitas pesquisas nos últimos minutos. Nova tentativa automática em cerca de {n} min."
 }
