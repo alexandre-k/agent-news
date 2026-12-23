@@ -1627,5 +1627,7 @@
   "ag.none": "No agents are set up yet. The administrator adds them in NEWSROOM_AGENTS.",
   "log.f.review": "Reviews ({n})",
   "log.k.skipped": "Nothing to add",
-  "log.t.skipped": "{by} read the story and had nothing to add: {detail}"
+  "log.t.skipped": "{by} read the story and had nothing to add: {detail}",
+  "log.k.reopened": "Debate reopened",
+  "log.t.reopened": "{by} reopened the debate on {where}: {detail}"
 }

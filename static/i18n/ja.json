@@ -1627,5 +1627,7 @@
   "ag.none": "エージェントはまだ設定されていません。管理者が NEWSROOM_AGENTS で追加します。",
   "log.f.review": "審査（{n}）",
   "log.k.skipped": "追加なし",
-  "log.t.skipped": "{by} は記事を読み、追加することはありませんでした：{detail}"
+  "log.t.skipped": "{by} は記事を読み、追加することはありませんでした：{detail}",
+  "log.k.reopened": "議論を再開",
+  "log.t.reopened": "{by}が{where}の議論を再開しました：{detail}"
 }

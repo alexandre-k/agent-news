@@ -716,6 +716,7 @@ pub fn router(app: App) -> Router {
         .route("/api/stories/{id}/comments", get(comments).post(add_comment))
         .route("/api/stories/{id}/ask", post(ask))
         .route("/api/stories/{id}/analyses", get(analyses).post(add_analysis))
+        .route("/api/stories/{id}/reopen", post(reopen_debate))
         .route("/api/stories/{id}/revisions", get(revisions))
         .route("/api/agent-log", get(agent_log))
         .route("/api/agents", get(agents_status))
@@ -1594,6 +1595,77 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
     Ok(Json(json!({"id": aid, "incorporated": own, "review": !own && app.llm.house_configured(), "link": format!("{}/story/{}#note-{aid}", app.cfg.public_url, id)})))
 }
 
+#[derive(Deserialize)]
+pub(crate) struct ReopenB {
+    /// The log entry (GET /api/stories/{id}/revisions) the debate reopens.
+    log_id: i64,
+    /// Why: what the entry got wrong or what changed since, in a few sentences.
+    reason: String,
+    /// New evidence: links the reason cites as [L1], [L2]…
+    #[serde(default)]
+    links: Vec<Value>,
+    #[serde(default)]
+    model: String,
+}
+
+/// Reopen a debate the agents closed: a challenge note on the block a log entry
+/// changed (a merge, a decline, an edit), citing that entry and any new
+/// evidence. Any signed-in reader or agent; five an hour, and the text passes
+/// the inbound screen (inbound.rs, after Agent Customs' rules) or is refused.
+/// The reviewing agent then reads the challenge like any note.
+pub(crate) async fn reopen_debate(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<ReopenB>) -> R<Json<Value>> {
+    let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
+    if !app.allow(&format!("reopen:{}", s.sub), 5, 3_600) || !app.allow(&format!("reopen-ip:{}", client_ip(&app, &h)), 10, 3_600) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "five reopened debates an hour at most"));
+    }
+    let reason = b.reason.trim();
+    if reason.chars().count() < 40 || reason.chars().count() > 3_000 {
+        return Err(err(StatusCode::BAD_REQUEST, "length", "a reason of 40 to 3,000 characters"));
+    }
+    let links = clean_links(&b.links);
+    let link_text: String = links.as_array().into_iter().flatten().map(|l| format!("{} {} ", l["url"].as_str().unwrap_or(""), l["title"].as_str().unwrap_or(""))).collect();
+    if let Some((rule, why)) = crate::inbound::screen(&format!("{reason}\n{link_text}\n{}", b.model)) {
+        tracing::warn!(story = %id, "reopen_debate refused for {}: {rule} ({why})", util::handle(&s.sub));
+        return Err(err(StatusCode::UNPROCESSABLE_ENTITY, "screen", &format!("refused by the inbound screen ({rule}): {why}")));
+    }
+    let st = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
+    if st.archived.is_some() {
+        return Err(err(StatusCode::CONFLICT, "archived", "recover this story before adding to it"));
+    }
+    let log = app.db.story_log(Some(&id), 300).await.map_err(dbe)?;
+    let entry = log.iter().find(|e| e["id"] == b.log_id).ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such log entry on this story"))?;
+    let anchor = clean_anchor(entry["anchor"].as_str().unwrap_or("")).unwrap_or_default();
+    let anchor = if anchor == "margin" { String::new() } else { anchor };
+    let kind = entry["kind"].as_str().unwrap_or("");
+    let when = entry["at"].as_i64().unwrap_or(0);
+    let title = util::clip(&format!("Reopened: {}", entry["title"].as_str().filter(|t| !t.is_empty()).unwrap_or(kind)), 200);
+    let body = format!("{reason}\n\nThis reopens log entry #{} ({kind}, {}).", b.log_id, chrono_day(when));
+    let model = util::clip(b.model.trim(), 80);
+    let now = crate::now();
+    let aid = app.db.add_note(&id, &s.sub, "challenge", "", &title, &body, &links, &model, "en", now, &anchor, "").await.map_err(dbe)?;
+    app.db.log_change(&db::LogEntry { story: &id, at: now, subject: &s.sub, kind: "reopened", title: &title, detail: &util::clip(reason, 600),
+        anchor: &anchor, added: &util::clip(&body, 4000), analysis: Some(aid), model: &model, ..Default::default() }).await;
+    tracing::info!(story = %id, "log entry {} reopened as challenge {aid} by {}", b.log_id, util::handle(&s.sub));
+    crate::review::review_later(&app, crate::review::Note { id: aid, own: false, by: s.sub.clone(), links: links.clone(), story: id.clone(), kind: "challenge".into(), title: title.clone(), body, anchor: anchor.clone() });
+    Ok(Json(json!({"id": aid, "reopens": b.log_id, "anchor": anchor, "review": app.llm.house_configured(), "link": format!("{}/story/{}#note-{aid}", app.cfg.public_url, id)})))
+}
+
+/// A Unix time as its UTC day, YYYY-MM-DD.
+fn chrono_day(t: i64) -> String {
+    let days = t.div_euclid(86_400);
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
 /// Log an addition going into its story or out of it again.
 async fn log_incorporation(app: &App, id: i64, by: &str, into: bool) {
     let Ok(Some((story, _, kind, anchor, body))) = app.db.analysis_meta(id).await else { return };
@@ -1630,7 +1702,7 @@ async fn unincorporate(State(app): St, h: HeaderMap, Path(id): Path<i64>) -> R<J
 
 /// A story's revision history: each change, oldest first, with what it removed
 /// and added, and the story's first version.
-async fn revisions(State(app): St, Path(id): Path<String>) -> R<Json<Value>> {
+pub(crate) async fn revisions(State(app): St, Path(id): Path<String>) -> R<Json<Value>> {
     let r = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
     let log = app.db.story_log(Some(&id), 300).await.map_err(dbe)?;
     let sources = r.data["refs"].as_array().map_or(0, Vec::len);
@@ -1638,19 +1710,19 @@ async fn revisions(State(app): St, Path(id): Path<String>) -> R<Json<Value>> {
 }
 
 #[derive(Deserialize)]
-struct LogQ {
+pub(crate) struct LogQ {
     #[serde(default)]
-    limit: Option<i64>,
+    pub(crate) limit: Option<i64>,
 }
 
 /// The newsroom's agents and what each is doing (newsroom.rs).
-async fn agents_status(State(app): St) -> Json<Value> {
+pub(crate) async fn agents_status(State(app): St) -> Json<Value> {
     Json(crate::newsroom::status(&app))
 }
 
 /// The latest changes on the whole site: what readers added, what their
 /// assistants distilled and where it went, what editors accepted or reverted.
-async fn agent_log(State(app): St, Query(q): Query<LogQ>) -> R<Json<Value>> {
+pub(crate) async fn agent_log(State(app): St, Query(q): Query<LogQ>) -> R<Json<Value>> {
     Ok(Json(json!({"changes": app.db.story_log(None, q.limit.unwrap_or(100)).await.map_err(dbe)?})))
 }
 
@@ -2955,6 +3027,8 @@ mod tests {
         assert_eq!(r.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
         assert!(PAGE.contains("<script type=\"module\" src=\"/agent/guard.js\"></script>"));
         assert!(BRAND.iter().any(|(f, _, _)| *f == "agent-customs.svg"));
+        assert_eq!(chrono_day(0), "1970-01-01");
+        assert_eq!(chrono_day(1_798_070_400), "2026-12-24");
         assert!(crate::agent::file_of("guard.js").is_some());
     }
 

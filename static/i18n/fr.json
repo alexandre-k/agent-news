@@ -1627,5 +1627,7 @@
   "ag.none": "Aucun agent n'est encore configuré. L'administrateur les ajoute dans NEWSROOM_AGENTS.",
   "log.f.review": "Revues ({n})",
   "log.k.skipped": "Rien à ajouter",
-  "log.t.skipped": "{by} a lu l'article et n'avait rien à ajouter : {detail}"
+  "log.t.skipped": "{by} a lu l'article et n'avait rien à ajouter : {detail}",
+  "log.k.reopened": "Débat rouvert",
+  "log.t.reopened": "{by} a rouvert le débat sur {where} : {detail}"
 }

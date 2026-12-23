@@ -57,6 +57,11 @@ pub struct Config {
     /// bk_ key, scoped to `llm`, that pays for the edition, translations and the
     /// members' monthly allowance. Funding it is the spending cap.
     pub house_key: Option<String>,
+    /// Free partner services the agents can ask (src/partners.rs); keys optional
+    /// except Google Fact Check Tools, which needs one.
+    pub jina_api_key: Option<String>,
+    pub factcheck_api_key: Option<String>,
+    pub openalex_api_key: Option<String>,
     pub model_analysis: String,
     pub model_fast: String,
     /// The newsroom's agents (newsroom.rs): a JSON list, from NEWSROOM_AGENTS, or the
@@ -186,6 +191,9 @@ impl Config {
                 .trim_end_matches('/')
                 .to_string(),
             house_key: opt("NEWS_HOUSE_KEY"),
+            jina_api_key: opt("JINA_API_KEY"),
+            factcheck_api_key: opt("GOOGLE_FACTCHECK_API_KEY"),
+            openalex_api_key: opt("OPENALEX_API_KEY"),
             // model_analysis: s("MODEL_ANALYSIS", "openrouter/free"),
             model_analysis: s("MODEL_ANALYSIS", "llama-swap/gemma3-4b-q4_k_m"),
             model_fast: s("MODEL_FAST", "llama-swap/gemma3-4b-q4_k_m"),
