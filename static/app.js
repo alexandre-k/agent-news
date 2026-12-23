@@ -3928,15 +3928,25 @@ function askStartersList() {
   });
 }
 
+let drawStartersFn = null;
 function syncPageAgent() {
   const pa = $("pageAgent");
-  if (!pa) return;
+  if (!pa || !customElements.get("page-side-agent")) return;
   const onStory = !!(S.current && $("story"));
-  pa.labels = askLabels();
-  pa.welcome = t(onStory ? "ask.welcomeStory" : "ask.welcome");
-  pa.starters = askStartersList();
+  const labels = askLabels();
+  const welcome = t(onStory ? "ask.welcomeStory" : "ask.welcome");
+  const starters = askStartersList();
   pa.setAttribute("name", t("assist.title"));
   pa.setAttribute("subtitle", t("ask.sub"));
+  if (!pa.engine) {
+    pa.welcome = welcome;
+    pa.starters = starters;
+    pa.labels = labels;
+  } else if (pa.panel) {
+    Object.assign(pa.panel.labels, labels);
+    if (drawStartersFn) drawStartersFn(pa.panel, welcome, starters);
+    pa.panel.status();
+  }
   builtinCard();
 }
 
@@ -3945,13 +3955,20 @@ function ensurePageAgent() {
   if (pageAgentReady) return pageAgentReady;
   pageAgentReady = (async () => {
     try {
-      const [{ definePageSideAgent }, { AssistantMount }] = await Promise.all([
+      const [{ definePageSideAgent }, { drawStarters }, { AssistantMount }] = await Promise.all([
         import("/agent/page-side-agent/element.js"),
+        import("/agent/page-side-agent/mount.js"),
         import("/agent/site.js"),
       ]);
+      drawStartersFn = drawStarters;
       definePageSideAgent();
       const pa = $("pageAgent");
       if (!pa) return null;
+      // Delete any pre-upgrade own properties just in case, then set via prototype setters
+      // before connectedCallback's microtask calls _build().
+      for (const k of ["labels", "welcome", "starters"]) {
+        if (Object.prototype.hasOwnProperty.call(pa, k)) delete pa[k];
+      }
       pa.greeting = AssistantMount.GREETING;
       pa.dialogs = AssistantMount.DIALOGS;
       pa.reviewDetails = AssistantMount.reviewDetails;
@@ -3964,7 +3981,7 @@ function ensurePageAgent() {
       };
       pa.addEventListener("psa-ready", (ev) => {
         S.engine = ev.detail?.engine || null;
-        builtinCard();
+        syncPageAgent();
         siteModelCard();
         resumeJobs();
         publishButtons();
