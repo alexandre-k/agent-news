@@ -11,7 +11,7 @@ use crate::app::{App, block_text, strip_refs};
 use crate::db;
 use crate::llm::Payer;
 use crate::util;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 const REVIEW_SYS: &str = "You are the Altera News desk's reviewing agent. A reader published a note on a news story. \
 Decide whether the note goes into the story (merge) or stays beside it as a reader's note (decline). \
@@ -116,6 +116,7 @@ async fn review(app: &App, n: &Note) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn edits_must_fit_the_block() {
