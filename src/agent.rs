@@ -196,7 +196,7 @@ pub async fn well_known_agent(State(app): St) -> Response {
 /// `http:` and allow only `'self' https:`: an HTTPS page should not call
 /// plain-http providers.
 pub fn csp_for(path: &str) -> &'static str {
-    if path == "/agent/runtime/sandbox-worker.js" {
+    if path == "/agent/runtime/sandbox-worker.js" || path == "/agent/page-side-agent/runtime/sandbox-worker.js" {
         "default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'"
     } else if path.starts_with("/oauth/") {
         // The sign-in page for AI assistants: no scripts, and its form ends in a
@@ -764,6 +764,8 @@ mod tests {
         assert!(file_of("runtime/sandbox-worker.js").is_some());
         assert!(file_of("site.js").is_some());
         assert!(file_of("connect-llm-provider/index.js").is_some());
+        assert!(file_of("page-side-agent/define.js").is_some());
+        assert!(file_of("page-side-agent/panel.css").is_some());
         assert!(file_of("../Cargo.toml").is_none());
         assert!(file_of("runtime//index.js").is_none());
         assert!(file_of("altera_news.hocon").is_none());

@@ -531,7 +531,16 @@ mark{background:light-dark(#fff1a8,#5a4b00);color:inherit;border-radius:2px}
 .sheet-grip{display:none}
 .only-narrow{display:none}
 /* Beside the page: the page narrows to make room instead of being covered (wide screens). */
-@media(min-width:900px){body.drawer-docked{padding-right:var(--drawer-room,0px)}body.drawer-docked .drawer-panel{box-shadow:none}}
+@media(min-width:900px){body.drawer-docked,body.psa-docked{padding-right:var(--psa-room,var(--drawer-room,0px))}body.drawer-docked .drawer-panel,body.psa-docked .psa-panel{box-shadow:none}}
+/* page-side-agent adopts Altera News colours and type in both light and dark mode. */
+.psa-panel,.psa-review{
+ --psa-bg:var(--bg);--psa-s1:var(--s1);--psa-s2:var(--s2);--psa-s3:var(--s3);
+ --psa-ink:var(--ink);--psa-mute:var(--mute);--psa-line:var(--line);--psa-outline:var(--outline);
+ --psa-accent:light-dark(#0b6577,#4db8c7);--psa-on-accent:light-dark(#fff,#062126);
+ --psa-ok:var(--ok);--psa-busy:var(--reason);--psa-warn:var(--warn);--psa-bad:var(--bad);
+ --psa-font:var(--sans);--psa-font-display:var(--serif);--psa-font-mono:var(--mono);
+ --psa-radius:12px
+}
 @media(max-width:720px){
  .drawer-panel{top:auto;left:0;width:100vw;height:var(--sheet-h,65vh);border-left:0;border-top:1px solid var(--outline);border-radius:16px 16px 0 0;box-shadow:0 -16px 48px rgb(0 0 0/.35)}
  .drawer-grip,.only-wide,#assistant #agent-app .ask-hint{display:none}

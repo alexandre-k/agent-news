@@ -68,7 +68,37 @@ fn main() {
         let name = f.file_name().unwrap().to_string_lossy();
         code.push_str(&format!("    (\"connect-llm-provider/{name}\", include_bytes!({:?})),\n", f.display().to_string()));
     }
+    // The side-panel assistant is the npm package page-side-agent (package.json, installed
+    // with `npm ci`), served as agent/page-side-agent/**.
+    let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let psa = Path::new(env!("CARGO_MANIFEST_DIR")).join("node_modules/page-side-agent/src");
+    println!("cargo:rerun-if-changed={}", psa.display());
+    if !psa.is_dir() {
+        panic!("{} is missing: run `npm ci`", psa.display());
+    }
+    let mut psa_files = vec![];
+    walk(&psa, &mut psa_files);
+    let psa_out = out_dir.join("psa");
+    for f in &psa_files {
+        let rel = f.strip_prefix(&psa).unwrap().to_string_lossy().replace('\\', "/");
+        if rel.ends_with(".md") || rel.ends_with(".txt") || rel == "react.js" || rel == "vue.js" {
+            continue;
+        }
+        let target = format!("page-side-agent/{rel}");
+        // Rewrite the bare "connect-llm-provider" import so browsers load it under strict CSP
+        // without a bundler or an inline import map.
+        if rel == "runtime/index.js" || rel == "runtime/ui.js" {
+            let src = fs::read_to_string(f).unwrap();
+            let rewritten = src.replace("from \"connect-llm-provider\"", "from \"/agent/connect-llm-provider/index.js\"");
+            let dest = psa_out.join(&rel);
+            fs::create_dir_all(dest.parent().unwrap()).unwrap();
+            fs::write(&dest, rewritten).unwrap();
+            code.push_str(&format!("    ({target:?}, include_bytes!({:?})),\n", dest.display().to_string()));
+        } else {
+            code.push_str(&format!("    ({target:?}, include_bytes!({:?})),\n", f.display().to_string()));
+        }
+    }
     code.push_str("];\n");
-    let out = Path::new(&std::env::var("OUT_DIR").unwrap()).join("agent_files.rs");
+    let out = out_dir.join("agent_files.rs");
     fs::write(out, code).unwrap();
 }

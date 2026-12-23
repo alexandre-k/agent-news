@@ -853,7 +853,7 @@ function selectionBar() {
     const text = sel.toString().replace(/\s+/g, " ").trim();
     const r = sel.getRangeAt(0);
     const node = r.commonAncestorContainer.nodeType === 1 ? r.commonAncestorContainer : r.commonAncestorContainer.parentElement;
-    if (text.length < 4 || text.length > 1200 || !node || !node.closest("#story") || node.closest("input,textarea,.dossier,#assistant")) return null;
+    if (text.length < 4 || text.length > 1200 || !node || !node.closest("#story") || node.closest("input,textarea,.dossier,.psa-panel")) return null;
     return { text, rect: r.getBoundingClientRect() };
   };
   const ask = (key) => {
@@ -876,7 +876,7 @@ function selectionBar() {
   let timer = 0;
   const update = () => {
     const p = picked();
-    if (!p) { selBarEl.hidden = true; if (!$("assistant") || $("assistant").hidden) mark(null); return; }
+    if (!p) { selBarEl.hidden = true; if (!assistantOpen()) mark(null); return; }
     selBarEl._last = p;
     mark(window.getSelection().getRangeAt(0));
     count.textContent = t("sel.chosen", { n: p.text.split(" ").length });
@@ -932,8 +932,8 @@ function pointList(items, render, cls) {
 function setMain(...kids) {
   clear($("main")).append(...kids.filter(Boolean));
   window.scrollTo(0, 0);
-  // The assistant's starter questions follow the page (a story, or the rest).
-  if ($("ns-msgs")) queueMicrotask(() => { askStarters(); askStatus(); });
+  // The assistant's labels and starter questions follow the page (a story, or the rest).
+  syncPageAgent();
 }
 
 // ── front page ─────────────────────────────────────────────────────────────────
@@ -1229,8 +1229,7 @@ function trBar(id, r) {
 // or the site's assistant model when none), called from this page: translations
 // are made on the reader's side, never by the site's configured models.
 async function assistantLlm() {
-  const { AssistantMount } = await import("/agent/site.js");
-  const engine = S.engine || await AssistantMount.start();
+  const engine = S.engine || await openAssistant("");
   S.engine = engine;
   const llm = engine && engine.top && engine.top.llm;
   const model = ((engine && engine.modelOverride) || (engine && engine.callerModel && engine.callerModel()) || "").trim();
@@ -2969,8 +2968,8 @@ function comment(c, reload) {
 
 // The form lives in the Research panel ("Explore & discuss"), above the chat.
 function openDiscuss(seed) {
-  if ($("assistant").hidden) openAssistant("");
   $("discP").hidden = false;
+  $("discP").scrollIntoView({ block: "nearest", behavior: "smooth" });
   clear($("discM"));
   $("discS").textContent = "";
   if (seed) {
@@ -3879,229 +3878,111 @@ window.AlteraPage = {
   selection: () => (typeof selectedTerm === "function" ? selectedTerm() || "" : ""),
 };
 
-let assistantCss = false;
+function assistantPanel() { return document.querySelector(".psa-panel"); }
+function assistantOpen() { const p = assistantPanel(); return !!(p && !p.hidden); }
 function setAssistant(open) {
-  const d = $("assistant"), b = $("askBtn");
-  d.hidden = !open;
-  b.setAttribute("aria-expanded", String(open));
-  document.body.classList.toggle("drawer", open);
-  drawerLayout();
-  if (!open) b.focus();
+  const pa = $("pageAgent");
+  if (!pa) return;
+  if (open) pa.open(); else pa.close();
 }
 
-// The drawer's width (dragged on its left edge, or arrow keys there) and whether it
-// sits beside the page instead of over it. Both are kept in this browser.
-// On a phone the drawer is a bottom sheet instead, dragged up or down on its top edge.
-const DRAWER_MIN = 320, DRAWER_MAX = 720;
-const SHEET_MIN = 35, SHEET_MAX = 92;
-function drawerMax() { return Math.max(DRAWER_MIN, Math.min(DRAWER_MAX, window.innerWidth - 240)); }
-function narrowScreen() { return window.matchMedia("(max-width:720px)").matches; }
-function sheetHeight() { const h = parseFloat(localStorage.getItem("assistH") || ""); return Number.isFinite(h) ? h : null; }
-function setSheetHeight(vh) {
-  localStorage.setItem("assistH", String(Math.round(Math.min(Math.max(vh, SHEET_MIN), SHEET_MAX))));
-  drawerLayout();
-}
-function drawerWidth() { const w = parseInt(localStorage.getItem("assistW") || "", 10); return Number.isFinite(w) ? w : null; }
-function drawerDocked() { return localStorage.getItem("assistDock") === "1"; }
-function drawerLayout() {
-  const d = $("assistant");
-  const w = drawerWidth();
-  if (w) d.style.setProperty("--drawer-w", Math.min(Math.max(w, DRAWER_MIN), drawerMax()) + "px");
-  else d.style.removeProperty("--drawer-w");
-  const h = sheetHeight();
-  if (h) d.style.setProperty("--sheet-h", h + "vh");
-  else d.style.removeProperty("--sheet-h");
-  const docked = drawerDocked() && !narrowScreen();
-  document.body.classList.toggle("drawer-docked", docked && !d.hidden);
-  document.documentElement.style.setProperty("--drawer-room", docked && !d.hidden ? d.getBoundingClientRect().width + "px" : "0px");
-  const btn = $("assistantDock");
-  if (btn) btn.setAttribute("aria-pressed", String(docked));
-  const grip = $("drawerGrip");
-  if (grip) {
-    grip.setAttribute("aria-label", t("assist.resize"));
-    grip.setAttribute("aria-valuenow", String(Math.round(d.getBoundingClientRect().width)));
-    grip.setAttribute("aria-valuemin", String(DRAWER_MIN));
-    grip.setAttribute("aria-valuemax", String(drawerMax()));
-  }
-  const sg = $("sheetGrip");
-  if (sg) {
-    sg.setAttribute("aria-label", t("ask.resizeV"));
-    sg.setAttribute("aria-valuenow", String(Math.round(d.getBoundingClientRect().height / window.innerHeight * 100)));
-    sg.setAttribute("aria-valuemin", String(SHEET_MIN));
-    sg.setAttribute("aria-valuemax", String(SHEET_MAX));
-  }
-}
-function setDrawerWidth(px) {
-  localStorage.setItem("assistW", String(Math.round(Math.min(Math.max(px, DRAWER_MIN), drawerMax()))));
-  drawerLayout();
-}
-function drawerResizing() {
-  const grip = $("drawerGrip"), d = $("assistant");
-  let drag = false;
-  grip.addEventListener("pointerdown", (e) => { drag = true; grip.setPointerCapture(e.pointerId); document.body.classList.add("drawer-resizing"); e.preventDefault(); });
-  grip.addEventListener("pointermove", (e) => { if (drag) setDrawerWidth(window.innerWidth - e.clientX); });
-  const end = () => { drag = false; document.body.classList.remove("drawer-resizing"); };
-  grip.addEventListener("pointerup", end);
-  grip.addEventListener("pointercancel", end);
-  grip.addEventListener("dblclick", () => { localStorage.removeItem("assistW"); drawerLayout(); });
-  grip.addEventListener("keydown", (e) => {
-    const w = d.getBoundingClientRect().width;
-    if (e.key === "ArrowLeft") setDrawerWidth(w + 40);
-    else if (e.key === "ArrowRight") setDrawerWidth(w - 40);
-    else if (e.key === "Home") setDrawerWidth(drawerMax());
-    else if (e.key === "End") setDrawerWidth(DRAWER_MIN);
-    else return;
-    e.preventDefault();
-  });
-  // The bottom sheet's top edge (phones).
-  const sg = $("sheetGrip");
-  let vdrag = false;
-  sg.addEventListener("pointerdown", (e) => { vdrag = true; sg.setPointerCapture(e.pointerId); document.body.classList.add("drawer-resizing", "sheet-resizing"); e.preventDefault(); });
-  sg.addEventListener("pointermove", (e) => { if (vdrag) setSheetHeight((window.innerHeight - e.clientY) / window.innerHeight * 100); });
-  const vend = () => { vdrag = false; document.body.classList.remove("drawer-resizing", "sheet-resizing"); };
-  sg.addEventListener("pointerup", vend);
-  sg.addEventListener("pointercancel", vend);
-  sg.addEventListener("dblclick", () => { localStorage.removeItem("assistH"); drawerLayout(); });
-  sg.addEventListener("keydown", (e) => {
-    const vh = d.getBoundingClientRect().height / window.innerHeight * 100;
-    if (e.key === "ArrowUp") setSheetHeight(vh + 5);
-    else if (e.key === "ArrowDown") setSheetHeight(vh - 5);
-    else if (e.key === "Home") setSheetHeight(SHEET_MAX);
-    else if (e.key === "End") setSheetHeight(SHEET_MIN);
-    else return;
-    e.preventDefault();
-  });
-  for (const g of document.querySelectorAll("[data-ask-gear]")) {
-    g.title = t("ask.settings");
-    g.addEventListener("click", () => askSheet($("askSheet").hidden));
-  }
-  $("askDone").addEventListener("click", () => askSheet(false));
-  d.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("askSheet").hidden) { e.stopPropagation(); askSheet(false); } });
-  $("assistantDock").addEventListener("click", () => {
-    localStorage.setItem("assistDock", drawerDocked() ? "0" : "1");
-    drawerLayout();
-  });
-  window.addEventListener("resize", () => { if (!d.hidden) drawerLayout(); });
-  // Developer mode widens the drawer by itself; keep the page's room in step.
-  new ResizeObserver(() => { if (!d.hidden && drawerDocked()) drawerLayout(); }).observe(d);
+function askLabels() {
+  return {
+    title: t("assist.title"),
+    subtitle: t("ask.sub"),
+    close: t("assist.close"),
+    beside: t("ask.beside"),
+    settings: t("ask.settings"),
+    settingsNote: t("ask.choose"),
+    done: t("ask.done"),
+    resize: t("assist.resize"),
+    resizeV: t("ask.resizeV"),
+    dragV: t("ask.dragV"),
+    dragH: t("ask.dragH"),
+    advanced: t("ask.advanced"),
+    instructions: t("ask.instructions"),
+    clearAll: t("ask.clearAll"),
+    clearAllConfirm: t("ask.clearAllConfirm"),
+    cleared: t("ask.cleared"),
+    devWhy: t("ask.devWhy"),
+    privacy: t("assist.privacy"),
+    connecting: t("assist.connecting"),
+    failed: t("assist.failed"),
+    working: t("ask.working"),
+    needModel: t("ask.needModel"),
+    modelErr: t("ask.modelErr"),
+    ready: S.current && $("story") ? t("ask.readyStory") : t("ask.ready"),
+    placeholder: t("ask.placeholder"),
+  };
 }
 
-// The settings sheet over the chat: the AI model, the worked example, Developer.
-function askSheet(open, focusIn) {
-  const sh = $("askSheet");
-  sh.hidden = !open;
-  if (open) builtinCard();
-  for (const g of document.querySelectorAll("[data-ask-gear]")) g.setAttribute("aria-expanded", String(open));
-  if (open) siteModelCard();
-  if (open) (focusIn || $("askDone")).focus();
-  else {
-    const g = [...document.querySelectorAll("[data-ask-gear]")].find((x) => x.offsetParent);
-    if (g) g.focus();
-  }
-}
-
-// One quiet line on what the assistant is doing, read from the runtime's own state.
-function askStatus() {
-  const app = $("agent-app"), line = $("assistant-status");
-  if (!app || !line) return;
-  const box = line.parentElement;
-  const badge = app.querySelector(".ns-llmbadge");
-  const busy = app.querySelector('.ns-inputbar[data-turn-active="true"]');
-  let state = "ok", text;
-  if (!app.querySelector("#ns-msgs")) return;
-  if (busy) { state = "busy"; text = t("ask.working"); }
-  else if (badge && badge.classList.contains("error")) {
-    state = "warn";
-    text = /required/i.test(badge.textContent) ? t("ask.needModel") : t("ask.modelErr");
-  } else text = S.current && $("story") ? t("ask.readyStory") : t("ask.ready");
-  box.dataset.state = state;
-  if (line.textContent !== text) line.textContent = text;
-  app.classList.toggle("ask-needs-model", state === "warn");
-}
-
-// What the assistant works with: the site's tools (its MCP server, /mcp), which it
-// uses on its own; the list is read from the server, once.
-let mcpTools = null;
-function toolsNote() {
-  const list = el("ul", { class: "mcp-list" });
-  const box = el("details", { class: "mcp-note" },
-    el("summary", {}, ico("link"), " ", el("span", { text: t("ask.tools") })),
-    el("p", { class: "note", text: t("ask.toolsNote") }), list,
-    el("p", { class: "note" }, t("ask.toolsOwn"), " ", el("code", { text: mcpUrl() })));
-  const draw = (tools) => list.replaceChildren(...tools.map((x) => el("li", {}, el("code", { text: x.name }), " ", el("span", { class: "note", text: x.title || "" }),
-    x.annotations && x.annotations.readOnlyHint === false ? el("span", { class: "mcp-w", text: " · " + t("ask.toolConfirm") }) : null)));
-  if (mcpTools) draw(mcpTools);
-  else fetch("/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) })
-    .then((r) => r.json()).then((j) => { mcpTools = (j.result && j.result.tools) || []; draw(mcpTools); box.querySelector("summary span").textContent = t("ask.toolsN", { n: mcpTools.length }); })
-    .catch(() => {});
-  return box;
-}
-
-// The welcome card and three one-tap questions, at the top of the chat. They stay
-// through "New chat" (the runtime keeps welcome items) and hide once you ask.
-function askStarters() {
-  const msgs = $("ns-msgs");
-  if (!msgs) return;
+function askStartersList() {
   const onStory = !!(S.current && $("story"));
-  // The story page's "improve this analysis" and "use your own agent" boxes live
-  // here now, as suggestions like the others.
   const title = (S.current && S.current.title) || "";
   const qs = (onStory ? ["ask.q.summary", "ask.q.confirmed", "ask.q.rivals", "ask.q.fake", "ask.q.improve"] : ["ask.q.today", "ask.q.differ", "ask.q.how"]).concat(["ask.q.discuss", "ask.q.ownAi"]);
-  const prompts = { "ask.q.improve": () => t("imp.oursStarter", { title }) };
-  const ask = (q) => {
-    if (q === "ask.q.ownAi") { ownAiExample(true); askSheet(true, $("ownAi").querySelector("summary")); return; }
-    // Finding and weighing a story needs no model: the site does it.
-    if (q === "ask.q.discuss") { openDiscuss(); return; }
-    const input = $("ns-input"), send = $("ns-send");
-    if (!input || !send) return;
-    input.value = prompts[q] ? prompts[q]() : t(q);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    // Without a model the question is kept in the chat, to continue once one is set up.
-    const needs = $("agent-app").classList.contains("ask-needs-model");
-    send.click();
-    if (needs) askSheet(true, $("ns-byok") || null);
-  };
-  const card = el("div", { class: "ask-start", "data-welcome": "true" },
-    el("div", { class: "ask-welcome" }, el("p", { text: t(onStory ? "ask.welcomeStory" : "ask.welcome") }), toolsNote()),
-    el("div", { class: "ask-starters" }, qs.map((q) => el("button", { type: "button", class: "ask-starter", "data-icon": q === "ask.q.ownAi" ? "link" : q === "ask.q.discuss" ? "chat" : "research", text: t(q), onclick: () => ask(q) }))));
-  const old = msgs.querySelector(".ask-start");
-  if (old) old.replaceWith(card);
-  else msgs.prepend(card);
-  // The runtime's own first message names the agent network: the card says it plainly.
-  const intro = [...msgs.children].find((m) => m.classList.contains("ns-msg") && m.classList.contains("bot"));
-  if (intro && !intro.classList.contains("ns-turn-status")) intro.classList.add("ask-intro");
-  // The runtime's "17 website actions connected" list is not shown: the tools note says it plainly.
-  const acts = $("agent-app").querySelector(".ns-chat > .ns-action-status");
-  if (acts) acts.remove();
-  const bar = $("agent-app").querySelector(".ns-inputbar");
-  if (bar && !bar.querySelector(".ask-hint")) bar.append(el("span", { class: "ask-hint", text: t("ask.dragH") }));
-  const input = $("ns-input");
-  if (input) { input.placeholder = t("ask.placeholder"); input.setAttribute("aria-label", t("ask.placeholder")); }
-}
-let askWatching = false;
-function askWatch() {
-  if (askWatching || !$("ns-msgs")) return;
-  askWatching = true;
-  let queued = false;
-  new MutationObserver(() => {
-    if (queued) return;
-    queued = true;
-    requestAnimationFrame(() => { queued = false; askStatus(); askBtnBusy(); if (!$("ns-msgs").querySelector(".ask-start")) askStarters(); });
-  }).observe($("agent-app"), { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "data-turn-active"] });
+  return qs.map((q) => {
+    if (q === "ask.q.ownAi") return { label: t(q), run: (panel) => { ownAiExample(true); panel.settings(true, $("ownAi")?.querySelector("summary") || null); } };
+    if (q === "ask.q.discuss") return { label: t(q), run: () => openDiscuss() };
+    if (q === "ask.q.improve") return { label: t(q), prompt: t("imp.oursStarter", { title }) };
+    return { label: t(q), prompt: t(q) };
+  });
 }
 
-// Each Research turn, with its steps, reply and raw answer, goes to the site's
-// log (POST /api/agent/log): an ERROR when it failed. Never the reader's key.
-let turnLogging = false;
-function turnLogs() {
-  if (turnLogging) return;
-  turnLogging = true;
-  document.addEventListener("ns-turn-log", (ev) => {
-    const d = ev.detail || {};
-    const badge = (($("agent-app") && $("agent-app").querySelector(".ns-llmbadge")) || {}).textContent || "";
-    const body = JSON.stringify(Object.assign({}, d, { page: location.pathname + location.search, model: badge.trim() }));
-    fetch("/api/agent/log", { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: body.length < 60000 }).catch(() => {});
-  });
+function syncPageAgent() {
+  const pa = $("pageAgent");
+  if (!pa) return;
+  const onStory = !!(S.current && $("story"));
+  pa.labels = askLabels();
+  pa.welcome = t(onStory ? "ask.welcomeStory" : "ask.welcome");
+  pa.starters = askStartersList();
+  pa.setAttribute("name", t("assist.title"));
+  pa.setAttribute("subtitle", t("ask.sub"));
+  builtinCard();
+}
+
+let pageAgentReady = null;
+function ensurePageAgent() {
+  if (pageAgentReady) return pageAgentReady;
+  pageAgentReady = (async () => {
+    const [{ definePageSideAgent }, { AssistantMount }] = await Promise.all([
+      import("/agent/page-side-agent/define.js"),
+      import("/agent/site.js"),
+    ]);
+    definePageSideAgent();
+    const pa = $("pageAgent");
+    if (!pa) return null;
+    pa.greeting = AssistantMount.GREETING;
+    pa.dialogs = AssistantMount.DIALOGS;
+    pa.reviewDetails = AssistantMount.reviewDetails;
+    pa.guard = AssistantMount.guard;
+    pa.wallet = { app: "news" };
+    pa.onTurn = (d) => {
+      const badge = (assistantPanel()?.querySelector(".ns-llmbadge")?.textContent) || "";
+      const body = JSON.stringify(Object.assign({}, d, { page: location.pathname + location.search, model: badge.trim() }));
+      fetch("/api/agent/log", { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: body.length < 60000 }).catch(() => {});
+    };
+    pa.addEventListener("psa-ready", (ev) => {
+      S.engine = ev.detail?.engine || null;
+      builtinCard();
+      siteModelCard();
+      resumeJobs();
+      publishButtons();
+      askBtnBusy();
+    });
+    pa.addEventListener("psa-open", () => {
+      const b = $("askBtn");
+      if (b) b.setAttribute("aria-expanded", "true");
+    });
+    pa.addEventListener("psa-close", () => {
+      const b = $("askBtn");
+      if (b) b.setAttribute("aria-expanded", "false");
+    });
+    syncPageAgent();
+    // Wait a microtask so connectedCallback constructs the SidePanel instance.
+    await new Promise((r) => queueMicrotask(r));
+    return pa;
+  })();
+  return pageAgentReady;
 }
 
 // Admins: the model chosen in the Research assistant for every model call of the
@@ -4110,20 +3991,10 @@ function turnLogs() {
 function assistantModel() {
   return ((S.engine && S.engine.modelOverride) || "").trim();
 }
-// The settings panel (connect-llm-provider) signs in with an AI account. The two cards after it,
-// the built-in helper and the visitor's own model, are coming later. The panel's own
-// words stay in English for now.
+// Translate connect-llm-provider's own words from the "byok.*" keys of the language files.
 function builtinCard() {
-  const say = (id, key) => { const n = document.getElementById(id); if (n) n.textContent = t(key); };
-  say("ns-site-name", "ask.siteName");
-  say("ns-site-desc", "ask.siteReady");
-  say("ns-own-name", "ask.ownName");
-  say("ns-own-desc", "ask.ownDesc");
-  say("ns-own-soon", "ask.soon");
-  say("ns-site-soon", "ask.soon");
-  // The sign-in panel's own words, from the "byok.*" keys of the language files.
   const panel = document.getElementById("ns-byok");
-  if (panel) {
+  if (panel && S.en) {
     const words = {};
     for (const k of Object.keys(S.en)) if (k.startsWith("byok.")) words[k.slice(5)] = t(k);
     panel.strings = words;
@@ -4290,7 +4161,7 @@ async function siteJobInPanel(id, st, resume) {
         stop(); clearInterval(tick);
         jobKeep(Object.assign(saved, { state: d.status === "done" ? "done" : "failed", text: phase.textContent }));
         if (d.status === "done") {
-          actions.replaceChildren(el("button", { type: "button", class: "ghost", "data-icon": "edit", text: t("job.open"), onclick: () => { setAssistant(narrowScreen() ? false : !$("assistant").hidden); rewriteEditor(id, st, d); } }));
+          actions.replaceChildren(el("button", { type: "button", class: "ghost", "data-icon": "edit", text: t("job.open"), onclick: () => { setAssistant(window.matchMedia("(max-width:720px)").matches ? false : !assistantOpen()); rewriteEditor(id, st, d); } }));
           if ($("story") && $("story").dataset.id === id) rewriteEditor(id, st, d);
         } else {
           actions.replaceChildren(el("button", { type: "button", class: "ghost", "data-icon": "refresh", text: t("job.retry"), onclick: () => { box.remove(); siteJobInPanel(id, st); } }));
@@ -4322,7 +4193,8 @@ function prefillAnalysis(text) {
   // Keep the chat open beside the page while the reader checks the form (wide
   // screens); on a phone the drawer closes, since it covers the whole page.
   if (window.innerWidth >= 900) {
-    if (!drawerDocked()) { document.body.classList.add("drawer-docked"); document.documentElement.style.setProperty("--drawer-room", $("assistant").getBoundingClientRect().width + "px"); }
+    const p = assistantPanel();
+    if (p && !document.body.classList.contains("psa-docked")) { document.body.classList.add("psa-docked"); document.documentElement.style.setProperty("--psa-room", p.getBoundingClientRect().width + "px"); }
   } else setAssistant(false);
   requestAnimationFrame(() => box.scrollIntoView({ block: "center" }));
   f.elements.title.focus({ preventScroll: true });
@@ -4376,34 +4248,14 @@ function devTraceInView() {
 }
 
 async function openAssistant(prefill, opts) {
-  if (!assistantCss) {
-    assistantCss = true;
-    document.head.append(el("link", { rel: "stylesheet", href: "/agent/assistant.css" }));
-  }
-  setAssistant(true);
+  const pa = await ensurePageAgent();
+  if (!pa) return null;
   const example = !!(opts && opts.example);
   ownAiExample(example);
-  devTraceInView();
-  if (example) askSheet(true, $("ownAi").querySelector("summary") || null);
-  else $("assistantX").focus();
-  const status = $("assistant-status");
-  if (!$("ns-msgs")) { status.parentElement.dataset.state = "busy"; status.textContent = t("assist.connecting"); }
-  try {
-    const { AssistantMount } = await import("/agent/site.js");
-    const engine = await AssistantMount.start();
-    S.engine = engine;
-    siteModelCard();
-    askStarters();
-    askStatus();
-    askWatch();
-    resumeJobs();
-    if (engine && prefill) AssistantMount.prefill(prefill);
-    publishButtons();
-  } catch (e) {
-    status.parentElement.dataset.state = "warn";
-    status.textContent = t("assist.failed");
-    console.error(e);
-  }
+  const engine = await pa.open(prefill || "");
+  if (engine) S.engine = engine;
+  if (example && pa.panel) pa.panel.settings(true, $("ownAi")?.querySelector("summary") || null);
+  return engine;
 }
 
 // The assistant drawer's worked example: improving a story's signals with your
@@ -4436,7 +4288,6 @@ function ownAiExample(open) {
     el("p", { class: "note", text: t("ex.ours") }),
     status);
   if (open) {
-    if ($("askAdv")) $("askAdv").open = true;
     box.open = true;
     box.scrollIntoView({ block: "start" });
   }
@@ -4462,50 +4313,10 @@ async function boot() {
   $("topics").addEventListener("scroll", topicsMore, { passive: true });
   window.addEventListener("resize", topicsMore);
   $("askBtn").hidden = false;
-  $("askBtn").addEventListener("click", () => ($("assistant").hidden ? openAssistant("") : setAssistant(false)));
   iconizing();
   selectionBar();
   askBtnBusy();
-  // Escape closes the assistant: its settings first, then the panel. A card or a
-  // selection bar open on the page closes first (their own Escape handlers).
-  window.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || e.isComposing || $("assistant").hidden) return;
-    if (selBarEl && !selBarEl.hidden) return;
-    if (document.querySelector("#assistant dialog[open], #assistant .ns-consent:focus-within")) return;
-    e.preventDefault();
-    if (!$("askSheet").hidden) askSheet(false); else setAssistant(false);
-  }, true);
-  // Every chat this browser kept (one per assistant network) and the followed jobs.
-  $("askClearAll").addEventListener("click", () => {
-    if (!confirm(t("ask.clearAllConfirm"))) return;
-    let n = 0;
-    try {
-      for (const k of Object.keys(localStorage)) if (k.startsWith("nsweb-chat:")) { localStorage.removeItem(k); n++; }
-      localStorage.removeItem(JOBS_KEY);
-    } catch (_) {}
-    const nc = document.getElementById("ns-newchat");
-    if (nc) nc.click();
-    document.querySelectorAll("#ns-msgs .site-job").forEach((x) => x.remove());
-    askBtnBusy();
-    $("askClearStatus").textContent = t("ask.cleared", { n });
-  });
-  turnLogs();
-  // Settings icons that are not buttons (the sheet's title and Advanced).
-  for (const sp of document.querySelectorAll("#askSheet span[data-icon]")) if (!sp.firstChild) sp.append(ico(sp.dataset.icon));
-  // The front agent's instructions, shown by the assistant's own viewer.
-  $("askInstr").addEventListener("click", () => { const a = $("agent-app"); if (a) a.dispatchEvent(new CustomEvent("ns-show-instructions")); });
-  // The assistant wants its settings (no model yet, a key refused): open the sheet.
-  document.addEventListener("ns-open-settings", () => { if ($("askSheet").hidden) askSheet(true, document.getElementById("ns-byok") || null); });
-  // A sign-in finished: back to the chat, where the assistant says it is connected.
-  document.addEventListener("ns-close-settings", () => {
-    if (!$("askSheet").hidden) askSheet(false);
-    document.querySelector("#agent-app .ns-inputbar input")?.focus();
-  });
-  $("assistantX").addEventListener("click", () => setAssistant(false));
-  drawerResizing();
-  document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && !$("assistant").hidden && !document.querySelector("dialog[open]") && !document.querySelector(".lk-pop")) setAssistant(false);
-  });
+  await ensurePageAgent();
   // Back from an AI provider's sign-in (connect-llm-provider): the assistant finishes it as it
   // starts, before anything reads the address. In the sign-in window it hands the code
   // to the tab that opened it and closes.
