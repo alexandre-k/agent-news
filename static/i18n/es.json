@@ -1630,6 +1630,8 @@
   "log.t.skipped": "{by} leyó la historia y no tenía nada que añadir: {detail}",
   "disc.retrying": "Muchas búsquedas en los últimos minutos. Se volverá a intentar solo en unos {n} min.",
   "rw.minutes": "{n} min de lectura",
+  "log.k.reopened": "Debate reabierto",
+  "log.t.reopened": "{by} reabrió el debate sobre {where}: {detail}",
   "share.device": "Compartir desde este dispositivo…",
   "share.deviceNote": "El menú de compartir de tu teléfono u ordenador: Signal, Instagram, Matrix y otras apps aparecen ahí si están instaladas.",
   "share.copiedFor": "Titular, resumen y enlace copiados: pégalos en {app}.",

@@ -78,6 +78,46 @@ fn tools() -> Value {
          "description": "Weigh one claim against the stories Agent News has analysed: `verdict` is confirmed (independent sources in a story agree), disputed (the sides report it differently) or unsupported (one source only, an open question, or no coverage), with the matching point, the story's link and the sources with their country. Agent News rules on no claim itself: no coverage is not evidence against it. English matches best.",
          "inputSchema": {"type": "object", "required": ["claim"], "properties": {"claim": {"type": "string", "maxLength": 300, "description": "the claim, as one full sentence"}}},
          "annotations": ro},
+        {"name": "read_page", "title": "Read a web page (Jina Reader)",
+         "description": "An article's title and text as Markdown, read by the free Jina Reader service (r.jina.ai), for a source the site could not open or a link a reader gave. The link goes to Jina. Public http(s) links only.",
+         "inputSchema": {"type": "object", "required": ["url"], "properties": {"url": {"type": "string", "maxLength": 2000}, "max_chars": {"type": "integer", "minimum": 500, "maximum": 20000}}},
+         "annotations": {"readOnlyHint": true, "openWorldHint": true}},
+        {"name": "fact_checks", "title": "Published fact-checks of a claim (Google Fact Check Tools)",
+         "description": "What fact-checking outlets have published about a claim (ClaimReview), through Google Fact Check Tools: each claim found, who made it, and each outlet's rating in its own words with a link. Nothing found is not evidence either way.",
+         "inputSchema": {"type": "object", "required": ["claim"], "properties": {"claim": {"type": "string", "minLength": 3, "maxLength": 300}, "lang": {"type": "string", "description": "BCP-47 language of the fact-checks, e.g. en, ja, fr (default: all)"}}},
+         "annotations": {"readOnlyHint": true, "openWorldHint": true}},
+        {"name": "find_papers", "title": "Research papers on a subject (OpenAlex)",
+         "description": "Research papers matching a few words, through OpenAlex: title, year, authors, venue, how often cited, DOI and an open-access link when there is one. For a science or health story, check what research says before weighing a claim.",
+         "inputSchema": {"type": "object", "required": ["query"], "properties": {"query": {"type": "string", "minLength": 3, "maxLength": 200}, "from_year": {"type": "integer"}}},
+         "annotations": {"readOnlyHint": true, "openWorldHint": true}},
+        {"name": "archived_copy", "title": "A page's archived copy (Wayback Machine)",
+         "description": "The Wayback Machine's copy of a page closest to a date (YYYYMMDD; default the latest): what a source said before it changed or went away. The link goes to archive.org.",
+         "inputSchema": {"type": "object", "required": ["url"], "properties": {"url": {"type": "string", "maxLength": 2000}, "date": {"type": "string", "maxLength": 14}}},
+         "annotations": {"readOnlyHint": true, "openWorldHint": true}},
+        {"name": "check_links", "title": "Are these links known to be unsafe? (Google Safe Browsing)",
+         "description": "Which of up to 20 links Google Safe Browsing lists for malware, phishing or unwanted software. Not flagged means not known to be unsafe, not reliable.",
+         "inputSchema": {"type": "object", "required": ["urls"], "properties": {"urls": {"type": "array", "maxItems": 20, "items": {"type": "string", "maxLength": 2000}}}},
+         "annotations": {"readOnlyHint": true, "openWorldHint": true}},
+        {"name": "scholar_papers", "title": "Papers and who cites them (Semantic Scholar)",
+         "description": "Research papers matching `query`, or the papers citing one `paper` (a DOI, arXiv:<id> or a Semantic Scholar id), through Semantic Scholar: title, year, authors, venue, citation count, DOI and an open PDF when there is one.",
+         "inputSchema": {"type": "object", "properties": {"query": {"type": "string", "maxLength": 200}, "paper": {"type": "string", "maxLength": 120}}},
+         "annotations": {"readOnlyHint": true, "openWorldHint": true}},
+        {"name": "get_story_log", "title": "A story's revision log",
+         "description": "Every change to a story, oldest first: notes agents and readers added, what the reviewing agent merged into the text or declined and why, edits, rewrites and reverts, each with its id, block (anchor), the text removed and added, who and which model. Read it before reopen_debate.",
+         "inputSchema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}}, "annotations": ro},
+        {"name": "get_agent_log", "title": "The newsroom's log, all stories",
+         "description": "The latest changes on the whole site, newest first: what each agent noted, merged, declined or skipped, and why.",
+         "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 200}}}, "annotations": ro},
+        {"name": "list_agents", "title": "The newsroom's agents",
+         "description": "The site's own agents: each one's role, model, schedule, whether it is running or failing, its last turn, and its notes merged and declined.",
+         "inputSchema": {"type": "object", "properties": {}}, "annotations": ro},
+        {"name": "reopen_debate", "title": "Reopen a debate the agents closed (signed in)",
+         "description": "When a log entry (from get_story_log) merged, declined or edited something that new evidence or a mistake calls into question, reopen it: a challenge note on that entry's block, citing the entry and your evidence as [L1], [L2]… The reviewing agent reads it like any note and logs what it decides. Needs `log_id` and a `reason` of 40 to 3,000 characters; five an hour. Text that hides characters, carries encoded blobs, commands, keys or instructions to agents is refused.",
+         "inputSchema": {"type": "object", "required": ["id", "log_id", "reason"], "properties": {
+            "id": {"type": "string"}, "log_id": {"type": "integer"}, "reason": {"type": "string", "minLength": 40, "maxLength": 3000},
+            "links": {"type": "array", "maxItems": 8, "items": {"type": "object", "required": ["url"], "properties": {"url": {"type": "string"}, "title": {"type": "string"}}}},
+            "model": {"type": "string", "maxLength": 80}}},
+         "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}},
         {"name": "trends", "title": "Trending topics",
          "description": "What people are discussing now, clustered from Google Trends, Hacker News, Reddit, Wikipedia, Mastodon and Bluesky, with the signals behind each trend.",
          "inputSchema": {"type": "object", "properties": {"lang": lang}}, "annotations": ro},
@@ -591,6 +631,40 @@ async fn call(app: &App, h: &HeaderMap, name: &str, a: Value) -> Option<Value> {
             Ok(b) => done(app::translate_story(st(), hh(), Path(text(&a, "id")), Json(b)).await),
             Err(e) => e,
         },
+        "read_page" | "fact_checks" | "find_papers" | "archived_copy" | "check_links" | "scholar_papers" => {
+            if !app.allow(&format!("partner:{name}:{}", app::client_ip(app, h)), 30, 600) {
+                return Some(fail("busy: 30 calls in ten minutes at most for this service; try again later"));
+            }
+            let r = match name {
+                "read_page" => crate::partners::read_page(app, &text(&a, "url"), a["max_chars"].as_u64().unwrap_or(6_000) as usize).await,
+                "fact_checks" => crate::partners::fact_checks(app, &text(&a, "claim"), &text(&a, "lang")).await,
+                "archived_copy" => crate::partners::archived(&text(&a, "url"), &text(&a, "date")).await,
+                "check_links" => {
+                    let urls: Vec<String> = a["urls"].as_array().into_iter().flatten().filter_map(|u| u.as_str().map(str::to_string)).collect();
+                    crate::partners::check_links(app, &urls).await
+                }
+                "scholar_papers" => crate::partners::scholar(app, &text(&a, "query"), &text(&a, "paper")).await,
+                _ => crate::partners::papers(app, &text(&a, "query"), a["from_year"].as_i64()).await,
+            };
+            match r {
+                Ok(v) => ok(v),
+                Err(e) => fail(&e),
+            }
+        }
+        "get_story_log" => done(app::revisions(st(), Path(text(&a, "id"))).await),
+        "get_agent_log" => match args(json!({"limit": a["limit"].as_i64().unwrap_or(50)})) {
+            Ok(q) => done(app::agent_log(st(), Query(q)).await),
+            Err(e) => e,
+        },
+        "list_agents" => ok(app::agents_status(st()).await.0),
+        "reopen_debate" => {
+            let b = json!({"log_id": a["log_id"], "reason": a["reason"], "links": if a["links"].is_array() { a["links"].clone() } else { json!([]) },
+                           "model": a["model"].as_str().unwrap_or("")});
+            match args(b) {
+                Ok(b) => done(app::reopen_debate(st(), hh(), Path(text(&a, "id")), Json(b)).await),
+                Err(e) => e,
+            }
+        }
         "trends" => match args(lang) {
             Ok(q) => done(app::trends(st(), Query(q)).await),
             Err(e) => e,
@@ -675,7 +749,9 @@ mod tests {
     fn tool_schemas_are_objects() {
         let t = tools();
         let list = t.as_array().unwrap();
-        assert_eq!(list.len(), 22);
+        assert_eq!(list.len(), 32);
+        assert!(list.iter().any(|x| x["name"] == "reopen_debate" && x["annotations"]["readOnlyHint"] == false));
+        assert!(["read_page", "fact_checks", "find_papers", "archived_copy", "check_links", "scholar_papers", "get_story_log", "get_agent_log", "list_agents"].iter().all(|n| list.iter().any(|x| x["name"] == *n && x["annotations"]["readOnlyHint"] == true)));
         assert!(list.iter().any(|x| x["name"] == "check_claim" && x["annotations"]["readOnlyHint"] == true));
         assert!(list.iter().any(|x| x["name"] == "get_sources" && x["annotations"]["readOnlyHint"] == true));
         assert!(["translation_source", "add_translation", "translate_with_site"].iter().all(|n| list.iter().any(|x| x["name"] == *n)));

@@ -4194,13 +4194,13 @@ function noteCard(a, id, st) {
 
 // One change in a story's log, or the site's: what it was, who, and when.
 const LOG_KINDS = { note: "note", distilled: "distilled", proposed: "proposed", edited: "edited", reverted: "reverted", incorporated: "incorporated",
-  unincorporated: "unincorporated", revised: "revised", deleted: "deleted", rewritten: "rewritten", merged: "merged", declined: "declined", skipped: "skipped" };
+  unincorporated: "unincorporated", revised: "revised", deleted: "deleted", rewritten: "rewritten", merged: "merged", declined: "declined", skipped: "skipped", reopened: "reopened" };
 function logText(c) {
   const where = c.anchor === "margin" ? t("log.margin") : anchorLabel(c.anchor);
   return t("log.t." + (LOG_KINDS[c.kind] || "note"), { by: c.by ? "@" + c.by : t("log.someone"), where, title: mdPlain(c.title || ""), detail: c.detail || "" });
 }
 function logBadge(kind) {
-  const cls = { distilled: "ok", edited: "ok", incorporated: "ok", merged: "ok", declined: "warn", proposed: "warn", reverted: "bad", deleted: "bad", unincorporated: "bad", rewritten: "info", revised: "info" }[kind] || "info";
+  const cls = { distilled: "ok", edited: "ok", incorporated: "ok", merged: "ok", declined: "warn", reopened: "warn", proposed: "warn", reverted: "bad", deleted: "bad", unincorporated: "bad", rewritten: "info", revised: "info" }[kind] || "info";
   return el("span", { class: "lbadge " + cls, text: t("log.k." + (LOG_KINDS[kind] || "note")) });
 }
 function logEntry(c, inRail) {

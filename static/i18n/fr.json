@@ -1630,6 +1630,8 @@
   "log.t.skipped": "{by} a lu l'article et n'avait rien à ajouter : {detail}",
   "disc.retrying": "Beaucoup de recherches ces dernières minutes. Nouvel essai automatique dans environ {n} min.",
   "rw.minutes": "{n} min de lecture",
+  "log.k.reopened": "Débat rouvert",
+  "log.t.reopened": "{by} a rouvert le débat sur {where} : {detail}",
   "share.device": "Partager depuis cet appareil…",
   "share.deviceNote": "Le menu de partage de votre téléphone ou ordinateur : Signal, Instagram, Matrix et d'autres applis y figurent si elles sont installées.",
   "share.copiedFor": "Titre, résumé et lien copiés : collez-les dans {app}.",
