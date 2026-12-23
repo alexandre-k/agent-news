@@ -132,7 +132,14 @@ test("member writes send the site's CSRF header and read its answers", async () 
   const a = await byName.add_analysis.execute({ id: "s1", kind: "factcheck", title: "Checked", body: "Holds up.", links: [{ url: "https://x.example" }], model: "m1" });
   assert.deepEqual(a.analysis, { id: 7 });
   assert.equal(calls[1].headers["X-News"], "1");
-  assert.deepEqual(calls[1].body, { kind: "factcheck", title: "Checked", body: "Holds up.", links: [{ url: "https://x.example" }], model: "m1", lang: "en" });
+  assert.deepEqual(calls[1].body, { kind: "factcheck", title: "Checked", body: "Holds up.", links: [{ url: "https://x.example" }], model: "m1", lang: "en", anchor: "", distilled: "" });
+  // A note on one block, distilled, revising the reader's own earlier one in place.
+  ROUTES["POST /api/stories/s1/analyses"] = [200, { id: 7, revised: true, link: "https://news.example/story/s1#note-7" }];
+  const e = await byName.add_analysis.execute({ id: "s1", kind: "edit", anchor: "happened.2", title: "Clearer", body: "New text [1].", distilled: "Clearer wording.", replaces: 7 });
+  assert.equal(e.revised, true);
+  assert.deepEqual(calls[2].body, { kind: "edit", title: "Clearer", body: "New text [1].", links: [], model: "", lang: "en", anchor: "happened.2", distilled: "Clearer wording.", replaces: 7 });
+  ROUTES["POST /api/stories/s1/analyses"] = [200, { id: 7 }];
+  calls.splice(2);
   const f = await byName.improve_story.execute({ id: "s1", section: "provenance", title: "Ref 3 rewrites ref 1", body: "Same text, two hours later." });
   assert.equal(f.section, "provenance");
   assert.deepEqual(calls[2].body, { kind: "correction", section: "provenance", title: "Ref 3 rewrites ref 1", body: "Same text, two hours later.", links: [], model: "", lang: "en" });

@@ -5,14 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Balanced news: what is confirmed, what is disputed, the strongest case on each side, and how rival countries report it, with a link on every point.">
 <title>Altera News</title>
-<link rel="preload" href="/fonts/crimson-pro.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/fonts/lato-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/gelasio.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/commissioner.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/agent/page-side-agent/panel.css">
 <link rel="icon" href="/brand/mark.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
-<meta name="theme-color" content="#faf9f6" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#141310">
 <script type="module" src="/agent/guard.js"></script>
 <script src="/app.js" defer></script>
 </head>
@@ -20,17 +19,16 @@
 <a class="skip" href="#main" data-t="nav.skip">Skip to the news</a>
 <header class="mast">
  <div class="wrap mast-row">
-  <div class="brand">
-   <a class="logo" id="logo" href="/" data-nav="1" aria-label="Altera News"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="la" d="M12 2L2 21H7.2L12 11.4L16.8 21H22L12 2Z"/><path class="lk" d="M12 11.4L9.2 17H14.8L12 11.4Z"/></svg><span class="logo-word">Altera</span><span class="logo-sub">News</span></a>
-   <span class="ed" id="ed"></span>
-  </div>
-  <div id="langTop" class="langtop"></div>
+  <a class="logo" id="logo" href="/" data-nav="1" aria-label="Altera News"><span class="logo-word">Altera News</span></a>
+  <nav class="mainnav" id="mainNav" data-ta="nav.main"></nav>
+  <span class="ed" id="ed" hidden></span>
+  <div id="langTop" class="langtop" hidden></div>
   <div id="acct" class="acct"></div>
-  <button id="askBtn" class="btn-t askbtn" hidden aria-expanded="false" data-icon="research" data-t="assist.open">Explore &amp; discuss</button>
+  <button id="askBtn" class="contrib" hidden aria-expanded="false" data-icon="chat" data-t="nav.askAgent">Ask the Agent</button>
  </div>
 </header>
-<nav class="topics" data-ta="nav.topics"><div class="wrap fadebar"><div class="scroll" id="topics"></div><button type="button" class="scroll-btn" id="topicsMore" hidden data-ta="nav.more"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div></nav>
-<nav class="trendbar" id="trendBar" hidden data-ta="nav.trending"><div class="wrap scroll" id="trends"></div></nav>
+<nav class="topics" hidden><div class="wrap fadebar"><div class="scroll" id="topics"></div><button type="button" class="scroll-btn" id="topicsMore" hidden></button></div></nav>
+<nav class="trendbar" id="trendBar" hidden><div class="wrap scroll" id="trends"></div></nav>
 <main class="wrap" id="main" tabindex="-1"></main>
 <section class="disc ask-disc" id="discP" hidden aria-labelledby="discH"><div class="disc-in">
  <h2 id="discH" data-t="disc.title">Discuss a story</h2>

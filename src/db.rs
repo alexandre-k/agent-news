@@ -277,6 +277,34 @@ CREATE TABLE oauth_grants (
     expires   BIGINT NOT NULL
 );
 CREATE INDEX oauth_grants_subject ON oauth_grants (subject);
+"#, r#"
+-- A reader's note is anchored to one block of the story (a point, an argument,
+-- a paragraph: "happened.2", "caseFor.0.rebuttal") and carries the short version
+-- the reader's assistant distilled from it. An "edit" replaces its block's text in
+-- the article, as a wiki edit, and can be reverted.
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS anchor TEXT NOT NULL DEFAULT '';
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS distilled TEXT NOT NULL DEFAULT '';
+ALTER TABLE analyses DROP CONSTRAINT IF EXISTS analyses_kind_check;
+ALTER TABLE analyses ADD CONSTRAINT analyses_kind_check
+    CHECK (kind IN ('analysis', 'research', 'sentiment', 'factcheck', 'correction', 'method', 'challenge', 'evidence', 'edit'));
+-- Every change to a story, newest last: who made it, what it removed and added.
+-- The revision history and the agent log read it.
+CREATE TABLE IF NOT EXISTS story_log (
+    id        BIGSERIAL PRIMARY KEY,
+    story_id  TEXT NOT NULL REFERENCES stories (id) ON DELETE CASCADE,
+    at        BIGINT NOT NULL,
+    subject   TEXT NOT NULL DEFAULT '',
+    kind      TEXT NOT NULL,
+    title     TEXT NOT NULL DEFAULT '',
+    detail    TEXT NOT NULL DEFAULT '',
+    anchor    TEXT NOT NULL DEFAULT '',
+    removed   TEXT NOT NULL DEFAULT '',
+    added     TEXT NOT NULL DEFAULT '',
+    analysis  BIGINT,
+    model     TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS story_log_story ON story_log (story_id, at);
+CREATE INDEX IF NOT EXISTS story_log_at ON story_log (at);
 "#];
 
 /// One kept answer in fetch_cache; `body` is gzipped.
@@ -288,6 +316,22 @@ pub struct CachedFetch {
     pub modified: Option<String>,
     pub body: Vec<u8>,
     pub fetched: i64,
+}
+
+/// One change to a story, for `story_log` (see Db::log_change).
+#[derive(Debug, Default)]
+pub struct LogEntry<'a> {
+    pub story: &'a str,
+    pub at: i64,
+    pub subject: &'a str,
+    pub kind: &'a str,
+    pub title: &'a str,
+    pub detail: &'a str,
+    pub anchor: &'a str,
+    pub removed: &'a str,
+    pub added: &'a str,
+    pub analysis: Option<i64>,
+    pub model: &'a str,
 }
 
 #[derive(Clone)]
@@ -1288,7 +1332,7 @@ impl Db {
         let c = self.pool.get().await.map_err(e)?;
         let rows = c
             .query(
-                "SELECT id, subject, kind, title, body, links, model, lang, created, section, incorporated, incorporated_by
+                "SELECT id, subject, kind, title, body, links, model, lang, created, section, incorporated, incorporated_by, anchor, distilled
                  FROM analyses WHERE story_id = $1 ORDER BY created ASC LIMIT 200",
                 &[&story_id],
             )
@@ -1313,24 +1357,132 @@ impl Db {
                     "incorporated": r.get::<_, Option<i64>>(10),
                     // "author" (the story's own author wrote it) or "admin".
                     "incorporatedBy": r.get::<_, Option<i64>>(10).map(|_| if r.get::<_, String>(11) == "author" { "author" } else { "admin" }),
+                    "anchor": r.get::<_, String>(12),
+                    "distilled": r.get::<_, String>(13),
                 })
             })
             .collect())
     }
 
     #[allow(clippy::too_many_arguments)]
+    #[cfg_attr(not(test), allow(dead_code))]
     pub async fn add_analysis(&self, story_id: &str, subject: &str, kind: &str, section: &str, title: &str, body: &str, links: &Value, model: &str, lang: &str, now: i64) -> Result<i64> {
+        self.add_note(story_id, subject, kind, section, title, body, links, model, lang, now, "", "").await
+    }
+
+    /// A reader's analysis or note, anchored to a block of the story (or not) and
+    /// with the short version their assistant distilled (or none).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn add_note(&self, story_id: &str, subject: &str, kind: &str, section: &str, title: &str, body: &str, links: &Value, model: &str, lang: &str, now: i64, anchor: &str, distilled: &str) -> Result<i64> {
         let c = self.pool.get().await.map_err(e)?;
         let r = c
             .query_one(
-                "INSERT INTO analyses (story_id, subject, kind, section, title, body, links, model, lang, created)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id",
-                &[&story_id, &subject, &kind, &section, &title, &body, links, &model, &lang, &now],
+                "INSERT INTO analyses (story_id, subject, kind, section, title, body, links, model, lang, created, anchor, distilled)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id",
+                &[&story_id, &subject, &kind, &section, &title, &body, links, &model, &lang, &now, &anchor, &distilled],
             )
             .await
             .map_err(e)?;
         Ok(r.get(0))
     }
+
+    /// Readers' notes on each story: how many, how many their assistant distilled
+    /// to the margin, how many challenge a block.
+    pub async fn note_counts(&self, ids: &[String]) -> Result<std::collections::HashMap<String, (i64, i64, i64)>> {
+        if ids.is_empty() {
+            return Ok(Default::default());
+        }
+        let c = self.pool.get().await.map_err(e)?;
+        let rows = c
+            .query(
+                "SELECT story_id, COUNT(*), COUNT(*) FILTER (WHERE distilled <> ''), COUNT(*) FILTER (WHERE kind = 'challenge')
+                 FROM analyses WHERE story_id = ANY($1) GROUP BY story_id",
+                &[&ids],
+            )
+            .await
+            .map_err(e)?;
+        Ok(rows.iter().map(|r| (r.get(0), (r.get(1), r.get(2), r.get(3)))).collect())
+    }
+
+    // ── a story's revision log ─────────────────────────────────────────────────
+
+    /// Note one change to a story. A failure is logged and never stops the change.
+    pub async fn log_change(&self, entry: &LogEntry<'_>) {
+        let r = async {
+            let c = self.pool.get().await.map_err(e)?;
+            c.execute(
+                "INSERT INTO story_log (story_id, at, subject, kind, title, detail, anchor, removed, added, analysis, model)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+                &[&entry.story, &entry.at, &entry.subject, &entry.kind, &entry.title, &entry.detail, &entry.anchor, &entry.removed, &entry.added, &entry.analysis, &entry.model],
+            )
+            .await
+            .map_err(e)
+        }
+        .await;
+        if let Err(err) = r {
+            tracing::warn!(story = %entry.story, "story_log: {err:#}");
+        }
+    }
+
+    /// A story's changes, oldest first (at most 300); or, with no story, the
+    /// latest changes on the whole site, newest first (at most `limit`).
+    pub async fn story_log(&self, story_id: Option<&str>, limit: i64) -> Result<Vec<Value>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let rows = match story_id {
+            Some(id) => c.query(
+                "SELECT l.id, l.story_id, l.at, l.subject, l.kind, l.title, l.detail, l.anchor, l.removed, l.added, l.analysis, l.model, s.data->>'title'
+                 FROM story_log l JOIN stories s ON s.id = l.story_id WHERE l.story_id = $1 ORDER BY l.at ASC, l.id ASC LIMIT 300",
+                &[&id],
+            ).await,
+            None => c.query(
+                "SELECT l.id, l.story_id, l.at, l.subject, l.kind, l.title, l.detail, l.anchor, l.removed, l.added, l.analysis, l.model, s.data->>'title'
+                 FROM story_log l JOIN stories s ON s.id = l.story_id ORDER BY l.at DESC, l.id DESC LIMIT $1",
+                &[&limit.clamp(1, 200)],
+            ).await,
+        }
+        .map_err(e)?;
+        Ok(rows
+            .iter()
+            .map(|r| {
+                let sub: String = r.get(3);
+                json!({
+                    "id": r.get::<_, i64>(0),
+                    "story": r.get::<_, String>(1),
+                    "at": r.get::<_, i64>(2),
+                    "by": if sub.is_empty() { String::new() } else { crate::util::handle(&sub) },
+                    "kind": r.get::<_, String>(4),
+                    "title": r.get::<_, String>(5),
+                    "detail": r.get::<_, String>(6),
+                    "anchor": r.get::<_, String>(7),
+                    "removed": r.get::<_, String>(8),
+                    "added": r.get::<_, String>(9),
+                    "analysis": r.get::<_, Option<i64>>(10),
+                    "model": r.get::<_, String>(11),
+                    "storyTitle": r.get::<_, Option<String>>(12).unwrap_or_default(),
+                })
+            })
+            .collect())
+    }
+
+    /// An analysis's story, author, kind and anchor, to log its removal.
+    pub async fn analysis_meta(&self, id: i64) -> Result<Option<(String, String, String, String, String)>> {
+        let c = self.pool.get().await.map_err(e)?;
+        Ok(c.query_opt("SELECT story_id, subject, kind, anchor, body FROM analyses WHERE id = $1", &[&id]).await.map_err(e)?.map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4))))
+    }
+
+    /// Revise one analysis in place (its author's new version).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn revise_analysis(&self, id: i64, kind: &str, section: &str, title: &str, body: &str, links: &Value, model: &str, lang: &str, anchor: &str, distilled: &str) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute(
+            "UPDATE analyses SET kind = $2, section = $3, title = $4, body = $5, links = $6, model = $7, lang = $8, anchor = $9, distilled = $10 WHERE id = $1",
+            &[&id, &kind, &section, &title, &body, links, &model, &lang, &anchor, &distilled],
+        )
+        .await
+        .map_err(e)?;
+        Ok(())
+    }
+
 
     /// Readers' analyses that are part of the story itself, oldest first.
     pub async fn story_additions(&self, story_id: &str) -> Result<Vec<Value>> {
@@ -1771,7 +1923,7 @@ pub(crate) mod pg_tests {
         let db = Db::connect(&url, 4).await.expect("connect");
         let c = db.pool.get().await.unwrap();
         c.batch_execute(
-            "DROP TABLE IF EXISTS oauth_grants, oauth_clients, passes, builds, analyses, fetch_cache, admin_codes, admins, news_items, outlet_feeds, claim_votes, votes, comments, usage, members, kv, translations, editions, jobs, stories, schema_version CASCADE",
+            "DROP TABLE IF EXISTS story_log, oauth_grants, oauth_clients, passes, builds, analyses, fetch_cache, admin_codes, admins, news_items, outlet_feeds, claim_votes, votes, comments, usage, members, kv, translations, editions, jobs, stories, schema_version CASCADE",
         )
         .await
         .unwrap();
@@ -1824,6 +1976,22 @@ pub(crate) mod pg_tests {
         assert_eq!(db.recent_analysis_count("sub1", 1_000).await.unwrap(), 1);
         assert!(!db.delete_analysis(aid, "sub2").await.unwrap());
         assert!(db.delete_analysis(aid, "sub1").await.unwrap());
+
+        // A note tied to one block, with its gist; revised in place; counted; logged.
+        let nid = db.add_note("a", "sub1", "challenge", "", "Needs a primary source", "Long text", &json!([]), "m", "en", 1_004, "happened.1", "Two lines.").await.unwrap();
+        let an = db.analyses("a", None).await.unwrap();
+        assert_eq!((an[0]["anchor"].as_str(), an[0]["distilled"].as_str()), (Some("happened.1"), Some("Two lines.")));
+        db.revise_analysis(nid, "challenge", "", "Needs a primary source", "Shorter", &json!([]), "m", "en", "happened.1", "One line.").await.unwrap();
+        assert_eq!(db.analyses("a", None).await.unwrap()[0]["distilled"], "One line.");
+        assert_eq!(db.note_counts(&["a".into(), "none".into()]).await.unwrap().get("a"), Some(&(1, 1, 1)));
+        assert_eq!(db.analysis_meta(nid).await.unwrap().map(|m| m.2), Some("challenge".into()));
+        db.log_change(&LogEntry { story: "a", at: 1_004, subject: "sub1", kind: "note", title: "Needs a primary source", anchor: "happened.1", analysis: Some(nid), ..Default::default() }).await;
+        db.log_change(&LogEntry { story: "a", at: 1_004, kind: "distilled", detail: "Two lines.", analysis: Some(nid), ..Default::default() }).await;
+        let log: Vec<Value> = db.story_log(Some("a"), 300).await.unwrap().into_iter().filter(|c| c["analysis"] == nid).collect();
+        assert_eq!((log.len(), log[0]["kind"].as_str(), log[1]["by"].as_str()), (2, Some("note"), Some("")));
+        assert_eq!(db.story_log(None, 10).await.unwrap()[0]["kind"], "distilled", "the site's log is newest first");
+        assert!(db.add_note("a", "sub1", "edit", "", "t", "b", &json!([]), "", "en", 1_005, "happened.0", "").await.is_ok());
+        assert!(db.delete_analysis(nid, "sub1").await.unwrap());
 
         // Allowance stops at the limit and refunds.
         for _ in 0..2 {

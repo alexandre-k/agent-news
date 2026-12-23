@@ -285,37 +285,11 @@ async function checkVersion() {
 
 // ── top of the page ────────────────────────────────────────────────────────────
 
-function renderTopics(active) {
-  const box = clear($("topics"));
-  const chip = (path, label, on) => el("a", { href: path, "data-nav": "1", class: "chip-nav", "aria-current": on ? "page" : null }, label);
-  box.append(chip("/", t("nav.front"), active === "front"));
-  for (const tp of S.cfg.topics) box.append(chip("/topic/" + tp, t("topic." + tp), active === "topic:" + tp));
-  // Discussed, Feeds and Archive are pages, not topics: they sit apart at the end.
-  box.append(el("span", { class: "nav-gap", "aria-hidden": "true" }));
-  for (const [path, key, id] of [["/discussed", "nav.discussed", "discussed"], ["/feed", "nav.feeds", "feed"], ["/archive", "nav.archive", "archive"]]) {
-    const a = chip(path, t(key), active === id);
-    a.classList.add("util");
-    box.append(a);
-  }
-  const on = box.querySelector("[aria-current]");
-  if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
-  topicsMore();
+// The topics are filters on the front page now (frontFilters); the top bar is
+// the design's four places (renderNav).
+function renderTopics() { renderNav(); }
 
-  const tr = clear($("trends"));
-  $("trendBar").hidden = !S.trends.length;
-  if (!S.trends.length) return;
-  tr.append(el("span", { class: "trend-label", text: t("nav.trending") }));
-  for (const x of S.trends) {
-    tr.append(el("a", { href: "/trend/" + encodeURIComponent(x.slug), "data-nav": "1", class: "chip-trend",
-      title: x.summary || null, "aria-current": active === "trend:" + x.slug ? "page" : null }, x.name));
-  }
-}
-
-// The arrow at the end of the topics shows while more of them are out of sight.
-function topicsMore() {
-  const box = $("topics");
-  $("topicsMore").hidden = box.scrollLeft + box.clientWidth >= box.scrollWidth - 4;
-}
+function topicsMore() {}
 
 async function loadTrends() {
   try { const r = await api("GET", "/api/trends?lang=" + S.lang); S.trends = r.trends || []; }
@@ -455,6 +429,8 @@ function who(name, kind) {
 // Small line icons, drawn here so the page loads no icon font.
 const ICONS = {
   next: "M9 6l6 6-6 6",
+  shield: "M12 3l8 3v6c0 5-3.4 8.3-8 9-4.6-.7-8-4-8-9V6zM9 12l2 2 4-4",
+  history: "M3 12a9 9 0 1 0 2.6-6.4M3 4v4h4M12 8v4l3 2",
   back: "M19 12H5M11 6l-6 6 6 6",
   more: "M6 9l6 6 6-6",
   info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 7.5v.5",
@@ -867,13 +843,16 @@ function selectionBar() {
     const raw = sel.toString();
     if (raw.replace(/\s+/g, "").length < 4) return null;
     const text = raw.replace(/\s+/g, " ").trim();
-    return { text: text.length > SEL_MAX ? text.slice(0, SEL_MAX - 1) + "…" : text, words: text.split(" ").length, range: r.cloneRange() };
+    const blockOf = (n) => { const e = n && (n.nodeType === 1 ? n : n.parentElement); const b = e && e.closest("[data-anchor]"); return b ? b.dataset.anchor : ""; };
+    const anchors = [...new Set([blockOf(r.startContainer), blockOf(r.endContainer)].filter(Boolean))];
+    return { text: text.length > SEL_MAX ? text.slice(0, SEL_MAX - 1) + "…" : text, words: text.split(" ").length, range: r.cloneRange(), anchors };
   };
   const ask = (key) => {
     const p = selBarEl._last;
     selBarEl.hidden = true;
     window.getSelection().removeAllRanges();
     if (!p) return;
+    if (p.anchors && p.anchors.length) pickBlock(p.anchors, key === "sel.refineStarter" ? "refine" : "check");
     openAssistant(t(key, { text: p.text.slice(0, 1500) + (p.text.length > 1500 ? "…" : ""), title: (S.current && S.current.title) || "", id: (S.current && S.current.id) || "" }) + " " + t("sel.publish"));
   };
   // The chosen words stay marked while Research works on them, even once the
@@ -885,7 +864,14 @@ function selectionBar() {
   const count = el("span", { class: "sel-what", "aria-live": "polite" });
   const btn = (key, icon, starter) => el("button", { type: "button", "data-icon": icon, text: t(key),
     onpointerdown: (e) => e.preventDefault(), onclick: () => ask(starter) });
-  selBarEl.append(count, btn("sel.verify", "search", "sel.verifyStarter"), btn("sel.refine", "research", "sel.refineStarter"), btn("sel.fake", "eye", "sel.fakeStarter"));
+  const editBtn = el("button", { type: "button", "data-icon": "edit", text: t("sel.edit"), onpointerdown: (e) => e.preventDefault(), onclick: () => {
+    const p = selBarEl._last;
+    selBarEl.hidden = true;
+    window.getSelection().removeAllRanges();
+    if (p && p.anchors.length) contribute("edit", p.anchors, t("sel.editWords", { text: p.text.slice(0, 600) }));
+  } });
+  selBarEl.append(count, btn("sel.verify", "search", "sel.verifyStarter"), btn("sel.refine", "research", "sel.refineStarter"), btn("sel.fake", "eye", "sel.fakeStarter"), editBtn);
+  selBarEl._edit = editBtn;
   const place = () => {
     if (!range || selBarEl.hidden) return;
     const narrow = window.matchMedia("(max-width:720px)").matches;
@@ -908,6 +894,7 @@ function selectionBar() {
     range = p.range;
     mark(range);
     count.textContent = t("sel.chosen", { n: p.words });
+    selBarEl._edit.hidden = !p.anchors.length;
     selBarEl.hidden = false;
     place();
   };
@@ -926,28 +913,10 @@ function selectionBar() {
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") selBarEl.hidden = true; });
 }
 
-function kicker(s) {
-  const n = typeof s.refs === "number" ? s.refs : (s.refs || []).length;
-  const rivals = s.rivalRefs ?? (Array.isArray(s.refs) ? s.refs.filter((r) => r.rival).length : 0);
-  return el("div", { class: "kick" },
-    el("span", { text: t("topic." + (s.topic || "world")) }),
-    s.origin && s.origin.country ? el("span", { text: t("story.origin", { c: country(s.origin.country) }) }) : null,
-    n ? el("span", { text: t(n === 1 ? "story.source1" : "story.sources", { n }) }) : null,
-    rivals ? el("span", { class: "rd", text: t("story.rivalSources", { n: rivals }) }) : null,
-    s.kind === "discussed" ? el("span", { text: t("story.discussed") }) : null,
-    s.built ? el("span", { text: date(s.built, true) }) : null);
-}
 
-function card(s) {
-  return el("article", { class: "card" },
-    kicker(s),
-    el("h3", {}, nav("/story/" + encodeURIComponent(s.id), s.title)),
-    s.dek ? el("p", { text: s.dek }) : null,
-    s.question ? el("p", { class: "q-small", text: s.question }) : null);
-}
 
 function grid(list) {
-  return list.length ? el("div", { class: "grid" }, list.map(card)) : el("p", { class: "empty", text: t("list.empty") });
+  return list.length ? el("div", { class: "dgrid" }, list.map((s) => dosCard(s, false))) : el("p", { class: "empty", text: t("list.empty") });
 }
 
 function section(title, ...kids) {
@@ -995,48 +964,6 @@ function leadOf(list) {
   const reported = list.filter((s) => !s.post);
   const pool = reported.length ? reported : list;
   return pool.reduce((best, s) => score(s) > score(best) ? s : best, pool[0]);
-}
-
-async function frontStories(content, ed) {
-  const list = ed.stories || [];
-  $("ed").textContent = ed.created ? t("edition.of", { when: date(ed.created, true) }) : t("edition.none");
-  if (!list.length) return content.replaceChildren(el("p", { class: "empty", text: t("edition.empty") }), await discussedBlock() || "");
-  const lead = leadOf(list);
-  const rest = list.filter((s) => s !== lead);
-  const leadBox = el("section", { class: "lead" }, kicker(lead),
-    el("h1", {}, nav("/story/" + encodeURIComponent(lead.id), lead.title)),
-    lead.dek ? el("p", { class: "dek", text: lead.dek }) : null);
-  // The edition shows at once; readers' picks and the lead's debate follow as they come.
-  const discSlot = el("div", { hidden: true });
-  content.replaceChildren(...[frontIntro(ed, list), leadBox,
-    list.length > 1 ? el("div", { class: "secthd" }, el("h2", { text: t("edition.more") })) : null,
-    list.length > 1 ? grid(rest) : null,
-    discSlot].filter(Boolean));
-  const disc = discussedBlock().then((d) => { if (d) discSlot.replaceWith(d); else discSlot.remove(); });
-  // The lead story shows its debate on the front page.
-  try {
-    const full = await api("GET", "/api/stories/" + encodeURIComponent(lead.id) + "?lang=" + S.lang);
-    if (full.story.question) leadBox.append(scale(full.story, 2));
-    const more = nav("/story/" + encodeURIComponent(lead.id), t("story.read"));
-    more.classList.add("readmore");
-    leadBox.append(el("p", {}, more));
-  } catch (_) {}
-  await disc;
-}
-
-// What the site does, said before the first story, and what this edition read.
-function frontIntro(ed, list) {
-  const refs = (s) => typeof s.refs === "number" ? s.refs : (s.refs || []).length;
-  const srcs = list.reduce((a, s) => a + refs(s), 0);
-  const rivals = list.reduce((a, s) => a + (s.rivalRefs || 0), 0);
-  const counts = [ed.created ? t("edition.of", { when: date(ed.created, true) }) : "",
-    t(list.length === 1 ? "front.story1" : "front.stories", { n: list.length }),
-    srcs ? t(srcs === 1 ? "story.source1" : "story.sources", { n: srcs }) : "",
-    rivals ? t("story.rivalSources", { n: rivals }) : ""].filter(Boolean).join(" · ");
-  return el("section", { class: "front-intro" },
-    el("p", { class: "front-motto", text: t("front.motto") }),
-    el("p", { class: "front-what", text: t("front.what") }),
-    el("p", { class: "front-count", text: counts }));
 }
 
 // The front page's build: which step, which story, how many are ready. Polls
@@ -1098,27 +1025,7 @@ async function discussedBlock() {
   } catch (_) { return null; }
 }
 
-// The motion, the best case on each side, and the strongest reply to each point.
-// One argument: how it persuades, what it says, who says it and where.
-function argument(st, a, reply) {
-  const tags = [reply ? el("b", { class: "reply-l", text: t("story.reply") }) : null, pills(a)].filter(Boolean);
-  return el("div", { class: "argb c-" + (catOf(a) || "none") + (reply ? " reb" : "") },
-    tags.length ? el("div", { class: "tags" }, tags) : null,
-    el("p", { class: "arg" }, hl(a, a.text)),
-    el("div", { class: "byline" }, a.by ? el("span", { class: "by" }, namePic(a.by, "person", 24), a.by) : null, refChips(st, a.refs)));
-}
 
-function scale(st, max) {
-  const side = (cls, title, items) => el("div", { class: "side " + cls },
-    el("h3", { text: title }),
-    el("ul", {}, (items || []).slice(0, max || 99).map((a) => el("li", {},
-      argument(st, a, false),
-      a.rebuttal && a.rebuttal.text ? argument(st, a.rebuttal, true) : null))));
-  return el("div", { class: "scale" },
-    el("div", { class: "q" }, st.question),
-    side("a", t("story.for"), st.caseFor),
-    side("b", t("story.against"), st.caseAgainst));
-}
 
 // ── lists ──────────────────────────────────────────────────────────────────────
 
@@ -1463,82 +1370,8 @@ async function browserTranslate(from, to, status) {
 // that sums it up (evidence weight, overall tone, coverage by country,
 // provenance). The detailed signals fold under "How it was checked".
 
-function storyHead(st, r) {
-  const refs = st.refs || [];
-  const countries = new Set(refs.map((x) => x.country).filter(Boolean)).size;
-  const rivals = refs.filter((x) => x.rival).length;
-  const origin = st.origin && st.origin.country;
-  const meta = [origin ? t("story.origin", { c: country(origin) }) : "",
-    refs.length ? (countries > 1 ? t("art.across", { n: refs.length, c: countries }) : t(refs.length === 1 ? "story.source1" : "story.sources", { n: refs.length })) : ""].filter(Boolean).join(" · ");
-  return el("header", { class: "art-head" },
-    el("div", { class: "art-kick" },
-      el("span", { class: "art-topic", text: [t("topic." + (st.topic || "world")), refs.length > 1 ? t("art.checked") : ""].filter(Boolean).join(" · ") }),
-      meta ? el("span", { class: "art-meta", text: meta }) : null,
-      rivals ? el("span", { class: "rd", text: t("story.rivalSources", { n: rivals }) }) : null,
-      r.kind === "discussed" ? el("span", { class: "art-meta", text: t("story.discussed") }) : null,
-      st.built ? el("time", { class: "art-date", dateTime: new Date(st.built * 1000).toISOString(), text: date(st.built) }) : null),
-    el("h1", { text: st.title }),
-    st.dek ? el("p", { class: "dek", text: st.dek }) : null);
-}
-
-// What happened, as prose: a few sentences to a paragraph, the first with a drop cap.
-function leadBlock(st) {
-  const xs = (st.happened || []).filter((x) => x && x.text);
-  if (!xs.length) return null;
-  const paras = [];
-  for (let i = 0; i < xs.length; i += 3) paras.push(xs.slice(i, i + 3));
-  return el("section", { class: "art-lead", "aria-label": t("story.happened") },
-    paras.map((group) => el("p", {}, group.map((x, i) => [i ? " " : "", hl(x, x.text), " ", refChips(st, x.refs)]))));
-}
-
-// The case for and against, two columns under the question.
-function questionBlock(st) {
-  if (!st.question || !(st.caseFor || []).length || !(st.caseAgainst || []).length) return null;
-  const head = (cls, title, list) => {
-    const a = list[0] || {};
-    const w = weightOf(a), c = catName(a);
-    return el("div", { class: "aq-h" }, el("span", { class: "aq-t " + cls, text: title }),
-      w || c ? el("span", { class: "aq-l" + (w ? " p-w-" + w : ""), text: [w ? t("w." + w) : "", c].filter(Boolean).join(" · ") }) : null);
-  };
-  const side = (cls, title, list) => el("div", { class: "aq-side " + cls }, head(cls, title, list),
-    list.map((a) => el("div", { class: "aq-arg" }, argument(st, a, false), a.rebuttal && a.rebuttal.text ? argument(st, a.rebuttal, true) : null)));
-  return el("section", { class: "art-q" },
-    el("p", { class: "art-eyebrow", text: t("art.question") }),
-    el("h2", { text: st.question }),
-    el("div", { class: "aq-cols" }, side("a", t("story.for"), st.caseFor), side("b", t("story.against"), st.caseAgainst)));
-}
 
 function weightPill(w) { return w ? el("span", { class: "wpill p-w-" + w, title: t("w." + w + ".what"), text: t("w." + w) }) : null; }
-
-// Confirmed facts and disputed claims, one row each.
-function recordBlock(st) {
-  const rows = [];
-  for (const x of st.confirmed || []) if (x && x.text) rows.push({ x, text: hl(x, x.text), w: weightOf(x), refs: x.refs,
-    assess: (x.refs || []).length > 1 ? t("art.confirmedBy", { n: x.refs.length }) : t("w." + (weightOf(x) || "prior") + ".what") });
-  for (const d of st.disputed || []) {
-    if (!d || !d.text) continue;
-    const refs = [...new Set((d.claims || []).flatMap((c) => c.refs || []))];
-    const by = (d.claims || []).map((c) => c.by).filter(Boolean);
-    const ws = (d.claims || []).map(weightOf).filter(Boolean);
-    const w = ws.includes("high") ? "high" : ws.includes("prior") ? "prior" : ws.length ? "null" : weightOf(d);
-    rows.push({ x: d, text: hl(d, d.text), w, refs, disputed: true,
-      assess: [t("art.disputedBy", { who: by.join(", ") || "?" }), ...(d.claims || []).map((c) => (c.by ? c.by + ": " : "") + (c.says || ""))] });
-  }
-  if (!rows.length) return null;
-  return el("section", { class: "art-sec" },
-    el("h2", { text: t("art.record") }),
-    el("p", { class: "note", text: t("art.recordIntro") }),
-    el("div", { class: "tbl-wrap" }, el("table", { class: "art-tbl rec" },
-      el("thead", {}, el("tr", {}, [t("art.claim"), t("art.weight"), t("art.sources"), t("art.assess")].map((h) => el("th", { scope: "col", text: h })))),
-      el("tbody", {}, rows.map((row) => el("tr", { class: row.disputed ? "disp" : null },
-        el("td", { class: "c-claim" }, row.text),
-        el("td", {}, weightPill(row.w), row.disputed ? el("span", { class: "wpill disp", text: t("story.disputed") }) : null),
-        el("td", { class: "c-src" }, refChips(st, row.refs)),
-        el("td", { class: "c-as" }, Array.isArray(row.assess)
-          ? [el("b", { text: row.assess[0] }), ...row.assess.slice(1).map((l) => el("div", { text: l }))]
-          : row.assess)))))),
-    additionsFor(st, ["facts"]));
-}
 
 function toneDots(v) {
   if (!TONES.includes(v)) return el("span", { class: "note", text: "–" });
@@ -1744,50 +1577,46 @@ function renderStory(id, r) {
   const st = r.story;
   S.trActive = !!(r.shown && r.written && r.shown !== r.written);
   S.current = { id, title: st.title || "", dek: st.dek || "" };
+  rememberStory(id, st.title || "");
+  renderNav();
   pageMeta(st.title, st.dek);
   S.story = st;
   S.written = r.written || st.lang || "en";
+  const same = $("story") && $("story").dataset.id === id;
+  if (!same) { S.notes = []; S.storyLog = []; S.picked = null; }
   const archived = !!r.archived;
   const recStatus = el("span", { class: "note", "aria-live": "polite" });
   const scroll = window.scrollY;
-
-  const debated = st.question && (st.caseAgainst || []).length;
-  const analysis = [
-    compact(() => leadBlock(st)),
-    additionsFor(st, debated ? [""] : ["", "debate"]),
-    compact(() => questionBlock(st)),
-    debated ? additionsFor(st, ["debate"]) : null,
-    compact(() => recordBlock(st)),
-    compact(() => divergeBlock(st)),
-    compact(() => unsettledBlock(st)),
-    checkedBlock(id, st, r),
-  ].filter(Boolean);
-  const column = el("div", { class: "art-main" },
-    compact(() => likelyBlock(id, st)),
-    st.rewrite ? compact(() => rewriteBlock(id, st)) : null,
-    st.rewrite ? el("details", { class: "full-analysis" }, el("summary", {}, el("span", { text: t("rw.full") }), el("span", { class: "note", text: t("rw.fullNote") })), ...analysis) : null,
-    ...(st.rewrite ? [] : analysis));
-  const body = el("article", { id: "story", class: "art hl-on", lang: st.lang || r.written || null },
-    el("p", { class: "back" }, nav("/", ico("back"), t("nav.front"))),
-    storyHead(st, r),
+  // The article as the design has it: the account, the central question, the record.
+  // What readers add stays beside it, in the rail, tied to the block it is about.
+  const body = el("article", { id: "story", class: "art hl-on dos-main", lang: st.lang || r.written || null },
+    dosHead(st, r),
     trBar(id, r),
     archived ? el("p", { class: "warn" }, t("story.archived"), " ", recoverButton(id, recStatus), " ", recStatus) : null,
     st.notes && st.notes.thin ? el("p", { class: "warn", text: t("story.thin") }) : null,
     complexityBox(id, st),
+    dosBar(st),
     storyStrip(st),
-    el("div", { class: "art-grid one" }, column),
-    sourcesBlock(st),
-    el("div", { class: "art-after" },
-      askBlock(id, st),
-      analysesBlock(id, archived),
-      commentsBlock(id, archived),
-      el("p", { class: "note" }, r.keptUntil ? t("story.kept", { when: date(r.keptUntil) }) : "")));
-  const same = $("story") && $("story").dataset.id === id;
+    compact(() => likelyBlock(id, st)),
+    st.rewrite ? compact(() => rewriteBlock(id, st)) : null,
+    compact(() => leadBlock(st)),
+    compact(() => questionBlock(st)),
+    compact(() => recordBlock(st)),
+    el("details", { class: "art-more" }, el("summary", {}, el("span", { text: t("art.more") }), el("span", { class: "note", text: t("art.moreNote") })),
+      compact(() => divergeBlock(st)), compact(() => unsettledBlock(st)), sourcesBlock(st), checkedBlock(id, st, r)),
+    el("p", { class: "note" }, r.keptUntil ? t("story.kept", { when: date(r.keptUntil) }) : ""));
   body.dataset.id = id;
+  const page = el("div", { class: "dos", "data-pane": "article" }, dosTabs(), body, rail(id, st, archived));
   proseDossiers(body, st);
   dossierClicks(body);
-  setMain(body);
+  setMain(page);
+  if (S.railTab && S.railTab !== "notes") railTab(S.railTab);
   if (same) window.scrollTo(0, scroll);
+  drawRail(id, st);
+  loadNotes(id, st).then(() => {
+    const m = location.hash.match(/^#note-(\d+)$/);
+    if (m && $("note-" + m[1])) { railTab("notes"); $("note-" + m[1]).scrollIntoView({ block: "center" }); }
+  });
 }
 
 // ── sentiment: how the story's points and its coverage read ────────────────────
@@ -2064,7 +1893,6 @@ function improveFoot(id, section) {
       el("summary", { text: t("imp.readers", { n: mine.length }) }), mine.map((a) => analysis(a, () => storyAnalyses(id, true)))));
   });
   return el("div", { class: "imp-foot" },
-    additionsFor(S.story, [section]),
     list,
     el("p", {}, el("button", { class: "ghost", "data-icon": "research", text: t("imp.thisPart"),
       onclick: () => openAssistant(t("imp.partStarter", { part: t("sec." + section), title: (S.current && S.current.title) || "" })) })));
@@ -2256,32 +2084,6 @@ function incorporateButton(a, storyId, status) {
     } catch (e) { status.textContent = why(e); ev.target.disabled = false; }
   } });
 }
-
-// Readers' analyses that are part of the story (written by its author or an admin,
-// or added by an admin) are woven into the article where they belong: under the
-// part they improve, or with the facts when they are about the whole story. Each
-// says who wrote it, when, and with which model.
-function additionsFor(st, sections) {
-  // Additions a rewrite merged are in its text now (credited there).
-  const adds = ((st && st.additions) || []).filter((a) => a && a.body && !a.merged && sections.includes(a.section || ""));
-  if (!adds.length) return null;
-  return el("div", { class: "inline-adds" }, adds.map((a) => {
-    const status = el("span", { class: "note", "aria-live": "polite" });
-    const links = (a.links || []).filter((l) => l && l.url);
-    const kind = AN_KINDS.includes(a.kind) ? a.kind : "analysis";
-    const text = el("div", { class: "md" }, ...md(a.body));
-    return el("div", { class: "inline-add", id: "add-" + a.id, lang: a.lang || null },
-      textLang({ lang: a.lang, translation: a.translation, url: "/api/analyses/" + a.id + "/translations", title: a.title, body: a.body }, text),
-      text,
-      el("p", { class: "byline" }, memberPic(a.author, 18), " ",
-        t("add.byline", { kind: t("an.kind." + kind).toLowerCase(), handle: a.author, when: date(a.created, true) }),
-        a.model ? " · " + t("an.model", { m: a.model }) : "",
-        " · ", t(a.incorporatedBy === "author" ? "add.byAuthor" : "add.byEditor"),
-        links.length ? [" · ", ...links.flatMap((l, k) => [k ? ", " : "", ext(l.url, l.title || domainOf(l.url))])] : null,
-        S.me.admin ? [" ", incorporateButton(a, st.id, status), status] : null));
-  }));
-}
-// ── a page that grew complex: the admin's rewrite (synth.rs) ──────────────────
 
 function rewriteBlock(id, st) {
   const rw = st.rewrite;
@@ -3214,7 +3016,45 @@ async function settingsPage() {
     el("p", { class: "note", text: t("set.modelsIntro") }));
 
   const foot = el("footer", { class: "set-foot" }, el("p", { class: "note", text: t("set.method") }), el("span", { class: "mono note" }, ...versionLine()));
-  setMain(el("div", { class: "set-page" }, head, admin, member, me.signedIn ? connectedApps() : null, site, foot));
+  setMain(el("div", { class: "set-page pg" }, el("div", { class: "prof-grid" }, profileCard(out), el("div", { class: "prof-right" }, modelCard(), prefsCard())),
+    admin, member, me.signedIn ? connectedApps() : null, site, foot));
+}
+
+// The design's profile: who you are here, the assistant's model and your
+// contributor handle, and how your contributions are handled.
+function profileCard(out) {
+  const me = S.me;
+  const h = me.signedIn ? me.handle : "";
+  return el("section", { class: "set-card prof" },
+    el("div", { class: "prof-id" }, el("span", { class: "prof-av", "aria-hidden": "true", text: (h || "?").slice(0, 1).toUpperCase() }),
+      el("div", {}, el("h2", { text: me.signedIn ? t("prof.member", { handle: h }) : t("prof.guest") }),
+        el("p", { class: "note", text: me.signedIn ? (isMember() ? t("prof.memberOn") : t("prof.reader")) : t("prof.signinWhy") }))),
+    el("p", { class: "note", text: t("prof.note") }),
+    out);
+}
+function modelCard() {
+  const me = S.me;
+  const lang = langSelect(false);
+  return el("section", { class: "set-card" },
+    el("h2", { text: t("prof.modelTitle") }),
+    el("p", { class: "note", text: t("prof.modelIntro") }),
+    el("div", { class: "prof-fields" },
+      el("label", { class: "ct-l" }, el("span", { text: t("prof.model") }),
+        el("button", { type: "button", class: "ghost", "data-icon": "gear", text: t("prof.modelPick"), onclick: async () => {
+          await openAssistant("");
+          const pa = $("pageAgent");
+          if (pa && pa.panel) pa.panel.settings(true);
+        } })),
+      el("label", { class: "ct-l" }, el("span", { text: t("prof.handle") }),
+        el("input", { type: "text", readonly: true, value: me.signedIn ? me.handle : "", placeholder: t("prof.noHandle") })),
+      el("label", { class: "ct-l" }, el("span", { text: t("prof.lang") }), lang)));
+}
+function prefsCard() {
+  const on = localStorage.getItem("autoDistill") !== "off";
+  const box = el("input", { type: "checkbox", checked: on || null, onchange: (ev) => localStorage.setItem("autoDistill", ev.target.checked ? "on" : "off") });
+  return el("section", { class: "set-card" },
+    el("h2", { text: t("prof.prefsTitle") }),
+    el("label", { class: "pref" }, el("span", {}, el("b", { text: t("prof.distill") }), el("span", { class: "note", text: t("prof.distillNote") })), box));
 }
 
 // Settings: the AI assistants this account let in through OAuth, each with Disconnect.
@@ -3818,6 +3658,640 @@ async function login(cred, status) {
   catch (e) { status.textContent = why(e); }
 }
 
+// ── the dossier layout (the Stitch "Editorial Dossier" design) ─────────────────
+// The top bar: Front Page, Article, Revision History and Agent Log. Article and
+// Revision History lead to the story on screen, or the one read last.
+
+const LAST_STORY = "lastStory";
+function rememberStory(id, title) { try { sessionStorage.setItem(LAST_STORY, JSON.stringify({ id, title })); } catch (_) {} }
+function lastStory() { try { return JSON.parse(sessionStorage.getItem(LAST_STORY) || "null"); } catch (_) { return null; } }
+
+function navActive() {
+  const p = location.pathname;
+  if (/^\/story\/.+\/history$/.test(p)) return "history";
+  if (/^\/story\//.test(p)) return "article";
+  if (p === "/agent-log") return "agentlog";
+  if (p === "/" || /^\/topic\//.test(p)) return "front";
+  return "";
+}
+
+function renderNav() {
+  const box = $("mainNav");
+  if (!box) return;
+  const active = navActive();
+  const m = location.pathname.match(/^\/story\/([^/]+)/);
+  const s = m ? { id: decodeURIComponent(m[1]) } : lastStory();
+  const item = (key, short, path, on) => path
+    ? el("a", { href: path, "data-nav": "1", class: "mn", "aria-current": on ? "page" : null }, el("span", { class: "mn-l", text: t(key) }), el("span", { class: "mn-s", text: t(short) }))
+    : el("span", { class: "mn off", "aria-disabled": "true", title: t("nav.noStory") }, el("span", { class: "mn-l", text: t(key) }), el("span", { class: "mn-s", text: t(short) }));
+  const sp = s ? "/story/" + encodeURIComponent(s.id) : null;
+  box.replaceChildren(
+    item("nav.frontPage", "nav.frontPage", "/", active === "front"),
+    item("nav.article", "nav.article", sp, active === "article"),
+    item("nav.history", "nav.historyShort", sp ? sp + "/history" : null, active === "history"),
+    item("nav.agentLog", "nav.agentLog", "/agent-log", active === "agentlog"));
+  const b = $("askBtn");
+  if (b) {
+    const key = active === "article" ? "nav.contribute" : "nav.askAgent";
+    b.dataset.t = key;
+    b.dataset.icon = active === "article" ? "plus" : "chat";
+    b.replaceChildren(ico(b.dataset.icon), el("span", { text: t(key) }));
+  }
+}
+
+// ── blocks: each point, argument and record row of a story can be pinpointed ──
+// A block's anchor is its place in the story ("happened.2", "caseFor.0.rebuttal",
+// "confirmed.1"): readers' notes are tied to it, and an edit replaces its text.
+
+function anchorLabel(anchor) {
+  if (!anchor) return t("blk.whole");
+  const p = anchor.split(".");
+  const n = Number(p[1]) + 1;
+  if (p[0] === "happened") {
+    return t("blk.point", { p: Math.floor(Number(p[1]) / 3) + 1, n: (Number(p[1]) % 3) + 1 });
+  }
+  if (p[0] === "caseFor") return t(p[2] === "rebuttal" ? "blk.forReply" : "blk.for", { n });
+  if (p[0] === "caseAgainst") return t(p[2] === "rebuttal" ? "blk.againstReply" : "blk.against", { n });
+  if (p[0] === "confirmed") return t("blk.record", { n });
+  if (p[0] === "disputed") return t("blk.record", { n: n + ((S.story && S.story.confirmed) || []).filter((x) => x && x.text).length });
+  if (p[0] === "question") return t("blk.question");
+  if (p[0] === "dek") return t("blk.dek");
+  return anchor;
+}
+
+function blockText(anchor) {
+  const n = document.querySelector('#story [data-anchor="' + CSS.escape(anchor) + '"]');
+  return n ? n.textContent.replace(/\s+/g, " ").trim() : "";
+}
+
+// What the visitor pointed at last (a chip under a paragraph, a card's button, or
+// words selected in a block), for the assistant's page note: ten minutes.
+function pickBlock(anchors, kind) {
+  S.picked = { anchors: anchors.filter(Boolean), kind, at: Date.now() };
+}
+function pickedBlock() {
+  const p = S.picked;
+  if (!p || p.at < Date.now() - 10 * 60000 || !S.current) return null;
+  return { anchors: p.anchors, kind: p.kind, blocks: p.anchors.map((a) => ({ anchor: a, label: anchorLabel(a), text: blockText(a) })) };
+}
+
+// Every block of the story on screen, for the assistant (website_get_current_view).
+function storyBlocks() {
+  if (!$("story")) return [];
+  return [...$("story").querySelectorAll("[data-anchor]")].slice(0, 80).map((n) => ({
+    anchor: n.dataset.anchor, label: anchorLabel(n.dataset.anchor), text: clipText(n.textContent, 300) }));
+}
+
+// A reader's contribution to one block, written with their assistant: the prompt
+// is put in the assistant's box for them to finish and send.
+function contribute(kind, anchors, extra) {
+  pickBlock(anchors, kind);
+  const blocks = anchors.map((a) => anchorLabel(a) + ": “" + clipText(blockText(a), 400) + "”").join("\n");
+  const key = { evidence: "blk.evidenceStarter", challenge: "blk.challengeStarter", edit: "blk.editStarter", reply: "blk.replyStarter" }[kind] || "blk.evidenceStarter";
+  openAssistant(t(key, { blocks, title: (S.current && S.current.title) || "", extra: extra || "" }).trim());
+}
+
+function editedMark(e) {
+  if (!e || !S.current) return null;
+  return el("a", { class: "edited", href: "/story/" + encodeURIComponent(S.current.id) + "/history", "data-nav": "1",
+    title: t("blk.editedBy", { by: e.by || "", when: date(e.at, true) }), text: t("blk.edited") });
+}
+
+// The chips under a paragraph or on a card: readers' notes on it, then the ways
+// to add to it. Counts follow the story's notes once they are loaded.
+function blockChips(anchors, compactCard) {
+  const box = el("div", { class: "blk-chips" + (compactCard ? " card" : ""), "data-anchors": anchors.join(" ") });
+  drawChips(box);
+  return box;
+}
+function drawChips(box) {
+  const anchors = box.dataset.anchors.split(" ");
+  const card = box.classList.contains("card");
+  const notes = (S.notes || []).filter((a) => anchors.includes(a.anchor));
+  const evid = notes.filter((a) => a.kind !== "challenge" && a.kind !== "edit");
+  const chal = notes.filter((a) => a.kind === "challenge");
+  const edits = notes.filter((a) => a.kind === "edit" && !a.incorporated);
+  const chip = (cls, icon, text, onclick) => el("button", { type: "button", class: "nchip " + cls, onclick }, ico(icon), el("span", { text }));
+  const add = (key, kind) => el("button", { type: "button", class: "nadd", onclick: () => contribute(kind, anchors), text: t(key) });
+  box.replaceChildren(...[
+    evid.length ? chip("ok", "check", t(evid.length === 1 ? "blk.notes1" : "blk.notes", { n: evid.length }), () => showNotes(anchors)) : null,
+    card ? null : add("blk.addEvidence", "evidence"),
+    chal.length ? chip("info", "chat", t(chal.length === 1 ? "blk.challenges1" : "blk.challenges", { n: chal.length }), () => showNotes(anchors)) : null,
+    card ? null : add("blk.challenge", "challenge"),
+    edits.length ? chip("warn", "edit", t(edits.length === 1 ? "blk.pending1" : "blk.pending", { n: edits.length }), () => showNotes(anchors)) : null,
+    card ? null : add("blk.edit", "edit")].filter(Boolean));
+}
+function redrawChips() {
+  for (const b of document.querySelectorAll(".blk-chips")) drawChips(b);
+}
+
+// A source's own words, under the paragraph that cites it.
+function quoteCard(st, points) {
+  const x = points.find((p) => (p.quotes || []).some((q) => q && q.text && (st.refs || [])[q.ref - 1]));
+  if (!x) return null;
+  const q = x.quotes.find((q) => q && q.text && (st.refs || [])[q.ref - 1]);
+  const r = st.refs[q.ref - 1];
+  const own = st.origin && st.origin.country && r.country === st.origin.country;
+  const other = r.lang && r.lang.slice(0, 2) !== (S.lang || "en");
+  return el("figure", { class: "qcard" },
+    el("figcaption", { class: "qcard-h" },
+      el("span", { class: "qcard-n", text: "[" + q.ref + "]" + (other ? " " + langTag(r.lang) : "") }),
+      el("b", { text: r.outlet || r.site }),
+      el("span", { class: "note", text: [r.country ? country(r.country) : "", own ? t("q.origin") : r.rival ? t("q.rival") : ""].filter(Boolean).join(" · ") }),
+      el("span", { class: "qcard-acts" },
+        other ? el("button", { type: "button", class: "lnk", text: t("q.translate"),
+          onclick: () => openAssistant(t("q.translateStarter", { text: q.text, outlet: r.outlet || r.site, lang: nativeName(S.lang || "en") })) }) : null,
+        other ? el("span", { class: "note", "aria-hidden": "true", text: "·" }) : null,
+        ext(r.url, t("q.original"), " ↗"))),
+    el("blockquote", { lang: r.lang || null, text: "“" + q.text + "”" }));
+}
+
+// ── the article ────────────────────────────────────────────────────────────────
+
+function dosHead(st, r) {
+  const refs = st.refs || [];
+  const countries = new Set(refs.map((x) => x.country).filter(Boolean)).size;
+  const rivals = refs.filter((x) => x.rival).length;
+  const origin = st.origin && st.origin.country;
+  const meta = [origin ? t("story.origin", { c: country(origin) }) : "",
+    refs.length ? (countries > 1 ? t("art.across", { n: refs.length, c: countries }) : t(refs.length === 1 ? "story.source1" : "story.sources", { n: refs.length })) : ""].filter(Boolean).join(" · ");
+  return el("header", { class: "art-head" },
+    el("div", { class: "art-kick" },
+      el("span", { class: "art-topic", text: [t("topic." + (st.topic || "world")), refs.length > 1 ? t("art.checked") : ""].filter(Boolean).join(" · ") }),
+      meta ? el("span", { class: "art-meta", text: meta }) : null,
+      rivals ? el("span", { class: "rd", text: t("story.rivalSources", { n: rivals }) }) : null,
+      r.kind === "discussed" ? el("span", { class: "art-meta", text: t("story.discussed") }) : null),
+    st.built ? el("time", { class: "art-date", dateTime: new Date(st.built * 1000).toISOString(), text: date(st.built) }) : null,
+    el("h1", { "data-anchor": null, text: st.title }),
+    st.dek ? el("p", { class: "dek", "data-anchor": "dek" }, st.dek) : null);
+}
+
+// The line under the summary: sources, complexity, notes in the margin, the log.
+function dosBar(st) {
+  const refs = st.refs || [];
+  const rivals = refs.filter((x) => x.rival).length;
+  const c = st.complexity;
+  const notes = el("button", { type: "button", class: "lnk ok", id: "dosNotes", onclick: () => showNotes(null) });
+  const log = el("button", { type: "button", class: "pill", id: "dosLog", onclick: () => railTab("log", true) }, ico("history"), el("span", { text: t("rail.logN", { n: 0 }) }));
+  const bar = el("div", { class: "dos-bar" },
+    el("span", { text: t("dos.sources", { n: refs.length, r: rivals }) }),
+    c && typeof c.score === "number" ? el("span", { class: "note", text: t("dos.complexity", { n: c.score }) }) : null,
+    notes, el("span", { class: "dos-gap" }), log);
+  drawBarCounts();
+  return bar;
+}
+function drawBarCounts() {
+  const n = $("dosNotes"), l = $("dosLog");
+  const notes = (S.notes || []).filter((a) => a.kind !== "edit");
+  if (n) n.textContent = notes.length ? t(notes.length === 1 ? "dos.notes1" : "dos.notes", { n: notes.length }) : t("dos.noNotes");
+  if (l) l.lastChild.textContent = t("rail.logN", { n: (S.storyLog || []).length });
+}
+
+// What happened, as prose: a few points to a paragraph, the first with a drop cap;
+// under each paragraph, its readers' notes and a source's own words.
+function leadBlock(st) {
+  const xs = (st.happened || []).map((x, i) => ({ x, i })).filter((o) => o.x && o.x.text);
+  if (!xs.length) return null;
+  const paras = [];
+  for (let i = 0; i < xs.length; i += 3) paras.push(xs.slice(i, i + 3));
+  return el("section", { class: "art-lead", "aria-label": t("story.happened") },
+    paras.map((group, n) => el("div", { class: "para" },
+      el("p", { class: n === 0 ? "drop" : null }, group.map(({ x, i }, k) => [k ? " " : "",
+        el("span", { class: "blk", "data-anchor": "happened." + i }, hl(x, x.text)), editedMark(x.edited), " ", refChips(st, x.refs)])),
+      blockChips(group.map((o) => "happened." + o.i)),
+      quoteCard(st, group.map((o) => o.x)))));
+}
+
+// The central question, and the case for and against it, as cards.
+function questionBlock(st) {
+  if (!st.question || !(st.caseFor || []).length || !(st.caseAgainst || []).length) return null;
+  const head = (cls, title, list) => {
+    const a = list[0] || {};
+    const w = weightOf(a), c = catName(a);
+    return el("div", { class: "aq-h " + cls }, el("span", { class: "aq-t", text: title }),
+      w || c ? el("span", { class: "aq-l", text: [w ? t("w." + w) : "", c].filter(Boolean).join(" · ") }) : null);
+  };
+  const card = (a, anchor) => el("div", { class: "aq-card" },
+    el("div", { class: "tags" }, pills(a)),
+    el("p", { class: "arg", "data-anchor": anchor }, hl(a, a.text), editedMark(a.edited)),
+    a.rebuttal && a.rebuttal.text ? el("div", { class: "aq-reb" }, el("b", { class: "reply-l", text: t("story.reply") }), " ",
+      el("span", { "data-anchor": anchor + ".rebuttal" }, hl(a.rebuttal, a.rebuttal.text)), editedMark(a.rebuttal.edited), " ", refChips(st, a.rebuttal.refs)) : null,
+    blockChips([anchor, anchor + ".rebuttal"], true),
+    el("div", { class: "aq-foot" },
+      el("span", { class: "note" }, a.by ? a.by + " " : "", refChips(st, a.refs)),
+      el("span", { class: "aq-acts" },
+        el("button", { type: "button", class: "lnk", text: t("aq.counter"), onclick: () => contribute("challenge", [anchor]) }),
+        el("button", { type: "button", class: "lnk", text: t("aq.source"), onclick: () => contribute("evidence", [anchor]) }),
+        el("button", { type: "button", class: "lnk", "aria-label": t("blk.editL", { what: anchorLabel(anchor) }), onclick: () => contribute("edit", [anchor]) }, ico("edit")))));
+  const side = (cls, title, list, key) => el("div", { class: "aq-side " + cls }, head(cls, title, list),
+    list.map((a, i) => card(a, key + "." + i)));
+  return el("section", { class: "art-q" },
+    el("p", { class: "art-eyebrow", text: t("art.question") }),
+    el("h2", { "data-anchor": "question", text: st.question }),
+    el("div", { class: "aq-cols" }, side("a", t("story.for"), st.caseFor, "caseFor"), side("b", t("story.against"), st.caseAgainst, "caseAgainst")));
+}
+
+// What the record establishes: one row for each confirmed fact and disputed claim.
+function recordBlock(st) {
+  const rows = [];
+  (st.confirmed || []).forEach((x, i) => { if (x && x.text) rows.push({ x, anchor: "confirmed." + i, w: weightOf(x), refs: x.refs,
+    assess: (x.refs || []).length > 1 ? t("art.confirmedBy", { n: x.refs.length }) : "" }); });
+  (st.disputed || []).forEach((d, i) => {
+    if (!d || !d.text) return;
+    const refs = [...new Set((d.claims || []).flatMap((c) => c.refs || []))];
+    const by = (d.claims || []).map((c) => c.by).filter(Boolean);
+    rows.push({ x: d, anchor: "disputed." + i, refs, disputed: true, assess: t("art.disputedBy", { who: by.join(", ") || "?" }) });
+  });
+  if (!rows.length) return null;
+  return el("section", { class: "art-sec" },
+    el("h2", { text: t("art.record") }),
+    el("div", { class: "tbl-wrap" }, el("table", { class: "art-tbl rec" },
+      el("thead", {}, el("tr", {}, [t("art.claim"), t("art.evidence"), t("art.sources")].map((h) => el("th", { scope: "col", text: h })))),
+      el("tbody", {}, rows.map((row) => el("tr", { class: row.disputed ? "disp" : null },
+        el("td", { class: "c-claim" }, el("span", { "data-anchor": row.anchor }, hl(row.x, row.x.text)), editedMark(row.x.edited),
+          row.assess ? el("div", { class: "note", text: row.assess }) : null),
+        el("td", {}, row.disputed ? el("span", { class: "wpill disp", text: t("story.disputed") }) : weightPill(row.w)),
+        el("td", { class: "c-src" }, refChips(st, row.refs))))))));
+}
+
+// ── the rail: readers' notes, the way to add one, and the log of changes ──────
+
+function railTab(name, focus) {
+  S.railTab = name;
+  const r = $("rail");
+  if (!r) return;
+  for (const b of r.querySelectorAll(".rail-tab")) b.setAttribute("aria-selected", String(b.dataset.tab === name));
+  for (const p of r.querySelectorAll(".rail-pane")) p.hidden = p.dataset.tab !== name;
+  // On a phone the rail is a tab of its own, beside the article.
+  const dos = document.querySelector(".dos");
+  if (dos && window.matchMedia("(max-width:900px)").matches) dosPane(name === "contribute" ? "contribute" : "notes");
+  if (focus) r.scrollIntoView({ block: "start", behavior: "smooth" });
+}
+function dosPane(name) {
+  const dos = document.querySelector(".dos");
+  if (!dos) return;
+  dos.dataset.pane = name;
+  for (const b of document.querySelectorAll(".dos-tab")) b.setAttribute("aria-selected", String(b.dataset.pane === name));
+  if (name !== "article") {
+    S.railTab = name === "contribute" ? "contribute" : S.railTab === "log" ? "log" : "notes";
+    const r = $("rail");
+    if (r) {
+      for (const b of r.querySelectorAll(".rail-tab")) b.setAttribute("aria-selected", String(b.dataset.tab === S.railTab));
+      for (const p of r.querySelectorAll(".rail-pane")) p.hidden = p.dataset.tab !== S.railTab;
+    }
+  }
+}
+
+function showNotes(anchors) {
+  railTab("notes", false);
+  const r = $("rail");
+  const card = anchors ? [...document.querySelectorAll(".note-card")].find((c) => anchors.includes(c.dataset.anchor)) : null;
+  (card || r) && (card || r).scrollIntoView({ block: card ? "center" : "start", behavior: "smooth" });
+  if (card) { card.classList.remove("flash"); void card.offsetWidth; card.classList.add("flash"); }
+}
+
+function dosTabs() {
+  const tab = (pane, key, icon) => el("button", { type: "button", role: "tab", class: "dos-tab", "data-pane": pane, "aria-selected": String(pane === "article"),
+    onclick: () => dosPane(pane) }, ico(icon), el("span", { class: pane === "notes" ? "dos-tab-n" : null, text: t(key, { n: (S.notes || []).length }) }));
+  return el("div", { class: "dos-tabs", role: "tablist" }, tab("article", "dos.tabArticle", "info"), tab("notes", "dos.tabDebate", "chat"), tab("contribute", "dos.tabContribute", "plus"));
+}
+
+function rail(id, st, archived) {
+  const tab = (name, key) => el("button", { type: "button", role: "tab", class: "rail-tab", "data-tab": name, "aria-selected": String(name === "notes"),
+    onclick: () => railTab(name) }, el("span", { text: t(key, { n: 0 }) }));
+  const notes = el("div", { class: "rail-pane", "data-tab": "notes", role: "tabpanel" },
+    el("p", { class: "note rail-intro", text: t("rail.intro") }),
+    el("div", { id: "railNotes" }, el("p", { class: "note", text: t("loading") })),
+    el("h3", { class: "rail-h3", text: t("rail.discussion") }),
+    commentsBlock(id, archived));
+  const contrib = el("div", { class: "rail-pane", "data-tab": "contribute", role: "tabpanel", hidden: true }, contributeForm(id, st, archived));
+  const log = el("div", { class: "rail-pane", "data-tab": "log", role: "tabpanel", hidden: true },
+    el("p", { class: "note rail-intro", text: t("rail.logIntro") }), el("div", { id: "railLog" }));
+  return el("aside", { class: "rail", id: "rail", "aria-label": t("rail.title") },
+    el("div", { class: "rail-head" }, ico("shield"), el("h2", { text: t("rail.title") }), el("span", { class: "note", text: t("rail.byReaders") })),
+    el("div", { class: "rail-tabs", role: "tablist" }, tab("notes", "rail.notesN"), tab("contribute", "rail.contribute"), tab("log", "rail.log")),
+    notes, contrib, log);
+}
+
+// Load the story's notes and changes, then fill the rail, the chips and the counts.
+async function loadNotes(id, st) {
+  const [notes, log] = await Promise.all([
+    storyAnalyses(id, true),
+    api("GET", "/api/stories/" + encodeURIComponent(id) + "/revisions").then((r) => r.changes || []).catch(() => []),
+  ]);
+  if (!S.current || S.current.id !== id) return;
+  S.notes = notes;
+  S.storyLog = log;
+  drawRail(id, st);
+}
+function drawRail(id, st) {
+  const box = $("railNotes");
+  if (box) {
+    const order = (a) => { const n = document.querySelector('#story [data-anchor="' + CSS.escape(a.anchor || "") + '"]');
+      return n ? [...document.querySelectorAll("#story [data-anchor]")].indexOf(n) : 9999; };
+    const list = [...(S.notes || [])].sort((a, b) => order(a) - order(b) || a.created - b.created);
+    box.replaceChildren(...(list.length ? list.map((a) => noteCard(a, id, st)) : [el("p", { class: "note", text: t("rail.none") })]));
+  }
+  const log = $("railLog");
+  if (log) {
+    const xs = [...(S.storyLog || [])].reverse();
+    log.replaceChildren(...(xs.length ? xs.map((c) => logEntry(c, true)) : [el("p", { class: "note", text: t("log.none") })]));
+  }
+  const r = $("rail");
+  if (r) {
+    const n = (S.notes || []).length;
+    const tabs = r.querySelectorAll(".rail-tab span");
+    if (tabs[0]) tabs[0].textContent = t("rail.notesN", { n });
+  }
+  for (const s of document.querySelectorAll(".dos-tab-n")) s.textContent = t("dos.tabDebate", { n: (S.notes || []).length });
+  redrawChips();
+  drawBarCounts();
+}
+
+function noteCard(a, id, st) {
+  const status = el("span", { class: "note", "aria-live": "polite" });
+  const where = a.anchor ? anchorLabel(a.anchor) : "";
+  const kind = a.kind === "challenge" ? "challenge" : a.kind === "edit" ? "edit" : "note";
+  const title = kind === "note" ? "@" + a.author + " · " + mdPlain(a.title) : (where || t("blk.whole")) + " · " + t("kind." + kind);
+  const badge = kind === "edit" ? (a.incorporated ? el("span", { class: "nbadge ok", text: t("rail.applied") }) : el("span", { class: "nbadge warn", text: t("rail.waiting") }))
+    : kind === "challenge" ? el("span", { class: "nbadge warn", text: t("rail.open") })
+    : a.incorporated ? el("span", { class: "nbadge info", text: t("rail.inStory") })
+    : a.distilled ? el("span", { class: "nbadge ok", text: t("rail.distilled") }) : el("span", { class: "nbadge", text: t("an.kind." + (AN_KINDS.includes(a.kind) ? a.kind : "analysis")) });
+  const full = el("div", { class: "md note-full", lang: a.lang || null, hidden: !!a.distilled || kind === "edit" }, ...md(a.body));
+  const gist = a.distilled ? el("p", { class: "note-gist", lang: a.lang || null, text: a.distilled }) : null;
+  const diff = kind === "edit" ? el("div", { class: "note-diff" },
+    el("p", { class: "del", text: a.incorporated ? "" : blockText(a.anchor) }), el("p", { class: "ins" }, ...mdInline(a.body))) : null;
+  if (diff && !diff.firstChild.textContent) diff.firstChild.remove();
+  const toggle = gist ? el("button", { type: "button", class: "lnk", text: t("rail.raw"), onclick: (ev) => {
+    const raw = full.hidden; full.hidden = !raw; gist.hidden = raw; ev.target.textContent = t(raw ? "rail.gist" : "rail.raw");
+  } }) : null;
+  const acts = [];
+  if (kind === "challenge") acts.push(el("button", { type: "button", class: "lnk", text: t("rail.replySource"), onclick: () => contribute("reply", [a.anchor], "“" + mdPlain(a.title) + "”: " + clipText(a.distilled || mdPlain(a.body), 400)) }));
+  if (a.yours) acts.push(el("button", { type: "button", class: "lnk", text: t("rail.refine"),
+    onclick: () => { pickBlock([a.anchor], "refine"); openAssistant(t("rail.refineStarter", { id: a.id, title: mdPlain(a.title), where: where || t("blk.whole") })); } }));
+  if (S.me.admin && kind === "edit") acts.push(el("button", { type: "button", class: "lnk", text: t(a.incorporated ? "rail.revert" : "rail.accept"), onclick: async (ev) => {
+    if (a.incorporated && !confirm(t("rail.revertConfirm"))) return;
+    ev.target.disabled = true;
+    try { await api(a.incorporated ? "DELETE" : "POST", "/api/analyses/" + a.id + "/incorporate"); AN_CACHE.id = null; await storyPage(id); }
+    catch (e) { status.textContent = why(e); ev.target.disabled = false; }
+  } }));
+  else if (S.me.admin) acts.push(incorporateButton(a, id, status));
+  if (a.yours) acts.push(el("button", { type: "button", class: "lnk", text: t("cm.delete"), onclick: async () => {
+    if (!confirm(t("an.confirmDelete"))) return;
+    try { await api("DELETE", "/api/analyses/" + a.id); await loadNotes(id, st); } catch (e) { status.textContent = why(e); }
+  } }));
+  const links = (a.links || []).filter((l) => l && l.url);
+  return el("article", { class: "note-card k-" + kind, id: "note-" + a.id, "data-anchor": a.anchor || "" },
+    el("div", { class: "note-h" }, el("b", { text: title }), badge),
+    gist, full, diff,
+    links.length ? el("ol", { class: "an-links" }, links.slice(0, 6).map((l) => el("li", {}, ext(l.url, l.title || l.url)))) : null,
+    el("div", { class: "note-f" }, toggle, ...acts, el("span", { class: "note-by note",
+      text: [kind === "note" ? "" : "@" + a.author, date(a.created, true), a.model].filter(Boolean).join(" · ") }), status));
+}
+
+// The rail's Contribute tab: what the reader wants to add, and where; their
+// assistant checks it, distils it and publishes it tied to that block.
+function contributeForm(id, st, archived) {
+  if (archived) return el("p", { class: "note", text: t("story.archived") });
+  const target = el("select", { "aria-label": t("ct.target") }, el("option", { value: "", text: t("blk.whole") }));
+  const fill = () => {
+    const keep = target.value;
+    target.replaceChildren(el("option", { value: "", text: t("blk.whole") }),
+      ...storyBlocks().map((b) => el("option", { value: b.anchor, text: b.label + ": " + clipText(b.text, 60) })));
+    target.value = keep;
+  };
+  queueMicrotask(fill);
+  const kind = el("select", { "aria-label": t("ct.kind") }, ["evidence", "challenge", "edit", "analysis"].map((k) => el("option", { value: k, text: t("ct.kind." + k) })));
+  const url = el("input", { type: "url", placeholder: "https://", "aria-label": t("ct.url") });
+  const text = el("textarea", { rows: "5", maxlength: "4000", placeholder: t("ct.textP"), "aria-label": t("ct.text") });
+  const status = el("p", { class: "note", "aria-live": "polite" });
+  const form = el("form", { class: "ct-form", onfocusin: fill, onsubmit: (ev) => {
+    ev.preventDefault();
+    const words = text.value.trim();
+    if (!words && !url.value.trim()) { status.textContent = t("ct.need"); return; }
+    const anchors = target.value ? [target.value] : [];
+    pickBlock(anchors, kind.value);
+    const where = target.value ? anchorLabel(target.value) + ": “" + clipText(blockText(target.value), 400) + "”" : t("blk.whole");
+    askAssistant(t("ct.prompt", { kind: kind.value, where, url: url.value.trim() || t("ct.noUrl"), text: words || t("ct.noText"), title: (S.current && S.current.title) || "" }))
+      .then((ok) => { if (ok) { text.value = ""; url.value = ""; status.textContent = t("ct.sent"); } });
+  } },
+    el("p", { class: "note", text: t("ct.intro") }),
+    el("label", { class: "ct-l" }, el("span", { text: t("ct.target") }), target),
+    el("label", { class: "ct-l" }, el("span", { text: t("ct.kind") }), kind),
+    el("label", { class: "ct-l" }, el("span", { text: t("ct.url") }), url),
+    el("label", { class: "ct-l" }, el("span", { text: t("ct.text") }), text),
+    el("div", { class: "ct-f" }, el("span", { class: "note", text: t("ct.auto") }), el("button", { class: "go", text: t("ct.submit") })),
+    status);
+  const mcp = mcpUrl();
+  const copied = el("span", { class: "note", "aria-live": "polite" });
+  return el("div", {}, form,
+    el("details", { class: "an-how" }, el("summary", { text: t("an.howTitle") }),
+      el("ol", { class: "points" },
+        el("li", {}, t("an.how1"), " ", el("code", { text: mcp }), " ",
+          el("button", { type: "button", class: "ghost", text: t("agent.copyMcp"), onclick: () => copy(mcp, copied, t("agent.mcpCopied")) }), copied),
+        el("li", {}, t("an.how2", { id })),
+        el("li", { text: t("an.how3") }))));
+}
+
+// One change in a story's log, or the site's: what it was, who, and when.
+const LOG_KINDS = { note: "note", distilled: "distilled", proposed: "proposed", edited: "edited", reverted: "reverted", incorporated: "incorporated",
+  unincorporated: "unincorporated", revised: "revised", deleted: "deleted", rewritten: "rewritten" };
+function logText(c) {
+  const where = c.anchor === "margin" ? t("log.margin") : anchorLabel(c.anchor);
+  return t("log.t." + (LOG_KINDS[c.kind] || "note"), { by: c.by ? "@" + c.by : t("log.someone"), where, title: mdPlain(c.title || ""), detail: c.detail || "" });
+}
+function logBadge(kind) {
+  const cls = { distilled: "ok", edited: "ok", incorporated: "ok", proposed: "warn", reverted: "bad", deleted: "bad", unincorporated: "bad", rewritten: "info", revised: "info" }[kind] || "info";
+  return el("span", { class: "lbadge " + cls, text: t("log.k." + (LOG_KINDS[kind] || "note")) });
+}
+function logEntry(c, inRail) {
+  const story = c.story || (S.current && S.current.id);
+  return el("article", { class: "log-e" + (inRail ? " rail" : ""), id: "log-" + c.id },
+    el("div", { class: "log-h" }, logBadge(c.kind),
+      inRail ? null : el("b", {}, nav("/story/" + encodeURIComponent(story), c.storyTitle || story)),
+      el("span", { class: "note log-at", text: [date(c.at, true), c.model].filter(Boolean).join(" · ") })),
+    el("p", { text: logText(c) }),
+    c.kind === "distilled" && c.detail && !inRail ? el("p", { class: "note log-gist", text: c.detail }) : null,
+    el("div", { class: "log-f" }, nav("/story/" + encodeURIComponent(story) + "/history#rev-" + c.id, t("log.diff")),
+      c.analysis && !inRail ? nav("/story/" + encodeURIComponent(story) + "#note-" + c.analysis, t("log.note")) : null));
+}
+
+// ── revision history ─────────────────────────────────────────────────────────
+
+async function historyPage(id) {
+  renderTopics("");
+  setMain(el("p", { class: "empty", text: t("loading") }));
+  let r;
+  try { r = await api("GET", "/api/stories/" + encodeURIComponent(id) + "/revisions"); }
+  catch (e) { return setMain(el("p", { class: "empty", text: why(e) })); }
+  rememberStory(id, r.title || "");
+  renderNav();
+  pageMeta(t("rev.title") + " · " + (r.title || ""), "");
+  // A note's distillation is part of the note's revision, not one of its own.
+  const changes = (r.changes || []).filter((c) => c.kind !== "distilled");
+  const gist = new Map((r.changes || []).filter((c) => c.kind === "distilled").map((c) => [c.analysis, c.detail]));
+  const revs = [{ v: "1.0", at: r.created, kind: "initial", title: t("rev.initial"), by: "", detail: "" },
+    ...changes.map((c, i) => ({ ...c, v: "1." + (i + 1), gist: gist.get(c.analysis) || "" }))];
+  const want = Number((location.hash.match(/^#rev-(\d+)$/) || [])[1]);
+  let cur = revs.findIndex((x) => x.id === want);
+  if (cur < 0) cur = revs.length - 1;
+  let mode = "side";
+  const list = el("div", { class: "rev-list" });
+  const panel = el("section", { class: "rev-panel" });
+  const words = (s) => (String(s || "").trim().match(/\S+/g) || []).length;
+  const draw = () => {
+    list.replaceChildren(el("p", { class: "eyebrow", text: t("rev.count", { n: revs.length }) }), ...[...revs].reverse().map((x) => {
+      const i = revs.indexOf(x);
+      return el("button", { type: "button", class: "rev-item" + (i === cur ? " on" : ""), "aria-pressed": String(i === cur), onclick: () => { cur = i; history.replaceState(null, "", x.id ? "#rev-" + x.id : location.pathname); draw(); } },
+        el("span", { class: "rev-v " + (i === revs.length - 1 ? "now" : x.kind === "proposed" ? "warn" : ""), text: "v" + x.v + (i === revs.length - 1 ? " · " + t("rev.current") : x.kind === "initial" ? " · " + t("rev.initialTag") : "") }),
+        el("span", { class: "rev-at note", text: date(x.at, true) }),
+        el("b", { text: x.kind === "initial" ? t("rev.initialTitle", { n: r.sources || "" }).replace(/\s+$/, "") : t("log.k." + (LOG_KINDS[x.kind] || "note")) + (x.anchor && x.anchor !== "margin" ? " · " + anchorLabel(x.anchor) : "") }),
+        el("span", { class: "note", text: x.kind === "initial" ? t("rev.baseline") : [x.by ? "@" + x.by : "", x.title ? mdPlain(x.title) : "", x.model].filter(Boolean).join(" · ") }));
+    }));
+    const x = revs[cur];
+    const prev = cur > 0 ? "v" + revs[cur - 1].v : "";
+    const inText = ["edited", "reverted", "rewritten", "proposed"].includes(x.kind);
+    const removed = x.removed || "";
+    const added = x.kind === "note" || x.kind === "revised" ? (x.gist || x.detail || x.added) : x.added || "";
+    const left = el("div", { class: "rev-box del" },
+      el("div", { class: "rev-box-h" }, el("span", { text: t(x.kind === "proposed" ? "rev.current" : "rev.removed") + (prev ? " (" + prev + ")" : "") }), el("span", { class: "note", text: t("rev.words", { n: words(removed) }) })),
+      removed ? el("p", { class: x.kind === "proposed" ? null : "strike", text: removed }) : el("p", { class: "note", text: inText ? t("rev.nothingRemoved") : t("rev.textSame") }));
+    const right = el("div", { class: "rev-box ins" },
+      el("div", { class: "rev-box-h" }, el("span", { text: t(inText ? (x.kind === "proposed" ? "rev.proposed" : "rev.added") : "rev.routed") + " (v" + x.v + ")" }), el("span", { class: "note", text: t("rev.words", { n: words(added) }) })),
+      added ? el("div", { class: "md" }, ...(inText ? [el("p", {}, ...mdInline(added))] : md(added))) : el("p", { class: "note", text: x.kind === "initial" ? t("rev.baseline") : "–" }));
+    const unified = el("div", { class: "rev-box uni" },
+      removed ? el("p", { class: "strike del-l", text: "− " + removed }) : null,
+      added ? el("p", { class: "ins-l", text: "+ " + mdPlain(added) }) : null);
+    panel.replaceChildren(
+      el("div", { class: "rev-panel-h" },
+        el("div", {}, el("h2", { text: x.kind === "initial" ? t("rev.initialTitle", { n: "" }).trim() : t("rev.comparing", { a: prev, b: "v" + x.v }) }),
+          el("p", { class: "note", text: [date(x.at, true), x.by ? t("rev.by", { by: "@" + x.by }) : t("rev.bySite"), x.model ? t("an.model", { m: x.model }) : ""].filter(Boolean).join(" · ") })),
+        nav("/agent-log", el("span", { class: "pill" }, ico("shield"), t("rev.log")))),
+      x.kind === "initial" ? el("p", { class: "note", text: t("rev.initialNote") }) : mode === "side" ? el("div", { class: "rev-cols" }, left, right) : unified,
+      el("div", { class: "rev-panel-f" }, el("span", { class: "note", text: x.kind === "initial" ? "" : logText(x) }), nav("/story/" + encodeURIComponent(id) + (x.analysis ? "#note-" + x.analysis : ""), el("span", { class: "btn-like go", text: t("rev.live") }))));
+    for (const b of modes.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
+  };
+  const modes = el("div", { class: "seg" },
+    el("button", { type: "button", "data-mode": "side", text: t("rev.side"), onclick: () => { mode = "side"; draw(); } }),
+    el("button", { type: "button", "data-mode": "unified", text: t("rev.unified"), onclick: () => { mode = "unified"; draw(); } }));
+  setMain(el("div", { class: "pg" },
+    el("header", { class: "pg-head" },
+      el("div", {}, el("p", { class: "eyebrow", text: t("rev.eyebrow", { title: r.title || "" }) }), el("h1", { text: t("rev.title") }), el("p", { class: "pg-lede", text: t("rev.lede") })),
+      modes),
+    el("div", { class: "rev-grid" }, list, panel)));
+  draw();
+}
+
+// ── the agent log: every change readers and their assistants made ─────────────
+
+async function agentLogPage() {
+  renderTopics("");
+  pageMeta(t("log.title"), "");
+  setMain(el("p", { class: "empty", text: t("loading") }));
+  let xs;
+  try { xs = (await api("GET", "/api/agent-log?limit=150")).changes || []; }
+  catch (e) { return setMain(el("p", { class: "empty", text: why(e) })); }
+  const groups = { all: () => true, distilled: (c) => c.kind === "distilled", edits: (c) => ["proposed", "edited", "reverted"].includes(c.kind),
+    notes: (c) => ["note", "revised", "incorporated", "unincorporated", "deleted"].includes(c.kind) };
+  let on = "all";
+  const list = el("div", { class: "log-list" });
+  const chips = el("div", { class: "chips-f" });
+  const draw = () => {
+    chips.replaceChildren(...Object.keys(groups).map((k) => el("button", { type: "button", class: "fchip", "aria-pressed": String(on === k),
+      text: t("log.f." + k, { n: xs.filter(groups[k]).length }), onclick: () => { on = k; draw(); } })));
+    const shown = xs.filter(groups[on]);
+    list.replaceChildren(...(shown.length ? shown.map((c) => logEntry(c, false)) : [el("p", { class: "empty", text: t("log.none") })]));
+  };
+  const words = (s) => (String(s || "").match(/\S+/g) || []).length;
+  const dist = xs.filter((c) => c.kind === "distilled");
+  const notesIn = xs.filter((c) => c.kind === "note").length;
+  const saved = dist.reduce((a, c) => { const n = xs.find((x) => x.kind === "note" && x.analysis === c.analysis); return a + Math.max(0, words(n && n.added) - words(c.detail)); }, 0);
+  const applied = xs.filter((c) => c.kind === "edited").length;
+  const waiting = xs.filter((c) => c.kind === "proposed").length - applied;
+  const stat = (k, v, note, cls) => el("div", { class: "stat" }, el("span", { class: "stat-k", text: t(k) }), el("b", { class: "stat-v " + (cls || ""), text: v }), el("span", { class: "note", text: note }));
+  setMain(el("div", { class: "pg" },
+    el("header", { class: "pg-head" },
+      el("div", {}, el("p", { class: "eyebrow ok", text: t("log.eyebrow") }), el("h1", { text: t("log.title") }), el("p", { class: "pg-lede", text: t("log.lede") })),
+      chips),
+    el("div", { class: "stats" },
+      stat("log.s.margin", t("log.s.marginV", { n: notesIn }), t("log.s.marginN"), "ok"),
+      stat("log.s.saved", t("log.s.savedV", { n: saved }), t("log.s.savedN", { n: dist.length })),
+      stat("log.s.edits", t("log.s.editsV", { n: applied }), t("log.s.editsN", { n: Math.max(0, waiting) }), "warn")),
+    list));
+  draw();
+}
+
+// ── the front page: dossiers, with what readers added to each ──────────────────
+
+function statusBadge(s) {
+  const n = s.notes || {};
+  if (s.status === "disputed") return el("span", { class: "sbadge bad", text: t("fr.disputed", { n: s.rivalRefs || 0 }) });
+  if (s.status === "verified") return el("span", { class: "sbadge ok", text: t("fr.verified", { n: typeof s.refs === "number" ? s.refs : 0 }) });
+  if (s.status === "prior") return el("span", { class: "sbadge warn", text: t("fr.prior") });
+  if (TONES.includes(s.tone)) return el("span", { class: "sbadge info", text: t("tone." + (s.tone + 2)) + (n.count ? " · " + t("fr.notes", { n: n.count }) : "") });
+  return n.count ? el("span", { class: "sbadge info", text: t("fr.notes", { n: n.count }) }) : null;
+}
+function dosKick(s) {
+  const n = typeof s.refs === "number" ? s.refs : (s.refs || []).length;
+  return el("span", { class: "dkick", text: [t("topic." + (s.topic || "world")), n ? t("fr.outlets", { n }) : "", s.rivalRefs ? t("fr.rival", { n: s.rivalRefs }) : ""].filter(Boolean).join(" · ") });
+}
+function dosCard(s, big) {
+  const n = s.notes || {};
+  const link = "/story/" + encodeURIComponent(s.id);
+  return el("article", { class: "dcard" + (big ? " big" : "") },
+    el("div", { class: "dcard-h" }, dosKick(s), big ? (n.distilled ? el("span", { class: "sbadge ok" }, ico("check"), t("fr.distilled", { n: n.distilled })) : statusBadge(s)) : statusBadge(s)),
+    el(big ? "h2" : "h3", {}, nav(link, s.title)),
+    s.dek ? el("p", { class: big ? "dek" : "note", text: s.dek }) : null,
+    big ? el("div", { class: "dcard-f" },
+      n.challenges ? el("span", { class: "sbadge warn", text: t(n.challenges === 1 ? "fr.challenge1" : "fr.challenges", { n: n.challenges }) }) : null,
+      s.question ? el("span", { class: "sbadge info", text: t("fr.question") }) : null,
+      el("span", { class: "dos-gap" }),
+      nav(link, el("span", { class: "lnk", text: t("fr.open") }))) : null);
+}
+
+function frontFilters(list, on, pick) {
+  const topics = [...new Set(list.map((s) => s.topic).filter(Boolean))];
+  const f = [["all", t("fr.all", { n: list.length })], ["debate", t("fr.debate")], ["distilled", t("fr.distilledF")], ...topics.map((tp) => ["topic:" + tp, t("topic." + tp)])];
+  return el("div", { class: "chips-f" }, f.map(([k, label]) => el("button", { type: "button", class: "fchip", "aria-pressed": String(on === k), text: label, onclick: () => pick(k) })));
+}
+function frontMatch(s, f) {
+  if (f === "debate") return !!s.question;
+  if (f === "distilled") return !!(s.notes && s.notes.distilled);
+  if (f.startsWith("topic:")) return s.topic === f.slice(6);
+  return true;
+}
+
+async function frontStories(content, ed) {
+  const list = ed.stories || [];
+  if (!list.length) return content.replaceChildren(el("p", { class: "empty", text: t("edition.empty") }), await discussedBlock() || "");
+  const agent = el("div", { class: "agent-box" }, ico("agent"), el("div", {}, el("b", { text: t("fr.agent") }), el("br"), nav("/agent-log", t("fr.agentLog"))));
+  api("GET", "/api/agent-log?limit=200").then((r) => {
+    const day = Date.now() / 1000 - 86400;
+    const n = (r.changes || []).filter((c) => c.kind === "distilled" && c.at > day).length;
+    agent.querySelector("b").textContent = t("fr.agentN", { n });
+  }).catch(() => {});
+  const head = el("header", { class: "pg-head front-head" },
+    el("div", {}, el("p", { class: "eyebrow", text: t("fr.eyebrow", { when: date(ed.created || Date.now() / 1000) }) }),
+      el("h1", { text: t("fr.title") }), el("p", { class: "pg-lede", text: t("fr.lede") })),
+    agent);
+  const grid = el("div", { class: "front-grid" });
+  const filters = el("div");
+  let on = "all";
+  const draw = () => {
+    const xs = list.filter((s) => frontMatch(s, on));
+    filters.replaceChildren(frontFilters(list, on, (k) => { on = k; draw(); }));
+    if (!xs.length) return grid.replaceChildren(el("p", { class: "empty", text: t("list.empty") }));
+    const lead = leadOf(xs);
+    grid.replaceChildren(el("div", { class: "front-lead" }, dosCard(lead, true)),
+      el("div", { class: "front-side" }, xs.filter((s) => s !== lead).map((s) => dosCard(s, false))));
+  };
+  const discSlot = el("div", { hidden: true });
+  content.replaceChildren(head, filters, grid, discSlot);
+  draw();
+  const d = await discussedBlock();
+  if (d) discSlot.replaceWith(d); else discSlot.remove();
+}
+
 // ── router ─────────────────────────────────────────────────────────────────────
 
 function go(path) { history.pushState(null, "", path); route(); }
@@ -3830,7 +4304,10 @@ function route() {
   let p = location.pathname;
   try { p = decodeURIComponent(p); } catch (_) {}
   let m;
+  renderNav();
+  if ((m = p.match(/^\/story\/(.+)\/history$/))) return historyPage(m[1]);
   if ((m = p.match(/^\/story\/(.+)$/))) return storyPage(m[1]);
+  if (p === "/agent-log") return agentLogPage();
   if ((m = p.match(/^\/topic\/([a-z]+)$/))) return listPage("topic:" + m[1], t("topic." + m[1]), null, "topic=" + m[1]);
   if ((m = p.match(/^\/trend\/(.+)$/))) return trendPage(m[1]);
   if (p === "/discussed") return listPage("discussed", t("nav.discussed"), el("p", { class: "note", text: t("discussed.intro") }), "kind=discussed");
@@ -3868,6 +4345,8 @@ window.AlteraPage = {
   get handle() { return S.me.handle || ""; },
   get story() { return S.current; },
   selection: () => (typeof selectedTerm === "function" ? selectedTerm() || "" : ""),
+  picked: () => pickedBlock(),
+  blocks: () => storyBlocks(),
 };
 
 // What the assistant's front agent reads about the page at every turn, so a new
@@ -3889,8 +4368,12 @@ function pageNote() {
     if (pts.length) out.push("- What happened, as the story says (read the whole story with website_get_story):", ...pts);
     out.push("- Never ask the visitor to paste or name the story: it is the one above.");
   }
-  const blk = typeof pickedBlock === "function" ? pickedBlock() : null;
-  if (blk) out.push("- Block the visitor picked to edit: " + blk.id + " (" + blk.kind + "): “" + clipText(blk.text, 600) + "”");
+  const blk = pickedBlock();
+  if (blk && blk.blocks.length) {
+    out.push("- The visitor pointed at " + (blk.blocks.length === 1 ? "this block" : "these blocks") + " (to " + blk.kind + "); pass its anchor to website_add_analysis:",
+      ...blk.blocks.map((b) => "  · anchor " + b.anchor + " (" + b.label + "): “" + clipText(b.text, 600) + "”"));
+  }
+  if (localStorage.getItem("autoDistill") === "off") out.push("- The visitor turned off auto-distill: in distilled, give the first two sentences of their text as written, unchanged.");
   const sel = typeof selectedPassage === "function" ? selectedPassage() : "";
   if (sel) out.push("- Words the visitor highlighted: “" + clipText(sel, 1500) + "”");
   out.push("- Visitor's language: " + S.lang + (S.me && S.me.signedIn ? "; signed in" + (isMember() ? " as a member" : "") : "; not signed in"));
@@ -4426,9 +4909,6 @@ async function boot() {
   $("langTop").replaceChildren(langSelect(true));
   $("discX").addEventListener("click", () => { $("discP").hidden = true; });
   $("discF").addEventListener("submit", findDiscuss);
-  $("topicsMore").addEventListener("click", () => $("topics").scrollBy({ left: 200, behavior: "smooth" }));
-  $("topics").addEventListener("scroll", topicsMore, { passive: true });
-  window.addEventListener("resize", topicsMore);
   $("askBtn").hidden = false;
   iconizing();
   selectionBar();

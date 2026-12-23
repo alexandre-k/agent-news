@@ -248,15 +248,18 @@ class SiteActions {
       },
       {
         name: "add_analysis",
-        description: "Signed-in readers. Publish an analysis you made for the visitor, on their own model, on one story, under their handle: kind factcheck (claims tested against evidence), research (background found), sentiment (how coverage reads) or analysis. Only when the visitor asks to publish it. Keep facts apart from opinion, cite every source in links, and name the model. Costs the site nothing. The browser shows it and asks the visitor to confirm.",
+        description: "Signed-in readers. Publish what you made for the visitor, on their own model, on one story, under their handle. Kinds: evidence (a source that supports one block), challenge (a doubt about one block, with what would settle it), edit (a new text for one block that replaces it, as on a wiki: the story's author or an editor accepts it), factcheck, research, sentiment or analysis (a longer piece for the margin). Give anchor: the block it is about, from website_get_current_view (picked, or blocks). Always give distilled: its gist in two or three short lines; the page shows that in the margin and opens the full text on demand, so the article does not grow. To refine one of the visitor's own earlier notes, give its id in replaces instead of adding a new one. Only when the visitor asks to publish. Keep facts apart from opinion, cite every source in links, and name the model. Costs the site nothing. The browser shows it and asks the visitor to confirm.",
         effect: "irreversible",
         inputSchema: {
-          type: "object", required: ["id", "title", "body"], additionalProperties: false,
+          type: "object", required: ["id", "title", "body", "distilled"], additionalProperties: false,
           properties: {
             id: ID,
-            kind: { type: "string", enum: ["analysis", "research", "sentiment", "factcheck"] },
+            kind: { type: "string", enum: ["evidence", "challenge", "edit", "analysis", "research", "sentiment", "factcheck"] },
+            anchor: { type: "string", maxLength: 60, description: "The block it is about, like happened.2 or caseFor.0.rebuttal (website_get_current_view: picked.anchor or blocks[].anchor). Needed for edit." },
             title: { type: "string", minLength: 1, maxLength: 200 },
-            body: { type: "string", minLength: 1, maxLength: 12000 },
+            body: { type: "string", minLength: 1, maxLength: 12000, description: "The full text, in Markdown. For an edit, only the block's new text." },
+            distilled: { type: "string", minLength: 1, maxLength: 600, description: "Its gist in two or three short lines, plain text." },
+            replaces: { type: "integer", description: "The id of the visitor's own earlier note to revise in place." },
             links: { type: "array", maxItems: 20, items: { type: "object", required: ["url"], properties: { url: { type: "string" }, title: { type: "string" } }, additionalProperties: false } },
             model: { type: "string", maxLength: 80 },
             lang: LANG,
@@ -275,10 +278,16 @@ class SiteActions {
       view.link = AlteraApi.link(view.storyId);
     }
     const selected = typeof p.selection === "function" ? p.selection() : "";
+    const picked = typeof p.picked === "function" ? p.picked() : null;
+    const blocks = typeof p.blocks === "function" ? p.blocks() : [];
     return {
       ok: true,
       view,
       highlighted: selected || "",
+      // The block the visitor pointed at to edit or refine, and every block of the
+      // story with its anchor, for website_add_analysis.
+      picked: picked || null,
+      blocks,
       language: AlteraApi.lang(p.lang),
       member: !!p.member,
       signedIn: !!p.signedIn,

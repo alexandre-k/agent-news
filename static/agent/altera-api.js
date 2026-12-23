@@ -363,10 +363,13 @@ export class AlteraApi {
 
   /** A reader's own analysis, published on the story under their handle. */
   static async addAnalysis(args) {
-    const body = { kind: args.kind || "analysis", title: args.title, body: args.body, links: args.links || [], model: args.model || "", lang: AlteraApi.lang(args.lang) };
+    const body = { kind: args.kind || "analysis", title: args.title, body: args.body, links: args.links || [], model: args.model || "", lang: AlteraApi.lang(args.lang),
+      anchor: args.anchor || "", distilled: args.distilled || "" };
+    if (args.replaces != null) body.replaces = args.replaces;
     const r = await AlteraApi.call("POST", `/api/stories/${encodeURIComponent(args.id)}/analyses`, body);
     if (!r.ok) return { ok: false, reason: r.reason };
-    return { ok: true, id: args.id, analysis: r.data.id != null ? { id: r.data.id } : null, link: AlteraApi.link(args.id) };
+    try { window.dispatchEvent(new CustomEvent("altera:analysis", { detail: { story: args.id, id: r.data.id } })); } catch (_) { /* no page */ }
+    return { ok: true, id: args.id, analysis: r.data.id != null ? { id: r.data.id } : null, revised: !!r.data.revised, accepted: !!r.data.incorporated, link: r.data.link || AlteraApi.link(args.id) };
   }
 
   /** A word or phrase: dictionary senses (Wiktionary) and background (Wikipedia). */

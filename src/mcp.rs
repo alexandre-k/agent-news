@@ -165,6 +165,9 @@ fn tools() -> Value {
             "body": {"type": "string", "minLength": 1, "maxLength": 12000, "description": "Markdown. Label how passages argue so readers see it in colour, by analysis_method: [exact words]{.fact|.claim|.opinion .reason|.emotion|.both weight=high|prior|null tone=-2..2 device=NAME emotion=WORD}, where device is one of extension, equivocation, generalization, loaded_words, false_choice, diversion, authority, ad_hominem (Schopenhauer's stratagems 1, 2, 3, 12, 13, 29, 30, 38), cherry_picking (Bacon), false_cause (Hume), unfalsifiable (Popper). Unlabelled text is labelled by the site when the analysis becomes part of the story."},
             "links": {"type": "array", "maxItems": 20, "items": {"type": "object", "required": ["url"], "properties": {"url": {"type": "string"}, "title": {"type": "string"}}}},
             "model": {"type": "string", "maxLength": 80, "description": "the model that wrote it, such as claude-opus-5-5"},
+            "anchor": {"type": "string", "maxLength": 60, "description": "the block of the story it is about, as a path into get_story: happened.2, caseFor.0, caseAgainst.1.rebuttal, confirmed.0, question. Notes sit beside that block; kind edit replaces its text once the story's author or an editor accepts it."},
+            "distilled": {"type": "string", "maxLength": 600, "description": "its gist in two or three short lines, shown in the margin"},
+            "replaces": {"type": "integer", "description": "the id of the reader's own earlier analysis to revise in place"},
             "lang": lang}},
          "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}},
         {"name": "post_comment", "title": "Comment on a story (members)",
@@ -583,7 +586,8 @@ async fn call(app: &App, h: &HeaderMap, name: &str, a: Value) -> Option<Value> {
         "add_analysis" => {
             let b = json!({"kind": a["kind"].as_str().unwrap_or("analysis"), "title": a["title"], "body": a["body"],
                            "links": if a["links"].is_array() { a["links"].clone() } else { json!([]) },
-                           "model": a["model"].as_str().unwrap_or(""), "lang": a["lang"].as_str().unwrap_or("en")});
+                           "model": a["model"].as_str().unwrap_or(""), "lang": a["lang"].as_str().unwrap_or("en"),
+                           "anchor": a["anchor"].as_str().unwrap_or(""), "distilled": a["distilled"].as_str().unwrap_or(""), "replaces": a["replaces"].as_i64()});
             match args(b) {
                 Ok(b) => done(app::add_analysis(st(), hh(), Path(text(&a, "id")), Json(b)).await),
                 Err(e) => e,
