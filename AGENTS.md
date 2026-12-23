@@ -1,4 +1,4 @@
-# Working on Altera News (for coding agents)
+# Working on Agent News (for coding agents)
 
 Read ARCHITECTURE.md for how the parts fit and STATUS.md for what is done and what is open.
 

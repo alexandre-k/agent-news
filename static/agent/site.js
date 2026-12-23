@@ -1,4 +1,4 @@
-// Mounts the Altera News assistant in the page's drawer (#assistant in index.html).
+// Mounts the Agent News assistant in the page's drawer (#assistant in index.html).
 // app.js imports this module the first time the visitor opens the assistant, then calls
 // AssistantMount.start(). Before each irreversible action it shows its own confirmation
 // dialog, with the action's details in plain words.
@@ -18,7 +18,7 @@ export class AssistantMount {
   static DIALOGS = {
     discuss_story: {
       title: "Weigh this story for everyone?",
-      sentence: "Altera News will gather coverage from rival and non-aligned countries, write the debate and label each point. The story becomes public.",
+      sentence: "Agent News will gather coverage from rival and non-aligned countries, write the debate and label each point. The story becomes public.",
       confirm: "Weigh the story",
       decline: "Don't weigh it",
     },
@@ -86,7 +86,7 @@ export class AssistantMount {
   }
 
   /**
-   * Put "How this answer was made" under each reply: which of Altera's agents worked
+   * Put "How this answer was made" under each reply: which of Agent News' agents worked
    * on it, what they read, which partner site answered and what Agent Customs decided
    * (provenance.js). A failure here never stops the chat.
    *

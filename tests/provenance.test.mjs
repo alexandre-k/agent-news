@@ -62,7 +62,7 @@ test("the list reads as plain sentences", () => {
   const box = TurnProvenance.render(doc, TurnProvenance.summarize(turn, { siteHost: site, guardLog }));
   const lines = box.children[1].children.map(text);
   assert.equal(box.children[0].textContent, "How this answer was made");
-  assert.equal(lines[0], "Altera News: Desk, then Skeptic, reading a story's analysis, the sources' own text.");
+  assert.equal(lines[0], "Agent News: Desk, then Skeptic, reading a story's analysis, the sources' own text.");
   assert.equal(lines[1], "On this site: posted a comment, after you confirmed.");
   assert.equal(lines[2], `Lingo Bridge (${lingo}): asked “Translate this quote into Japanese”, answered. Agent Customs: Cleared, admitted.`);
   assert.equal(lines[3], `Model: smart via ${site}, 2 calls.`);

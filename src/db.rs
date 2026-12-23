@@ -305,6 +305,10 @@ CREATE TABLE IF NOT EXISTS story_log (
 );
 CREATE INDEX IF NOT EXISTS story_log_story ON story_log (story_id, at);
 CREATE INDEX IF NOT EXISTS story_log_at ON story_log (at);
+"#, r#"
+-- When the reviewing agent merges a note, it works the note into its block: the
+-- block's new text, citing the story's sources as [n] and the note's links as [L1].
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS merged_text TEXT NOT NULL DEFAULT '';
 "#];
 
 /// One kept answer in fetch_cache; `body` is gzipped.
@@ -1332,7 +1336,7 @@ impl Db {
         let c = self.pool.get().await.map_err(e)?;
         let rows = c
             .query(
-                "SELECT id, subject, kind, title, body, links, model, lang, created, section, incorporated, incorporated_by, anchor, distilled
+                "SELECT id, subject, kind, title, body, links, model, lang, created, section, incorporated, incorporated_by, anchor, distilled, merged_text
                  FROM analyses WHERE story_id = $1 ORDER BY created ASC LIMIT 200",
                 &[&story_id],
             )
@@ -1355,10 +1359,12 @@ impl Db {
                     "created": r.get::<_, i64>(8),
                     "section": r.get::<_, String>(9),
                     "incorporated": r.get::<_, Option<i64>>(10),
-                    // "author" (the story's own author wrote it) or "admin".
-                    "incorporatedBy": r.get::<_, Option<i64>>(10).map(|_| if r.get::<_, String>(11) == "author" { "author" } else { "admin" }),
+                    // "author" (the story's own author wrote it), "agent" (the reviewing
+                    // agent merged it) or "admin".
+                    "incorporatedBy": r.get::<_, Option<i64>>(10).map(|_| match r.get::<_, String>(11).as_str() { "author" => "author", "agent" => "agent", _ => "admin" }),
                     "anchor": r.get::<_, String>(12),
                     "distilled": r.get::<_, String>(13),
+                    "mergedText": r.get::<_, String>(14),
                 })
             })
             .collect())
@@ -1468,6 +1474,20 @@ impl Db {
     pub async fn analysis_meta(&self, id: i64) -> Result<Option<(String, String, String, String, String)>> {
         let c = self.pool.get().await.map_err(e)?;
         Ok(c.query_opt("SELECT story_id, subject, kind, anchor, body FROM analyses WHERE id = $1", &[&id]).await.map_err(e)?.map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4))))
+    }
+
+    /// Tie a note to another block (the one the reviewing agent worked it into).
+    pub async fn set_analysis_anchor(&self, id: i64, anchor: &str) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute("UPDATE analyses SET anchor = $2 WHERE id = $1", &[&id, &anchor]).await.map_err(e)?;
+        Ok(())
+    }
+
+    /// The block text the reviewing agent wrote when it merged a note.
+    pub async fn set_merged_text(&self, id: i64, text: &str) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute("UPDATE analyses SET merged_text = $2 WHERE id = $1", &[&id, &text]).await.map_err(e)?;
+        Ok(())
     }
 
     /// Revise one analysis in place (its author's new version).

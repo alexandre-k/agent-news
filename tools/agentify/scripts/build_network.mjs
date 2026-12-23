@@ -1,5 +1,5 @@
 // Vendored from the agentify-website skill of cognizant-ai-labs/agentic-web (Apache-2.0).
-// Changed by Altera News: toolbox agents get their action's description (loadActionDescriptions).
+// Changed by Agent News: toolbox agents get their action's description (loadActionDescriptions).
 // Convert an agent-network HOCON file into the published <network>.network.json and check it.
 //
 // Usage:
@@ -619,7 +619,7 @@ class NetworkBuilder {
 
   /**
    * The description of each website action, by action name, from the module the
-   * manifest's actions.module names (Altera News: added). The module is imported and
+   * manifest's actions.module names (Agent News: added). The module is imported and
    * its registerActions is given a registry that only records each definition. A site
    * whose module cannot load in Node gets no descriptions, and a warning.
    *
@@ -669,7 +669,7 @@ class NetworkBuilder {
    * :return: config itself when no toolbox agent is added, otherwise a copy with the new ones.
    */
   /**
-   * Altera News: the network's one list of who may talk to whom ("friends").
+   * Agent News: the network's one list of who may talk to whom ("friends").
    *
    * friends.agents maps each agent to the agents and partner sites it may call. They
    * are added to that agent's tools, which may name no agent or partner themselves, so it calls
@@ -762,7 +762,7 @@ class NetworkBuilder {
     const result = structuredClone(config);
     for (const name of added) {
       const entry = { name: name, toolbox: name };
-      // Altera News: the action's own description, so callers and checkers know when
+      // Agent News: the action's own description, so callers and checkers know when
       // to use the tool (spec 2.1). The runtime still takes the tool's schema from the
       // action registry.
       const description = descriptions.get(name.slice("website_".length));

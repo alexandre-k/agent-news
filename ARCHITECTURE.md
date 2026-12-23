@@ -1,6 +1,6 @@
 # Architecture
 
-Altera News is a balanced news service. For each story it finds coverage from many countries, including
+Agent News is a balanced news service. For each story it finds coverage from many countries, including
 the press of countries rival to where the story comes from, and lays out what happened, what is confirmed,
 what is disputed, who says what, and the strongest case for and against. Readers improve the analysis with
 their own AI model, over MCP or the page's Research assistant.

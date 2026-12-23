@@ -1,4 +1,4 @@
-# Altera News on your own computer: PostgreSQL in a container, and the app either
+# Agent News on your own computer: PostgreSQL in a container, and the app either
 # from cargo (./run.sh) or as a container (./run.sh docker). The app uses the
 # host's network so that *.home.arpa names resolve as they do on your LAN.
 name: altera-news-local

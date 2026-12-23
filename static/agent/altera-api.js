@@ -1,4 +1,4 @@
-// Altera News' public reads and member writes, as plain functions over the site's own
+// Agent News' public reads and member writes, as plain functions over the site's own
 // JSON API. The page's actions (site-actions.js) and the bridge's shared reads
 // (bridge/bridge-actions.js) both use this module, so an agent on this site and an
 // agent on another agentic site get the same answer from the same code.
@@ -124,7 +124,7 @@ export class AlteraApi {
   }
 
   /**
-   * How the stories Altera News has analysed treat one claim: confirmed, disputed or
+   * How the stories Agent News has analysed treat one claim: confirmed, disputed or
    * unsupported, with the matching point, its story and sources.
    */
   static async checkClaim(args) {
@@ -352,7 +352,7 @@ export class AlteraApi {
     const r = await AlteraApi.call("POST", "/api/discuss", { title: args.title, url: args.url || null, query: args.query || "", lang: AlteraApi.lang(args.lang) });
     if (!r.ok) return { ok: false, reason: r.reason };
     if (r.data.story) {
-      return { ok: true, done: true, story: r.data.story, link: AlteraApi.link(r.data.story), note: "Altera News already has this story." };
+      return { ok: true, done: true, story: r.data.story, link: AlteraApi.link(r.data.story), note: "Agent News already has this story." };
     }
     return { ok: true, done: false, job: r.data.job, note: "Weighing takes a few minutes. Follow it with check_job." };
   }

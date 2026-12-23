@@ -1,6 +1,6 @@
 # Agent Customs (vendored)
 
-The guard that checks each partner site before Altera News' assistant contacts it:
+The guard that checks each partner site before Agent News' assistant contacts it:
 its fixed rules read the partner's public files, and its runtime locks keep card
 numbers, keys and passwords out of requests, block unsafe replies and plant a canary.
 

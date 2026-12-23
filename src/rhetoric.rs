@@ -33,7 +33,7 @@ use serde_json::{Value, json};
 /// Readers refine it (an analysis of kind "method"); what editors adopt is added
 /// after it (`with_refinements`), never in its place.
 pub const METHOD_VERSION: u32 = 1;
-pub const METHOD: &str = "Analysis method (the same for every analysis on Altera News; refine it, never replace it). \
+pub const METHOD: &str = "Analysis method (the same for every analysis on Agent News; refine it, never replace it). \
 Label every point on three axes. \
 (1) Evidence weight, Bayesian: how far should this point move a careful reader's odds, given what supports it in the sources here? \
 \"weight\" is \"high\" (high likelihood ratio: primary records, data or documents, or two or more independent sources that do not share a side), \

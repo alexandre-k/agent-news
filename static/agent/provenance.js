@@ -2,7 +2,7 @@
 //
 // The runtime's trace bus (runtime/trace.js) records every agent, tool, model and
 // partner call of a turn. This turns one turn's events into a short list a reader can
-// follow: which of Altera's agents worked on it, what each read or did on this site,
+// follow: which of Agent News' agents worked on it, what each read or did on this site,
 // which partner site answered and what Agent Customs decided about it, and which model
 // wrote it. It shows no tool arguments, keys or partner text beyond the request the
 // visitor already saw on the consent card.
@@ -124,7 +124,7 @@ export class TurnProvenance {
    * :param siteName: This site's name.
    * :return: The element, or null when the turn did nothing worth listing.
    */
-  static render(doc, s, siteName = "Altera News") {
+  static render(doc, s, siteName = "Agent News") {
     if (!s.agents.length && !s.partners.length && !s.models.length) return null;
     const box = doc.createElement("details");
     box.className = "ns-provenance";

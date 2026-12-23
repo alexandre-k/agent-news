@@ -464,7 +464,7 @@ async fn summaries(app: &App, rows: &[crate::db::StoryRow], lang: &str) -> R<Vec
 const INDEX: &str = include_str!("../static/index.html");
 const APP_JS: &str = include_str!("../static/app.js");
 const STYLE: &str = include_str!("../static/style.css");
-/// The Altera News mark, redrawn as SVG from the logo, plus raster icons.
+/// The Agent News mark, redrawn as SVG from the logo, plus raster icons.
 const BRAND: &[(&str, &str, &[u8])] = &[
     ("mark.svg", "image/svg+xml", include_bytes!("../static/brand/mark.svg")),
     ("apple-touch-icon.png", "image/png", include_bytes!("../static/brand/apple-touch-icon.png")),
@@ -920,7 +920,7 @@ pub(crate) struct CheckQ {
     claim: Option<String>,
 }
 
-/// "Check this claim": how the stories Altera News has analysed treat a claim
+/// "Check this claim": how the stories Agent News has analysed treat a claim
 /// (claims.rs). Public, for any site: it reads only what the story pages show.
 pub(crate) async fn check_claim(State(app): St, Query(q): Query<CheckQ>) -> R<Json<Value>> {
     let claim = util::clip(q.claim.as_deref().unwrap_or("").trim(), 300);
@@ -999,6 +999,39 @@ pub(crate) fn strip_refs(text: &str) -> (String, Vec<i64>) {
     out.push_str(rest);
     refs.retain(|n| *n > 0);
     (out.trim().to_string(), refs)
+}
+
+/// Add a merged note's links to the story's sources, once each by address, and put
+/// their numbers in place of the [L1], [L2]… the reviewing agent cited them by.
+pub(crate) fn link_sources(data: &mut Value, links: &Value, text: &str) -> String {
+    let mut text = text.to_string();
+    if !data["refs"].is_array() {
+        data["refs"] = json!([]);
+    }
+    for (i, l) in links.as_array().into_iter().flatten().enumerate() {
+        let tag = format!("[L{}]", i + 1);
+        let Some(url) = l["url"].as_str().filter(|u| u.starts_with("https://") || u.starts_with("http://")) else {
+            text = text.replace(&tag, "");
+            continue;
+        };
+        let refs = data["refs"].as_array_mut().expect("refs is an array");
+        let n = match refs.iter().position(|r| r["url"].as_str() == Some(url)) {
+            Some(p) => p + 1,
+            None => {
+                let host = url.split("://").nth(1).unwrap_or("").split(['/', '?', '#']).next().unwrap_or("").trim_start_matches("www.").to_string();
+                refs.push(json!({"n": refs.len() + 1, "url": url, "title": l["title"].as_str().filter(|t| !t.is_empty()).unwrap_or(url),
+                                 "outlet": host, "site": host, "reader": true, "type": "reader", "country": "", "lang": "", "origin": false, "rival": false}));
+                refs.len()
+            }
+        };
+        text = text.replace(&tag, &format!("[{n}]"));
+    }
+    // A link number the note does not have.
+    while let Some(i) = text.find("[L") {
+        let end = text[i..].find(']').map_or(text.len(), |e| i + e + 1);
+        text.replace_range(i..end, "");
+    }
+    text
 }
 
 /// Put an accepted edit's text in its block, and mark the block as edited. The
@@ -1111,11 +1144,17 @@ pub(crate) async fn story(State(app): St, Path(id): Path<String>, Query(q): Quer
             out.push(a);
         }
         // Accepted edits replace their block's text, oldest first, so the latest wins.
-        for a in out.iter().filter(|a| a["kind"] == "edit") {
-            let text = a["translation"]["body"].as_str().or(a["body"].as_str()).unwrap_or("");
-            let mark = json!({"id": a["id"], "by": a["author"], "at": a["incorporated"], "lang": a["lang"]});
+        // A note the reviewing agent merged does too, with the text it wrote: the
+        // note's links join the story's sources.
+        for a in out.iter().filter(|a| a["kind"] == "edit" || !a["mergedText"].as_str().unwrap_or("").is_empty()) {
+            let mark = json!({"id": a["id"], "by": a["author"], "at": a["incorporated"], "lang": a["lang"], "agent": a["incorporatedBy"] == "agent"});
+            let text = if a["kind"] == "edit" {
+                a["translation"]["body"].as_str().or(a["body"].as_str()).unwrap_or("").to_string()
+            } else {
+                link_sources(&mut data, &a["links"], a["mergedText"].as_str().unwrap_or(""))
+            };
             if !text.is_empty() {
-                apply_edit(&mut data, a["anchor"].as_str().unwrap_or(""), text, mark);
+                apply_edit(&mut data, a["anchor"].as_str().unwrap_or(""), &text, mark);
             }
         }
         data["additions"] = json!(out);
@@ -1533,8 +1572,10 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
         }
         tracing::info!(story = %id, "analysis {aid} is part of story {id}: written by its {}", if author { "author" } else { "admin" });
     }
-    if !own {
-        crate::review::review_later(&app, crate::review::Note { id: aid, story: id.clone(), kind: kind.clone(), title: title.to_string(), body: body.to_string(), anchor: anchor.clone() });
+    // The reviewing agent merges the note into the text (or keeps it beside the
+    // article). An own note is in the story already: the agent works it into its block.
+    if !(own && kind == "edit") {
+        crate::review::review_later(&app, crate::review::Note { id: aid, own, links: links.clone(), story: id.clone(), kind: kind.clone(), title: title.to_string(), body: body.to_string(), anchor: anchor.clone() });
     }
     Ok(Json(json!({"id": aid, "incorporated": own, "review": !own && app.llm.house_configured(), "link": format!("{}/story/{}#note-{aid}", app.cfg.public_url, id)})))
 }
@@ -2851,6 +2892,11 @@ mod tests {
         assert_eq!(block_text(&d, "caseFor.0.rebuttal"), "r");
         assert_eq!(block_text(&d, "question"), "q?");
         assert_eq!(block_text(&d, "happened.9"), "");
+        let mut l = json!({"refs": [{"url": "https://a.example/1"}]});
+        let t = link_sources(&mut l, &json!([{"url": "https://new.example/x", "title": "X"}, {"url": "https://a.example/1"}]), "B [L1], as before [L2] [1] [L3].");
+        assert_eq!(t, "B [2], as before [1] [1] .");
+        assert_eq!(l["refs"][1]["outlet"], "new.example");
+        assert_eq!(l["refs"].as_array().unwrap().len(), 2);
         assert!(apply_edit(&mut d, "happened.0", "A", json!({"id": 3})));
         assert_eq!(d["happened"][0]["text"], "A");
         assert_eq!(d["happened"][0]["refs"], json!([1]), "an edit that cites nothing keeps the block's sources");

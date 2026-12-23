@@ -1,4 +1,4 @@
-//! Altera News: a balanced news service (README.md).
+//! Agent News: a balanced news service (README.md).
 //!
 //!   altera-news serve      web app + API (:8080), edition and retention loops
 //!   altera-news migrate    apply the schema and exit

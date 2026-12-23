@@ -5,5 +5,5 @@
   "available": true,
   "url": "/mcp",
   "transport": "streamable-http",
-  "reason": "Altera News also serves its stories, readers' analyses and reader actions as MCP tools at /mcp, so readers can weigh a story with their own model and publish what they find."
+  "reason": "Agent News also serves its stories, readers' analyses and reader actions as MCP tools at /mcp, so readers can weigh a story with their own model and publish what they find."
 }

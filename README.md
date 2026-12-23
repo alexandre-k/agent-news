@@ -1,10 +1,10 @@
-<p align="center"><img src="docs/brand/altera-news-animated.gif" alt="Altera News" width="560"></p>
+<p align="center"><img src="docs/brand/altera-news-animated.gif" alt="Agent News" width="560"></p>
 
-# Altera News
+# Agent News
 
 *Audi alteram partem: hear the other side.*
 
-Most news tells you one country's version of a story. Altera News reads the
+Most news tells you one country's version of a story. Agent News reads the
 same story the way its rivals report it. An American story is checked against
 Chinese and Iranian coverage, a French one against Russian, a Chinese one
 against Japanese. Then it shows you what survives.
@@ -151,7 +151,7 @@ commenters, people and outlets each get a picture drawn from their name.
 
 ## Use it with your agent
 
-Altera News is an [Open Agentic Web](https://github.com/cognizant-ai-labs/agentic-web) site:
+Agent News is an [Open Agentic Web](https://github.com/cognizant-ai-labs/agentic-web) site:
 
 - **Agent network:** `/agent/altera_news`, described by
   `/agent/agent-manifest.json` and found through `/.well-known/nsdeploy.json`.
@@ -283,7 +283,7 @@ Settings come from the environment. The main ones:
 | `currents` | yes | currentsapi.services: keyword search over recent news in many languages. Each article's country comes from its site. |
 | `gdeltcloud` | yes | gdeltcloud.com: GDELT's coded events, matched by keyword, each with its top articles. The default first option. |
 | `gdelt` | none | GDELT's index of world news, all languages. |
-| `local` | none | Altera News's own index: the feeds of about 1,500 outlets in 175 countries and 50 languages (`data/outlets.tsv`), read every 30 minutes and searched in Postgres. Headlines and the outlets' own summaries only. |
+| `local` | none | Agent News's own index: the feeds of about 1,500 outlets in 175 countries and 50 languages (`data/outlets.tsv`), read every 30 minutes and searched in Postgres. Headlines and the outlets' own summaries only. |
 | `googlenews` | none | Google News RSS, in the country's or language's edition. |
 | `newsmcp` | none | NewsMCP's free event clusters. It has no keyword search, so recent events are fetched and matched here. |
 | `eventregistry` | yes | Event Registry (NewsAPI.ai). |

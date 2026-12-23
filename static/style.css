@@ -1,4 +1,4 @@
-/* Altera News, "Editorial Dossier" (the Stitch design system): dark first, a warm
+/* Agent News, "Editorial Dossier" (the Stitch design system): dark first, a warm
    obsidian canvas. Fonts: Gelasio (headlines and prose), Commissioner (interface),
    Spline Sans Mono (metadata), served from /fonts under the SIL Open Font License. */
 @font-face{font-family:"Gelasio";font-style:normal;font-weight:400 700;font-display:swap;src:url(/fonts/gelasio.woff2) format("woff2")}
@@ -532,7 +532,7 @@ mark{background:light-dark(#fff1a8,#5a4b00);color:inherit;border-radius:2px}
 .only-narrow{display:none}
 /* Beside the page: the page narrows to make room instead of being covered (wide screens). */
 @media(min-width:900px){body.drawer-docked,body.psa-docked{padding-right:var(--psa-room,var(--drawer-room,0px))}body.drawer-docked .drawer-panel,body.psa-docked .psa-panel{box-shadow:none}}
-/* page-side-agent adopts Altera News colours and type in both light and dark mode. */
+/* page-side-agent adopts Agent News colours and type in both light and dark mode. */
 .psa-panel,.psa-review{
  --psa-bg:var(--bg);--psa-s1:var(--s1);--psa-s2:var(--s2);--psa-s3:var(--s3);
  --psa-ink:var(--ink);--psa-mute:var(--mute);--psa-line:var(--line);--psa-outline:var(--outline);

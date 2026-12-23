@@ -24,7 +24,7 @@ test("the whole article comes out as Markdown", () => {
     additions: [{ id: 3, kind: "analysis", title: "An analysis", author: "ab", body: "**Bold** text", links: [{ url: "https://x.example/a", title: "A link" }] }],
     refs: [{ title: "First [source]", url: "https://a.example/1", outlet: "a.example", country: "germany", lang: "de" }, { title: "Second", url: "https://b.example/2", outlet: "b.example" }],
   });
-  assert.match(md, /^# A title\n\n\*The dek\.\*\n\nFrom Altera News, Dec 22, 2026: https:\/\/news\.example\/story\/s1\n/);
+  assert.match(md, /^# A title\n\n\*The dek\.\*\n\nFrom Agent News, Dec 22, 2026: https:\/\/news\.example\/story\/s1\n/);
   assert.match(md, /## What happened\n\n- It happened\. \[1\]\[2\]\n  > Wir gehen\. \(We go\.\) \[2\]/);
   assert.match(md, /## Did it\?\n\n## The case for\n\n- Yes\. \[1\] \(camp A\)\n  - Reply: No\. \(camp B\)/);
   assert.match(md, /## The case against\n\n- Unlikely\. \[2\]/);

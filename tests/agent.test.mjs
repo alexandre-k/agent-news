@@ -1,4 +1,4 @@
-// Checks for the Altera News agent network: the published files agree with each other,
+// Checks for the Agent News agent network: the published files agree with each other,
 // every action follows the runtime's rules, and the actions call the site's API the
 // way the page does. Run with: node --test tests/
 import { test } from "node:test";
@@ -63,7 +63,7 @@ test("every action has a description, an effect and an allowed schema", () => {
     checkSchema(d.inputSchema, d.name);
   }
   assert.equal(byName.open_page.effect, "write");
-  for (const n of ["discuss_story", "ask_story", "post_comment", "add_analysis", "improve_story"]) assert.equal(byName[n].effect, "irreversible", n);
+  for (const n of ["discuss_story", "ask_story", "add_analysis", "improve_story"]) assert.equal(byName[n].effect, "irreversible", n);
   assert.equal(byName.vote_claim, undefined, "verdict votes are gone with the truth check");
 });
 
@@ -120,15 +120,11 @@ test("get_story passes on facts, labels, appeal, tone and links", async () => {
 });
 
 test("member writes send the site's CSRF header and read its answers", async () => {
-  ROUTES = {
-    "POST /api/stories/s1/comments": [200, { id: 42 }],
-    "POST /api/stories/s1/analyses": [200, { id: 7 }],
-  };
+  ROUTES = { "POST /api/stories/s1/analyses": [200, { id: 7 }] };
+  // The site is for agents: there are no members' comments to post.
+  assert.equal(byName.post_comment, undefined);
   calls.length = 0;
-  const c = await byName.post_comment.execute({ id: "s1", body: "Hello", lang: "en" });
-  assert.deepEqual(c.comment, { id: 42 });
-  assert.equal(calls[0].headers["X-News"], "1");
-  assert.deepEqual(calls[0].body, { body: "Hello", lang: "en" });
+  calls.push({});
   const a = await byName.add_analysis.execute({ id: "s1", kind: "factcheck", title: "Checked", body: "Holds up.", links: [{ url: "https://x.example" }], model: "m1" });
   assert.deepEqual(a.analysis, { id: 7 });
   assert.equal(calls[1].headers["X-News"], "1");

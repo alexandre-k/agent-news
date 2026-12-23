@@ -803,7 +803,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null, wallet
         }
       } finally {
         clearInterval(tick);
-        // Altera News: a paint still queued for the last words would run after the
+        // Agent News: a paint still queued for the last words would run after the
         // formatted answer below and put the raw Markdown back. Drop it.
         if (painted) cancelAnimationFrame(painted);
         painted = -1;
@@ -819,7 +819,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null, wallet
       // For the page's "copy for debugging" option: the question, the raw answer
       // and the steps, kept on the bubble (never sent anywhere).
       currentBot.dataset.debug = JSON.stringify({ question: text, steps: log, seconds: Math.round((Date.now() - t0) / 100) / 10, raw: String(result.text || "").slice(0, 20000) });
-      // The host page may keep a record of each turn (Altera News: its server log).
+      // The host page may keep a record of each turn (Agent News: its server log).
       root.dispatchEvent(new CustomEvent("ns-turn-log", { bubbles: true, detail: { question: text, steps: log, seconds: Math.round((Date.now() - t0) / 100) / 10, reply: clean, raw: String(result.text || "").slice(0, 20000) } }));
       asked.state = "done";
       if (clean) journalAdd({ role: "bot", text: clean, debug: currentBot.dataset.debug });

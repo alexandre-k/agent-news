@@ -1,11 +1,11 @@
 {
-  "brand": "Altera News assistant",
+  "brand": "Agent News assistant",
   "networks": [
     {
       "name": "altera_news",
       "front_man": "altera_desk",
       "hocon": "./altera_news.network.json",
-      "description": "Ask about any story on Altera News: what is confirmed, what is disputed, how rival countries report it, and which claims hold up.",
+      "description": "Ask about any story on Agent News: what is confirmed, what is disputed, how rival countries report it, and which claims hold up.",
       "tags": [
         "agentified-website",
         "news",
@@ -46,7 +46,7 @@
     "available": true,
     "url": "/mcp",
     "transport": "streamable-http",
-    "reason": "Altera News also serves its stories, readers' analyses and reader actions as MCP tools at /mcp, so readers can weigh a story with their own model and publish what they find."
+    "reason": "Agent News also serves its stories, readers' analyses and reader actions as MCP tools at /mcp, so readers can weigh a story with their own model and publish what they find."
   },
   "theme": {
     "primary": "#0b6e78"
@@ -88,7 +88,6 @@
       "check_claim",
       "get_story",
       "deep_check",
-      "get_comments",
       "get_analyses",
       "get_trends",
       "read_feed",
@@ -99,7 +98,6 @@
       "open_page",
       "discuss_story",
       "ask_story",
-      "post_comment",
       "add_analysis",
       "improve_story"
     ]

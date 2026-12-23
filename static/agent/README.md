@@ -1,4 +1,4 @@
-# The Altera News agent network
+# The Agent News agent network
 
 Everything here is embedded in the binary at build time (`build.rs`) and served under `/agent/`.
 

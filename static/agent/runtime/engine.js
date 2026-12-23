@@ -38,7 +38,7 @@ function sameRouter(left, right) {
   }
 }
 
-// Altera News: model providers publish no agent manifest and send no CORS headers, so
+// Agent News: model providers publish no agent manifest and send no CORS headers, so
 // asking them for one only puts a CORS error in the visitor's console on every page.
 // A published mock router is another nsDeploy site, never one of these, nor a model
 // server on the visitor's own computer.

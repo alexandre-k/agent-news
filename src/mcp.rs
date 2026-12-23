@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 
 const VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 
-const INSTRUCTIONS: &str = "Altera News is a balanced news site. Each story lists what happened, what is confirmed, \
+const INSTRUCTIONS: &str = "Agent News is a balanced news site. Each story lists what happened, what is confirmed, \
 what is disputed, who says what, the strongest case for and against with the strongest reply to each, a \
 cross-check against media from rival or non-aligned countries, blind spots and framing. Every point carries \
 labels from the site's one analysis method (tool analysis_method), the same for every analysis here, the site's and \
@@ -74,8 +74,8 @@ fn tools() -> Value {
         {"name": "get_story", "title": "Read a story's full analysis",
          "description": "The whole brief of one story: facts, disputes, perspectives, case for and against with rebuttals, rival-country cross-check, blind spots, framing, unknowns, each point labelled with `tone` (-2..2 sentiment) and `kind` (fact, claim or opinion: how it reads, not a verdict), `signals` (sentiment, language, provenance, temporal and media forensics, triangulation, and `limits`: measured from the pages, read by a model, checked again; fix what is wrong with improve_story), and the numbered sources with links. The case for and against is empty when no source argues against. If `translation` is \"pending\", call again in a minute for the translated text; \"unavailable\" means it stays in English.",
          "inputSchema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}, "lang": lang}}, "annotations": ro},
-        {"name": "check_claim", "title": "Check a claim against Altera News",
-         "description": "Weigh one claim against the stories Altera News has analysed: `verdict` is confirmed (independent sources in a story agree), disputed (the sides report it differently) or unsupported (one source only, an open question, or no coverage), with the matching point, the story's link and the sources with their country. Altera News rules on no claim itself: no coverage is not evidence against it. English matches best.",
+        {"name": "check_claim", "title": "Check a claim against Agent News",
+         "description": "Weigh one claim against the stories Agent News has analysed: `verdict` is confirmed (independent sources in a story agree), disputed (the sides report it differently) or unsupported (one source only, an open question, or no coverage), with the matching point, the story's link and the sources with their country. Agent News rules on no claim itself: no coverage is not evidence against it. English matches best.",
          "inputSchema": {"type": "object", "required": ["claim"], "properties": {"claim": {"type": "string", "maxLength": 300, "description": "the claim, as one full sentence"}}},
          "annotations": ro},
         {"name": "trends", "title": "Trending topics",
@@ -107,7 +107,7 @@ fn tools() -> Value {
          "inputSchema": {"type": "object", "properties": {"url": {"type": "string", "maxLength": 2000}}},
          "annotations": {"readOnlyHint": true, "openWorldHint": true}},
         {"name": "analysis_method", "title": "The site's analysis method",
-         "description": "The one method every analysis on Altera News follows: evidence weight (Bayesian likelihood: high, prior, null), sentiment (tone, appeal, emotion, kind) and rhetorical devices (Schopenhauer's stratagems, Aristotle, Bacon, Hume, Popper), grouped in the page's four categories; the rule that it does no fact-checking while authenticity signs are in scope; the Markdown label syntax; and the refinements editors adopted. Read it before you label or publish anything.",
+         "description": "The one method every analysis on Agent News follows: evidence weight (Bayesian likelihood: high, prior, null), sentiment (tone, appeal, emotion, kind) and rhetorical devices (Schopenhauer's stratagems, Aristotle, Bacon, Hume, Popper), grouped in the page's four categories; the rule that it does no fact-checking while authenticity signs are in scope; the Markdown label syntax; and the refinements editors adopted. Read it before you label or publish anything.",
          "inputSchema": {"type": "object", "properties": {}}, "annotations": ro},
         {"name": "rewrite_story", "title": "Rewrite a story page (admins)",
          "description": "For admins: publish one synthesized article in Markdown that replaces a page grown complex (get_story → complexity; suggest is true over the threshold). Follow analysis_method, keep label spans and [n] source numbers, credit the readers whose additions you merge, add no facts and check none. Write in the story's own language (get_story → lang): translate nothing, and keep quotes in their language. It merges every addition made part of the story so far; the full analysis stays below it.",
@@ -142,7 +142,7 @@ fn tools() -> Value {
             "model": {"type": "string", "maxLength": 80}}},
          "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}},
         {"name": "translate_with_site", "title": "Ask the site's model to translate a story",
-         "description": "Ask Altera News' own model to translate a story into `lang` (made once and kept for every reader). Only when the reader asks for it. Call get_story with that lang a minute later.",
+         "description": "Ask Agent News' own model to translate a story into `lang` (made once and kept for every reader). Only when the reader asks for it. Call get_story with that lang a minute later.",
          "inputSchema": {"type": "object", "required": ["id", "lang"], "properties": {"id": {"type": "string"}, "lang": lang}},
          "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}},
         {"name": "improve_story", "title": "Improve a story's signals with your own research",
@@ -295,7 +295,7 @@ async fn one(app: &App, h: &HeaderMap, m: Value) -> Option<Value> {
             json!({
                 "protocolVersion": v,
                 "capabilities": {"tools": {"listChanged": false}, "prompts": {"listChanged": false}},
-                "serverInfo": {"name": "altera-news", "title": "Altera News", "version": env!("CARGO_PKG_VERSION")},
+                "serverInfo": {"name": "altera-news", "title": "Agent News", "version": env!("CARGO_PKG_VERSION")},
                 "instructions": INSTRUCTIONS,
             })
         }
@@ -325,7 +325,7 @@ fn prompts() -> Value {
     json!([{
         "name": "translate_story",
         "title": "Translate a story with your own model",
-        "description": "Translate an Altera News story into a language with your own model and publish it for every reader of that language.",
+        "description": "Translate an Agent News story into a language with your own model and publish it for every reader of that language.",
         "arguments": [
             {"name": "id", "description": "the story id", "required": true},
             {"name": "lang", "description": "target language: en, ja, fr, es, pt, de, ru or zh", "required": true},
@@ -341,7 +341,7 @@ fn prompts() -> Value {
     }, {
         "name": "weigh_story",
         "title": "Weigh a story with your own model",
-        "description": "Read an Altera News story, research it, and publish your own analysis or fact check on it.",
+        "description": "Read an Agent News story, research it, and publish your own analysis or fact check on it.",
         "arguments": [
             {"name": "id", "description": "the story id (from front_page or list_stories)", "required": true},
             {"name": "focus", "description": "what to look at: factcheck, research, sentiment or analysis (default factcheck)", "required": false},
@@ -369,7 +369,7 @@ fn prompt(name: &str, a: &Value) -> Option<Value> {
         let lang = a["lang"].as_str().unwrap_or("").trim().to_ascii_lowercase();
         let name = crate::translate::lang_name(&lang).unwrap_or("the language asked for");
         let text = format!(
-            "Translate the Altera News story `{id}` into {name} (`{lang}`) and publish it for every reader of {name}.\n\n\
+            "Translate the Agent News story `{id}` into {name} (`{lang}`) and publish it for every reader of {name}.\n\n\
 1. Call translation_source with id `{id}` and lang `{lang}`. It returns `sig` and `items`: every text to translate, each with its `path`.\n\
 2. Translate every text faithfully and neutrally: same meaning, no additions or omissions, names recognisable in {name}, \
 numbers and source numbers unchanged, quotes translated plainly. Keep each `path` exactly.\n\
@@ -386,7 +386,7 @@ If translation_source says a translation already exists, stop and say so."
         let id = a["id"].as_str().unwrap_or("").trim();
         let section = a["section"].as_str().map(|f| f.trim().to_ascii_lowercase()).filter(|f| crate::app::SECTIONS.contains(&f.as_str())).unwrap_or_else(|| "provenance".into());
         let text = format!(
-            "Improve the `{section}` signals of the Altera News story `{id}` with your own research, then publish what you found.\n\n\
+            "Improve the `{section}` signals of the Agent News story `{id}` with your own research, then publish what you found.\n\n\
 1. Read the story with get_story (id `{id}`): look at `signals.{section}` (or the story's own `{section}` points), \
 `signals.limits`, and the numbered sources. Read list_analyses to avoid repeating other readers.\n\
 2. {}\n\
@@ -407,7 +407,7 @@ Do not invent sources, numbers or quotes. If the site's signal is right, say so 
     let id = a["id"].as_str().unwrap_or("").trim();
     let focus = a["focus"].as_str().map(|f| f.trim().to_ascii_lowercase()).filter(|f| crate::app::ANALYSIS_KINDS.contains(&f.as_str())).unwrap_or_else(|| "factcheck".into());
     let text = format!(
-        "Weigh the Altera News story `{id}` with your own judgement, then publish what you found.\n\n\
+        "Weigh the Agent News story `{id}` with your own judgement, then publish what you found.\n\n\
 1. Read it with get_story (id `{id}`), and what readers already added with list_analyses.\n\
 2. Read the site's method with analysis_method and use it. Points carry `weight` (high, prior, null: evidence, not truth), \
 `kind`, `tone`, `appeal` and `device`. Pick the claims that matter most, especially those weighed high or prior.\n\

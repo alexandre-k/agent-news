@@ -1,4 +1,4 @@
-// Altera News: the reader's page. No framework, no third-party code (the CSP allows
+// Agent News: the reader's page. No framework, no third-party code (the CSP allows
 // only this file). Every element is built with el(), never from HTML strings,
 // so nothing a source or a commenter wrote can run as markup.
 "use strict";
@@ -253,7 +253,7 @@ function staticText() {
 function pageMeta(title, desc) {
   S.pageTitle = title || "";
   S.pageDesc = desc || "";
-  document.title = S.pageTitle ? S.pageTitle + " · Altera News" : t("site.title");
+  document.title = S.pageTitle ? S.pageTitle + " · Agent News" : t("site.title");
   const m = document.querySelector('meta[name="description"]');
   if (m) m.setAttribute("content", S.pageDesc || t("front.what"));
   let c = document.querySelector('link[rel="canonical"]');
@@ -2615,77 +2615,6 @@ document.addEventListener("touchend", onSelect);
 document.addEventListener("selectionchange", () => { if (!window.getSelection()?.toString()) hideLookupButton(); });
 document.addEventListener("mousedown", (ev) => { if (LK.pop && !ev.target.closest(".lk-pop")) closeLookup(); });
 
-// ── comments ───────────────────────────────────────────────────────────────────
-
-function commentsBlock(id, archived) {
-  const box = el("div", { class: "comments" });
-  const sec = el("section", { class: "blk panel" }, el("h2", { text: t("cm.title") }), el("p", { class: "note", text: t("cm.intro") }), box);
-  const load = async () => {
-    let list = [];
-    let failed = null;
-    try { list = (await api("GET", "/api/stories/" + encodeURIComponent(id) + "/comments")).comments || []; }
-    catch (e) { failed = why(e); }
-    clear(box);
-    if (failed) box.append(el("p", { class: "note", text: failed }));
-    if (!archived) box.append(isMember() ? commentForm(id, load) : el("p", {}, memberPrompt()));
-    if (!list.length && !failed) box.append(el("p", { class: "note", text: t("cm.none") }));
-    for (const c of list) box.append(comment(c, load));
-  };
-  load();
-  return sec;
-}
-
-function commentForm(id, reload) {
-  const ta = el("textarea", { maxlength: "2000", rows: "3", placeholder: t("cm.placeholder"), "aria-label": t("cm.title") });
-  const status = el("span", { class: "note", "aria-live": "polite" });
-  const btn = el("button", { class: "btn-t", text: t("cm.post") });
-  return el("form", { class: "cform", onsubmit: async (ev) => {
-    ev.preventDefault();
-    const body = ta.value.trim();
-    if (!body) return;
-    btn.disabled = true;
-    try { await api("POST", "/api/stories/" + encodeURIComponent(id) + "/comments", { body, lang: S.lang }); ta.value = ""; await reload(); }
-    catch (e) { status.textContent = why(e); btn.disabled = false; }
-  } }, ta, el("div", { class: "row end" }, status, btn));
-}
-
-function comment(c, reload) {
-  const status = el("span", { class: "note", "aria-live": "polite" });
-  const head = el("div", { class: "cm-head" }, memberPic(c.author, 28), el("b", { text: t("cm.member", { handle: c.author }) }), " ",
-    el("span", { class: "note", text: date(c.created, true) + (c.lang && c.lang !== S.lang ? " · " + nativeName(c.lang) : "") }));
-  const body = el("p", { class: "cm-body", lang: c.lang || null, text: c.body });
-  if (c.yours) {
-    return el("div", { class: "cm" }, head, body, el("div", { class: "row" },
-      el("span", { class: "note", text: t("cm.score", { up: c.likes, down: c.dislikes }) }),
-      el("button", { class: "ghost", text: t("cm.delete"), onclick: async () => {
-        if (!confirm(t("cm.confirmDelete"))) return;
-        try { await api("DELETE", "/api/comments/" + c.id); await reload(); } catch (e) { status.textContent = why(e); }
-      } }), status));
-  }
-  let mine = c.vote;
-  const likes = el("span", { text: String(c.likes) });
-  const dislikes = el("span", { text: String(c.dislikes) });
-  const up = el("button", { class: "vote", "aria-label": t("cm.like") }, "▲ ", likes);
-  const down = el("button", { class: "vote", "aria-label": t("cm.dislike") }, "▼ ", dislikes);
-  const paint = () => {
-    up.setAttribute("aria-pressed", mine === 1 ? "true" : "false");
-    down.setAttribute("aria-pressed", mine === -1 ? "true" : "false");
-  };
-  paint();
-  const cast = async (v) => {
-    if (!isMember()) { status.replaceChildren(memberPrompt()); return; }
-    try {
-      const r = await api("POST", "/api/comments/" + c.id + "/vote", { v: mine === v ? 0 : v });
-      mine = r.vote; likes.textContent = r.likes; dislikes.textContent = r.dislikes;
-      paint();
-      status.textContent = "";
-    } catch (e) { status.textContent = why(e); }
-  };
-  up.addEventListener("click", () => cast(1));
-  down.addEventListener("click", () => cast(-1));
-  return el("div", { class: "cm" }, head, body, el("div", { class: "row" }, up, down, status));
-}
-
 // ── Discuss: a link or a few words, found, then weighed for everyone ───────────
 
 // The form lives in the Research panel ("Explore & discuss"), above the chat.
@@ -3605,7 +3534,6 @@ function navActive() {
 
 function renderNav() {
   const box = $("mainNav");
-  if (!box) return;
   const active = navActive();
   const m = location.pathname.match(/^\/story\/([^/]+)/);
   const s = m ? { id: decodeURIComponent(m[1]) } : lastStory();
@@ -3613,7 +3541,7 @@ function renderNav() {
     ? el("a", { href: path, "data-nav": "1", class: "mn", "aria-current": on ? "page" : null }, el("span", { class: "mn-l", text: t(key) }), el("span", { class: "mn-s", text: t(short) }))
     : el("span", { class: "mn off", "aria-disabled": "true", title: t("nav.noStory") }, el("span", { class: "mn-l", text: t(key) }), el("span", { class: "mn-s", text: t(short) }));
   const sp = s ? "/story/" + encodeURIComponent(s.id) : null;
-  box.replaceChildren(
+  if (box) box.replaceChildren(
     item("nav.frontPage", "nav.frontPage", "/", active === "front"),
     item("nav.article", "nav.article", sp, active === "article"),
     item("nav.history", "nav.historyShort", sp ? sp + "/history" : null, active === "history"),
@@ -3695,7 +3623,7 @@ function blockChips(anchors, compactCard) {
 function drawChips(box) {
   const anchors = box.dataset.anchors.split(" ");
   const card = box.classList.contains("card");
-  const notes = (S.notes || []).filter((a) => anchors.includes(a.anchor));
+  const notes = (S.notes || []).filter((a) => anchors.includes(a.anchor) && !inText(a));
   const evid = notes.filter((a) => a.kind !== "challenge" && a.kind !== "edit");
   const chal = notes.filter((a) => a.kind === "challenge");
   const edits = notes.filter((a) => a.kind === "edit" && !a.incorporated);
@@ -3841,7 +3769,7 @@ function exportMarkdown(st) {
 }
 function drawBarCounts() {
   const n = $("dosNotes"), l = $("dosLog");
-  const notes = (S.notes || []).filter((a) => a.kind !== "edit");
+  const notes = (S.notes || []).filter((a) => a.kind !== "edit" && !inText(a));
   if (n) n.textContent = notes.length ? t(notes.length === 1 ? "dos.notes1" : "dos.notes", { n: notes.length }) : t("dos.noNotes");
   if (l) l.lastChild.textContent = t("rail.logN", { n: (S.storyLog || []).length });
 }
@@ -4084,7 +4012,7 @@ function showNotes(anchors) {
 
 function dosTabs() {
   const tab = (pane, key, icon) => el("button", { type: "button", role: "tab", class: "dos-tab", "data-pane": pane, "aria-selected": String(pane === "article"),
-    onclick: () => dosPane(pane) }, ico(icon), el("span", { class: pane === "notes" ? "dos-tab-n" : null, text: t(key, { n: (S.notes || []).length }) }));
+    onclick: () => dosPane(pane) }, ico(icon), el("span", { class: pane === "notes" ? "dos-tab-n" : null, text: t(key, { n: (S.notes || []).filter((a) => !inText(a)).length }) }));
   return el("div", { class: "dos-tabs", role: "tablist" }, tab("article", "dos.tabArticle", "info"), tab("notes", "dos.tabDebate", "chat"));
 }
 
@@ -4093,11 +4021,10 @@ function rail(id, st, archived) {
     onclick: () => railTab(name) }, el("span", { text: t(key, { n: 0 }) }));
   const notes = el("div", { class: "rail-pane", "data-tab": "notes", role: "tabpanel" },
     el("p", { class: "note rail-intro", text: t("rail.intro") }),
-    el("div", { id: "railNotes" }, el("p", { class: "note", text: t("loading") })),
-    el("h3", { class: "rail-h3", text: t("rail.discussion") }),
-    commentsBlock(id, archived));
+    el("div", { id: "railNotes" }, el("p", { class: "note", text: t("loading") })));
   const log = el("div", { class: "rail-pane", "data-tab": "log", role: "tabpanel", hidden: true },
-    el("p", { class: "note rail-intro", text: t("rail.logIntro") }), el("div", { id: "railLog" }));
+    el("p", { class: "note rail-intro", text: t("rail.logIntro") }), el("div", { id: "railLog" }),
+    el("p", { class: "rail-more" }, nav("/story/" + encodeURIComponent(id) + "/history", t("rail.history")), " · ", nav("/agent-log", t("rail.siteLog"))));
   return el("aside", { class: "rail", id: "rail", "aria-label": t("rail.title") },
     el("div", { class: "rail-head" }, ico("shield"), el("h2", { text: t("rail.title") }), el("span", { class: "note", text: t("rail.byReaders") })),
     el("div", { class: "rail-tabs", role: "tablist" }, tab("notes", "rail.notesN"), tab("log", "rail.log")),
@@ -4115,12 +4042,15 @@ async function loadNotes(id, st) {
   S.storyLog = log;
   drawRail(id, st);
 }
+function inText(a) { return !!a.incorporated && (a.kind === "edit" || !!a.mergedText); }
 function drawRail(id, st) {
   const box = $("railNotes");
   if (box) {
     const order = (a) => { const n = document.querySelector('#story [data-anchor="' + CSS.escape(a.anchor || "") + '"]');
       return n ? [...document.querySelectorAll("#story [data-anchor]")].indexOf(n) : 9999; };
-    const list = [...(S.notes || [])].sort((a, b) => order(a) - order(b) || a.created - b.created);
+    // A note the agent worked into the article (or an accepted edit) is in the text
+    // now: it leaves the rail, and the log keeps the record.
+    const list = [...(S.notes || [])].filter((a) => !inText(a)).sort((a, b) => order(a) - order(b) || a.created - b.created);
     box.replaceChildren(...(list.length ? list.map((a) => noteCard(a, id, st)) : [el("p", { class: "note", text: t("rail.none") })]));
   }
   const log = $("railLog");
@@ -4130,11 +4060,11 @@ function drawRail(id, st) {
   }
   const r = $("rail");
   if (r) {
-    const n = (S.notes || []).length;
+    const n = (S.notes || []).filter((a) => !inText(a)).length;
     const tabs = r.querySelectorAll(".rail-tab span");
     if (tabs[0]) tabs[0].textContent = t("rail.notesN", { n });
   }
-  for (const s of document.querySelectorAll(".dos-tab-n")) s.textContent = t("dos.tabDebate", { n: (S.notes || []).length });
+  for (const s of document.querySelectorAll(".dos-tab-n")) s.textContent = t("dos.tabDebate", { n: (S.notes || []).filter((a) => !inText(a)).length });
   redrawChips();
   drawBarCounts();
 }

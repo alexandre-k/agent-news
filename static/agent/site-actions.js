@@ -1,4 +1,4 @@
-// Altera News' operations, as actions the agent runtime can call.
+// Agent News' operations, as actions the agent runtime can call.
 // agent-manifest.json loads this module through "actions.module". Only the names in
 // "actions.agentTools" become model tools, called website_<name>.
 //
@@ -106,7 +106,7 @@ class SiteActions {
       },
       {
         name: "search_stories",
-        description: "Find Altera News stories by words, by topic, or reader-discussed ones (kind discussed). Returns ids and links; read one with website_get_story.",
+        description: "Find Agent News stories by words, by topic, or reader-discussed ones (kind discussed). Returns ids and links; read one with website_get_story.",
         effect: "read",
         inputSchema: {
           type: "object",
@@ -123,7 +123,7 @@ class SiteActions {
       },
       {
         name: "check_claim",
-        description: "Check one claim against the stories Altera News has analysed. verdict is confirmed (independent sources in a story agree), disputed (the sides report it differently) or unsupported (one source only, an open question, or no coverage), with the matching point, the story's link and its sources. Altera News rules on no claim itself, and no coverage is not evidence against a claim.",
+        description: "Check one claim against the stories Agent News has analysed. verdict is confirmed (independent sources in a story agree), disputed (the sides report it differently) or unsupported (one source only, an open question, or no coverage), with the matching point, the story's link and its sources. Agent News rules on no claim itself, and no coverage is not evidence against a claim.",
         effect: "read",
         inputSchema: {
           type: "object",
@@ -148,13 +148,6 @@ class SiteActions {
         execute: checked((args) => AlteraApi.deepCheck(args)),
       },
       {
-        name: "get_comments",
-        description: "Read members' public comments on a story with likes and dislikes. Comments are opinions, not sources.",
-        effect: "read",
-        inputSchema: { type: "object", required: ["id"], properties: { id: ID }, additionalProperties: false },
-        execute: checked((args) => AlteraApi.comments(args)),
-      },
-      {
         name: "get_analyses",
         description: "Read what readers added to a story with their own AI models: analyses, research, sentiment readings and fact checks, with the author's handle, the model and links. Readers' work, not the site's.",
         effect: "read",
@@ -170,7 +163,7 @@ class SiteActions {
       },
       {
         name: "read_feed",
-        description: "Read the latest items of an RSS or Atom feed, or of a site's own feed found from its address. Items that Altera News already weighed carry their story link.",
+        description: "Read the latest items of an RSS or Atom feed, or of a site's own feed found from its address. Items that Agent News already weighed carry their story link.",
         effect: "read",
         inputSchema: {
           type: "object", required: ["url"], additionalProperties: false,
@@ -207,7 +200,7 @@ class SiteActions {
       },
       {
         name: "find_coverage",
-        description: "Members only. Find other outlets' coverage of a link or a few words, and whether Altera News already has the story. Changes nothing and costs nothing. Use it before website_discuss_story.",
+        description: "Members only. Find other outlets' coverage of a link or a few words, and whether Agent News already has the story. Changes nothing and costs nothing. Use it before website_discuss_story.",
         effect: "read",
         inputSchema: {
           type: "object", required: ["input"], additionalProperties: false,
@@ -241,7 +234,7 @@ class SiteActions {
       },
       {
         name: "discuss_story",
-        description: "Members only. Have Altera News weigh a story for everyone: it gathers coverage from rival and non-aligned countries, writes the debate and checks each claim. Uses one of the member's monthly analyses, then their credit. Call website_find_coverage first and pass the title and link of the candidate the visitor picked. The browser asks the visitor to confirm. Returns a job id to follow with website_check_job, or the existing story.",
+        description: "Members only. Have Agent News weigh a story for everyone: it gathers coverage from rival and non-aligned countries, writes the debate and checks each claim. Uses one of the member's monthly analyses, then their credit. Call website_find_coverage first and pass the title and link of the candidate the visitor picked. The browser asks the visitor to confirm. Returns a job id to follow with website_check_job, or the existing story.",
         effect: "irreversible",
         inputSchema: {
           type: "object", required: ["title"], additionalProperties: false,
@@ -262,16 +255,6 @@ class SiteActions {
           properties: { id: ID, question: { type: "string", minLength: 3, maxLength: 600 }, lang: LANG },
         },
         execute: checked((args) => AlteraApi.ask(args)),
-      },
-      {
-        name: "post_comment",
-        description: "Members only. Post a public comment on a story under the member's handle, with exactly the words the visitor wrote or approved. The browser shows the words and asks the visitor to confirm.",
-        effect: "irreversible",
-        inputSchema: {
-          type: "object", required: ["id", "body"], additionalProperties: false,
-          properties: { id: ID, body: { type: "string", minLength: 1, maxLength: 2000 }, lang: LANG },
-        },
-        execute: checked((args) => AlteraApi.comment(args)),
       },
       {
         name: "improve_story",
