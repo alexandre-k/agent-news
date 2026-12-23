@@ -1629,6 +1629,7 @@
   "log.k.skipped": "追加なし",
   "log.t.skipped": "{by} は記事を読み、追加することはありませんでした：{detail}",
   "disc.retrying": "この数分間に検索が多すぎました。約{n}分後に自動でもう一度試します。",
+  "rw.minutes": "{n}分で読めます",
   "share.device": "この端末から共有…",
   "share.deviceNote": "スマートフォンやパソコンの共有メニューです。Signal、Instagram、Matrixなどのアプリが入っていればそこに表示されます。",
   "share.copiedFor": "見出し・要約・リンクをコピーしました。{app}に貼り付けてください。",

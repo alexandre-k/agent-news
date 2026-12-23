@@ -26,6 +26,37 @@ pub const THRESHOLD: i64 = 60;
 /// The line after which a model's answer is the article (before it: its thinking).
 pub const MARK: &str = "=== ARTICLE ===";
 pub const MIN_EDITS: i64 = 2;
+/// The rewritten article's length: a deep-research piece may run long, but never
+/// past a 20-minute read at 200 words a minute (a careful reader of a dense text,
+/// often in a second language), so 4,000 words at most; 1,500 to 3,000 aimed for.
+pub const READ_WPM: f64 = 200.0;
+pub const MAX_WORDS: f64 = 4_000.0;
+
+/// Minutes to read a text at READ_WPM, at least 1.
+pub fn read_minutes(s: &str) -> i64 {
+    ((words(&crate::rhetoric::plain(s)) / READ_WPM).ceil() as i64).max(1)
+}
+
+/// The text cut at the last paragraph that keeps it within `max` words.
+fn within_words(s: &str, max: f64) -> String {
+    if words(s) <= max {
+        return s.to_string();
+    }
+    let mut out = String::new();
+    let mut n = 0.0;
+    for para in s.split("\n\n") {
+        let w = words(para);
+        if n + w > max && !out.is_empty() {
+            break;
+        }
+        if !out.is_empty() {
+            out.push_str("\n\n");
+        }
+        out.push_str(para);
+        n += w;
+    }
+    out
+}
 
 /// Words in a text; CJK characters count as half a word each.
 fn words(s: &str) -> f64 {
@@ -104,7 +135,8 @@ fn rewrite_sys(lang: &str, method: &str) -> String {
     let name = crate::translate::lang_name(lang).unwrap_or("English");
     format!(
         "You are the editor of a balanced news site. Rewrite a story page that grew complex into one clear, well-formatted article in Markdown: \
-a short lead, then sections with ## headings, short sentences, lists only where they help. Synthesize: merge what repeats, keep every distinct point, \
+a short lead, then sections with ## headings, short sentences, lists only where they help. \
+Length: as long as the story needs, usually 1,500 to 3,000 words, and never more than 4,000 (a 20-minute read); a small story is shorter. Synthesize: merge what repeats, keep every distinct point, \
 the case for and against with the replies, what is disputed and what is unknown. Merge readers' additions into the text and credit each where you use it \
 (\"as reader be11a5 noted\"). Add nothing that is not in the page, and cite sources as [n] with the page's numbers. \
 Write in {name}, the story's language. Do not translate: any quote or passage in another language stays in its own language, word for word. \
@@ -215,7 +247,8 @@ pub fn draft_later(app: &App, id: String, by: String) {
         // once with much more room.
         let mut got = None;
         let mut why = String::new();
-        for (attempt, max) in [(1, 8_000u32), (2, 16_000)] {
+        // Room for 4,000 words (about 5,500 tokens) and some thinking.
+        for (attempt, max) in [(1, 12_000u32), (2, 20_000)] {
             if let Ok(mut g) = live.lock() {
                 g["attempt"] = json!(attempt);
             }
@@ -242,11 +275,11 @@ pub fn draft_later(app: &App, id: String, by: String) {
             let _ = app.db.kv_set(&key, &fail(why), crate::now()).await;
             return;
         };
-        let body = crate::rhetoric::normalize_spans(&body);
+        let body = within_words(&crate::rhetoric::normalize_spans(&body), MAX_WORDS);
         let v = json!({"title": title, "dek": dek});
         let draft = json!({
             "status": "done", "title": util::clip(v["title"].as_str().unwrap_or("").trim(), 200),
-            "dek": util::clip(v["dek"].as_str().unwrap_or("").trim(), 400), "body": util::clip(&body, 16_000),
+            "dek": util::clip(v["dek"].as_str().unwrap_or("").trim(), 400), "body": util::clip(&body, 60_000), "minutes": read_minutes(&body),
             "lang": lang, "model": app.llm.route(&app.cfg.model_analysis), "by": by, "at": now,
             "merged": additions.iter().filter_map(|a| a["id"].as_i64()).collect::<Vec<_>>(),
         });
@@ -263,8 +296,9 @@ Return JSON only: {\"title\": \"\", \"dek\": \"\", \"body\": \"\"}.";
 /// Translate a title, summary and Markdown text with the site's model.
 pub async fn translate_md(app: &App, title: &str, dek: &str, body: &str, lang: &str) -> Result<Value, String> {
     let name = crate::translate::lang_name(lang).ok_or("no such language")?;
-    let user = format!("Target language: {name}\n\n{}", json!({"title": title, "dek": dek, "body": util::clip(body, 14_000)}));
-    let v = app.llm.json(&Payer::House, &app.cfg.model_translate, TR_MD_SYS, &user, 3_800).await.map_err(|e| e.to_string())?;
+    let user = format!("Target language: {name}\n\n{}", json!({"title": title, "dek": dek, "body": util::clip(body, 60_000)}));
+    // Room for a whole 4,000-word article (MAX_WORDS) in another language.
+    let v = app.llm.json(&Payer::House, &app.cfg.model_translate, TR_MD_SYS, &user, 12_000).await.map_err(|e| e.to_string())?;
     let out_body = crate::rhetoric::normalize_spans(v["body"].as_str().unwrap_or("").trim());
     // A translation is about as long as its text.
     let (a, b) = (body.chars().count() as f64, out_body.chars().count() as f64);
@@ -295,6 +329,10 @@ mod tests {
         assert_eq!(c["edits"], 0);
         assert_eq!(c["suggest"], false);
         assert!(words("日本語の文章") >= 3.0);
+        let long = vec!["word ".repeat(900); 6].join("\n\n");
+        let cut = within_words(&long, MAX_WORDS);
+        assert!(words(&cut) <= MAX_WORDS && words(&cut) >= 3_000.0);
+        assert_eq!(read_minutes(&cut), 18);
     }
 
     #[test]

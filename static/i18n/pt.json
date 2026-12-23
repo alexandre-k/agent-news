@@ -1629,6 +1629,7 @@
   "log.k.skipped": "Nada a acrescentar",
   "log.t.skipped": "{by} leu a matéria e não tinha nada a acrescentar: {detail}",
   "disc.retrying": "Muitas pesquisas nos últimos minutos. Nova tentativa automática em cerca de {n} min.",
+  "rw.minutes": "{n} min de leitura",
   "share.device": "Partilhar a partir deste dispositivo…",
   "share.deviceNote": "O menu de partilha do seu telemóvel ou computador: Signal, Instagram, Matrix e outras apps aparecem lá quando instaladas.",
   "share.copiedFor": "Título, resumo e link copiados: cole-os no {app}.",

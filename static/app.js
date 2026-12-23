@@ -2013,6 +2013,15 @@ function incorporateButton(a, storyId, status) {
   } });
 }
 
+// Minutes to read a text at 200 words a minute (CJK characters count as half a
+// word), as src/synth.rs read_minutes counts them.
+function readMinutes(text) {
+  const s = mdPlain(text || "");
+  const cjk = (s.match(/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]/g) || []).length;
+  const w = s.split(/\s+/).filter((x) => /[\p{L}\p{N}]/u.test(x)).length + cjk / 2;
+  return Math.max(1, Math.ceil(w / 200));
+}
+
 function rewriteBlock(id, st) {
   const rw = st.rewrite;
   const status = el("span", { class: "note", "aria-live": "polite" });
@@ -2025,6 +2034,7 @@ function rewriteBlock(id, st) {
     textLang({ lang: rw.lang, translation: rw.translation, url: "/api/stories/" + encodeURIComponent(id) + "/rewrite/translations", title: rw.title, dek: rw.dek, body: rw.body }, text, head),
     head, text,
     el("p", { class: "byline" }, memberPic(rw.by, 18), " ", t("rw.byline", { by: rw.by, when: date(rw.at, true) }),
+      " · " + t("rw.minutes", { n: rw.minutes || readMinutes(rw.body) }),
       rw.model ? " · " + t("an.model", { m: rw.model }) : "",
       who.length ? " · " + t("rw.merges", { n: merged.length, who: who.join(", ") }) : "",
       S.me.admin ? [" ", el("button", { type: "button", class: "ghost", "data-icon": "edit", text: t("rw.edit"), onclick: () => rewriteEditor(id, st, rw) }),

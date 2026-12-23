@@ -1629,6 +1629,7 @@
   "log.k.skipped": "Nichts hinzuzufügen",
   "log.t.skipped": "{by} hat die Geschichte gelesen und nichts hinzuzufügen: {detail}",
   "disc.retrying": "Viele Suchen in den letzten Minuten. Neuer Versuch automatisch in etwa {n} Min.",
+  "rw.minutes": "{n} Min. Lesezeit",
   "share.device": "Von diesem Gerät teilen…",
   "share.deviceNote": "Das Teilen-Menü Ihres Handys oder Computers: Signal, Instagram, Matrix und andere Apps erscheinen dort, wenn sie installiert sind.",
   "share.copiedFor": "Schlagzeile, Zusammenfassung und Link kopiert: in {app} einfügen.",
