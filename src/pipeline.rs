@@ -844,8 +844,18 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
     if !ck.has("rivals") {
         if !ck.state["plan"].is_object() {
             progress("plan");
-            let plan = make_plan(app, seed, &srcs, payer, &ck).await?;
-            ck.state["plan"] = plan;
+            match make_plan(app, seed, &srcs, payer, &ck).await {
+                Ok(plan) => ck.state["plan"] = plan,
+                // A model that failed here doesn't stop the story: the rival press is
+                // searched by country without the plan's keywords, and stage 3 asks
+                // for the plan again. Payment and access errors still stop it.
+                Err(BuildErr::Llm(LlmErr::Failed(e))) => {
+                    tracing::warn!("plan for {} failed ({e}); searching the rival press without it", util::clip(&seed.title, 80));
+                    errors.push(format!("plan: {e}"));
+                    ck.state["errors"] = json!(errors);
+                }
+                Err(e) => return Err(e),
+            }
         }
         let plan = ck.state["plan"].clone();
         let case = by_case(&plan);
