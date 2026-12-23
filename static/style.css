@@ -1548,3 +1548,14 @@ main.wrap:has(.dos){padding-top:32px}
 .art-explore .pill{display:inline-flex;align-items:center;gap:6px}
 .art-explore .pill .ico{width:14px;height:14px}
 @media (max-width:900px){.art-tabs{top:138px;gap:18px}}
+
+/* Deep Research written out as an article, and the reviewing agent's decision on a note. */
+.rs{display:flex;flex-direction:column;gap:18px;border-top:1px solid var(--line);padding-top:24px}
+.rs-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px}
+.rs-k{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:2px}
+.rs-k b{font:600 22px/28px var(--serif)}
+.rs-sec h3{font:600 19px/26px var(--serif);margin:0 0 6px}
+.rs-sec p{margin:0;font:400 17px/28px var(--serif);color:var(--ink)}
+.note-verdict{margin:6px 0 0;font:400 13px/19px var(--sans);color:var(--mute);border-left:2px solid var(--line);padding-left:8px}
+.note-verdict.merged{border-color:var(--ok, #7CC49A)}
+.note-verdict.declined{border-color:var(--warn, #DD9F55)}

@@ -3922,7 +3922,7 @@ function recordBlock(st) {
 // and method folded under it. A tab with nothing in it is left out.
 function artTabs(id, st, r, same) {
   const panes = [
-    ["research", "art.tabResearch", "research", [compact(() => likelyBlock(id, st)), st.rewrite ? compact(() => rewriteBlock(id, st)) : null, compact(() => leadBlock(st))]],
+    ["research", "art.tabResearch", "research", [compact(() => likelyBlock(id, st)), st.rewrite ? compact(() => rewriteBlock(id, st)) : null, compact(() => leadBlock(st)), researchArticle(st)]],
     ["question", "art.tabQuestion", "chat", [compact(() => questionBlock(st))]],
     ["record", "art.tabRecord", "check", [compact(() => recordBlock(st))]],
     ["check", "art.tabCheck", "search", [deepCheckBlock(id, st),
@@ -3954,6 +3954,78 @@ function revealInTabs(node) {
   if (pane && pane.hidden) artTab(pane.dataset.pane);
 }
 
+// The deep research, written out as an article from what the desk measured: who
+// tells the story and from where, how it is told (tone, emotion, appeal), the words
+// used (devices, hedges, the sources' style, recurring words), and what it comes
+// down to. Every figure comes from the story's own data; nothing is made up here.
+const STOP = new Set("the a an and or of to in on for with by from at as is are was were be been it its this that these those than then over into about after before says said say new not no but how what why who will would can could has have had more most your their his her they them our out up off just also amid via per vs der die das und den dem des ein eine ist im mit von zu auf für nicht sich les des une est dans pour par sur que qui pas plus el los las del una que por con para".split(" "));
+function researchArticle(st) {
+  const refs = st.refs || [];
+  if (!refs.length) return null;
+  const sg = st.signals || {};
+  const lang = sg.language || {};
+  const list = (xs) => { const ys = xs.filter(Boolean); return ys.length <= 1 ? ys.join("") : ys.slice(0, -1).join(", ") + " " + t("rs.and") + " " + ys[ys.length - 1]; };
+  const count = (xs) => { const m = new Map(); for (const x of xs) if (x) m.set(x, (m.get(x) || 0) + 1); return [...m].sort((a, b) => b[1] - a[1]); };
+  const langName = (code) => { try { return new Intl.DisplayNames([S.lang], { type: "language" }).of(code) || code; } catch (_) { return code; } };
+  const sec = (title, ...paras) => { const ps = paras.flat().filter(Boolean); return ps.length ? el("section", { class: "rs-sec" }, el("h3", { text: title }), ps.map((p) => typeof p === "string" ? el("p", { text: p }) : p)) : null; };
+
+  // Who tells it.
+  const countries = count(refs.map((r) => r.country));
+  const social = refs.filter((r) => r.type === "social").length;
+  const origin = refs.find((r) => r.origin && r.country) || refs.find((r) => r.origin);
+  const rivals = refs.filter((r) => r.rival);
+  const langs = count(refs.map((r) => r.lang));
+  const who = [t("rs.who", { n: refs.length, c: countries.length || 1, news: refs.length - social, social }),
+    origin && st.origin && st.origin.country ? t("rs.origin", { country: country(st.origin.country), outlet: origin.outlet || origin.site || "" }) : "",
+    rivals.length ? t("rs.rivals", { r: rivals.length, list: list(count(rivals.map((r) => r.country)).map(([c]) => country(c))) }) : t("rs.noRivals"),
+    langs.length > 1 ? t("rs.langs", { n: langs.length, list: list(langs.slice(0, 5).map(([l]) => langName(l))) }) : ""].filter(Boolean).join(" ");
+
+  // How it is told.
+  const tones = refs.map((r) => r.tone).filter((v) => TONES.includes(v));
+  const neg = tones.filter((v) => v < 0).length, pos = tones.filter((v) => v > 0).length;
+  const home = meanTone(refs.filter((r) => st.origin && r.country === st.origin.country).map((r) => r.tone).filter((v) => TONES.includes(v)));
+  const rival = meanTone(rivals.map((r) => r.tone).filter((v) => TONES.includes(v)));
+  const fr = st.framing || [];
+  const emos = count(fr.map((f) => f.emotion)).slice(0, 3).map(([e]) => hasKey("emo." + e) ? t("emo." + e).toLowerCase() : e);
+  const emo = fr.filter((f) => f.appeal === "emotion").length, reason = fr.filter((f) => f.appeal === "reason").length;
+  const told = [tones.length ? t("rs.tone", { n: tones.length, neg, neu: tones.length - neg - pos, pos }) : "",
+    home && rival ? t("rs.homeRival", { home: home.label.toLowerCase(), rival: rival.label.toLowerCase() }) : "",
+    emos.length ? t("rs.emotions", { list: list(emos) }) : "",
+    fr.length ? t("rs.appeal", { e: emo, n: fr.length, r: reason }) : ""].filter(Boolean).join(" ");
+
+  // The words used.
+  const pts = labelledPoints(st);
+  const devices = count(pts.map((x) => deviceOf(x))).slice(0, 4).map(([d, n]) => tacticName(d) + " (" + n + ")");
+  const hedges = [...new Set((sg.claims || []).flatMap((c) => c.markers || []))].slice(0, 4).map((m) => "“" + m + "”");
+  const read = (lang.sources || []).filter((x) => x.words > 0);
+  const avg = (k) => read.length ? read.reduce((a, x) => a + (Number(x[k]) || 0), 0) / read.length : 0;
+  const words = count(refs.flatMap((r) => String(r.titleEn || (r.lang === "en" || !r.lang ? r.title : "") || "").toLowerCase().replace(/\[[^\]]*\]\([^)]*\)/g, " ").match(/\p{L}{4,}/gu) || []).filter((w) => !STOP.has(w)))
+    .filter(([, n]) => n > 1).slice(0, 6).map(([w, n]) => w + " (" + n + ")");
+  const said = [devices.length ? t("rs.devices", { list: list(devices) }) : t("rs.noDevices"),
+    hedges.length ? t("rs.hedges", { list: list(hedges) }) : "",
+    read.length ? t("rs.textStats", { n: read.length, w: Math.round(avg("words")), s: avg("avgSentence").toFixed(1), ttr: avg("ttr").toFixed(2) }) : "",
+    lang.style ? lang.style.trim() : "",
+    words.length ? t("rs.topWords", { list: list(words) }) : ""].filter(Boolean).join(" ");
+
+  // What it comes down to.
+  const voices = (st.perspectives || []).filter((p) => p && p.who && p.view).slice(0, 3).map((p) => p.who + ": " + p.view);
+  const ents = (lang.entities || []).slice(0, 5).map((e) => e.name + (e.wikidata && e.wikidata.description ? " (" + e.wikidata.description + ")" : ""));
+  const down = [sg.centralClaim ? t("rs.central", { claim: sg.centralClaim }) : "",
+    voices.length ? t("rs.voices", { list: voices.join("; ") }) : "",
+    ents.length ? t("rs.entities", { list: list(ents) }) : ""].filter(Boolean).join(" ");
+  const holds = [st.crossVerdict || "", (st.blindSpots || []).length ? t("rs.blind", { list: list(st.blindSpots.filter((b) => b && b.omits).map((b) => (b.side ? b.side + ": " : "") + b.omits)) }) : ""].filter(Boolean).join(" ");
+
+  const stat = (v, k) => el("div", { class: "rs-k" }, el("b", { text: String(v) }), el("span", { class: "note", text: t(k) }));
+  const all = meanTone(tones);
+  return el("section", { class: "art-sec rs", "aria-label": t("rs.eyebrow") },
+    el("p", { class: "art-eyebrow", text: t("rs.eyebrow") }),
+    el("div", { class: "rs-stats" }, stat(refs.length, "rs.k.sources"), stat(countries.length || 1, "rs.k.countries"), stat(rivals.length, "rs.k.rival"),
+      all ? stat(all.label, "rs.k.tone") : null),
+    toneBar(tones, t("rs.k.toneBar")),
+    sec(t("rs.whoTitle"), who), sec(t("rs.toneTitle"), told), sec(t("rs.wordsTitle"), said), sec(t("rs.aboutTitle"), down, holds));
+}
+function hasKey(k) { return !!(S.en && S.en[k]); }
+
 // Under the research: the way to the other tabs.
 function exploreBlock(st, names) {
   const go = (name, key, icon, v) => names.includes(name) ? el("button", { type: "button", class: "pill", onclick: () => artTab(name, true) }, ico(icon), el("span", { text: t(key, v) + " →" })) : null;
@@ -3984,7 +4056,7 @@ function railTab(name, focus) {
   for (const p of r.querySelectorAll(".rail-pane")) p.hidden = p.dataset.tab !== name;
   // On a phone the rail is a tab of its own, beside the article.
   const dos = document.querySelector(".dos");
-  if (dos && window.matchMedia("(max-width:900px)").matches) dosPane(name === "contribute" ? "contribute" : "notes");
+  if (dos && window.matchMedia("(max-width:900px)").matches) dosPane("notes");
   if (focus) r.scrollIntoView({ block: "start", behavior: "smooth" });
 }
 function dosPane(name) {
@@ -3993,7 +4065,7 @@ function dosPane(name) {
   dos.dataset.pane = name;
   for (const b of document.querySelectorAll(".dos-tab")) b.setAttribute("aria-selected", String(b.dataset.pane === name));
   if (name !== "article") {
-    S.railTab = name === "contribute" ? "contribute" : S.railTab === "log" ? "log" : "notes";
+    S.railTab = S.railTab === "log" ? "log" : "notes";
     const r = $("rail");
     if (r) {
       for (const b of r.querySelectorAll(".rail-tab")) b.setAttribute("aria-selected", String(b.dataset.tab === S.railTab));
@@ -4013,7 +4085,7 @@ function showNotes(anchors) {
 function dosTabs() {
   const tab = (pane, key, icon) => el("button", { type: "button", role: "tab", class: "dos-tab", "data-pane": pane, "aria-selected": String(pane === "article"),
     onclick: () => dosPane(pane) }, ico(icon), el("span", { class: pane === "notes" ? "dos-tab-n" : null, text: t(key, { n: (S.notes || []).length }) }));
-  return el("div", { class: "dos-tabs", role: "tablist" }, tab("article", "dos.tabArticle", "info"), tab("notes", "dos.tabDebate", "chat"), tab("contribute", "dos.tabContribute", "plus"));
+  return el("div", { class: "dos-tabs", role: "tablist" }, tab("article", "dos.tabArticle", "info"), tab("notes", "dos.tabDebate", "chat"));
 }
 
 function rail(id, st, archived) {
@@ -4024,13 +4096,12 @@ function rail(id, st, archived) {
     el("div", { id: "railNotes" }, el("p", { class: "note", text: t("loading") })),
     el("h3", { class: "rail-h3", text: t("rail.discussion") }),
     commentsBlock(id, archived));
-  const contrib = el("div", { class: "rail-pane", "data-tab": "contribute", role: "tabpanel", hidden: true }, contributeForm(id, st, archived));
   const log = el("div", { class: "rail-pane", "data-tab": "log", role: "tabpanel", hidden: true },
     el("p", { class: "note rail-intro", text: t("rail.logIntro") }), el("div", { id: "railLog" }));
   return el("aside", { class: "rail", id: "rail", "aria-label": t("rail.title") },
     el("div", { class: "rail-head" }, ico("shield"), el("h2", { text: t("rail.title") }), el("span", { class: "note", text: t("rail.byReaders") })),
-    el("div", { class: "rail-tabs", role: "tablist" }, tab("notes", "rail.notesN"), tab("contribute", "rail.contribute"), tab("log", "rail.log")),
-    notes, contrib, log);
+    el("div", { class: "rail-tabs", role: "tablist" }, tab("notes", "rail.notesN"), tab("log", "rail.log")),
+    notes, log);
 }
 
 // Load the story's notes and changes, then fill the rail, the chips and the counts.
@@ -4079,6 +4150,10 @@ function noteCard(a, id, st) {
     : a.distilled ? el("span", { class: "nbadge ok", text: t("rail.distilled") }) : el("span", { class: "nbadge", text: t("an.kind." + (AN_KINDS.includes(a.kind) ? a.kind : "analysis")) });
   const full = el("div", { class: "md note-full", lang: a.lang || null, hidden: !!a.distilled || kind === "edit" }, ...md(a.body));
   const gist = a.distilled ? el("p", { class: "note-gist", lang: a.lang || null, text: a.distilled }) : null;
+  // The reviewing agent's decision on the note, from the log, with its reason.
+  const said = [...(S.storyLog || [])].reverse().find((c) => c.analysis === a.id && (c.kind === "merged" || c.kind === "declined"));
+  const verdict = said ? el("p", { class: "note-verdict " + said.kind }, el("b", { text: t("rail.agent." + said.kind) + " " }), said.detail || "")
+    : !a.incorporated && a.created > Date.now() / 1000 - 900 ? el("p", { class: "note-verdict", text: t("rail.agent.reviewing") }) : null;
   const diff = kind === "edit" ? el("div", { class: "note-diff" },
     el("p", { class: "del", text: a.incorporated ? "" : blockText(a.anchor) }), el("p", { class: "ins" }, ...mdInline(a.body))) : null;
   if (diff && !diff.firstChild.textContent) diff.firstChild.remove();
@@ -4103,65 +4178,21 @@ function noteCard(a, id, st) {
   const links = (a.links || []).filter((l) => l && l.url);
   return el("article", { class: "note-card k-" + kind, id: "note-" + a.id, "data-anchor": a.anchor || "" },
     el("div", { class: "note-h" }, el("b", { text: title }), badge),
-    gist, full, diff,
+    gist, full, diff, verdict,
     links.length ? el("ol", { class: "an-links" }, links.slice(0, 6).map((l) => el("li", {}, ext(l.url, l.title || l.url)))) : null,
     el("div", { class: "note-f" }, toggle, ...acts, el("span", { class: "note-by note",
       text: [kind === "note" ? "" : "@" + a.author, date(a.created, true), a.model].filter(Boolean).join(" · ") }), status));
 }
 
-// The rail's Contribute tab: what the reader wants to add, and where; their
-// assistant checks it, distils it and publishes it tied to that block.
-function contributeForm(id, st, archived) {
-  if (archived) return el("p", { class: "note", text: t("story.archived") });
-  const target = el("select", { "aria-label": t("ct.target") }, el("option", { value: "", text: t("blk.whole") }));
-  const fill = () => {
-    const keep = target.value;
-    target.replaceChildren(el("option", { value: "", text: t("blk.whole") }),
-      ...storyBlocks().map((b) => el("option", { value: b.anchor, text: b.label + ": " + clipText(b.text, 60) })));
-    target.value = keep;
-  };
-  queueMicrotask(fill);
-  const kind = el("select", { "aria-label": t("ct.kind") }, ["evidence", "challenge", "edit", "analysis"].map((k) => el("option", { value: k, text: t("ct.kind." + k) })));
-  const url = el("input", { type: "url", placeholder: "https://", "aria-label": t("ct.url") });
-  const text = el("textarea", { rows: "5", maxlength: "4000", placeholder: t("ct.textP"), "aria-label": t("ct.text") });
-  const status = el("p", { class: "note", "aria-live": "polite" });
-  const form = el("form", { class: "ct-form", onfocusin: fill, onsubmit: (ev) => {
-    ev.preventDefault();
-    const words = text.value.trim();
-    if (!words && !url.value.trim()) { status.textContent = t("ct.need"); return; }
-    const anchors = target.value ? [target.value] : [];
-    pickBlock(anchors, kind.value);
-    const where = target.value ? anchorLabel(target.value) + ": “" + clipText(blockText(target.value), 400) + "”" : t("blk.whole");
-    askAssistant(t("ct.prompt", { kind: kind.value, where, url: url.value.trim() || t("ct.noUrl"), text: words || t("ct.noText"), title: (S.current && S.current.title) || "" }))
-      .then((ok) => { if (ok) { text.value = ""; url.value = ""; status.textContent = t("ct.sent"); } });
-  } },
-    el("p", { class: "note", text: t("ct.intro") }),
-    el("label", { class: "ct-l" }, el("span", { text: t("ct.target") }), target),
-    el("label", { class: "ct-l" }, el("span", { text: t("ct.kind") }), kind),
-    el("label", { class: "ct-l" }, el("span", { text: t("ct.url") }), url),
-    el("label", { class: "ct-l" }, el("span", { text: t("ct.text") }), text),
-    el("div", { class: "ct-f" }, el("span", { class: "note", text: t("ct.auto") }), el("button", { class: "go", text: t("ct.submit") })),
-    status);
-  const mcp = mcpUrl();
-  const copied = el("span", { class: "note", "aria-live": "polite" });
-  return el("div", {}, form,
-    el("details", { class: "an-how" }, el("summary", { text: t("an.howTitle") }),
-      el("ol", { class: "points" },
-        el("li", {}, t("an.how1"), " ", el("code", { text: mcp }), " ",
-          el("button", { type: "button", class: "ghost", text: t("agent.copyMcp"), onclick: () => copy(mcp, copied, t("agent.mcpCopied")) }), copied),
-        el("li", {}, t("an.how2", { id })),
-        el("li", { text: t("an.how3") }))));
-}
-
 // One change in a story's log, or the site's: what it was, who, and when.
 const LOG_KINDS = { note: "note", distilled: "distilled", proposed: "proposed", edited: "edited", reverted: "reverted", incorporated: "incorporated",
-  unincorporated: "unincorporated", revised: "revised", deleted: "deleted", rewritten: "rewritten" };
+  unincorporated: "unincorporated", revised: "revised", deleted: "deleted", rewritten: "rewritten", merged: "merged", declined: "declined" };
 function logText(c) {
   const where = c.anchor === "margin" ? t("log.margin") : anchorLabel(c.anchor);
   return t("log.t." + (LOG_KINDS[c.kind] || "note"), { by: c.by ? "@" + c.by : t("log.someone"), where, title: mdPlain(c.title || ""), detail: c.detail || "" });
 }
 function logBadge(kind) {
-  const cls = { distilled: "ok", edited: "ok", incorporated: "ok", proposed: "warn", reverted: "bad", deleted: "bad", unincorporated: "bad", rewritten: "info", revised: "info" }[kind] || "info";
+  const cls = { distilled: "ok", edited: "ok", incorporated: "ok", merged: "ok", declined: "warn", proposed: "warn", reverted: "bad", deleted: "bad", unincorporated: "bad", rewritten: "info", revised: "info" }[kind] || "info";
   return el("span", { class: "lbadge " + cls, text: t("log.k." + (LOG_KINDS[kind] || "note")) });
 }
 function logEntry(c, inRail) {
@@ -4172,6 +4203,7 @@ function logEntry(c, inRail) {
       el("span", { class: "note log-at", text: [date(c.at, true), c.model].filter(Boolean).join(" · ") })),
     el("p", { text: logText(c) }),
     c.kind === "distilled" && c.detail && !inRail ? el("p", { class: "note log-gist", text: c.detail }) : null,
+    (c.kind === "merged" || c.kind === "declined") && c.detail ? el("p", { class: "note log-gist", text: t("log.why", { detail: c.detail }) }) : null,
     el("div", { class: "log-f" }, nav("/story/" + encodeURIComponent(story) + "/history#rev-" + c.id, t("log.diff")),
       c.analysis && !inRail ? nav("/story/" + encodeURIComponent(story) + "#note-" + c.analysis, t("log.note")) : null));
 }

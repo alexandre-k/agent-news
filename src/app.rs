@@ -980,7 +980,7 @@ pub(crate) fn block_text(data: &Value, anchor: &str) -> String {
 
 /// A text's [n] source numbers, taken out of it: "B, as X says [2] [3]." gives
 /// ("B, as X says.", [2, 3]).
-fn strip_refs(text: &str) -> (String, Vec<i64>) {
+pub(crate) fn strip_refs(text: &str) -> (String, Vec<i64>) {
     let mut out = String::with_capacity(text.len());
     let mut refs = vec![];
     let mut rest = text;
@@ -1533,7 +1533,10 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
         }
         tracing::info!(story = %id, "analysis {aid} is part of story {id}: written by its {}", if author { "author" } else { "admin" });
     }
-    Ok(Json(json!({"id": aid, "incorporated": own, "link": format!("{}/story/{}#note-{aid}", app.cfg.public_url, id)})))
+    if !own {
+        crate::review::review_later(&app, crate::review::Note { id: aid, story: id.clone(), kind: kind.clone(), title: title.to_string(), body: body.to_string(), anchor: anchor.clone() });
+    }
+    Ok(Json(json!({"id": aid, "incorporated": own, "review": !own && app.llm.house_configured(), "link": format!("{}/story/{}#note-{aid}", app.cfg.public_url, id)})))
 }
 
 /// Log an addition going into its story or out of it again.

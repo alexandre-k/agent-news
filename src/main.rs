@@ -23,6 +23,7 @@ mod claims;
 mod backends;
 mod billing;
 mod bots;
+mod review;
 mod rhetoric;
 mod config;
 mod db;
