@@ -1627,5 +1627,6 @@
   "ag.none": "Noch keine Agenten eingerichtet. Der Administrator fügt sie in NEWSROOM_AGENTS hinzu.",
   "log.f.review": "Prüfungen ({n})",
   "log.k.skipped": "Nichts hinzuzufügen",
-  "log.t.skipped": "{by} hat die Geschichte gelesen und nichts hinzuzufügen: {detail}"
+  "log.t.skipped": "{by} hat die Geschichte gelesen und nichts hinzuzufügen: {detail}",
+  "rw.minutes": "{n} Min. Lesezeit"
 }

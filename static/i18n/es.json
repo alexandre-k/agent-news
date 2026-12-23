@@ -1627,5 +1627,6 @@
   "ag.none": "Aún no hay agentes. El administrador los añade en NEWSROOM_AGENTS.",
   "log.f.review": "Revisiones ({n})",
   "log.k.skipped": "Nada que añadir",
-  "log.t.skipped": "{by} leyó la historia y no tenía nada que añadir: {detail}"
+  "log.t.skipped": "{by} leyó la historia y no tenía nada que añadir: {detail}",
+  "rw.minutes": "{n} min de lectura"
 }
