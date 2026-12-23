@@ -10,6 +10,16 @@
 //! - OpenAlex (api.openalex.org): research papers and their citations. No key
 //!   needed; a free key (OPENALEX_API_KEY) gives ten times the daily budget.
 //!
+//! - Wayback Machine (archive.org/wayback/available): the archived copy of a page
+//!   closest to a date, for sources that changed or went away. No key.
+//! - Google Safe Browsing (safebrowsing.googleapis.com, v4 Lookup API): whether
+//!   links are known for malware or phishing. Free, for non-commercial use only,
+//!   with a key (GOOGLE_SAFE_BROWSING_API_KEY) and the quota Google's console shows.
+//! - Semantic Scholar (api.semanticscholar.org): papers and the papers that cite
+//!   them. A key (SEMANTIC_SCHOLAR_API_KEY) gives 1 request a second; without
+//!   one, a pool shared by every keyless client. The site asks it once a second
+//!   at most either way.
+//!
 //! Each only reads; what it is sent (a link, a claim, a few words) leaves the
 //! site. Each caller may ask each service 30 times in ten minutes.
 
@@ -164,6 +174,91 @@ pub async fn papers(app: &App, query: &str, from_year: Option<i64>) -> Result<Va
         })
         .collect();
     Ok(json!({"query": query, "total": v["meta"]["count"], "papers": works, "via": "OpenAlex"}))
+}
+
+/// The Wayback Machine's archived copy of a page closest to `date` (YYYYMMDD, or the latest).
+pub async fn archived(url: &str, date: &str) -> Result<Value, String> {
+    let link = public_link(url)?;
+    let mut q: Vec<(&str, String)> = vec![("url", link.clone())];
+    let date: String = date.chars().filter(char::is_ascii_digit).take(14).collect();
+    if date.len() >= 4 {
+        q.push(("timestamp", date));
+    }
+    let v = get_json(http().get("https://archive.org/wayback/available").query(&q), "the Wayback Machine").await?;
+    let c = &v["archived_snapshots"]["closest"];
+    if c["available"] != true {
+        return Ok(json!({"url": link, "archived": false, "note": "The Wayback Machine has no copy of this page.", "via": "Wayback Machine"}));
+    }
+    Ok(json!({"url": link, "archived": true, "copy": c["url"], "timestamp": c["timestamp"], "status": c["status"], "via": "Wayback Machine (archive.org)"}))
+}
+
+/// Which of the links Google Safe Browsing lists for malware, phishing or unwanted software.
+pub async fn check_links(app: &App, urls: &[String]) -> Result<Value, String> {
+    let key = app.cfg.safe_browsing_api_key.as_deref().ok_or("Google Safe Browsing has no API key on this site yet (GOOGLE_SAFE_BROWSING_API_KEY)")?;
+    let links: Vec<String> = urls.iter().filter_map(|u| public_link(u).ok()).take(20).collect();
+    if links.is_empty() {
+        return Err("no public http(s) links to check".into());
+    }
+    let body = json!({
+        "client": {"clientId": "agent-news", "clientVersion": env!("CARGO_PKG_VERSION")},
+        "threatInfo": {
+            "threatTypes": ["MALWARE", "SOCIAL_ENGINEERING", "UNWANTED_SOFTWARE", "POTENTIALLY_HARMFUL_APPLICATION"],
+            "platformTypes": ["ANY_PLATFORM"], "threatEntryTypes": ["URL"],
+            "threatEntries": links.iter().map(|u| json!({"url": u})).collect::<Vec<_>>(),
+        }
+    });
+    let v = get_json(http().post("https://safebrowsing.googleapis.com/v4/threatMatches:find").query(&[("key", key)]).json(&body), "Google Safe Browsing").await?;
+    let flagged: Vec<Value> = v["matches"].as_array().into_iter().flatten()
+        .map(|m| json!({"url": m["threat"]["url"], "threat": m["threatType"], "platform": m["platformType"]})).collect();
+    Ok(json!({
+        "checked": links, "flagged": flagged,
+        "note": "A link not flagged is not known to Google as unsafe; that does not make its content reliable.",
+        "via": "Google Safe Browsing",
+    }))
+}
+
+/// Papers matching a few words, or the papers citing one paper (a DOI, an arXiv
+/// id as arXiv:…, or a Semantic Scholar id), through Semantic Scholar.
+pub async fn scholar(app: &App, query: &str, paper: &str) -> Result<Value, String> {
+    // Semantic Scholar's keyed limit is 1 request a second: the site keeps to it.
+    if !app.allow("partner:semantic-scholar", 1, 1) {
+        return Err("Semantic Scholar is being asked by another call this second: try again".into());
+    }
+    const FIELDS: &str = "title,year,authors,venue,citationCount,externalIds,openAccessPdf,url";
+    let paper = paper.trim();
+    let req = if paper.is_empty() {
+        http().get("https://api.semanticscholar.org/graph/v1/paper/search").query(&[("query", clip(query, 200)), ("limit", "8".into()), ("fields", FIELDS.into())])
+    } else {
+        let id = if paper.starts_with("10.") { format!("DOI:{paper}") } else { paper.to_string() };
+        if !id.chars().all(|c| c.is_ascii_alphanumeric() || ":./_-()".contains(c)) || id.len() > 120 {
+            return Err("paper is a DOI, arXiv:… or a Semantic Scholar id".into());
+        }
+        http().get(format!("https://api.semanticscholar.org/graph/v1/paper/{id}/citations")).query(&[("limit", "10"), ("fields", "title,year,authors,venue,citationCount,externalIds,url")])
+    };
+    let req = match &app.cfg.semantic_scholar_api_key {
+        Some(k) => req.header("x-api-key", k),
+        None => req,
+    };
+    let v = get_json(req, "Semantic Scholar").await?;
+    let item = |p: &Value| {
+        json!({
+            "title": p["title"].as_str().unwrap_or(""),
+            "year": p["year"],
+            "authors": p["authors"].as_array().into_iter().flatten().take(4).filter_map(|a| a["name"].as_str()).collect::<Vec<_>>(),
+            "venue": p["venue"].as_str().unwrap_or(""),
+            "citedBy": p["citationCount"],
+            "doi": p["externalIds"]["DOI"].as_str().unwrap_or(""),
+            "pdf": p["openAccessPdf"]["url"].as_str().unwrap_or(""),
+            "url": p["url"].as_str().unwrap_or(""),
+        })
+    };
+    let papers: Vec<Value> = v["data"].as_array().into_iter().flatten()
+        .map(|d| if d["citingPaper"].is_object() { item(&d["citingPaper"]) } else { item(d) }).collect();
+    Ok(if paper.is_empty() {
+        json!({"query": query, "total": v["total"], "papers": papers, "via": "Semantic Scholar"})
+    } else {
+        json!({"paper": paper, "citedBy": papers, "via": "Semantic Scholar"})
+    })
 }
 
 #[cfg(test)]

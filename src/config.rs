@@ -62,6 +62,8 @@ pub struct Config {
     pub jina_api_key: Option<String>,
     pub factcheck_api_key: Option<String>,
     pub openalex_api_key: Option<String>,
+    pub safe_browsing_api_key: Option<String>,
+    pub semantic_scholar_api_key: Option<String>,
     pub model_analysis: String,
     pub model_fast: String,
     /// The last model tried when a call failed on its own model and its group (MODEL_LAST).
@@ -196,6 +198,8 @@ impl Config {
             jina_api_key: opt("JINA_API_KEY"),
             factcheck_api_key: opt("GOOGLE_FACTCHECK_API_KEY"),
             openalex_api_key: opt("OPENALEX_API_KEY"),
+            safe_browsing_api_key: opt("GOOGLE_SAFE_BROWSING_API_KEY"),
+            semantic_scholar_api_key: opt("SEMANTIC_SCHOLAR_API_KEY"),
             // model_analysis: s("MODEL_ANALYSIS", "openrouter/free"),
             model_analysis: s("MODEL_ANALYSIS", "llama-swap/gemma3-4b-q4_k_m"),
             model_fast: s("MODEL_FAST", "llama-swap/gemma3-4b-q4_k_m"),
