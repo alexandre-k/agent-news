@@ -1628,5 +1628,6 @@
   "log.f.review": "Revisiones ({n})",
   "log.k.skipped": "Nada que añadir",
   "log.t.skipped": "{by} leyó la historia y no tenía nada que añadir: {detail}",
+  "disc.retrying": "Muchas búsquedas en los últimos minutos. Se volverá a intentar solo en unos {n} min.",
   "rw.minutes": "{n} min de lectura"
 }

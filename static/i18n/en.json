@@ -1628,5 +1628,6 @@
   "log.f.review": "Reviews ({n})",
   "log.k.skipped": "Nothing to add",
   "log.t.skipped": "{by} read the story and had nothing to add: {detail}",
+  "disc.retrying": "Many searches in the last few minutes. Trying again by itself in about {n} min.",
   "rw.minutes": "{n} min read"
 }

@@ -2672,7 +2672,17 @@ async function findDiscuss(ev) {
         el("div", { class: "notice-t" }, ico("info"), el("span", { class: "note", text: cands.length ? t("disc.ownWords") : t("disc.nothingWords") })),
         el("button", { class: "btn-t", text: t("disc.useWords"), onclick: () => startDiscuss({ title: input, query: input }) })));
     }
-  } catch (e) { $("discS").replaceChildren(why(e), " ", fundsLink(e) || ""); }
+  } catch (e) {
+    // Too many searches just now: wait for the window and try once more, rather than stop.
+    const wait = e.code === "busy" ? Number((e.data || {}).retry) || 0 : 0;
+    if (wait > 0 && wait <= 600 && !findDiscuss.waiting) {
+      findDiscuss.waiting = true;
+      $("discS").textContent = t("disc.retrying", { n: Math.ceil(wait / 60) });
+      setTimeout(() => { findDiscuss.waiting = false; if ($("discQ") && $("discQ").value.trim() === input) findDiscuss({ preventDefault() {} }); }, wait * 1000 + 500);
+      return;
+    }
+    $("discS").replaceChildren(why(e), " ", fundsLink(e) || "");
+  }
 }
 
 // A story build's stages (pipeline.rs STAGES): which are done, the one running,
