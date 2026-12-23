@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 //! Agent News: a balanced news service (README.md).
 //!
 //!   altera-news serve      web app + API (:8080), edition and retention loops
@@ -30,6 +31,7 @@ mod config;
 mod db;
 mod edition;
 mod feeds;
+mod inbound;
 mod index;
 mod llm;
 mod lookup;
@@ -37,6 +39,7 @@ mod mcp;
 mod newsdata;
 mod oauth;
 mod page;
+mod partners;
 mod pipeline;
 mod polite;
 mod qlog;
