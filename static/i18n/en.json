@@ -1628,6 +1628,7 @@
   "log.f.review": "Reviews ({n})",
   "log.k.skipped": "Nothing to add",
   "log.t.skipped": "{by} read the story and had nothing to add: {detail}",
+  "disc.retrying": "Many searches in the last few minutes. Trying again by itself in about {n} min.",
   "share.device": "Share from this device…",
   "share.deviceNote": "Your phone or computer's own share sheet: Signal, Instagram, Matrix and other apps appear there when installed.",
   "share.copiedFor": "Copied the headline, summary and link: paste them in {app}.",

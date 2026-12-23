@@ -111,11 +111,16 @@ pub struct Llm {
     /// The site's model when the gateway refused it as unusable (not a chat model,
     /// not found), and when: calls go to the configured models for a while.
     site_refused: Arc<std::sync::RwLock<Option<(String, std::time::Instant, Duration)>>>,
+    /// The last model tried when a call failed on its own model and on the
+    /// configured group (MODEL_LAST, e.g. a small model on the workstation): slower
+    /// to fail than to answer, so the site keeps going. Empty: none.
+    last: String,
 }
 
 impl Llm {
     pub fn new(cfg: &Config) -> Self {
         Llm {
+            last: cfg.model_last.clone(),
             url: cfg.llm_url.clone(),
             house: cfg.house_key.clone(),
             json_mode: cfg.llm_json_mode,
@@ -204,14 +209,27 @@ impl Llm {
     /// model rejects it, and once more on unparseable output.
     pub async fn json(&self, payer: &Payer, model: &str, system: &str, user: &str, max_tokens: u32) -> Result<Value, LlmErr> {
         let routed = self.route(model);
-        match self.json_inner(payer, &routed, system, user, max_tokens, None).await {
-            // The site's own model failed: the configured group, with its fallbacks, answers.
-            Err(LlmErr::Failed(e)) if routed != model => {
-                self.refuse_site(&routed, &e);
-                self.json_inner(payer, model, system, user, max_tokens, None).await
-            }
-            r => r,
+        let mut r = self.json_inner(payer, &routed, system, user, max_tokens, None).await;
+        // The site's own model failed: the configured group, with its fallbacks, answers.
+        if let Err(LlmErr::Failed(e)) = &r
+            && routed != model
+        {
+            self.refuse_site(&routed, &e.clone());
+            r = self.json_inner(payer, model, system, user, max_tokens, None).await;
         }
+        if let Err(LlmErr::Failed(e)) = &r
+            && self.last_resort(model, &routed)
+        {
+            tracing::warn!("llm: {model} failed ({e}); trying the last model, {}", self.last);
+            r = self.json_inner(payer, &self.last, system, user, max_tokens, None).await;
+        }
+        r
+    }
+
+    /// Whether a call that failed on `model` (and the site's `routed` one) has a
+    /// last model of its own to try.
+    fn last_resort(&self, model: &str, routed: &str) -> bool {
+        !self.last.is_empty() && self.last != model && self.last != routed
     }
 
     /// A plain-text completion, streamed to `progress`; `(text, finish reason)`.
@@ -233,6 +251,12 @@ impl Llm {
         {
             self.refuse_site(&routed, e);
             r = self.chat_streamed(&key, payer.who(), model, system, user, max_tokens, false, progress).await;
+        }
+        if let Err(LlmErr::Failed(e)) = &r
+            && self.last_resort(model, &routed)
+        {
+            tracing::warn!("llm: {model} failed ({e}); trying the last model, {}", self.last);
+            r = self.chat_streamed(&key, payer.who(), &self.last, system, user, max_tokens, false, progress).await;
         }
         match &r {
             Ok(_) => act.ok(),
@@ -601,6 +625,7 @@ mod tests {
             site_model: std::sync::Arc::new(std::sync::RwLock::new(String::new())),
             site_follow: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
             site_refused: std::sync::Arc::new(std::sync::RwLock::new(None)),
+            last: String::new(),
         };
         llm.set_site_model("perplexity/pplx-decider-flash-v1.3:free");
         let v = llm.json(&super::Payer::House, "smart", "s", "u", 100).await.expect("answered by the configured model");
@@ -653,6 +678,7 @@ mod tests {
             site_model: std::sync::Arc::new(std::sync::RwLock::new(String::new())),
             site_follow: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
             site_refused: std::sync::Arc::new(std::sync::RwLock::new(None)),
+            last: String::new(),
         };
         llm.set_site_model(BAD);
         let v = llm.json(&super::Payer::House, "fast", "s", "u", 100).await.expect("answered by the configured group");
@@ -661,6 +687,51 @@ mod tests {
         // One try on the bad model (no second try without JSON mode), then the groups.
         assert_eq!(*seen.lock().unwrap(), vec![BAD, "fast", "smart"]);
         assert!(super::no_deployment("llm 400: litellm.BadRequestError: You passed in model=x:free. There are no healthy deployments for this model"));
+    }
+
+    /// When the site model and the configured group both fail, the last model answers.
+    #[tokio::test]
+    async fn last_model_answers_when_all_else_fails() {
+        use axum::{Json, Router, routing::post};
+        use serde_json::{Value, json};
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let s2 = seen.clone();
+        let gw = Router::new().route(
+            "/v1/chat/completions",
+            post(move |Json(b): Json<Value>| {
+                let s2 = s2.clone();
+                async move {
+                    let m = b["model"].as_str().unwrap_or("").to_string();
+                    s2.lock().unwrap().push(m.clone());
+                    if m == "local-small" {
+                        (axum::http::StatusCode::OK, Json(json!({"choices": [{"message": {"content": "{\"ok\": true}"}, "finish_reason": "stop"}]})))
+                    } else {
+                        (axum::http::StatusCode::TOO_MANY_REQUESTS, Json(json!({"error": {"message": "rate limited"}})))
+                    }
+                }
+            }),
+        );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, gw).await.unwrap() });
+        let llm = super::Llm {
+            url,
+            house: Some("bk_test".into()),
+            json_mode: false,
+            http: reqwest::Client::new(),
+            gate: std::sync::Arc::new(tokio::sync::Semaphore::new(2)),
+            slots: 2,
+            site_model: std::sync::Arc::new(std::sync::RwLock::new(String::new())),
+            site_follow: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            site_refused: std::sync::Arc::new(std::sync::RwLock::new(None)),
+            last: "local-small".into(),
+        };
+        llm.set_site_model("x/y:free");
+        let v = llm.json(&super::Payer::House, "fast", "s", "u", 100).await.expect("answered by the last model");
+        assert_eq!(v["ok"], true);
+        let seen = seen.lock().unwrap().clone();
+        assert_eq!(seen.last().map(String::as_str), Some("local-small"));
+        assert!(seen.contains(&"x/y:free".to_string()) && seen.contains(&"fast".to_string()));
     }
 
     #[test]
