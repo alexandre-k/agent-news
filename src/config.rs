@@ -149,6 +149,11 @@ pub struct Config {
     pub agent_free_calls: u32,
     /// All visitors' house-paid free calls together, per day; 0 = no overall limit.
     pub agent_free_daily_cap: u32,
+    /// While open MCP lasts, how many stories (OPEN_DISCUSS_PER_DAY) and questions
+    /// (OPEN_ASK_PER_DAY) one address may ask for a day as the shared demo member, so
+    /// one caller can't use up its monthly allowance alone. 0: no daily cap.
+    pub open_discuss_per_day: u32,
+    pub open_ask_per_day: u32,
 
     // ── sign-ins without billing (src/access.rs) ──
     /// Signs in as the site's owner: always an admin and a member, paid by the house key.
@@ -267,6 +272,8 @@ impl Config {
             allowance_agent: n("ALLOWANCE_AGENT", 300),
             agent_free_calls: n("AGENT_FREE_CALLS", 0),
             agent_free_daily_cap: n("AGENT_FREE_DAILY_CAP", 0),
+            open_discuss_per_day: n("OPEN_DISCUSS_PER_DAY", 5),
+            open_ask_per_day: n("OPEN_ASK_PER_DAY", 50),
             owner_key: opt("OWNER_KEY"),
             mcp_open_until: match opt("MCP_OPEN_UNTIL") {
                 Some(d) => Some(crate::util::end_of_day(&d).ok_or("MCP_OPEN_UNTIL is a day, YYYY-MM-DD")?),
