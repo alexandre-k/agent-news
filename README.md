@@ -153,7 +153,7 @@ commenters, people and outlets each get a picture drawn from their name.
 
 Agent News is an [Open Agentic Web](https://github.com/cognizant-ai-labs/agentic-web) site:
 
-- **Agent network:** `/agent/altera_news`, described by
+- **Agent network:** `/agent/agent_news`, described by
   `/agent/agent-manifest.json` and found through `/.well-known/nsdeploy.json`.
   It runs in the browser with the bundled runtime, so any agentic site or tool
   can load it.
@@ -235,11 +235,53 @@ reachable inside the cluster, so there are no paid memberships locally; let othe
 The edition is off in `env.example` so nothing spends model calls until `./run.sh check` passes; set
 `EDITION_ENABLED=true` in `.env` to build the front page. `./run.sh stop` stops the database and keeps its data.
 
-After you edit `static/agent/altera_news.hocon` or `static/agent/agent-manifest.json`, rebuild the network file:
+After you edit `static/agent/agent_news.hocon` or `static/agent/agent-manifest.json`, rebuild the network file:
 
 ```sh
-node tools/agentify/scripts/build_network.mjs static/agent/altera_news.hocon --manifest static/agent/agent-manifest.json
+node tools/agentify/scripts/build_network.mjs static/agent/agent_news.hocon --manifest static/agent/agent-manifest.json
 ```
+
+## Conformance check (Open Agentic Web Challenge)
+
+`./conformance.sh` runs Cognizant AI Labs' conformance check
+([agentic-web/conformance](https://github.com/cognizant-ai-labs/agentic-web/tree/main/conformance),
+Apache License 2.0) against the site. It fetches the check once, pinned to one commit
+(`AGENTIC_WEB_REF` in the script), into `.conformance/`, then runs `check_site.mjs`.
+It needs Node.js 22 or newer and, for the page check, Google Chrome or Chromium 120+
+(not Ubuntu's snap Chromium). It is a check you run by hand: nothing runs it on a schedule,
+and it does not guard the site's replies.
+
+```shell
+./conformance.sh                                   # the live site: files, page, and the real request if a key is set
+./conformance.sh --files-only                      # the live site's files only
+CONFORMANCE_OPENROUTER_API_KEY=... ./conformance.sh --yes --json
+./conformance.sh http://localhost:8080/agent/ --local-site --show-browser   # a copy run with deploy/local/run.sh
+```
+
+Every option of the check passes through (`--origin`, `--timeout`, `--json`,
+`--files-only`, `--scripted-only`, `--local-site`, `--show-browser`, `--chrome`). With no
+URL it checks `https://news.packetwraith.site/agent/`. Before it runs the page check on a
+site that is not on this computer, it asks, because that check calls the site's actions with
+made-up values, and some writes can really happen. `--yes` skips the question. A
+`--files-only` run always ends in FAIL, even when every file passes, because the page
+check did not run: read the lines above the result. The one real model request uses only
+a `CONFORMANCE_*` key, such as `CONFORMANCE_OPENROUTER_API_KEY`. Without a key, that
+request is skipped and the rest still runs.
+
+The site's own image is distroless, with no shell, Node or Chrome, so the check can't run
+inside it. `conformance.Dockerfile` builds a separate image with Node 22, Google Chrome and
+the pinned check:
+
+```shell
+docker build -f conformance.Dockerfile -t news-conformance .
+docker run --rm news-conformance --files-only
+docker run --rm -e CONFORMANCE_OPENROUTER_API_KEY news-conformance --yes
+```
+
+In the cluster, once that image is in a registry the cluster can pull from, run it as a
+one-off pod: `kubectl run news-conformance --rm -it --restart=Never --image=<that image> -- --files-only`.
+Use `--yes` to run the page check too. Chrome keeps its sandbox on, so the pod runs as the
+image's non-root user.
 
 ## Configuration
 
@@ -265,7 +307,7 @@ Settings come from the environment. The main ones:
 | `CCNEWS_FILES_PER_DAY` | CC-NEWS files imported into the local index each day (about 1 GB each). `0` (the default) turns it off. |
 | `RELATIONS_FILE`, `OUTLETS_FILE` | Your own copy of the country rivalries or the outlet list, in place of the built-in ones. |
 | `LOG_FORMAT` | `text` (the default) or `json`: one JSON object per line with every field (level, module, the span it ran in), for Loki or any log shipper. |
-| `LOG_LEVEL` | Which lines: `info` (the default), `debug`, or a full filter such as `info,altera_news::search=debug`. `RUST_LOG` works too. At `info`, requests answered quickly and well are not logged; set `debug` to see every request. |
+| `LOG_LEVEL` | Which lines: `info` (the default), `debug`, or a full filter such as `info,agent_news::search=debug`. `RUST_LOG` works too. At `info`, requests answered quickly and well are not logged; set `debug` to see every request. |
 | `LOG_QUERIES` | Each request sent to another service: `on` (the default) logs one line per request, with the address (keys masked), status, time and what it was for, and one line per search with its words, country, language and span. `full` adds the request and answer bodies, such as model prompts and replies. `off` logs none. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` | Send traces and logs over OTLP/HTTP, for example to `http://otel-collector.monitoring.svc.cluster.local:4318` (Tempo and Loki behind it). Spans cover each request answered, each piece of work (a discuss, an edition story) and each request sent; the model gateway receives `traceparent`, so LiteLLM's spans join the trace. |
 | `SITE_LANG` | The language stories are written in: `en` (the default), `ja`, `fr`, `es`, `pt`, `de`, `ru` or `zh`. Nothing is translated unless a reader asks. |

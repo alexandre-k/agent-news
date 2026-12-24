@@ -1,6 +1,6 @@
 {
   "protocol": "nsdeploy-agent-mcp/v1",
-  "network": "altera_news",
+  "network": "agent_news",
   "front_man": "altera_desk",
   "available": true,
   "url": "/mcp",

@@ -475,8 +475,6 @@ const BRAND: &[(&str, &str, &[u8])] = &[
     ("mark.svg", "image/svg+xml", include_bytes!("../static/brand/mark.svg")),
     ("apple-touch-icon.png", "image/png", include_bytes!("../static/brand/apple-touch-icon.png")),
     ("mark-512.png", "image/png", include_bytes!("../static/brand/mark-512.png")),
-    // Agent Customs' badge, unchanged from its v1.5.0 release (Apache-2.0, static/agent/customs/).
-    ("agent-customs.svg", "image/svg+xml", include_bytes!("../static/brand/agent-customs.svg")),
 ];
 /// The page's typefaces (latin subsets, SIL Open Font License, see static/fonts/OFL.txt).
 const FONTS: &[(&str, &[u8])] = &[
@@ -535,7 +533,7 @@ fn versioned(v: &V) -> &'static str {
 }
 
 /// The page's headers. Its HTML is public and the same for everyone, so other sites may
-/// read it: Agent Customs' page check reads it from its own site to find the guard.
+/// read it, as conformance checks and other agent sites do.
 fn page_headers() -> [(header::HeaderName, &'static str); 3] {
     [
         (header::CONTENT_TYPE, "text/html; charset=utf-8"),
@@ -1631,7 +1629,7 @@ pub(crate) struct ReopenB {
 /// Reopen a debate the agents closed: a challenge note on the block a log entry
 /// changed (a merge, a decline, an edit), citing that entry and any new
 /// evidence. Any signed-in reader or agent; five an hour, and the text passes
-/// the inbound screen (inbound.rs, after Agent Customs' rules) or is refused.
+/// the inbound screen (inbound.rs) or is refused.
 /// The reviewing agent then reads the challenge like any note.
 pub(crate) async fn reopen_debate(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<ReopenB>) -> R<Json<Value>> {
     let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
@@ -3050,11 +3048,11 @@ mod tests {
     async fn the_page_may_be_read_by_other_sites() {
         let r = index().await;
         assert_eq!(r.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
-        assert!(PAGE.contains("<script type=\"module\" src=\"/agent/guard.js\"></script>"));
-        assert!(BRAND.iter().any(|(f, _, _)| *f == "agent-customs.svg"));
+        // Agent Customs is off the page: no guard script, no badge.
+        assert!(!PAGE.contains("guard.js") && !PAGE.contains("agent-customs"));
+        assert!(crate::agent::file_of("guard.js").is_none());
         assert_eq!(chrono_day(0), "1970-01-01");
         assert_eq!(chrono_day(1_798_070_400), "2026-12-24");
-        assert!(crate::agent::file_of("guard.js").is_some());
     }
 
     #[test]

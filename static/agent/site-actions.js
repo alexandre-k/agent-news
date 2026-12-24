@@ -39,7 +39,7 @@ const LINKS_LEFT_OUT = "Some addresses were left out or cut to their site: they 
 const URL_IN_TEXT = /https?:\/\/[^\s"'<>()[\]{}`|\\]+/g;
 
 /**
- * True when a link carries a long encoded part, as Agent Customs' encoded-text rule sees
+ * True when a link carries a long encoded part, as assistants' hidden-text checks see
  * one: a run of 80 or more Base64 characters holding a piece of 20 or more with a digit
  * or a capital (a Google News redirect id, a Bluesky content hash). The site's MCP server
  * (src/mcp.rs, opaque_link) applies the same rule. Word slugs, numeric ids and hex stay.
@@ -173,7 +173,7 @@ class SiteActions {
       },
       {
         name: "get_partners",
-        description: "The partner sites the assistant may ask, with what each offers and the link to its own page. Agent Customs checks each one, and the visitor agrees on a card, before any contact.",
+        description: "The partner sites the assistant may ask, with what each offers and the link to its own page. The visitor agrees on a card before any contact.",
         effect: "read",
         inputSchema: { type: "object", additionalProperties: false, properties: {} },
         execute: async () => ({

@@ -68,27 +68,8 @@ export class AssistantMount {
   }
 
   /**
-   * Put Agent Customs (customs/, pinned) in front of every partner call (guard.js). If
-   * the guard cannot load, partner calls are refused rather than unguarded.
-   *
-   * :param engine: The booted runtime engine.
-   */
-  static async guard(engine) {
-    try {
-      const { PartnerGuard } = await import("./guard.js");
-      await PartnerGuard.install(engine);
-    } catch (e) {
-      console.error("Agent Customs could not load, so partner sites are off:", e);
-      engine.resolveRemote = async () => {
-        throw new Error("Partner sites are off: their safety check could not load.");
-      };
-    }
-  }
-
-  /**
    * Put "How this answer was made" under each reply: which of Agent News' agents worked
-   * on it, what they read, which partner site answered and what Agent Customs decided
-   * (provenance.js). A failure here never stops the chat.
+   * on it, what they read and which partner site answered (provenance.js). A failure here never stops the chat.
    *
    * :param booted: What boot() returned: the engine and its trace bus.
    */
@@ -101,10 +82,28 @@ export class AssistantMount {
     }
   }
 
+  /**
+   * The network was called altera_news, and the runtime keeps a visitor's open chat
+   * under the network's name: carry it over once, so the rename loses no chat.
+   */
+  static keepOldChat() {
+    for (const store of [globalThis.localStorage, globalThis.sessionStorage]) {
+      try {
+        for (const suffix of ["", ":draft"]) {
+          const from = "nsweb-chat:altera_news" + suffix, to = "nsweb-chat:agent_news" + suffix;
+          const old = store?.getItem(from);
+          if (old != null && store.getItem(to) == null) store.setItem(to, old);
+          if (old != null) store.removeItem(from);
+        }
+      } catch { /* private mode: nothing kept to carry over */ }
+    }
+  }
+
   static async boot() {
     const status = document.querySelector("#assistant-status");
     const siteBase = new URL("./", import.meta.url).href;
     try {
+      AssistantMount.keepOldChat();
       const { boot } = await import("./runtime/index.js");
       const booted = await boot("#agent-app", {
         originUrl: siteBase,
@@ -114,7 +113,6 @@ export class AssistantMount {
       });
       // The sign-in window of connect-llm-provider: it handed its code back and is closing.
       if (booted.relayed) return null;
-      await AssistantMount.guard(booted.engine);
       await AssistantMount.provenance(booted);
       AssistantMount.engine = booted.engine;
       AssistantMount.defaultReview = booted.engine.onActionConfirm;

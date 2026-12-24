@@ -475,8 +475,8 @@ fn ok(mut v: Value) -> Value {
 
 const LINKS_LEFT_OUT: &str = "Some addresses were left out or cut to their site: they carry long encoded parts (Google News redirects, content hashes), which assistants' safety checks block as hidden text. Find those sources by their title and outlet instead.";
 
-/// True when a link carries a long encoded part, as Agent Customs' encoded-text rule
-/// sees one: a run of 80 or more Base64 characters (letters, digits, `+/_-`) holding a
+/// True when a link carries a long encoded part, as assistants' hidden-text checks
+/// see one: a run of 80 or more Base64 characters (letters, digits, `+/_-`) holding a
 /// piece of 20 or more with a digit or a capital, such as a Google News redirect id or
 /// a Bluesky content hash. Word slugs, numeric ids and hex hashes stay.
 fn opaque_link(url: &str) -> bool {

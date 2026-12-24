@@ -1,5 +1,5 @@
 // The reads Agent News shares with other agentic sites, through its action bridge.
-// When another site's assistant calls the altera_news network, the bridge loads this
+// When another site's assistant calls the agent_news network, the bridge loads this
 // module in a hidden frame on this site's origin. Each read calls the same public JSON
 // API the page reads, so every caller gets what any visitor could see. Nothing here sees
 // a visitor's page, account or comments draft, and nothing here writes.
