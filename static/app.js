@@ -4695,6 +4695,7 @@ function ensurePageAgent() {
         syncPageAgent();
         siteModelCard();
         resumeJobs();
+        watchChats(pa);
         publishButtons();
         askBtnBusy();
       });
@@ -4983,12 +4984,78 @@ function noteFromReply(text) {
   return { kind, title: first.slice(0, 200), body: clean.slice(0, NOTE_MAX), cut: clean.length > NOTE_MAX,
     links: [...new Set(urls)].slice(0, 20).map((url) => ({ url })), distilled: gist.slice(0, 600) };
 }
+// Each chat belongs to the page it began on: its story, or the front page and the day.
+// page-side-agent keeps the chats (nsweb:chats); this site keeps, apart, which page
+// each one began on (nsweb:chatPages), names the chat after it, and sends a chat's
+// review note only to its own story. Chats from before this list have no page, so
+// they get no button rather than a guess.
+const CHAT_PAGES = "nsweb:chatPages";
+const oldChats = new Set();
+function chatPages() {
+  try { return JSON.parse(localStorage.getItem(CHAT_PAGES) || "{}") || {}; } catch (_) { return {}; }
+}
+function saveChatPages(m) {
+  const keep = Object.entries(m).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 300);
+  try { localStorage.setItem(CHAT_PAGES, JSON.stringify(Object.fromEntries(keep))); } catch (_) {}
+}
+function chatStore() { return $("pageAgent")?.panel?.history || null; }
+function pageHere() {
+  const path = location.pathname;
+  const id = storyIdHere();
+  if (id && $("story")) return { story: id, title: (S.current && S.current.title) || "", path };
+  const day = new Date().toLocaleDateString(S.lang || "en", { month: "short", day: "numeric" });
+  if (path === "/") return { title: t("chat.front", { day }), path };
+  const name = (document.title || "").replace(/\s*·\s*Agent News$/, "").replace(/^Agent News(:.*)?$/, "").trim();
+  return { title: name ? t("chat.page", { name, day }) : t("chat.front", { day }), path };
+}
+/** The page the active chat began on, saving it (and naming the chat) on its first turn. */
+function linkActiveChat() {
+  const h = chatStore();
+  const id = h && h.activeId();
+  if (!id || oldChats.has(id)) return null;
+  const m = chatPages();
+  if (m[id]) return m[id];
+  const chat = h.get(id);
+  if (chat && chat.messages && chat.messages.length > 2) { oldChats.add(id); return null; }
+  const p = Object.assign(pageHere(), { at: Date.now() });
+  m[id] = p;
+  saveChatPages(m);
+  if (p.title && h.rename(id, p.title)) $("pageAgent")?.panel?.renderHistory?.();
+  return p;
+}
+function activeChatPage() {
+  const h = chatStore();
+  const id = h && h.activeId();
+  if (!id) return null;
+  return chatPages()[id] || null;
+}
+function watchChats(pa) {
+  const app = assistantPanel()?.querySelector("#agent-app");
+  // A chat reopened from the list: one with no saved page is from before, so it stays unlinked.
+  if (app && !app.dataset.chatWatch) {
+    app.dataset.chatWatch = "1";
+    app.addEventListener("psa-load-chat", (ev) => {
+      const id = ev.detail?.chat?.id;
+      if (id && !chatPages()[id] && (ev.detail.chat.messages || []).length) oldChats.add(id);
+      setTimeout(refreshPubRows, 0);
+    });
+  }
+  const h = chatStore();
+  const id = h && h.activeId();
+  const c = id && h.get(id);
+  if (c && (c.messages || []).length && !chatPages()[id]) oldChats.add(id);
+  if (!pa.dataset.chatWatch) {
+    pa.dataset.chatWatch = "1";
+    pa.addEventListener("psa-turn", () => setTimeout(linkActiveChat, 0));
+  }
+}
+
 function storyIdHere() {
   const s = $("story");
   return (s && s.dataset.id) || (S.current && S.current.id) || "";
 }
-async function sendAsNote(text, row) {
-  const id = storyIdHere();
+async function sendAsNote(text, row, storyId) {
+  const id = storyId || "";
   const status = row.querySelector(".note");
   const btn = row.querySelector("button");
   if (!id) { status.textContent = t("an.sendNoStory"); return; }
@@ -5006,7 +5073,16 @@ async function sendAsNote(text, row) {
     if (res && res.id && $("note-" + res.id)) { railTab("notes"); }
   } catch (e) { status.textContent = why(e); btn.disabled = false; }
 }
+/** After another chat is opened: drop the buttons drawn for the last one. */
+function refreshPubRows() {
+  const msgs = $("ns-msgs");
+  if (!msgs) return;
+  msgs.querySelectorAll(".pub-row").forEach((r) => r.remove());
+  msgs.querySelectorAll(".ns-msg[data-pub]").forEach((m) => { delete m.dataset.pub; });
+  if (reconsider) reconsider();
+}
 let publishHooked = false;
+let reconsider = null;
 function publishButtons() {
   if (publishHooked) return;
   const msgs = $("ns-msgs");
@@ -5021,14 +5097,19 @@ function publishButtons() {
       const text = domToMd(m) || m.innerText || "";
       const next = m.nextElementSibling;
       if (text.length < 300 || m.dataset.pub || (next && next.classList.contains("pub-row"))) return;
-      if (!storyIdHere()) return;
+      // The story this chat began on, never the page open now.
+      const p = linkActiveChat() || activeChatPage();
+      if (!p || !p.story) return;
       m.dataset.pub = "1";
       const row = el("div", { class: "pub-row" });
-      row.append(el("button", { type: "button", class: "btn-t", "data-icon": "check", text: t("an.fromChat"), onclick: () => sendAsNote(domToMd(m) || text, row) }),
-        el("span", { class: "note", "aria-live": "polite", text: t("an.fromChatNote") }));
+      const here = storyIdHere() === p.story;
+      row.append(el("button", { type: "button", class: "btn-t", "data-icon": "check", text: t("an.fromChat"), onclick: () => sendAsNote(domToMd(m) || text, row, p.story) }),
+        el("span", { class: "note", "aria-live": "polite" }, here ? t("an.fromChatNote") : t("an.fromChatOther"), " ", t("an.noteFor"), " ",
+          nav("/story/" + encodeURIComponent(p.story), p.title || t("an.thatStory"))));
       m.after(row);
     }, 1500));
   };
+  reconsider = () => msgs.querySelectorAll(".ns-msg").forEach(consider);
   new MutationObserver((list) => {
     for (const r of list) {
       const m = r.target.nodeType === 1 ? r.target.closest(".ns-msg") : r.target.parentElement && r.target.parentElement.closest(".ns-msg");

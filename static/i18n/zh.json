@@ -1656,5 +1656,10 @@
   "disc.connect": "如需不登录添加报道，请在助手中连接您自己的 AI 服务：它的搜索即算作您的工作。",
   "disc.connectBtn": "连接助手",
   "disc.orJoin": "或",
-  "err.daily": "此地址今天不登录可添加的报道已用完。请明天再试。"
+  "err.daily": "此地址今天不登录可添加的报道已用完。请明天再试。",
+  "chat.front": "首页，{day}",
+  "chat.page": "{name}，{day}",
+  "an.fromChatOther": "这个对话始于另一篇报道，所以笔记会发到那篇。",
+  "an.noteFor": "报道：",
+  "an.thatStory": "这个对话开始时的报道"
 }

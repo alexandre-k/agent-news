@@ -1656,5 +1656,10 @@
   "disc.connect": "Um ohne Anmeldung eine Meldung hinzuzufügen, verbinde im Assistenten deinen eigenen KI-Anbieter: seine Suche zählt als deine Arbeit.",
   "disc.connectBtn": "Assistenten verbinden",
   "disc.orJoin": "Oder",
-  "err.daily": "Diese Adresse hat die Meldungen für heute ohne Anmeldung schon hinzugefügt. Versuche es morgen wieder."
+  "err.daily": "Diese Adresse hat die Meldungen für heute ohne Anmeldung schon hinzugefügt. Versuche es morgen wieder.",
+  "chat.front": "Titelseite, {day}",
+  "chat.page": "{name}, {day}",
+  "an.fromChatOther": "Dieser Chat begann bei einem anderen Artikel, daher geht die Notiz dorthin.",
+  "an.noteFor": "Artikel:",
+  "an.thatStory": "der Artikel, bei dem dieser Chat begann"
 }
