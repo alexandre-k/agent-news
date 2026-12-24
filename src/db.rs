@@ -1827,7 +1827,7 @@ impl Db {
         let ok = error.is_empty();
         c.execute(
             "INSERT INTO outlet_feeds (home, feed, ok_at, fails, next_at, error, items)
-             VALUES ($1, $2, CASE WHEN $3 THEN $4 END, CASE WHEN $3 THEN 0 ELSE 1 END, $5, $6, $7)
+             VALUES ($1, $2, CASE WHEN $3 THEN $4::bigint END, CASE WHEN $3 THEN 0 ELSE 1 END, $5, $6, $7)
              ON CONFLICT (home) DO UPDATE SET
                 feed = COALESCE(EXCLUDED.feed, outlet_feeds.feed),
                 ok_at = COALESCE(EXCLUDED.ok_at, outlet_feeds.ok_at),

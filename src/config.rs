@@ -118,6 +118,8 @@ pub struct Config {
     pub index_enabled: bool,
     pub index_interval_min: u64,
     pub index_concurrency: usize,
+    /// New connections a second the feed reader may open (src/line.rs).
+    pub index_connects_per_sec: f64,
     pub index_keep_days: i64,
     /// CC-NEWS archive files to import per pass (about 1 GB each); 0 = off.
     pub ccnews_files: usize,
@@ -247,6 +249,7 @@ impl Config {
             index_enabled: b("INDEX_ENABLED", true),
             index_interval_min: n("INDEX_INTERVAL_MIN", 30),
             index_concurrency: n::<usize>("INDEX_CONCURRENCY", 8).clamp(1, 32),
+            index_connects_per_sec: Some(n::<f64>("INDEX_CONNECTS_PER_SEC", 1.0)).filter(|r| r.is_finite()).unwrap_or(1.0).clamp(0.1, 50.0),
             index_keep_days: n("INDEX_KEEP_DAYS", 7),
             ccnews_files: n("CCNEWS_FILES_PER_DAY", 0),
             max_sources: n("MAX_SOURCES", 16),

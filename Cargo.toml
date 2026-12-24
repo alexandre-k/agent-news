@@ -30,6 +30,9 @@ symbi-invis-strip = "=0.3.0"
 scrubber = { version = "=1.0.0", default-features = false }
 assay-canonical = "=9.1.0"
 tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "macros", "net", "time", "sync", "signal"] }
+# The HTTP client's connection hook (src/line.rs); reqwest already brings both.
+tower-layer = "0.3"
+tower-service = "0.3"
 tokio-postgres = { version = "0.7", default-features = false, features = ["runtime", "with-serde_json-1"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["std", "fmt", "env-filter", "json", "ansi"] }

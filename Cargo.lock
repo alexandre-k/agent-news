@@ -80,6 +80,8 @@ dependencies = [
  "symbi-invis-strip",
  "tokio",
  "tokio-postgres",
+ "tower-layer",
+ "tower-service",
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",

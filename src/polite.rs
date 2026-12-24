@@ -12,6 +12,7 @@
 //! Requests name Altera News honestly in their User-Agent; nothing here poses as
 //! a browser. Every request is logged with what it is for (see [`why`]).
 
+use crate::line::{Line, Turn};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::future::Future;
@@ -356,6 +357,8 @@ pub struct Fetched {
 }
 
 pub struct Polite {
+    /// The connection to the internet, which the feed reader must not fill.
+    pub line: Arc<Line>,
     settings: RwLock<FetchSettings>,
     gates: Mutex<HashMap<String, (u32, Arc<Semaphore>)>>,
     hosts: Mutex<HashMap<String, Host>>,
@@ -365,12 +368,6 @@ pub struct Polite {
     last_summary: Mutex<Instant>,
     user_agent: String,
     db: std::sync::OnceLock<crate::db::Db>,
-}
-
-impl Default for Polite {
-    fn default() -> Self {
-        Polite::new()
-    }
 }
 
 fn random_unit() -> f64 {
@@ -500,8 +497,9 @@ fn http_date(v: &str) -> Option<i64> {
 }
 
 impl Polite {
-    pub fn new() -> Self {
+    pub fn new(line: Arc<Line>) -> Self {
         Polite {
+            line,
             settings: RwLock::new(FetchSettings::default()),
             gates: Mutex::default(),
             hosts: Mutex::default(),
@@ -625,7 +623,7 @@ impl Polite {
         Ok(gap)
     }
 
-    async fn robots_for(&self, http: &reqwest::Client, lane: &str, l: &Lane, url: &reqwest::Url) -> Robots {
+    async fn robots_for(&self, http: &reqwest::Client, lane: &str, l: &Lane, url: &reqwest::Url) -> Result<Robots, String> {
         let origin = format!("{}://{}", url.scheme(), url.host_str().unwrap_or(""));
         let origin = match url.port() {
             Some(p) => format!("{origin}:{p}"),
@@ -636,21 +634,23 @@ impl Polite {
             if let Some((at, r)) = m.get(&origin) {
                 let keep = if r.unreachable { 600 } else { 86_400 };
                 if at.elapsed() < Duration::from_secs(keep) {
-                    return r.clone();
+                    return Ok(r.clone());
                 }
             }
         }
         let host = url.host_str().unwrap_or("").to_string();
+        let turn = self.line.turn().await?;
+        let mut lost = false;
         let r = match self.wait_turn(lane, &host, l, None).await {
             Err(_) => Robots::unreachable(),
             Ok(_) => {
                 let started = Instant::now();
-                let resp = http
+                let req = http
                     .get(format!("{origin}/robots.txt"))
                     .header(reqwest::header::USER_AGENT, &self.user_agent)
-                    .header(reqwest::header::ACCEPT, "text/plain, */*;q=0.5")
-                    .send()
-                    .await;
+                    .header(reqwest::header::ACCEPT, "text/plain, */*;q=0.5");
+                let (resp, unreached) = self.line.send(&host, req, turn).await;
+                lost = unreached;
                 let (r, status) = match resp {
                     Ok(resp) if resp.status().is_success() => {
                         let st = resp.status().as_u16();
@@ -675,8 +675,14 @@ impl Polite {
                 r
             }
         };
-        self.robots.lock().await.insert(origin, (Instant::now(), r.clone()));
-        r
+        let mut m = self.robots.lock().await;
+        if lost && self.line.refusing() {
+            // The line's fault, not the sites': ask them again once it is back.
+            m.retain(|_, (_, r)| !r.unreachable);
+        } else {
+            m.insert(origin, (Instant::now(), r.clone()));
+        }
+        Ok(r)
     }
 
     /// A kept answer: from memory, else from the database (then remembered).
@@ -762,7 +768,7 @@ impl Polite {
         }
         let mut crawl_delay = None;
         if l.robots {
-            let r = self.robots_for(http, lane, &l, &url).await;
+            let r = self.robots_for(http, lane, &l, &url).await?;
             let path = match url.query() {
                 Some(q) => format!("{}?{q}", url.path()),
                 None => url.path().to_string(),
@@ -777,6 +783,8 @@ impl Polite {
             }
             crawl_delay = r.crawl_delay;
         }
+        // Before the gate, so a waiting feed reader holds no place others could use.
+        let mut turn = self.line.turn().await?;
         let gate = self.gate(lane, l.at_once);
         let _permit = gate.acquire().await.map_err(|e| e.to_string())?;
         let lang = url.query_pairs().find(|(k, _)| k == "hl").map(|(_, v)| v.into_owned());
@@ -808,7 +816,7 @@ impl Polite {
                 }
             });
             let in_10 = self.stats.lock().ok().and_then(|m| m.get(lane).map(|st| st.times.iter().filter(|t| t.elapsed() < Duration::from_secs(600)).count())).unwrap_or(0);
-            let r = match req.send().await {
+            let r = match self.line.send(&host, req, std::mem::replace(&mut turn, Turn::Free)).await.0 {
                 Ok(r) => r,
                 Err(e) => {
                     let e = crate::search::error_chain(&e);
@@ -1191,7 +1199,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
-        let p = Polite::new();
+        let p = Polite::new(Arc::new(Line::new(1.0)));
         let mut s = FetchSettings::default();
         let l = s.lanes.get_mut("sites").unwrap();
         (l.min_delay, l.max_delay, l.keep_min, l.wait_max) = (0.3, 0.4, 0, 5);
@@ -1246,7 +1254,7 @@ mod tests {
         (s.lanes.get_mut("sites").unwrap().min_delay, s.lanes.get_mut("sites").unwrap().max_delay) = (0.0, 0.0);
         let s = s.clean();
 
-        let one = Polite::new();
+        let one = Polite::new(Arc::new(Line::new(1.0)));
         one.set_db(db.clone());
         one.set_settings(s.clone());
         one.get(&http, url.clone(), 100_000, ACCEPT_HTML, Kind::Page).await.unwrap();
@@ -1260,7 +1268,7 @@ mod tests {
         let row = db.fetch_cache_get(url.as_str()).await.unwrap().expect("kept");
         assert!(row.body.len() < 950, "gzipped: {} bytes", row.body.len());
 
-        let two = Polite::new();
+        let two = Polite::new(Arc::new(Line::new(1.0)));
         two.set_db(db.clone());
         two.set_settings(s);
         let again = two.get(&http, url.clone(), 100_000, ACCEPT_HTML, Kind::Page).await.unwrap();

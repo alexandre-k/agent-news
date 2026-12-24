@@ -143,16 +143,49 @@ struct PublicResolver;
 impl reqwest::dns::Resolve for PublicResolver {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
         Box::pin(async move {
-            let addrs: Vec<SocketAddr> = tokio::net::lookup_host((name.as_str(), 0))
-                .await?
-                .filter(|a| is_public(&a.ip()))
-                .collect();
-            if addrs.is_empty() {
-                return Err("host resolves only to private addresses".into());
-            }
+            let addrs = usable(tokio::net::lookup_host((name.as_str(), 0)).await?, has_ipv6())?;
             Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
         })
     }
+}
+
+/// Can this server send to IPv6 addresses? Most pods cannot. Asks the kernel for a
+/// route; a UDP connect sends nothing.
+fn has_ipv6() -> bool {
+    std::net::UdpSocket::bind("[::]:0").is_ok_and(|s| s.connect("[2000::1]:443").is_ok())
+}
+
+/// The addresses to try for a site: public ones this server has a route to, at most
+/// two of each kind, since every address tried takes a slot on the line.
+fn usable(all: impl Iterator<Item = SocketAddr>, ipv6: bool) -> Result<Vec<SocketAddr>, &'static str> {
+    let mut public = all.filter(|a| is_public(&a.ip())).peekable();
+    if public.peek().is_none() {
+        return Err("host resolves only to private addresses");
+    }
+    let (mut v4, mut v6) = (0, 0);
+    let addrs: Vec<SocketAddr> = public
+        .filter(|a| {
+            let n = if a.is_ipv4() { &mut v4 } else { &mut v6 };
+            *n += 1;
+            *n <= 2 && (a.is_ipv4() || ipv6)
+        })
+        .collect();
+    if addrs.is_empty() { Err("host has only IPv6 addresses, and this server has no IPv6") } else { Ok(addrs) }
+}
+
+/// The client for every search and page read. Its connections are counted on `line`,
+/// and an idle one closes after 15 seconds: long enough for the next request of the
+/// same outlet, short enough not to hold a slot on the line.
+pub(crate) fn client(line: &Arc<crate::line::Line>) -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .connect_timeout(Duration::from_secs(6))
+        .redirect(reqwest::redirect::Policy::limited(4))
+        .dns_resolver(Arc::new(PublicResolver))
+        .connector_layer(crate::line::Count(line.clone()))
+        .pool_max_idle_per_host(1)
+        .pool_idle_timeout(Duration::from_secs(15))
+        .user_agent(concat!("Mozilla/5.0 (compatible; altera-news/", env!("CARGO_PKG_VERSION"), ")"))
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -250,6 +283,7 @@ impl Search {
     pub fn new(cfg: &Config) -> Self {
         let defaults = Settings { backends: cfg.search_backends.clone(), mode: cfg.search_mode.clone(), langs: cfg.search_langs.clone() };
         let defaults = defaults.clone().clean().unwrap_or(Settings { backends: vec!["gdelt".into()], ..defaults });
+        let line = Arc::new(crate::line::Line::new(cfg.index_connects_per_sec));
         Search {
             settings: Arc::new(std::sync::RwLock::new(defaults.clone())),
             defaults: Arc::new(defaults),
@@ -263,21 +297,9 @@ impl Search {
             masto_url: cfg.mastodon_url.clone(),
             masto_token: cfg.mastodon_token.clone(),
             db: None,
-            http: reqwest::Client::builder()
-                .timeout(Duration::from_secs(20))
-                .connect_timeout(Duration::from_secs(6))
-                .redirect(reqwest::redirect::Policy::limited(4))
-                .dns_resolver(Arc::new(PublicResolver))
-                .pool_max_idle_per_host(1)
-                .user_agent(concat!(
-                    "Mozilla/5.0 (compatible; altera-news/",
-                    env!("CARGO_PKG_VERSION"),
-                    ")"
-                ))
-                .build()
-                .expect("http client"),
+            http: client(&line).build().expect("http client"),
             gdelt_next: Arc::new(Mutex::new(Instant::now())),
-            polite: Arc::new(crate::polite::Polite::new()),
+            polite: Arc::new(crate::polite::Polite::new(line)),
             strikes: Arc::default(),
             rest: Default::default(),
             stats: Default::default(),
@@ -1603,6 +1625,16 @@ affected, see <a href="/advisory?id=1">the advisory</a> and <a href="javascript:
         assert_eq!(interleave(vec![a, b, c], 10).len(), 5);
     }
 
+
+    #[test]
+    fn addresses_worth_trying() {
+        let a = |s: &str| -> Vec<SocketAddr> { s.split(' ').map(|x| SocketAddr::new(x.parse().unwrap(), 0)).collect() };
+        let all = a("2606:4700::1 2606:4700::2 2606:4700::3 104.16.0.1 104.16.0.2 104.16.0.3");
+        assert_eq!(usable(all.iter().copied(), false).unwrap(), a("104.16.0.1 104.16.0.2"));
+        assert_eq!(usable(all.iter().copied(), true).unwrap(), a("2606:4700::1 2606:4700::2 104.16.0.1 104.16.0.2"));
+        assert!(usable(a("2606:4700::1").into_iter(), false).unwrap_err().contains("no IPv6"));
+        assert!(usable(a("10.0.0.1 ::1").into_iter(), true).unwrap_err().contains("private"));
+    }
 
     #[test]
     fn error_chain_names_the_cause() {

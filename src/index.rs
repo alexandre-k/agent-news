@@ -616,39 +616,73 @@ fn jitter(s: &str) -> i64 {
     s.bytes().fold(0i64, |a, b| (a * 31 + b as i64) % 600)
 }
 
-/// Read every outlet that is due. Returns counts.
+/// Read every outlet that is due. Returns counts; `left` are outlets that failed
+/// while the internet line refused connections: still due, and not blamed.
 pub async fn run_pass(app: &App) -> Result<Value, String> {
     let Some(lock) = app.db.try_lock(LOCK).await? else {
         return Err("another index pass is running".into());
     };
-    let r = run_pass_locked(app).await;
+    let r = run_pass_locked(app, outlets()).await;
     crate::db::Db::unlock(lock, LOCK).await;
     r
 }
 
-async fn run_pass_locked(app: &App) -> Result<Value, String> {
+/// Remember one read and when the outlet is due again. Unsaved, it would be read
+/// again on every pass, so a database error here is logged.
+async fn save_result(app: &App, o: &Outlet, r: Result<(&str, usize), &str>, now: i64, wait: i64) {
+    let (feed, n, error) = match r {
+        Ok((f, n)) => (Some(f), n, String::new()),
+        Err(e) => (None, 0, crate::util::clip(e, 200)),
+    };
+    if let Err(e) = app.db.outlet_result(&o.home, feed, &error, n as i32, now, now + wait + jitter(&o.home)).await {
+        tracing::warn!("index: could not save when {} was read: {e}", o.home);
+    }
+}
+
+/// An outlet that failed on its own waits twice as long each time in a row, up to a day.
+async fn outlet_failed(app: &App, state: &HashMap<String, (Option<String>, i64, i32)>, o: &Outlet, error: &str, every: i64) {
+    let fails = state.get(&o.home).map(|s| s.2).unwrap_or(0);
+    save_result(app, o, Err(error), crate::now(), (every << (fails.clamp(0, 5) as u32)).min(86_400)).await;
+}
+
+async fn run_pass_locked(app: &App, outlets: Vec<Outlet>) -> Result<Value, String> {
     let now = crate::now();
     let keep = app.cfg.index_keep_days.max(1) * 86_400;
     let every = app.cfg.index_interval_min.max(5) as i64 * 60;
     let state = app.db.outlet_feeds().await?;
-    let due: Vec<Outlet> = outlets()
+    let mut due: Vec<Outlet> = outlets
         .into_iter()
         .filter(|o| state.get(&o.home).is_none_or(|s| s.1 <= now))
         .collect();
+    // The list goes country by country. Mixed, a country whose sites are all out of
+    // reach from here does not look like a line that refuses everything.
+    due.sort_by_key(|o| jitter(&o.home));
+    let line = &app.search.polite.line;
+    // Room for the reader's turns on the line, on top of the sites' own time.
+    let limit = Duration::from_secs(150) + Duration::from_secs_f64(10.0 * app.cfg.index_concurrency as f64 / app.cfg.index_connects_per_sec);
     let total = due.len();
     let results = futures_util::stream::iter(due.into_iter().map(|o| {
         let cached = state.get(&o.home).filter(|s| s.2 < 2).and_then(|s| s.0.clone());
         async move {
             let label = format!("index: {} ({})", o.name, o.country);
-            let r = tokio::time::timeout(Duration::from_secs(90), crate::polite::why(label, read_outlet(app, &o, cached.as_deref()))).await;
+            let r = crate::line::reader(async {
+                line.ready().await;
+                tokio::time::timeout(limit, crate::polite::why(label, read_outlet(app, &o, cached.as_deref()))).await
+            })
+            .await;
             (o, r.unwrap_or_else(|_| Err("timed out".into())))
         }
     }))
     .buffer_unordered(app.cfg.index_concurrency);
     let mut results = std::pin::pin!(results);
-    let (mut ok, mut failed, mut new) = (0, 0, 0u64);
+    let (mut ok, mut failed, mut left, mut new) = (0, 0, 0, 0u64);
+    // Failures wait here until another site is reached (they were the outlets' own)
+    // or the line turns out to refuse everyone (they were not).
+    let mut unsure: Vec<(Outlet, String, u64)> = vec![];
+    let mut outages = line.counts().1;
     while let Some((o, r)) = results.next().await {
-        let fails = state.get(&o.home).map(|s| s.2).unwrap_or(0);
+        // A pass can take an hour: each outlet's next read counts from its own.
+        let now = crate::now();
         match r {
             Ok((feed, f)) => {
                 let items = to_items(&o, &f, now, keep);
@@ -656,18 +690,28 @@ async fn run_pass_locked(app: &App) -> Result<Value, String> {
                     tracing::warn!("index: {}: {e}", o.home);
                     0
                 });
-                let _ = app.db.outlet_result(&o.home, Some(&feed), "", items.len() as i32, now, now + every + jitter(&o.home)).await;
+                save_result(app, &o, Ok((&feed, items.len())), now, every).await;
                 ok += 1;
             }
-            Err(e) => {
-                let back = (every << (fails.clamp(0, 5) as u32)).min(86_400);
-                let _ = app.db.outlet_result(&o.home, None, &crate::util::clip(&e, 200), 0, now, now + back + jitter(&o.home)).await;
-                failed += 1;
-            }
+            Err(e) => unsure.push((o, e, line.counts().0)),
+        }
+        let (reached, n) = line.counts();
+        if n != outages || line.refusing() {
+            outages = n;
+            left += unsure.len();
+            unsure.clear();
+        }
+        for (o, e, _) in unsure.extract_if(.., |(_, _, at)| reached > *at) {
+            outlet_failed(app, &state, &o, &e, every).await;
+            failed += 1;
         }
     }
+    for (o, e, _) in unsure {
+        outlet_failed(app, &state, &o, &e, every).await;
+        failed += 1;
+    }
     let pruned = app.db.prune_items(now - keep).await.unwrap_or(0);
-    Ok(json!({"due": total, "read": ok, "failed": failed, "new": new, "pruned": pruned}))
+    Ok(json!({"due": total, "read": ok, "failed": failed, "left": left, "new": new, "pruned": pruned}))
 }
 
 /// The background reader, started by `serve`.
@@ -1031,6 +1075,81 @@ mod tests {
         assert_eq!(country_of_host("someblog.com"), "");
         assert_eq!(title_case("democratic republic of the congo"), "Democratic Republic of the Congo");
         assert_eq!(title_case("timor-leste"), "Timor-Leste");
+    }
+
+    /// The whole reader against a line that refuses every connection (what filled a
+    /// DS-Lite line in Dec 2026): it stops within a few sites instead of racing
+    /// through the list, blames no outlet, and reads them all once the line is back.
+    #[tokio::test]
+    async fn a_pass_on_a_line_that_refuses_everything() {
+        use std::sync::atomic::Ordering;
+        let _serial = crate::db::pg_tests::SERIAL.lock().await;
+        let Some(db) = crate::db::pg_tests::db().await else { return };
+        // The same values as the other test that reads the environment (bots.rs).
+        unsafe {
+            std::env::set_var("SESSION_KEY", "11".repeat(32));
+            std::env::set_var("DATABASE_URL", "postgres://x:x@127.0.0.1:9/x");
+        }
+        let cfg = crate::config::Config::from_env().expect("config");
+        assert_eq!((cfg.index_connects_per_sec, cfg.index_concurrency), (1.0, 8));
+        let mut app = App::new(cfg, db.clone()).expect("app");
+        let line = std::sync::Arc::new(crate::line::tests::quick(200.0));
+        let net = crate::line::tests::FakeLine::default();
+        app.search.http = net.client(&line);
+        app.search.polite = std::sync::Arc::new(crate::polite::Polite::new(line.clone()));
+        let mut s = crate::polite::FetchSettings::default();
+        let l = s.lanes.get_mut("sites").unwrap();
+        (l.min_delay, l.max_delay) = (0.0, 0.0);
+        app.search.polite.set_settings(s.clean());
+        let port = crate::line::tests::site().await;
+        let list: Vec<Outlet> = (0..60)
+            .map(|i| {
+                let home = format!("http://outlet{i}.example.com:{port}/");
+                Outlet { country: "japan".into(), lang: "en".into(), name: format!("Outlet {i}"), feed: Some(format!("{home}feed")), home }
+            })
+            .collect();
+
+        net.down.store(true, Ordering::SeqCst);
+        let pass = tokio::spawn({
+            let (app, list) = (app.clone(), list.clone());
+            async move { run_pass_locked(&app, list).await.unwrap() }
+        });
+        tokio::time::sleep(Duration::from_millis(1_200)).await;
+        let asked = net.asked.load(Ordering::SeqCst);
+        assert!(!pass.is_finished(), "the pass waits for the line");
+        assert!((8..=30).contains(&asked), "{asked} connections tried on a dead line");
+        assert!(db.outlet_feeds().await.unwrap().is_empty(), "no outlet is blamed for the line");
+
+        net.down.store(false, Ordering::SeqCst);
+        let v = tokio::time::timeout(Duration::from_secs(20), pass).await.expect("goes on once the line is back").unwrap();
+        assert_eq!(v["failed"], 0, "{v}");
+        assert_eq!(v["read"].as_u64().unwrap() + v["left"].as_u64().unwrap(), 60, "{v}");
+        // Those the outage cut off are still due, so the next pass reads them.
+        let v = run_pass_locked(&app, list.clone()).await.unwrap();
+        assert_eq!((v["failed"].as_u64(), v["left"].as_u64()), (Some(0), Some(0)), "{v}");
+        let state = db.outlet_feeds().await.unwrap();
+        assert!(state.len() == 60 && state.values().all(|s| s.2 == 0), "{state:?}");
+        // What was read is remembered: nothing is due again right after.
+        let asked = net.asked.load(Ordering::SeqCst);
+        let v = run_pass_locked(&app, list).await.unwrap();
+        assert_eq!((v["due"].as_u64(), net.asked.load(Ordering::SeqCst)), (Some(0), asked), "{v}");
+    }
+
+    /// Dead outlets on a working line are still counted as failed and wait longer.
+    #[tokio::test]
+    async fn dead_outlets_still_back_off() {
+        let _serial = crate::db::pg_tests::SERIAL.lock().await;
+        let Some(db) = crate::db::pg_tests::db().await else { return };
+        unsafe {
+            std::env::set_var("SESSION_KEY", "11".repeat(32));
+            std::env::set_var("DATABASE_URL", "postgres://x:x@127.0.0.1:9/x");
+        }
+        let app = App::new(crate::config::Config::from_env().expect("config"), db.clone()).expect("app");
+        // An internal name is refused before any request: a failure of its own.
+        let dead = Outlet { country: "japan".into(), lang: "en".into(), name: "Dead".into(), home: "http://dead.internal/".into(), feed: None };
+        let v = run_pass_locked(&app, vec![dead.clone()]).await.unwrap();
+        assert_eq!((v["failed"].as_u64(), v["left"].as_u64()), (Some(1), Some(0)), "{v}");
+        assert_eq!(db.outlet_feeds().await.unwrap()[&dead.home].2, 1);
     }
 
     #[test]
