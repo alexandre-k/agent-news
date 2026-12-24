@@ -76,7 +76,7 @@ test("each irreversible action has its own dialog words", () => {
   }
 });
 
-test("the bridge shares only public reads, with the sites in friends.callers", async () => {
+test("the bridge shares only public reads, with any agent site (friends.callers is \"*\")", async () => {
   const { registerActions } = await import(new URL("bridge/bridge-actions.js", AGENT));
   const shared = [];
   registerActions({ register: (d) => shared.push(d) });
@@ -84,7 +84,7 @@ test("the bridge shares only public reads, with the sites in friends.callers", a
   for (const d of shared) {
     assert.equal(d.effect, "read", d.name);
     assert.equal(d.availability, "bridge");
-    assert.deepEqual(d.callerOrigins, ["https://lingo-bridge-271272218381.us-central1.run.app"]);
+    assert.deepEqual(d.callerOrigins, ["*"]);
   }
   assert.ok(!shared.some((d) => ["get_current_view", "find_coverage", "read_feed"].includes(d.name)));
 });
