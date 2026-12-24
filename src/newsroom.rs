@@ -381,7 +381,23 @@ async fn turn(app: &App, a: &AgentCfg) -> Result<Option<String>, String> {
             detail: &util::clip(v["why"].as_str().unwrap_or(""), 300), model: &a.model, ..Default::default() }).await;
         return Ok(None);
     }
-    let note = clean_note(&st.data, &v).map_err(|e| format!("its note on {} was refused: {e}", st.id))?;
+    let mut note = clean_note(&st.data, &v).map_err(|e| format!("its note on {} was refused: {e}", st.id))?;
+    // Only links the site can open, and that are not a site's home page, stay.
+    let urls = crate::citations::note_urls(&note.links, &note.body);
+    if !urls.is_empty() {
+        let verdict = crate::citations::check(app, &st.data, &urls).await;
+        let bad = crate::citations::failed(&verdict);
+        if !bad.is_empty() {
+            let gone: Vec<String> = bad.iter().map(|(u, _)| u.clone()).collect();
+            note.links = crate::citations::keep_links(&note.links, &verdict);
+            note.body = crate::citations::strip_urls(&note.body, &gone);
+            tracing::info!(story = %st.id, agent = %a.name, "dropped {} link(s) from its note: {}", bad.len(),
+                bad.iter().map(|(u, w)| format!("{u} ({w})")).collect::<Vec<_>>().join(", "));
+            if note.body.trim().is_empty() {
+                return Err(format!("its note on {} had nothing left once its links were checked", st.id));
+            }
+        }
+    }
     let lang = st.data["lang"].as_str().filter(|l| !l.is_empty()).unwrap_or("en");
     let aid = app
         .db
