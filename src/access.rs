@@ -42,6 +42,20 @@ pub const VISITORS: &str = "pass:visitor-agents";
 /// The header the page sends when its assistant runs on the visitor's own provider.
 pub const OWN_MODEL_HEADER: &str = "x-agent-news-assistant";
 
+/// `MCP_OPEN_UNTIL=always`: open with no end date. The end of 2100, the last day
+/// `MCP_OPEN_UNTIL` accepts, so the open member's membership has a real end too.
+pub const OPEN_ALWAYS: i64 = 4_133_980_799;
+
+/// How long anonymous MCP calls may write, in words: "until 2027-01-19 (UTC)" or
+/// "with no end date".
+pub fn open_until_text(until: i64) -> String {
+    if until >= OPEN_ALWAYS {
+        "with no end date".to_string()
+    } else {
+        format!("until {} (UTC)", crate::util::day(until))
+    }
+}
+
 /// Whether anonymous MCP calls may write now (`MCP_OPEN_UNTIL`).
 pub fn open_now(app: &App) -> bool {
     app.cfg.mcp_open_until.is_some_and(|u| u > crate::now())
@@ -268,6 +282,14 @@ pub async fn cli(app: &App, args: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_mcp_can_have_no_end_date() {
+        assert_eq!(Some(OPEN_ALWAYS), crate::util::end_of_day("2100-12-31"));
+        assert_eq!(open_until_text(OPEN_ALWAYS), "with no end date");
+        let jan19 = crate::util::end_of_day("2027-01-19").unwrap();
+        assert_eq!(open_until_text(jan19), "until 2027-01-19 (UTC)");
+    }
 
     #[test]
     fn kinds_and_codes() {
