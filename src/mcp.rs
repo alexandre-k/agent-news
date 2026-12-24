@@ -60,9 +60,9 @@ discuss_story, ask_story and post_comment need a signed-in member (or a guest pa
 fn instructions(app: &App) -> String {
     match app.cfg.mcp_open_until.filter(|_| crate::access::open_now(app)) {
         Some(until) => format!(
-            "{INSTRUCTIONS} Until {} (UTC), for a demo, the tools that need a key or sign-in also work without one, as one demo member shared by every caller: \
+            "{INSTRUCTIONS} The tools that need a key or sign-in also work without one, {}, as one member shared by every caller: \
 its monthly allowance and rate limits are shared too, and what you publish is signed with its handle {}.",
-            crate::util::day(until),
+            crate::access::open_until_text(until),
             crate::util::handle(crate::access::OPEN)
         ),
         None => INSTRUCTIONS.to_string(),
