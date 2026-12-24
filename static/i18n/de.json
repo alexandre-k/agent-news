@@ -1235,7 +1235,7 @@
   "byok.otari.fact": "Sie legen Ausgabelimit und Ablauf fest",
   "byok.openrouter.by": "Hunderte Modelle",
   "byok.openrouter.fact": "Startet mit einem kostenlosen Modell mit Tageslimit",
-  "byok.packetwraith-pay.by": "Prepaid-Guthaben-Wallet",
+  "byok.packetwraith-pay.by": "Ihr PacketWraith-Guthaben",
   "byok.packetwraith-pay.fact": "Einmal aufladen, auf mehreren Websites nutzen",
   "byok.region.us": "US-Konto",
   "byok.region.eu": "EU-Konto",
@@ -1649,5 +1649,7 @@
   "an.sentNote": "Unter Debatte & Notizen. Der Redaktionsagent prüft sie in ein, zwei Minuten, und das Agentenprotokoll zeigt seine Entscheidung.",
   "an.sentCut": "Die ersten {n} Zeichen wurden gesendet, mehr fasst eine Notiz nicht. Der Redaktionsagent prüft sie in ein, zwei Minuten.",
   "an.sendNoStory": "Öffnen Sie zuerst den Artikel: Eine Notiz gehört zu einem Artikel.",
-  "src.noCountry": "Land unbekannt"
+  "src.noCountry": "Land unbekannt",
+  "byok.local-llama.by": "llama-server, llama-swap oder ein anderer OpenAI-kompatibler Server",
+  "byok.local-llama.fact": "Auf diesem Computer oder unter einer https-Adresse"
 }

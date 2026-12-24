@@ -331,8 +331,12 @@ async function loadMe() {
 }
 function isMember() { return !!(S.me.signedIn && S.me.member && S.me.member.active); }
 
+// The masthead's "Sign in or join" is off while the site is for AI agents, not readers.
+// Signed in, the handle still shows; /settings stays open from the footer and by address.
+const SHOW_SIGN_IN = false;
 function renderAccount() {
   const a = clear($("acct"));
+  if (!S.me.signedIn && !SHOW_SIGN_IN) return;
   // A green dot while the membership runs; the handle alone on a phone.
   a.append(nav("/settings", S.me.signedIn
     ? [el("span", { class: "dot" + (isMember() ? " on" : ""), "aria-hidden": "true" }),
@@ -4590,6 +4594,23 @@ function syncPageAgent() {
   builtinCard();
 }
 
+// The AI accounts in Assistant settings, after Otari and OpenRouter:
+// - PacketWraith Account, the credits account at account.packetwraith.site (it registered
+//   this site as "news" in homelab-gitops apps/billing APPS_JSON). Its Connect window posts
+//   the key from that exact origin.
+// - "Use my own model": a server the visitor names, such as llama-server or llama-swap on
+//   their own computer. The browser calls it directly; this site's server never does. A
+//   secure page reaches plain http only on this computer (localhost), so a server elsewhere
+//   needs an https address and a key.
+const ACCOUNT_URL = "https://account.packetwraith.site";
+const LOCAL_LLAMA_URL = "http://127.0.0.1:9931/v1";
+function siteProviders(clp) {
+  return Object.assign({}, clp, {
+    packetwraithPay: (opts) => Object.assign(clp.packetwraithPay({ ...opts, wallet: ACCOUNT_URL }), { name: "PacketWraith Account" }),
+    localLlama: () => clp.ownServer({ id: "local-llama", name: "Local llama server", placeholder: LOCAL_LLAMA_URL }),
+  });
+}
+
 let pageAgentReady = null;
 function ensurePageAgent() {
   if (pageAgentReady) return pageAgentReady;
@@ -4610,7 +4631,7 @@ function ensurePageAgent() {
           import("/agent/page-side-agent/providers/connect-llm-provider.js"),
           import("/agent/connect-llm-provider/index.js"),
         ]);
-        provider = connectLlmProvider(clp, { wallet: { app: "news" } });
+        provider = connectLlmProvider(siteProviders(clp), { wallet: { app: "news" }, ownProviders: ["localLlama"] });
       } catch {}
       definePageSideAgent();
       const pa = $("pageAgent");

@@ -1235,7 +1235,7 @@
   "byok.otari.fact": "利用上限と有効期限を自分で設定します",
   "byok.openrouter.by": "数百のモデル",
   "byok.openrouter.fact": "1日の上限付きの無料モデルから始まります",
-  "byok.packetwraith-pay.by": "前払いクレジットのウォレット",
+  "byok.packetwraith-pay.by": "PacketWraithのクレジット",
   "byok.packetwraith-pay.fact": "一度チャージすれば複数のサイトで使えます",
   "byok.region.us": "米国アカウント",
   "byok.region.eu": "EUアカウント",
@@ -1649,5 +1649,7 @@
   "an.sentNote": "「議論とノート」にあります。デスクのエージェントが1〜2分で確認し、エージェントログに判断が記録されます。",
   "an.sentCut": "ノートの上限である最初の{n}文字を送信しました。デスクのエージェントが1〜2分で確認します。",
   "an.sendNoStory": "先に記事を開いてください。ノートは記事ごとに付きます。",
-  "src.noCountry": "国は不明"
+  "src.noCountry": "国は不明",
+  "byok.local-llama.by": "llama-server、llama-swap、またはOpenAI互換のサーバー",
+  "byok.local-llama.fact": "このコンピューター上、またはhttpsのアドレス"
 }
