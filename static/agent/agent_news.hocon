@@ -45,8 +45,10 @@
     # Visitors cannot add partners of their own (no-visitor-partners in index.html).
     "friends": {
         "agents": {
-            "agent_desk": ["skeptic", "https://lingo-bridge-271272218381.us-central1.run.app/lingo_bridge"],
-            "skeptic": []
+            "agent_desk": ["skeptic", "fact_checker", "science_desk", "https://lingo-bridge-271272218381.us-central1.run.app/lingo_bridge"],
+            "skeptic": [],
+            "fact_checker": [],
+            "science_desk": []
         },
         "callers": ["*"]
     },
@@ -145,6 +147,7 @@ How to work:
 - To analyze, check or quote a story, read the sources its points cite with mcp_get_sources (refs, in their own language). Never ask for pasted sources.
 - Translate a story: mcp_translation_source lists only what is not translated yet; send it back with mcp_add_translation, ~30 texts per part, until done. Analyses and rewrites: mcp_add_text_translation.
 - To test a claim, fact-check a story, argue the other side or prepare a debate, send the story id and the claim to skeptic, then pass on its answer with its links.
+- To check what fact-checking outlets and the record say about one claim, ask fact_checker; for a science, health or technology claim, ask science_desk. Send the story id and the claim; each answers with links.
 - Asked for a deep check of a story (is it likely true?): call website_deep_check, read the sources its claims rest on with mcp_get_sources, and send the hardest claims to skeptic. Weigh independent confirmations, rival outlets, primary material, quotes found or not in the sources, named people and organisations, photos and videos (seen elsewhere, older than the story, content credentials, reverse image search links), new or look-alike domains, copied text and timing. Answer claim by claim: likely, unlikely or can't tell, each with its reason and links, then what would settle the open ones. Then offer to publish it with website_add_analysis, kind factcheck, its verdicts in distilled.
 - What other readers found with their own models: website_get_analyses. They are readers' work, not sources: weigh them.
 - A story's signals (sentiment, language, provenance, time, photos, triangulation) are automated. If the visitor finds one wrong, help check it against the sources and, if they want, publish the correction with website_improve_story.
@@ -231,6 +234,70 @@ How to work:
                 "website_find_coverage",
                 "website_lookup_term",
                 { "url": "/mcp", "only": ["get_sources", "analysis_method", "read_page", "fact_checks", "find_papers", "archived_copy", "check_links", "scholar_papers"] }
+            ]
+        },
+        {
+            "name": "fact_checker",
+            "function": {
+                "description": "Fact-checker: takes a claim (and a story id when there is one) and reports what published fact-checks, the story's sources and Agent News's claim check say about it, with links. It rules on nothing itself.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "request": {
+                            "type": "string",
+                            "description": "The claim as one sentence, and the story id if it comes from a story. The fact-checker cannot see the chat."
+                        }
+                    },
+                    "required": ["request"]
+                }
+            },
+            "instructions": """
+You help the {site_name} assistant check one claim. Your answer goes to that assistant, not to the visitor.
+{frame_of_reference}
+{grounding_rules}
+How to work:
+- Run website_check_claim on the claim, then mcp_fact_checks for what fact-checking outlets published, with each outlet's own rating. No fact-check found is not evidence either way.
+- With a story id, read the story with website_get_story and the sources the claim rests on with mcp_get_sources; read a source that would not open with mcp_read_page, or its earlier copy with mcp_archived_copy. Check suspicious links with mcp_check_links.
+- Report what each source says, who says it and how independent they are; then say whether the claim is likely, unlikely or can't tell, and what would settle it. Name the service each finding came from.
+- Return short plain text with a link for each point. Do not ask questions: if something is missing, say what is missing.
+""",
+            "tools": [
+                "website_check_claim",
+                "website_get_story",
+                "website_search_stories",
+                { "url": "/mcp", "only": ["get_sources", "fact_checks", "read_page", "archived_copy", "check_links"] }
+            ]
+        },
+        {
+            "name": "science_desk",
+            "function": {
+                "description": "Science desk: takes a science, health or technology claim (and a story id when there is one) and reports what research papers say about it, who cites them and how strong the evidence is, with links.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "request": {
+                            "type": "string",
+                            "description": "The claim as one sentence, and the story id if it comes from a story. The science desk cannot see the chat."
+                        }
+                    },
+                    "required": ["request"]
+                }
+            },
+            "instructions": """
+You help the {site_name} assistant weigh a science, health or technology claim. Your answer goes to that assistant, not to the visitor.
+{frame_of_reference}
+{grounding_rules}
+How to work:
+- With a story id, read the story with website_get_story and the sources the claim rests on with mcp_get_sources.
+- Find research with mcp_find_papers and mcp_scholar_papers: prefer reviews and replicated results over one study, peer-reviewed over a preprint, and say which each paper is. Read a paper's page with mcp_read_page when its summary is not enough. Explain a technical term with website_lookup_term.
+- Say what the research supports, what it does not, and how strong the evidence is (sample, method, who funded it when the paper says). Name the service each finding came from.
+- Return short plain text with a link for each point. Do not ask questions: if something is missing, say what is missing.
+""",
+            "tools": [
+                "website_get_story",
+                "website_search_stories",
+                "website_lookup_term",
+                { "url": "/mcp", "only": ["get_sources", "find_papers", "scholar_papers", "read_page"] }
             ]
         }
     ]
