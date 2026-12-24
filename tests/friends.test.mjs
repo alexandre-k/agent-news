@@ -20,7 +20,7 @@ const build = (hocon, manifest, check = true) => {
 test("each agent calls only its friends, and the bridge lets in every site for its public reads", () => {
   const net = JSON.parse(readFileSync(join(ROOT, "static/agent/agent_news.network.json"), "utf8"));
   const tools = (name) => net.tools.find((t) => t.name === name).tools.filter((x) => typeof x === "string" && !x.startsWith("website_"));
-  assert.deepEqual(tools("agent_desk"), ["skeptic", "fact_checker", "science_desk", "https://lingo-bridge-271272218381.us-central1.run.app/lingo_bridge"]);
+  assert.deepEqual(tools("agent_desk"), ["skeptic", "fact_checker", "science_desk", "https://lingo-bridge-271272218381.us-central1.run.app/lingo_bridge", "https://akshit9162.github.io/rayo/rayo", "https://agenticsystemcore.com/desk/brief_desk", "https://citeguard-desk.netlify.app/citeguard_desk", "https://venueledger-desk.netlify.app/venueledger_desk", "https://trial-readout.pages.dev/drug_catalyst_explainer", "https://endpoint-primer.pages.dev/endpoint_primer", "https://foxapis.com/agentic/counterparty_check", "https://factgate.vercel.app/factgate", "https://ihnpop.github.io/rxguard-commons/rxguard_commons"]);
   assert.deepEqual(tools("skeptic"), []);
   assert.equal(net.friends, undefined);
   assert.match(readFileSync(join(ROOT, "static/agent/bridge/callers.js"), "utf8"), /CALLERS = \["\*"\]/);
