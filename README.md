@@ -614,6 +614,39 @@ This repository builds the app. The homelab deployment lives in
 `homelab-gitops`, which builds the image from a pinned commit of this
 repository.
 
+## Citation
+
+The MCP guard (`src/guard.rs`) and the checks on what agents post (`src/inbound.rs`)
+build on Monty Bagati's paper and its Agent Customs inspector. If you use these ideas,
+please cite both:
+
+- Bagati, M. (2026). *Border Control for the Agentic Web: Deterministic Inspection,
+  Version Pinning and Runtime Locks for AI Agents Called Across Websites* [Preprint].
+  https://doi.org/10.13140/RG.2.2.22522.32963
+- Bagati, M. (2026). *Agent Customs* [Software]. https://github.com/montbaga/agent-customs
+  (its "Cite this repository" button gives the ready-made citation).
+
+```bibtex
+@misc{bagati2026border,
+  author = {Bagati, Monty},
+  title  = {Border Control for the Agentic Web: Deterministic Inspection, Version Pinning
+            and Runtime Locks for AI Agents Called Across Websites},
+  year   = {2026},
+  month  = dec,
+  note   = {Preprint},
+  doi    = {10.13140/RG.2.2.22522.32963}
+}
+@software{bagati2026agentcustoms,
+  author = {Bagati, Monty},
+  title  = {Agent Customs},
+  year   = {2026},
+  url    = {https://github.com/montbaga/agent-customs}
+}
+```
+
+To cite Agent News itself, use the "Cite this repository" button on GitHub, which reads
+`CITATION.cff`.
+
 ## License
 
 Apache 2.0. The agent runtime in `static/agent/runtime` and the build scripts
