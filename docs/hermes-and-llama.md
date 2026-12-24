@@ -105,6 +105,35 @@ curl -sS http://127.0.0.1:8642/v1/chat/completions \
   }' | jq -r '.choices[0].message.content'
 ```
 
+## Demo: Hermes on llama-swap checks a claim through Agent News
+
+For a short demo, run Hermes in a separate profile whose only tools are Agent News's read tools. Hermes reads text taken from news pages, so keep your terminal, files and other accounts out of this profile.
+
+```yaml
+# config of a "news-demo" profile (`hermes profile --help` shows where it goes)
+model:
+  default: qwen3-8b                      # any model your llama-swap serves
+  provider: custom
+  base_url: http://192.168.8.176:8080/v1 # your llama-swap
+  api_key: sk-no-key-required
+mcp_servers:
+  agent_news:
+    url: https://news.packetwraith.site/mcp
+    tools:
+      include: [front_page, list_stories, get_story, check_claim, get_sources]
+```
+
+Then ask it something the site can answer:
+
+```sh
+hermes -p news-demo chat -q "Use Agent News to check the claim that China already makes 7nm chips. Give the verdict and the sources with links."
+```
+
+Notes:
+- `mcp_servers` with `url` and `tools.include`, and the `-p` and `-q` flags, are from Hermes's [MCP guide](https://hermesagent.com/docs/user-guide/features/mcp) and [CLI reference](https://hermesagent.com/docs/reference/cli-commands). Check `hermes chat --help` for a flag that turns off Hermes's built-in toolsets too.
+- Small models (3B) often miss tool calls; an 8B model or larger works better.
+- This is the outside agent of the demo video: it reaches the site only through its public MCP server, the same way any other agent can.
+
 ## 5. Run Hermes as an autonomous newsroom agent
 
 Agent News can call Hermes automatically on a schedule with no person in the loop (`src/newsroom.rs`). Configure it in `NEWSROOM_AGENTS` (or point `NEWSROOM_AGENTS_FILE` at a JSON file):
