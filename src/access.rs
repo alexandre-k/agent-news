@@ -120,7 +120,8 @@ pub async fn ensure_open(app: &App) -> Result<(), String> {
     let now = crate::now();
     match app.cfg.mcp_open_until {
         Some(until) if until > now => {
-            app.db.grant_member(OPEN, "open-mcp", until, now).await?;
+            // "pass": the members table allows only month, year, owner and pass.
+            app.db.grant_member(OPEN, "pass", until, now).await?;
             Ok(())
         }
         _ => Ok(()),
