@@ -23,6 +23,12 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+# Security checks on MCP calls (src/guard.rs): invisible characters, keys and
+# secrets in what goes in and out, strict JSON and a digest of the tool list.
+zero-width-strip = "=0.1.0"
+symbi-invis-strip = "=0.3.0"
+scrubber = { version = "=1.0.0", default-features = false }
+assay-canonical = "=9.1.0"
 tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "macros", "net", "time", "sync", "signal"] }
 tokio-postgres = { version = "0.7", default-features = false, features = ["runtime", "with-serde_json-1"] }
 tracing = "0.1"
