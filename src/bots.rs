@@ -225,6 +225,18 @@ mod tests {
         let net = get("/agent/agent_news", "local-agent/1").await.unwrap();
         assert_eq!(net.status(), 200);
         assert!(net.text().await.unwrap().contains("website_improve_story"));
+        // The site's own MCP server is in it at its full address, and its origin is an
+        // allowed peer, as callers on other sites and the reference runtime need.
+        let net: serde_json::Value = get("/agent/agent_news.network.json", "local-agent/1").await.unwrap().json().await.unwrap();
+        assert!(net.to_string().contains("\"https://news.example/mcp\"") && !net.to_string().contains("\"/mcp\""), "{net}");
+        let m: serde_json::Value = get("/agent/agent-manifest.json", "local-agent/1").await.unwrap().json().await.unwrap();
+        assert!(m["allowed_peers"].as_array().unwrap().iter().any(|p| p == "https://news.example"), "{m}");
+        // The folder that holds the manifest is a page that runs the network.
+        for page in ["/agent/", "/agent"] {
+            let r = get(page, CHROME).await.unwrap();
+            assert_eq!(r.status(), 200, "{page}");
+            assert!(r.text().await.unwrap().contains("<page-side-agent"), "{page}");
+        }
         // Its old name and file, from before the rename, still answer with it, for anyone.
         for old in ["/agent/altera_news", "/agent/altera_news.network.json"] {
             let r = get(old, "local-agent/1").await.unwrap();
