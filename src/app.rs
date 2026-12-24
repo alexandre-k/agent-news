@@ -867,7 +867,35 @@ pub(crate) async fn edition(State(app): St, Query(q): Query<LangQ>) -> R<Json<Va
     };
     let mut rows = app.db.stories_by_ids(&ids).await.map_err(dbe)?;
     rows.retain(readable);
+    drop_repeats(&mut rows);
     Ok(Json(json!({"label": label, "created": created, "stories": summaries(&app, &rows, &lang).await?})))
+}
+
+/// Two stories of one edition are the same event when they share at least this many
+/// source addresses.
+const SAME_EVENT_SOURCES: usize = 3;
+
+/// Leave out of the front page a story about the same event as one above it (two
+/// picks of one story, built from different headlines): it shares
+/// SAME_EVENT_SOURCES or more sources with it. The story stays readable at its own
+/// address.
+pub(crate) fn drop_repeats(rows: &mut Vec<crate::db::StoryRow>) {
+    let urls = |r: &crate::db::StoryRow| -> std::collections::HashSet<String> {
+        let mut u: std::collections::HashSet<String> = r.data["refs"].as_array().into_iter().flatten().filter_map(|x| x["url"].as_str()).map(str::to_string).collect();
+        if let Some(seed) = r.data["seed"]["url"].as_str() {
+            u.insert(seed.to_string());
+        }
+        u
+    };
+    let mut kept: Vec<std::collections::HashSet<String>> = vec![];
+    rows.retain(|r| {
+        let mine = urls(r);
+        if kept.iter().any(|k| k.intersection(&mine).count() >= SAME_EVENT_SOURCES) {
+            return false;
+        }
+        kept.push(mine);
+        true
+    });
 }
 
 /// How the front page's build is going, for the site to show while it runs.
@@ -1532,6 +1560,20 @@ fn clean_links(links: &[Value]) -> Value {
     json!(out)
 }
 
+/// Whether a text is a model's thinking or the chat around its answer rather than a
+/// note: the site's own panel text ("It is open in the editor on the page"), or two of
+/// the phrases a model uses while it plans or hands back ("we need to", "the user says",
+/// "would you like me to"…).
+pub(crate) fn working_notes(text: &str) -> bool {
+    let t = text.to_lowercase();
+    if t.contains("it is open in the editor on the page") || t.contains("rewrite draft by the site's model") {
+        return true;
+    }
+    const MARKS: &[&str] = &["we need to ", "the user says", "the user wants", "the instruction says", "would you like me to", "do you want me to",
+        "let's craft", "let’s craft", "let's start drafting", "thus we need", "i think we should", "but to be safe", "let me know if you"];
+    MARKS.iter().filter(|m| t.contains(*m)).count() >= 2
+}
+
 /// The longest note a reader may add (characters), as long as a 20-minute article.
 pub(crate) const NOTE_MAX: usize = 24_000;
 
@@ -1557,6 +1599,9 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
     // A deep check, claim by claim with its tables and links, runs to about 15,000.
     if title.is_empty() || title.chars().count() > 200 || body.is_empty() || body.chars().count() > NOTE_MAX {
         return Err(err(StatusCode::BAD_REQUEST, "length", "a title of 1 to 200 characters and a text of 1 to 24,000"));
+    }
+    if working_notes(body) || working_notes(title) {
+        return Err(err(StatusCode::BAD_REQUEST, "working_notes", "this reads like a model's working notes or the chat around its answer (such as \"we need to…\" or \"Open in the editor\"); publish only the answer itself"));
     }
     let now = crate::now();
     if app.db.recent_analysis_count(&s.sub, now - 3_600).await.map_err(dbe)? >= 10 {
@@ -3051,6 +3096,39 @@ mod tests {
         assert_eq!(versioned(&V { v: Some(b.to_string()) }), "public, max-age=31536000, immutable");
         assert_eq!(versioned(&V { v: Some("old".into()) }), "no-store");
         assert_eq!(versioned(&V { v: None }), "no-store");
+    }
+
+    #[test]
+    fn notes_that_are_a_models_working_notes_are_refused() {
+        // From the notes published on the China technology story on Dec 16.
+        assert!(working_notes("Rewrite draft by the site's model China seeks advances\n\nDraft ready (11449 characters). It is open in the editor on the page."));
+        assert!(working_notes("Thus we need to produce the article with those spans. However the user says \"Label passages\"."));
+        assert!(working_notes("Okay, let’s craft a critical analysis.\n…\nWould you like me to:\nExpand on a particular aspect?"));
+        assert!(!working_notes("We need to see the primary source before we call this confirmed: the ministry's statement is not linked."));
+        assert!(!working_notes("Reuters and TASS agree on the date; they differ on who fired first."));
+    }
+
+    #[test]
+    fn a_front_page_shows_one_story_per_event() {
+        let row = |id: &str, urls: &[&str]| crate::db::StoryRow {
+            id: id.into(),
+            kind: "edition".into(),
+            topic: String::new(),
+            trend: String::new(),
+            data: json!({"refs": urls.iter().map(|u| json!({"url": u})).collect::<Vec<_>>()}),
+            sig: String::new(),
+            created: 0,
+            kept_until: 0,
+            archived: None,
+        };
+        let mut rows = vec![
+            row("cuba-a", &["https://a/1", "https://a/2", "https://a/3", "https://a/4"]),
+            row("ukraine", &["https://a/1", "https://u/2", "https://u/3"]),
+            row("cuba-b", &["https://a/2", "https://a/3", "https://a/4", "https://b/9"]),
+        ];
+        drop_repeats(&mut rows);
+        let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["cuba-a", "ukraine"], "one shared source is not the same event; three are");
     }
 
     #[tokio::test]

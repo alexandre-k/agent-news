@@ -64,7 +64,7 @@
 
             "frame_of_reference": """
 Frame of reference (for weighing evidence):
-- Only sources from tool results count. Name the outlet and give its link for each point, written as [Outlet](address), never a bare address or HTML.
+- Only sources from tool results count. Name the outlet and give its link for each point, written as [Outlet](address) with that source's own "url", never the story's "link", a bare address or HTML.
 - Agreement between rival blocs (say a Western and a Chinese or Russian outlet) is the strongest evidence. One bloc, or one government's state media, is one voice.
 - Primary material beats commentary. A claimant is not evidence for its own claim, and reputation alone settles nothing.
 - Say plainly what these sources cannot settle.

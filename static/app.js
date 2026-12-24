@@ -1016,9 +1016,11 @@ function editionProgress(always, onReady) {
       } else {
         kids.push(el("p", { class: "note", text: t("ed.updated", { when: date(st.at, true) }) }));
       }
-    } else if (st.stalled) {
+    } else if (always && st.stalled) {
+      // A stalled or failed build is the operator's news, shown on the admin page; the
+      // front page still has its stories, so a visitor sees nothing about it.
       kids.push(el("p", { class: "note", text: t("ed.stalled", { when: date(st.next || st.at, true) }) }));
-    } else if (st.step === "failed") {
+    } else if (always && st.step === "failed") {
       kids.push(el("p", { class: "warn", text: t("ed.failed", { when: date(st.next, true) }) }));
       if (st.detail && st.detail.error) kids.push(el("p", { class: "note", text: st.detail.error }));
     } else if (always) {

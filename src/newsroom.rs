@@ -424,6 +424,9 @@ fn clean_note(data: &Value, v: &Value) -> Result<NoteIn, String> {
     if title.is_empty() || body.is_empty() {
         return Err("a note has a title and a text".into());
     }
+    if crate::app::working_notes(&body) || crate::app::working_notes(&title) {
+        return Err("the note reads like the model's working notes, not a note".into());
+    }
     if kind == "edit" {
         crate::review::edit_fits(data, &anchor, &body, 0).map_err(str::to_string)?;
     }
