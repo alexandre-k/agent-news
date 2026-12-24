@@ -32,6 +32,7 @@ mod config;
 mod db;
 mod edition;
 mod feeds;
+mod guard;
 mod inbound;
 mod index;
 mod llm;

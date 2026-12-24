@@ -293,7 +293,8 @@ pub async fn post(State(app): State<App>, h: HeaderMap, body: axum::body::Bytes)
 }
 
 async fn serve(app: App, h: HeaderMap, body: axum::body::Bytes) -> Response {
-    let msg: Value = match serde_json::from_slice(&body) {
+    // Strict: a duplicate key is a parse error (src/guard.rs).
+    let msg: Value = match crate::guard::parse(&body) {
         Ok(v) => v,
         Err(_) => return cors(Json(rpc_err(Value::Null, -32700, "parse error")).into_response()),
     };
@@ -359,10 +360,16 @@ async fn one(app: &App, h: &HeaderMap, m: Value) -> Option<Value> {
             })
         }
         "ping" => json!({}),
-        "tools/list" => json!({"tools": tools()}),
+        "tools/list" => {
+            let t = tools();
+            json!({"_meta": {"digest": crate::guard::digest(&t)}, "tools": t})
+        }
         "prompts/list" => json!({"prompts": prompts()}),
         "prompts/get" => match prompt(p["name"].as_str().unwrap_or(""), &p["arguments"]) {
-            Some(r) => r,
+            Some(mut r) => {
+                crate::guard::clean_reply(app, &mut r);
+                r
+            }
             None => return Some(rpc_err(id, -32602, "unknown prompt")),
         },
         "tools/call" => {
@@ -370,8 +377,17 @@ async fn one(app: &App, h: &HeaderMap, m: Value) -> Option<Value> {
             let args = if p["arguments"].is_object() { p["arguments"].clone() } else { json!({}) };
             // Which tool and on what (a story id), never the texts sent.
             tracing::info!(tool = name, "mcp: {name} called{}", args["id"].as_str().map(|i| format!(" on {i}")).unwrap_or_default());
+            // What a write tool would store is screened first, and every reply is
+            // cleaned of invisible characters and keys before it goes out (src/guard.rs).
+            if let Some(why) = crate::guard::check_args(app, name, &args) {
+                tracing::warn!(tool = name, "mcp: {name} refused: {why}");
+                return Some(json!({"jsonrpc": "2.0", "id": id, "result": fail(&why)}));
+            }
             match call(app, h, name, args).await {
-                Some(r) => r,
+                Some(mut r) => {
+                    crate::guard::clean_reply(app, &mut r);
+                    r
+                }
                 None => return Some(rpc_err(id, -32602, &format!("unknown tool: {name}"))),
             }
         }
