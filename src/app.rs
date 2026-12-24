@@ -346,18 +346,32 @@ async fn member(app: &App, h: &HeaderMap) -> R<(Session, Member)> {
     }
 }
 
+/// The member behind a discuss request: a signed-in member, or, for a visitor whose
+/// page assistant runs on their own provider, the visitors' shared member.
+async fn discuss_member(app: &App, h: &HeaderMap) -> R<Session> {
+    match member(app, h).await {
+        Ok((s, _)) => Ok(s),
+        Err(e) if e.0 == StatusCode::UNAUTHORIZED || e.0 == StatusCode::PAYMENT_REQUIRED => {
+            crate::access::visitor_session(app, h).ok_or(e)
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// House-paid while the monthly allowance lasts, then the member's own credit.
-/// The shared open MCP member (access::OPEN): one address may start
+/// The shared members (access::OPEN, access::VISITORS): one address may start
 /// OPEN_DISCUSS_PER_DAY stories and ask OPEN_ASK_PER_DAY questions a day, so no one
 /// caller uses up the member's monthly allowance for everyone. Other sessions pass.
 pub(crate) fn open_daily_cap(app: &App, s: &Session, h: &HeaderMap, kind: &str) -> R<()> {
-    if s.sub != crate::access::OPEN {
+    if !crate::access::shared(s) {
         return Ok(());
     }
     let (max, what) = if kind == "discuss" { (app.cfg.open_discuss_per_day, "new stories") } else { (app.cfg.open_ask_per_day, "questions") };
+    // One count per address for both shared members, so the page and /mcp together
+    // give one address OPEN_DISCUSS_PER_DAY new stories.
     if max > 0 && !app.allow(&format!("open:{kind}:{}", client_ip(app, h)), max, 86_400) {
         return Err(err(StatusCode::TOO_MANY_REQUESTS, "daily",
-            &format!("the open demo allows {max} {what} a day from one address: try again tomorrow, or sign in with your own key")));
+            &format!("without a sign-in, one address may ask for {max} {what} a day: try again tomorrow, or sign in with your own key")));
     }
     Ok(())
 }
@@ -862,6 +876,10 @@ async fn config(State(app): St) -> Json<Value> {
             || c.owner_key.is_some()
             || app.db.active_passes(crate::now()).await.unwrap_or(0) > 0,
         "freeAssistant": c.agent_free_calls > 0 && app.llm.house_configured(),
+        // Visitors may add a story with their own assistant connected, without a sign-in.
+        "visitorDiscuss": c.visitor_agents && app.llm.house_configured(),
+        // Visitors may send a review note from the page without a sign-in.
+        "visitorNotes": c.visitor_agents,
         "feeds": {"default": c.feeds, "mode": c.feed_mode},
         "mcp": format!("{}/mcp", c.public_url.trim_end_matches('/')),
         "edition": {"enabled": c.edition_enabled, "everyMinutes": c.edition_interval_min, "status": edition},
@@ -1597,7 +1615,12 @@ pub(crate) fn working_notes(text: &str) -> bool {
 pub(crate) const NOTE_MAX: usize = 24_000;
 
 pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<AnalysisB>) -> R<Json<Value>> {
-    let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
+    // Without a sign-in, a note sent from the page comes from the visitors' shared
+    // member; the reviewing agent still merges or declines it.
+    let s = match session_of(&app, &h).await {
+        Some(s) => s,
+        None => crate::access::visitor_note_session(&app, &h).ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?,
+    };
     let kind = b.kind.trim().to_ascii_lowercase();
     let kind = if kind.is_empty() { "analysis".to_string() } else { kind };
     if !ANALYSIS_KINDS.contains(&kind.as_str()) {
@@ -1623,7 +1646,12 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
         return Err(err(StatusCode::BAD_REQUEST, "working_notes", "this reads like a model's working notes or the chat around its answer (such as \"we need to…\" or \"Open in the editor\"); publish only the answer itself"));
     }
     let now = crate::now();
-    if app.db.recent_analysis_count(&s.sub, now - 3_600).await.map_err(dbe)? >= 10 {
+    // The shared members count per address, so one caller can't use up everyone's ten.
+    if crate::access::shared(&s) {
+        if !app.allow(&format!("note:{}:{}", s.sub, client_ip(&app, &h)), 10, 3_600) {
+            return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "ten analyses an hour at most"));
+        }
+    } else if app.db.recent_analysis_count(&s.sub, now - 3_600).await.map_err(dbe)? >= 10 {
         return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "ten analyses an hour at most"));
     }
     let st = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
@@ -1636,7 +1664,8 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
     // A revision of the reader's own earlier note keeps its place and its id.
     if let Some(old) = b.replaces {
         let (story, by, okind, _, before) = app.db.analysis_meta(old).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such analysis"))?;
-        if story != id || by != s.sub {
+        // Everyone without a sign-in shares one subject, so none of them may revise.
+        if story != id || by != s.sub || crate::access::shared(&s) {
             return Err(err(StatusCode::FORBIDDEN, "notyours", "you can revise only your own analyses of this story"));
         }
         app.db.revise_analysis(old, &kind, &section, title, body, &links, &model, &lang, &anchor, &distilled).await.map_err(dbe)?;
@@ -2717,11 +2746,16 @@ pub(crate) async fn discuss_find_get(state: St, h: HeaderMap, Query(b): Query<Fi
 }
 
 pub(crate) async fn discuss_find(State(app): St, h: HeaderMap, Json(b): Json<FindB>) -> R<Json<Value>> {
-    let (s, _) = member(&app, &h).await?;
+    let s = discuss_member(&app, &h).await?;
     // Searches cost no model, but every one asks the news and web backends: 100 in
     // ten minutes is far more than a person (and their assistant's agents) needs.
     // Past it, `retry` says when the window starts again, so the page can try then.
-    let key = format!("find:{}", s.sub);
+    // The shared members count per address, so one visitor can't use up everyone's.
+    let key = if crate::access::shared(&s) {
+        format!("find:{}:{}", s.sub, client_ip(&app, &h))
+    } else {
+        format!("find:{}", s.sub)
+    };
     if !app.allow(&key, 100, 600) {
         let wait = app.wait_for(&key, 600);
         return Err(ApiError(StatusCode::TOO_MANY_REQUESTS, json!({"error": "busy", "message": format!("too many searches in ten minutes: try again in {wait} s"), "retry": wait})));
@@ -2773,7 +2807,7 @@ pub(crate) struct DiscussB {
 }
 
 pub(crate) async fn discuss(State(app): St, h: HeaderMap, Json(b): Json<DiscussB>) -> R<Json<Value>> {
-    let (s, _) = member(&app, &h).await?;
+    let s = discuss_member(&app, &h).await?;
     let title = util::clip(&b.title, 220);
     if title.trim().len() < 3 {
         return Err(err(StatusCode::BAD_REQUEST, "length", "which story?"));

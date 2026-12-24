@@ -121,7 +121,7 @@
   "disc.useWords": "入力した言葉を使う",
   "disc.allowance": "今月の記事数に含まれます。",
   "disc.credit": "今月の記事数を使い切ったため、クレジットから支払われます。",
-  "disc.ready": "完成しました。",
+  "disc.ready": "アシスタントが接続されました。「探す」を押してください。",
   "step.start": "開始しています…",
   "step.search": "ニュースを検索しています…",
   "step.rivals": "対立国のメディアを検索しています…",
@@ -1651,5 +1651,10 @@
   "an.sendNoStory": "先に記事を開いてください。ノートは記事ごとに付きます。",
   "src.noCountry": "国は不明",
   "byok.local-llama.by": "llama-server、llama-swap、またはOpenAI互換のサーバー",
-  "byok.local-llama.fact": "このコンピューター上、またはhttpsのアドレス"
+  "byok.local-llama.fact": "このコンピューター上、またはhttpsのアドレス",
+  "member.closed": "このサイトでは現在、メンバーのサインインを受け付けていません。",
+  "disc.connect": "サインインせずに記事を追加するには、アシスタントにご自身のAIプロバイダーを接続してください。その検索があなたの作業として扱われます。",
+  "disc.connectBtn": "アシスタントを接続",
+  "disc.orJoin": "または",
+  "err.daily": "このアドレスからは、サインインなしで追加できる今日の記事数に達しました。明日もう一度お試しください。"
 }

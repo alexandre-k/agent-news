@@ -113,6 +113,8 @@ function nav(path, ...kids) {
 
 async function api(method, path, body) {
   const o = { method, headers: { Accept: "application/json" }, credentials: "same-origin" };
+  // Lets a visitor without a sign-in add a story (src/access.rs visitor_session).
+  if (ownModel()) o.headers["X-Agent-News-Assistant"] = "own";
   if (method !== "GET") {
     o.headers["X-News"] = "1";
     o.headers["Content-Type"] = "application/json";
@@ -133,7 +135,7 @@ async function api(method, path, body) {
 
 // Turn an API error into a sentence in the reader's language.
 const ERRS = ["signin", "subscribe", "funds", "house", "housekey", "scope", "busy", "nosources", "failed", "billing",
-  "unauthorized", "nohouse", "archived", "own", "fetch", "feed", "feedurl", "kind", "length", "section", "samelang", "stale", "partial", "exists", "bot", "allowance", "local"];
+  "unauthorized", "nohouse", "archived", "own", "fetch", "feed", "feedurl", "kind", "length", "section", "samelang", "stale", "partial", "exists", "bot", "allowance", "local", "daily"];
 function why(e) {
   return ERRS.includes(e.code) ? t("err." + e.code) : (e.message || t("err.generic"));
 }
@@ -330,6 +332,16 @@ async function loadMe() {
   renderAccount();
 }
 function isMember() { return !!(S.me.signedIn && S.me.member && S.me.member.active); }
+
+// The page's assistant runs on the visitor's own AI provider (a key, a sign-in with
+// a provider, or a wallet they connected in its settings), not on the site's model.
+function ownModel() {
+  const e = S.engine;
+  return !!(e && !e.mockLLM && e.byokKey && e.byokKey !== "demo");
+}
+// Who may find and add a story: members, and, when the site allows it (visitorDiscuss),
+// visitors whose assistant runs on their own provider: their agent's work earns it.
+function canDiscuss() { return isMember() || (!!S.cfg.visitorDiscuss && ownModel()); }
 
 // The masthead's "Sign in or join" is off while the site is for AI agents, not readers.
 // Signed in, the handle still shows; /settings stays open from the footer and by address.
@@ -1859,7 +1871,7 @@ function analysesBlock(id, archived) {
     const beside = list.filter((a) => !a.incorporated);
     if (!beside.length && !failed) box.append(el("p", { class: "note", text: t(list.length ? "an.allIn" : "an.none") }));
     for (const a of beside) box.append(analysis(a, load, id));
-    if (!archived) box.append(S.me.signedIn ? analysisForm(id, load) : el("p", {}, el("span", { class: "note" }, t("an.signin"), " ", nav("/settings", t("member.how")))));
+    if (!archived) box.append(S.me.signedIn || S.cfg.visitorNotes ? analysisForm(id, load) : el("p", {}, el("span", { class: "note" }, t("an.signin"), " ", nav("/settings", t("member.how")))));
   };
   load();
   return sec;
@@ -2485,8 +2497,33 @@ function fundsLink(e) {
 }
 
 function memberPrompt() {
+  // With sign-in off (SHOW_SIGN_IN) and no billing to join with, a sign-in line leads nowhere.
+  if (!S.me.signedIn && !SHOW_SIGN_IN && !(S.cfg.billing && S.cfg.billing.enabled)) return el("span", { class: "note", text: t("member.closed") });
   return el("span", { class: "note" }, S.me.signedIn ? t("member.need") : t("member.signin"), " ", nav("/settings", t("member.how")));
 }
+
+// Why a visitor can't add a story yet, with the step that lets them.
+function discussPrompt() {
+  if (!S.cfg.visitorDiscuss || isMember()) return memberPrompt();
+  const join = S.cfg.billing && S.cfg.billing.enabled && !S.me.signedIn;
+  return el("span", { class: "note" }, t("disc.connect"), " ",
+    el("button", { type: "button", class: "linkish", text: t("disc.connectBtn"), onclick: () => openModelSettings() }),
+    join ? [" ", t("disc.orJoin"), " ", nav("/settings", t("member.how"))] : "");
+}
+
+// Open the assistant on its AI model settings, where a visitor connects their own provider.
+async function openModelSettings() {
+  const pa = await ensurePageAgent();
+  if (!pa) return;
+  const engine = await pa.open("");
+  if (engine) { S.engine = engine; withPageNote(engine); }
+  if (pa.panel && pa.panel.settings) pa.panel.settings(true);
+}
+
+// When the visitor connects or changes a provider, the discuss form stops asking.
+document.addEventListener("llm-apply", () => setTimeout(() => {
+  if ($("discS") && canDiscuss() && $("discS").querySelector(".linkish")) $("discS").textContent = t("disc.ready");
+}, 300));
 
 // ── use with your own agent ────────────────────────────────────────────────────
 
@@ -2641,11 +2678,11 @@ function openDiscuss(seed) {
   $("discS").textContent = "";
   if (seed) {
     $("discQ").value = seed.title;
-    if (!isMember()) return $("discS").replaceChildren(memberPrompt());
+    if (!canDiscuss()) return $("discS").replaceChildren(discussPrompt());
     return startDiscuss({ title: seed.title, url: seed.url || null, query: seed.query || seed.title, trend: seed.trend || "" });
   }
   $("discQ").focus();
-  if (!isMember()) $("discS").replaceChildren(memberPrompt());
+  if (!canDiscuss()) $("discS").replaceChildren(discussPrompt());
 }
 
 async function findDiscuss(ev) {
@@ -2653,7 +2690,7 @@ async function findDiscuss(ev) {
   const input = $("discQ").value.trim();
   const m = clear($("discM"));
   if (input.length < 3) return;
-  if (!isMember()) return $("discS").replaceChildren(memberPrompt());
+  if (!canDiscuss()) return $("discS").replaceChildren(discussPrompt());
   $("discS").textContent = t("disc.finding");
   try {
     const r = await api("GET", "/api/discuss/find?input=" + encodeURIComponent(input));
@@ -4463,6 +4500,7 @@ function pageView() {
   return { path, kind, storyId: S.current ? S.current.id : null, title: S.current ? S.current.title : document.title, url: location.href };
 }
 window.AgentNewsPage = {
+  ownModel,
   get view() { return pageView(); },
   go: (path) => go(path),
   get lang() { return S.lang; },
@@ -4954,7 +4992,7 @@ async function sendAsNote(text, row) {
   const status = row.querySelector(".note");
   const btn = row.querySelector("button");
   if (!id) { status.textContent = t("an.sendNoStory"); return; }
-  if (!S.me.signedIn) { status.replaceChildren(t("an.signin"), " ", nav("/settings", t("member.how"))); return; }
+  if (!S.me.signedIn && !S.cfg.visitorNotes) { status.replaceChildren(t("an.signin"), " ", nav("/settings", t("member.how"))); return; }
   const n = noteFromReply(text);
   btn.disabled = true;
   status.textContent = t("an.sending");

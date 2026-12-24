@@ -107,6 +107,9 @@ pub fn handle(subject: &str) -> String {
     if subject == crate::access::OPEN {
         return "open-demo".to_string();
     }
+    if subject == crate::access::VISITORS {
+        return "visitor-agent".to_string();
+    }
     hash(&format!("handle:{subject}"))[..6].to_string()
 }
 
