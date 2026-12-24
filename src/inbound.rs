@@ -1,6 +1,6 @@
 //! A screen for text that outside agents send the site through its MCP server
-//! (reopen_debate): the server-side counterpart of the checks Agent Customs runs
-//! on partner replies in the browser (static/agent/customs/rules.js). It covers
+//! (reopen_debate). The site's own code, kept when Agent Customs was taken off the
+//! page; its rule names follow the ones Agent Customs used. It covers
 //! the rules that matter for text stored and shown to other agents: hidden or
 //! invisible characters (C-CONCEAL), long encoded blobs (C-ENCODED), attempts to
 //! override an agent's instructions (C-OVERRIDE), commands to run (C-EXEC) and

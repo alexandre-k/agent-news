@@ -39,7 +39,7 @@ const LINKS_LEFT_OUT = "Some addresses were left out or cut to their site: they 
 const URL_IN_TEXT = /https?:\/\/[^\s"'<>()[\]{}`|\\]+/g;
 
 /**
- * True when a link carries a long encoded part, as Agent Customs' encoded-text rule sees
+ * True when a link carries a long encoded part, as assistants' hidden-text checks see
  * one: a run of 80 or more Base64 characters holding a piece of 20 or more with a digit
  * or a capital (a Google News redirect id, a Bluesky content hash). The site's MCP server
  * (src/mcp.rs, opaque_link) applies the same rule. Word slugs, numeric ids and hex stay.
@@ -173,7 +173,7 @@ class SiteActions {
       },
       {
         name: "get_partners",
-        description: "The partner sites the assistant may ask, with what each offers and the link to its own page. Agent Customs checks each one, and the visitor agrees on a card, before any contact.",
+        description: "The partner sites the assistant may ask, with what each offers and the link to its own page. The visitor agrees on a card before any contact.",
         effect: "read",
         inputSchema: { type: "object", additionalProperties: false, properties: {} },
         execute: async () => ({
@@ -266,7 +266,7 @@ class SiteActions {
             id: ID,
             section: { type: "string", enum: ["sentiment", "language", "provenance", "temporal", "media", "triangulation", "debate", "facts"] },
             title: { type: "string", minLength: 1, maxLength: 200 },
-            body: { type: "string", minLength: 1, maxLength: 12000 },
+            body: { type: "string", minLength: 1, maxLength: 24000 },
             links: { type: "array", maxItems: 20, items: { type: "object", required: ["url"], properties: { url: { type: "string" }, title: { type: "string" } }, additionalProperties: false } },
             model: { type: "string", maxLength: 80 },
             lang: LANG,
@@ -285,7 +285,7 @@ class SiteActions {
             kind: { type: "string", enum: ["evidence", "challenge", "edit", "analysis", "research", "sentiment", "factcheck"] },
             anchor: { type: "string", maxLength: 60, description: "The block it is about, like happened.2 or caseFor.0.rebuttal (website_get_current_view: picked.anchor or blocks[].anchor). Needed for edit." },
             title: { type: "string", minLength: 1, maxLength: 200 },
-            body: { type: "string", minLength: 1, maxLength: 12000, description: "The full text, in Markdown. For an edit, only the block's new text." },
+            body: { type: "string", minLength: 1, maxLength: 24000, description: "The full text, in Markdown. For an edit, only the block's new text." },
             distilled: { type: "string", minLength: 1, maxLength: 600, description: "Its gist in two or three short lines, plain text." },
             replaces: { type: "integer", description: "The id of the visitor's own earlier note to revise in place." },
             links: { type: "array", maxItems: 20, items: { type: "object", required: ["url"], properties: { url: { type: "string" }, title: { type: "string" } }, additionalProperties: false } },

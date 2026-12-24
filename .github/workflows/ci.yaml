@@ -44,7 +44,7 @@ jobs:
       - name: agent actions
         run: node --test tests/*.test.mjs
       - name: agent network file is current
-        run: node tools/agentify/scripts/build_network.mjs static/agent/altera_news.hocon --manifest static/agent/agent-manifest.json --check
+        run: node tools/agentify/scripts/build_network.mjs static/agent/agent_news.hocon --manifest static/agent/agent-manifest.json --check
 
   image:
     needs: test

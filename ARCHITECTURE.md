@@ -95,7 +95,7 @@ kv holds settings and small records: `search_settings`, `site_model`, `trends`, 
 
 ## The Research assistant and the site's tools
 
-The page's assistant (`static/agent/altera_news.hocon`, built into `altera_news.network.json`) has the
+The page's assistant (`static/agent/agent_news.hocon`, built into `agent_news.network.json`) has the
 page's `website_*` actions and the site's own MCP server (`{"url": "/mcp", "exclude": [...]}`: the tools the
 actions do not already cover, as `mcp_*`). Its instructions make it fetch what it needs itself: the sources'
 text in their own language (`get_sources`, from the build's record), the texts of a translation still

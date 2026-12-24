@@ -136,7 +136,7 @@ async fn review(app: &App, n: &Note) -> Result<(), String> {
                 if n.anchor.is_empty() { "none named".into() } else { n.anchor.clone() },
                 if n.own { "This note was written by the story's own author or an editor: merge it, and write the block's new text." } else { "" },
                 util::clip(&n.title, 200),
-                util::clip(&n.body, 5_000),
+                util::clip(&n.body, 12_000),
                 note_links.join("\n")
             );
             let v = app.llm.json(&Payer::House, &app.cfg.model_fast, REVIEW_SYS, &user, 700).await.map_err(|e| e.to_string())?;

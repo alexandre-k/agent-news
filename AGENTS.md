@@ -24,9 +24,9 @@ RUSTC_WRAPPER= RUSTFLAGS="-C link-arg=-fuse-ld=bfd" CARGO_INCREMENTAL=0 cargo te
 ~/.bun/bin/bun build --no-bundle static/app.js > /dev/null
 ~/.bun/bin/bun build --no-bundle static/agent/runtime/ui.js > /dev/null
 ~/.bun/bin/bun test tests/
-# The agent network, after editing static/agent/altera_news.hocon or agent-manifest.json
+# The agent network, after editing static/agent/agent_news.hocon or agent-manifest.json
 # (node runs in the toolbox "toolbox-network"); the manifest's sample_queries must match the HOCON's
-toolbox run -c toolbox-network node tools/agentify/scripts/build_network.mjs static/agent/altera_news.hocon \
+toolbox run -c toolbox-network node tools/agentify/scripts/build_network.mjs static/agent/agent_news.hocon \
   --manifest static/agent/agent-manifest.json --check
 ```
 

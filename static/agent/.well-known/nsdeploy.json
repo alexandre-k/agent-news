@@ -2,13 +2,13 @@
   "protocol": "nsdeploy-link/v1",
   "exports": [
     {
-      "network": "altera_news",
+      "network": "agent_news",
       "front_man": "altera_desk",
       "aliases": [
-        "altera_news",
+        "agent_news",
         "altera_desk"
       ],
-      "url": "altera_news"
+      "url": "agent_news"
     }
   ],
   "imports": [],

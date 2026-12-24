@@ -12,4 +12,4 @@ curl -s -X POST ${SITE}/agent/llm/v1/chat/completions \
 echo
 
 # How another site's browser sees Altera (from an agentic-web checkout, Node 22+)
-node ./tools/agentify/scripts/check_partner.mjs ${SITE}/agent/altera_news
+node ./tools/agentify/scripts/check_partner.mjs ${SITE}/agent/agent_news

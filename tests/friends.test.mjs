@@ -18,7 +18,7 @@ const build = (hocon, manifest, check = true) => {
 };
 
 test("each agent calls only its friends, and the bridge lets in only the friends' sites", () => {
-  const net = JSON.parse(readFileSync(join(ROOT, "static/agent/altera_news.network.json"), "utf8"));
+  const net = JSON.parse(readFileSync(join(ROOT, "static/agent/agent_news.network.json"), "utf8"));
   const tools = (name) => net.tools.find((t) => t.name === name).tools.filter((x) => typeof x === "string" && !x.startsWith("website_"));
   assert.deepEqual(tools("altera_desk"), ["skeptic", "https://lingo-bridge-271272218381.us-central1.run.app/lingo_bridge"]);
   assert.deepEqual(tools("skeptic"), []);
@@ -30,7 +30,7 @@ test("each agent calls only its friends, and the bridge lets in only the friends
 test("the build refuses a partner that is not in the friends list", () => {
   const dir = mkdtempSync(join(tmpdir(), "friends-"));
   cpSync(join(ROOT, "static/agent"), dir, { recursive: true });
-  const hocon = join(dir, "altera_news.hocon");
+  const hocon = join(dir, "agent_news.hocon");
   const text = readFileSync(hocon, "utf8");
   writeFileSync(hocon, text.replace('"website_lookup_term",\n                { "url": "/mcp"', '"website_lookup_term",\n                "https://stranger.example/net",\n                { "url": "/mcp"'));
   const r = build(hocon, join(dir, "agent-manifest.json"), false);

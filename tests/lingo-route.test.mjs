@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 test("the desk sends translations of loose text to Lingo Bridge, not its own model", () => {
-  const net = JSON.parse(readFileSync("static/agent/altera_news.network.json", "utf8"));
+  const net = JSON.parse(readFileSync("static/agent/agent_news.network.json", "utf8"));
   const text = JSON.stringify(net);
   assert.match(text, /call lingo_bridge with the target language and that text exactly as it stands on the site/);
   assert.match(text, /Do not translate it yourself/);

@@ -2360,7 +2360,7 @@ function analysisForm(id, reload) {
   const sect = el("select", { "aria-label": t("an.sectionL") }, el("option", { value: "", text: t("an.wholeStory") }),
     SECTION_KEYS.map((k) => el("option", { value: k, text: t("sec." + k) })));
   const title = el("input", { type: "text", name: "title", maxlength: "200", placeholder: t("an.titleL"), "aria-label": t("an.titleL") });
-  const body = el("textarea", { name: "body", maxlength: "12000", rows: "6", placeholder: t("an.bodyL"), "aria-label": t("an.bodyL") });
+  const body = el("textarea", { name: "body", maxlength: String(NOTE_MAX), rows: "6", placeholder: t("an.bodyL"), "aria-label": t("an.bodyL") });
   const links = el("textarea", { name: "links", rows: "2", placeholder: t("an.linksL"), "aria-label": t("an.linksL") });
   const model = el("input", { type: "text", name: "model", maxlength: "80", placeholder: t("an.modelL"), "aria-label": t("an.modelL") });
   const status = el("span", { class: "note", "aria-live": "polite" });
@@ -4904,32 +4904,47 @@ function domToMd(root) {
 }
 
 // Small models often write the analysis but never call the tool that posts it. Under
-// each finished assistant reply on a story page, a button puts the reply into the
-// story's own analysis form, where the reader checks it and posts it themselves.
-function prefillAnalysis(text) {
-  const box = $("anWrite");
-  if (!box) return false;
-  const f = box.querySelector("form");
+// each finished assistant reply on a story page, a button sends the reply as a review
+// note on this story, as the reader's own: the desk agent then reads it and merges it
+// into the article or keeps it beside it, as for any note.
+const NOTE_MAX = 24000;
+function noteFromReply(text) {
   const clean = text.replace(/\r/g, "").trim();
-  const first = clean.split("\n").map((l) => l.replace(/^[#>*\-\s\d.]+/, "").replace(/[*_`]/g, "").trim()).find((l) => l.length > 3) || t("an.write");
-  f.elements.title.value = first.slice(0, 200);
-  f.elements.body.value = clean.slice(0, 12000);
+  const lines = clean.split("\n");
+  const heading = lines.find((l) => /^#{1,3}\s/.test(l));
+  const first = (heading || lines.find((l) => l.replace(/[#>*\-\s\d.|]+/, "").trim().length > 3) || t("an.write"))
+    .replace(/^[#>*\-\s\d.]+/, "").replace(/[*_`]/g, "").trim();
   // A link at the end of a sentence keeps no trailing full stop or comma.
-  const urls = (clean.match(/https?:\/\/[^\s)\]>"']+/g) || []).map((u) => u.replace(/[.,;:!?]+$/, ""));
-  f.elements.links.value = [...new Set(urls)].slice(0, 20).join("\n");
-  const m = assistantModel();
-  if (m && !f.elements.model.value) f.elements.model.value = m.slice(0, 80);
-  if (/fact.?check|verif/i.test(clean.slice(0, 400))) f.elements.kind.value = "factcheck";
-  box.open = true;
-  // Keep the chat open beside the page while the reader checks the form (wide
-  // screens); on a phone the drawer closes, since it covers the whole page.
-  if (window.innerWidth >= 900) {
-    const p = assistantPanel();
-    if (p && !document.body.classList.contains("psa-docked")) { document.body.classList.add("psa-docked"); document.documentElement.style.setProperty("--psa-room", p.getBoundingClientRect().width + "px"); }
-  } else setAssistant(false);
-  requestAnimationFrame(() => box.scrollIntoView({ block: "center" }));
-  f.elements.title.focus({ preventScroll: true });
-  return true;
+  const urls = (clean.match(/https?:\/\/[^\s)\]>"'|]+/g) || []).map((u) => u.replace(/[.,;:!?]+$/, ""));
+  // The bottom line, where the answer has one, is the note's gist.
+  const bottom = clean.split(/\n{2,}/).find((p) => /^\**\s*(bottom line|verdict|in short|conclusion)\b/i.test(p.replace(/^#+\s*/, "")));
+  const gist = (bottom || "").replace(/^[#*\s]*(bottom line|verdict|in short|conclusion)\s*:?\**\s*:?\s*/i, "").replace(/[*_`]/g, "").trim();
+  const kind = /deep.?check|fact.?check|verif|likely|unlikely|can.t tell/i.test(clean.slice(0, 600) + gist) ? "factcheck" : "analysis";
+  return { kind, title: first.slice(0, 200), body: clean.slice(0, NOTE_MAX), cut: clean.length > NOTE_MAX,
+    links: [...new Set(urls)].slice(0, 20).map((url) => ({ url })), distilled: gist.slice(0, 600) };
+}
+function storyIdHere() {
+  const s = $("story");
+  return (s && s.dataset.id) || (S.current && S.current.id) || "";
+}
+async function sendAsNote(text, row) {
+  const id = storyIdHere();
+  const status = row.querySelector(".note");
+  const btn = row.querySelector("button");
+  if (!id) { status.textContent = t("an.sendNoStory"); return; }
+  if (!S.me.signedIn) { status.replaceChildren(t("an.signin"), " ", nav("/settings", t("member.how"))); return; }
+  const n = noteFromReply(text);
+  btn.disabled = true;
+  status.textContent = t("an.sending");
+  try {
+    const res = await api("POST", "/api/stories/" + encodeURIComponent(id) + "/analyses",
+      { kind: n.kind, section: "", title: n.title, body: n.body, links: n.links, distilled: n.distilled, model: (assistantModel() || "").slice(0, 80), lang: S.lang });
+    AN_CACHE.id = null;
+    btn.textContent = t("an.sent");
+    status.textContent = t(n.cut ? "an.sentCut" : "an.sentNote", { n: NOTE_MAX.toLocaleString() });
+    if (S.current && S.current.id === id) loadNotes(id, S.current).catch(() => {});
+    if (res && res.id && $("note-" + res.id)) { railTab("notes"); }
+  } catch (e) { status.textContent = why(e); btn.disabled = false; }
 }
 let publishHooked = false;
 function publishButtons() {
@@ -4945,11 +4960,13 @@ function publishButtons() {
     timers.set(m, setTimeout(() => {
       const text = domToMd(m) || m.innerText || "";
       const next = m.nextElementSibling;
-      if (text.length < 300 || (next && next.classList.contains("pub-row"))) return;
-      if (!$("anWrite")) return;
-      m.after(el("div", { class: "pub-row" },
-        el("button", { type: "button", class: "btn-t", text: t("an.fromChat"), onclick: () => prefillAnalysis(text) }),
-        el("span", { class: "note", text: t("an.fromChatNote") })));
+      if (text.length < 300 || m.dataset.pub || (next && next.classList.contains("pub-row"))) return;
+      if (!storyIdHere()) return;
+      m.dataset.pub = "1";
+      const row = el("div", { class: "pub-row" });
+      row.append(el("button", { type: "button", class: "btn-t", "data-icon": "check", text: t("an.fromChat"), onclick: () => sendAsNote(domToMd(m) || text, row) }),
+        el("span", { class: "note", "aria-live": "polite", text: t("an.fromChatNote") }));
+      m.after(row);
     }, 1500));
   };
   new MutationObserver((list) => {

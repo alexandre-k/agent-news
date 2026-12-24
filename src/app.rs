@@ -475,8 +475,6 @@ const BRAND: &[(&str, &str, &[u8])] = &[
     ("mark.svg", "image/svg+xml", include_bytes!("../static/brand/mark.svg")),
     ("apple-touch-icon.png", "image/png", include_bytes!("../static/brand/apple-touch-icon.png")),
     ("mark-512.png", "image/png", include_bytes!("../static/brand/mark-512.png")),
-    // Agent Customs' badge, unchanged from its v1.5.0 release (Apache-2.0, static/agent/customs/).
-    ("agent-customs.svg", "image/svg+xml", include_bytes!("../static/brand/agent-customs.svg")),
 ];
 /// The page's typefaces (latin subsets, SIL Open Font License, see static/fonts/OFL.txt).
 const FONTS: &[(&str, &[u8])] = &[
@@ -535,7 +533,7 @@ fn versioned(v: &V) -> &'static str {
 }
 
 /// The page's headers. Its HTML is public and the same for everyone, so other sites may
-/// read it: Agent Customs' page check reads it from its own site to find the guard.
+/// read it, as conformance checks and other agent sites do.
 fn page_headers() -> [(header::HeaderName, &'static str); 3] {
     [
         (header::CONTENT_TYPE, "text/html; charset=utf-8"),
@@ -1304,6 +1302,16 @@ pub(crate) async fn story_sources(app: &App, id: &str, want: &[usize], from: usi
                 text = p.text;
                 how = "read";
             }
+            // Outlets that turn the site's reader away (paywalls, bot walls) often still
+            // open through Jina Reader, the free reader the assistant has as read_page.
+            if text.trim().is_empty()
+                && let Ok(v) = crate::partners::read_page(app, url, max_chars).await
+            {
+                text = v["text"].as_str().unwrap_or("").to_string();
+                if !text.is_empty() {
+                    how = "reader";
+                }
+            }
         }
         out.push(json!({"n": n, "outlet": rf["outlet"], "site": rf["site"], "country": rf["country"], "rival": rf["rival"],
             "lang": rf["lang"], "title": rf["title"], "url": url, "text": util::clip(&text, max_chars), "chars": text.chars().count(), "from": how}));
@@ -1311,7 +1319,7 @@ pub(crate) async fn story_sources(app: &App, id: &str, want: &[usize], from: usi
     let last = ns.last().copied().unwrap_or(0);
     Ok(json!({"id": id, "count": refs.len(), "sources": out,
         "next": if want.is_empty() && last < refs.len() { json!({"from": last + 1}) } else { Value::Null },
-        "note": "Texts in their own language, as read for the analysis. Ask only for the numbers you need (refs), a few at a time: one answer holds about 9,000 characters in all. A text that was cut can be asked for again alone, with a larger max_chars."}))
+        "note": "Texts in their own language, as read for the analysis (from: kept), read again now (read), or read through Jina Reader when the outlet turned the site away (reader); none means no text could be read, so say so rather than guess. Ask only for the numbers you need (refs), a few at a time: one answer holds about 9,000 characters in all. A text that was cut can be asked for again alone, with a larger max_chars."}))
 }
 
 /// A JSON value read into a type, or its default.
@@ -1520,6 +1528,9 @@ fn clean_links(links: &[Value]) -> Value {
     json!(out)
 }
 
+/// The longest note a reader may add (characters), as long as a 20-minute article.
+pub(crate) const NOTE_MAX: usize = 24_000;
+
 pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<AnalysisB>) -> R<Json<Value>> {
     let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
     let kind = b.kind.trim().to_ascii_lowercase();
@@ -1539,8 +1550,9 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
     // Labels in the text are kept in the method's own terms (rhetoric.rs).
     let body = crate::rhetoric::normalize_spans(b.body.trim());
     let (title, body) = (b.title.trim(), body.trim());
-    if title.is_empty() || title.chars().count() > 200 || body.is_empty() || body.chars().count() > 12_000 {
-        return Err(err(StatusCode::BAD_REQUEST, "length", "a title of 1 to 200 characters and a text of 1 to 12,000"));
+    // A deep check, claim by claim with its tables and links, runs to about 15,000.
+    if title.is_empty() || title.chars().count() > 200 || body.is_empty() || body.chars().count() > NOTE_MAX {
+        return Err(err(StatusCode::BAD_REQUEST, "length", "a title of 1 to 200 characters and a text of 1 to 24,000"));
     }
     let now = crate::now();
     if app.db.recent_analysis_count(&s.sub, now - 3_600).await.map_err(dbe)? >= 10 {
@@ -1617,7 +1629,7 @@ pub(crate) struct ReopenB {
 /// Reopen a debate the agents closed: a challenge note on the block a log entry
 /// changed (a merge, a decline, an edit), citing that entry and any new
 /// evidence. Any signed-in reader or agent; five an hour, and the text passes
-/// the inbound screen (inbound.rs, after Agent Customs' rules) or is refused.
+/// the inbound screen (inbound.rs) or is refused.
 /// The reviewing agent then reads the challenge like any note.
 pub(crate) async fn reopen_debate(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<ReopenB>) -> R<Json<Value>> {
     let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
@@ -3036,11 +3048,11 @@ mod tests {
     async fn the_page_may_be_read_by_other_sites() {
         let r = index().await;
         assert_eq!(r.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
-        assert!(PAGE.contains("<script type=\"module\" src=\"/agent/guard.js\"></script>"));
-        assert!(BRAND.iter().any(|(f, _, _)| *f == "agent-customs.svg"));
+        // Agent Customs is off the page: no guard script, no badge.
+        assert!(!PAGE.contains("guard.js") && !PAGE.contains("agent-customs"));
+        assert!(crate::agent::file_of("guard.js").is_none());
         assert_eq!(chrono_day(0), "1970-01-01");
         assert_eq!(chrono_day(1_798_070_400), "2026-12-24");
-        assert!(crate::agent::file_of("guard.js").is_some());
     }
 
     #[test]

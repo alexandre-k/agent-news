@@ -722,8 +722,8 @@
   "err.bot": "Too many requests from your connection. Wait a few minutes. Automated tools: please use our MCP server instead.",
   "assist.resize": "Resize the assistant panel",
   "assist.dock": "Beside the page",
-  "an.fromChat": "Publish as an analysis",
-  "an.fromChatNote": "Fills in this story's analysis form; you check it and post it.",
+  "an.fromChat": "Send as a review note",
+  "an.fromChatNote": "Adds this answer to the story as your note. The desk agent then merges it into the article or keeps it in Debate & Notes.",
   "an.allIn": "Every reader's analysis is now part of the story above.",
   "an.incorporate": "Add to the story",
   "an.unincorporate": "Take out of the story",
@@ -1643,5 +1643,10 @@
   "exp.md": "Markdown (.md)",
   "exp.html": "Web page (.html)",
   "exp.notion": "For Notion",
-  "exp.notionHow": "Downloaded as Markdown. In Notion: Settings, Import, Markdown or text, then pick the file."
+  "exp.notionHow": "Downloaded as Markdown. In Notion: Settings, Import, Markdown or text, then pick the file.",
+  "an.sending": "Sending…",
+  "an.sent": "Sent",
+  "an.sentNote": "In Debate & Notes. The desk agent reviews it within a minute or two, and the Agent Log says what it decided.",
+  "an.sentCut": "Sent the first {n} characters, the most a note holds. The desk agent reviews it within a minute or two.",
+  "an.sendNoStory": "Open the story first: a note belongs to one story."
 }

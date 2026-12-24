@@ -309,6 +309,10 @@ CREATE INDEX IF NOT EXISTS story_log_at ON story_log (at);
 -- When the reviewing agent merges a note, it works the note into its block: the
 -- block's new text, citing the story's sources as [n] and the note's links as [L1].
 ALTER TABLE analyses ADD COLUMN IF NOT EXISTS merged_text TEXT NOT NULL DEFAULT '';
+"#, r#"
+-- A deep check sent from the chat, claim by claim with its links, runs past 16,000.
+ALTER TABLE analyses DROP CONSTRAINT IF EXISTS analyses_body_check;
+ALTER TABLE analyses ADD CONSTRAINT analyses_body_check CHECK (char_length(body) BETWEEN 1 AND 24000);
 "#];
 
 /// One kept answer in fetch_cache; `body` is gzipped.
