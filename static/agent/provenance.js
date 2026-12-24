@@ -7,7 +7,7 @@
 // visitor already saw on the consent card.
 
 /** Readable names for this site's agents. */
-const AGENTS = { altera_desk: "Desk", skeptic: "Skeptic" };
+const AGENTS = { agent_desk: "Desk", skeptic: "Skeptic" };
 
 /** Readable names for this site's tools, by the name the agents call. */
 const TOOLS = {

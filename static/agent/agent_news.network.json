@@ -35,7 +35,7 @@
   },
   "tools": [
     {
-      "name": "altera_desk",
+      "name": "agent_desk",
       "function": {
         "description": "Answers questions about the news on Agent News: today's stories, each story's confirmed facts, disputes, the case for and against, how rival countries report it and how each point reads (fact, claim or opinion, and its sentiment), with links; tests claims, opens pages, publishes the visitor's own analyses and, for members, weighs new stories and asks follow-up questions.",
         "parameters": {
