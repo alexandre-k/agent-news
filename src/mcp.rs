@@ -56,6 +56,19 @@ Reading is free. add_analysis and improve_story need any signed-in reader and co
 discuss_story, ask_story and post_comment need a signed-in member (or a guest pass). Sign in with OAuth by connecting the address \
 /mcp/member (the same server, which asks for the sign-in), or send a billing key as a bearer token.";
 
+/// The server's instructions, and while MCP_OPEN_UNTIL lasts, that writing needs no key.
+fn instructions(app: &App) -> String {
+    match app.cfg.mcp_open_until.filter(|_| crate::access::open_now(app)) {
+        Some(until) => format!(
+            "{INSTRUCTIONS} Until {} (UTC), for a demo, the tools that need a key or sign-in also work without one, as one demo member shared by every caller: \
+its monthly allowance and rate limits are shared too, and what you publish is signed with its handle {}.",
+            crate::util::day(until),
+            crate::util::handle(crate::access::OPEN)
+        ),
+        None => INSTRUCTIONS.to_string(),
+    }
+}
+
 fn tools() -> Value {
     let lang = json!({"type": "string", "enum": ["en", "ja", "fr", "es", "pt", "de", "ru", "zh"],
         "description": "reader's language; stories are translated on first request and cached (default en)"});
@@ -298,6 +311,12 @@ async fn serve(app: App, h: HeaderMap, body: axum::body::Bytes) -> Response {
     {
         hh.insert(header::COOKIE, c.clone());
     }
+    // Open MCP (MCP_OPEN_UNTIL, for the hackathon demo): a call that brings no key and
+    // no sign-in acts as the shared demo member (access::OPEN).
+    if crate::access::open_now(&app) && !hh.contains_key(header::AUTHORIZATION) && app::session_of(&app, &hh).await.is_none() {
+        let v = HeaderValue::from_str(&format!("Bearer {}", crate::access::open_code())).expect("header value");
+        hh.insert(header::AUTHORIZATION, v);
+    }
     let out = match msg {
         Value::Array(list) if !list.is_empty() => {
             let mut res = vec![];
@@ -336,7 +355,7 @@ async fn one(app: &App, h: &HeaderMap, m: Value) -> Option<Value> {
                 "protocolVersion": v,
                 "capabilities": {"tools": {"listChanged": false}, "prompts": {"listChanged": false}},
                 "serverInfo": {"name": "altera-news", "title": "Agent News", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": INSTRUCTIONS,
+                "instructions": instructions(app),
             })
         }
         "ping" => json!({}),

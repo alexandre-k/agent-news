@@ -164,6 +164,10 @@ async fn serve(app: app::App) -> Result<(), String> {
         tracing::warn!("warning: NEWS_HOUSE_KEY is not set: no automatic edition, no translations, members pay all inference from their own credit");
     }
     access::ensure_owner(&app).await?;
+    access::ensure_open(&app).await?;
+    if let Some(until) = app.cfg.mcp_open_until.filter(|_| access::open_now(&app)) {
+        tracing::warn!("MCP_OPEN_UNTIL: until {}, anyone's agent can use the MCP write tools as {} without a key", util::day(until), util::handle(access::OPEN));
+    }
     if app.cfg.owner_key.is_some() {
         eprintln!("OWNER_KEY is set: paste it under Settings to sign in as the site's owner and admin");
     }
