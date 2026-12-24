@@ -264,6 +264,12 @@ export class AlteraApi {
       independentGroups: tr.groups ?? null, wire: tr.wire || [], localSources: (tr.local || []).map(ref),
       limits: sg.limits || [],
     };
+    // With no claims picked, say why, so the assistant checks the story's points instead.
+    if (!out.claims.length) {
+      out.noClaims = (sg.limits || []).includes("noModel")
+        ? "The site's model did not read this story's sources when it was made, so no claims were picked out. Check the story's points (points) against the sources instead; an admin's Refresh sources reads them again."
+        : "No claim in this story was picked out as worth checking. Check the story's points (points) against the sources instead.";
+    }
     return AlteraApi.fit(out, ["copiedText", "timing", "entities", "outlets", "points"]);
   }
 

@@ -722,8 +722,8 @@
   "err.bot": "Muitas solicitações da sua conexão. Aguarde alguns minutos. Ferramentas automáticas: usem nosso servidor MCP.",
   "assist.resize": "Redimensionar o painel do assistente",
   "assist.dock": "Ao lado da página",
-  "an.fromChat": "Publicar como análise",
-  "an.fromChatNote": "Preenche o formulário de análise da matéria; você confere e publica.",
+  "an.fromChat": "Enviar como nota de revisão",
+  "an.fromChatNote": "Adiciona esta resposta à notícia como sua nota. O agente de redação a incorpora ao artigo ou a mantém em Debate e notas.",
   "an.allIn": "Todas as análises dos leitores agora fazem parte da matéria acima.",
   "an.incorporate": "Adicionar à matéria",
   "an.unincorporate": "Retirar da matéria",
@@ -1643,5 +1643,10 @@
   "exp.md": "Markdown (.md)",
   "exp.html": "Página web (.html)",
   "exp.notion": "Para o Notion",
-  "exp.notionHow": "Transferido em Markdown. No Notion: Definições, Importar, Markdown ou texto, e escolha o ficheiro."
+  "exp.notionHow": "Transferido em Markdown. No Notion: Definições, Importar, Markdown ou texto, e escolha o ficheiro.",
+  "an.sending": "Enviando…",
+  "an.sent": "Enviada",
+  "an.sentNote": "Em Debate e notas. O agente de redação a revisa em um ou dois minutos, e o registro dos agentes diz o que decidiu.",
+  "an.sentCut": "Foram enviados os primeiros {n} caracteres, o máximo de uma nota. O agente de redação a revisa em um ou dois minutos.",
+  "an.sendNoStory": "Abra a notícia primeiro: uma nota pertence a uma notícia."
 }
