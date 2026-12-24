@@ -572,6 +572,13 @@ impl Db {
         Ok(r.as_ref().map(story_row))
     }
 
+    /// Every story not archived, newest first: its id only.
+    pub async fn live_story_ids(&self) -> Result<Vec<String>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let rows = c.query("SELECT id FROM stories WHERE archived IS NULL ORDER BY created DESC", &[]).await.map_err(e)?;
+        Ok(rows.iter().map(|r| r.get(0)).collect())
+    }
+
     pub async fn stories_by_ids(&self, ids: &[String]) -> Result<Vec<StoryRow>> {
         let c = self.pool.get().await.map_err(e)?;
         let rows = c

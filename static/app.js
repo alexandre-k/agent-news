@@ -771,7 +771,7 @@ function dossierCard(st, n, q, x) {
       el("div", { class: "dos-who" },
         el("span", { class: "dos-n", text: "[" + n + "]" + (lang ? " " + langTag(lang) : "") }),
         el("b", { text: r.outlet || r.site }),
-        el("span", { class: "dos-c" + (r.rival ? " rival" : ""), text: [country(r.country), r.rival ? t("src.rival") : r.origin ? t("src.origin") : ""].filter(Boolean).join(" · ") })),
+        el("span", { class: "dos-c" + (r.rival ? " rival" : ""), text: [r.country ? country(r.country) : t("src.noCountry"), r.rival ? t("src.rival") : r.origin ? t("src.origin") : ""].filter(Boolean).join(" · ") })),
       el("span", { class: "dos-r" }, w ? el("span", { class: "dos-w p-w-" + w, text: t("w." + w) }) : null, trBtn, ext(r.url, t("dos.original")))),
     q && q.text ? null : el("p", { class: "note dos-lab", text: t("src.noQuote") }),
     words, tr, status);
@@ -2422,7 +2422,7 @@ function coverageBlock(st) {
   const list = el("ol", { class: "covlist" }, rows.map(({ f, r }) => el("li", { class: apClass(f) || null },
     el("div", { class: "src-h" }, namePic(r.outlet || r.site, "outlet", 26),
       ext(r.url, el("b", { text: r.outlet || r.site })), " ",
-      el("span", { class: "note", text: [country(r.country), r.state ? t("src.state") : "", r.rival ? t("src.rival") : ""].filter(Boolean).join(" · ") })),
+      el("span", { class: "note", text: [r.country ? country(r.country) : t("src.noCountry"), r.state ? t("src.state") : "", r.rival ? t("src.rival") : ""].filter(Boolean).join(" · ") })),
     el("div", { class: "row tight" }, toneTag(f.tone, f.toward), apTag(f), f.toward ? el("span", { class: "note", text: t("tone.toward", { who: f.toward }) }) : null),
     el("p", { text: f.angle }))));
   return section(t("story.framing"),
@@ -2443,7 +2443,7 @@ function sourcesBlock(st) {
     el("span", { class: "note", text: [countries > 1 ? t("art.across", { n: refs.length, c: countries }) : t(refs.length === 1 ? "story.source1" : "story.sources", { n: refs.length }), rivals ? t("story.rivalSources", { n: rivals }) : ""].filter(Boolean).join(" · ") })));
   box.append(srcTitles(st, box) || "", el("ol", { class: "srcs" }, refs.map((r) => {
     const tt = shownTitle(r);
-    const tags = [country(r.country), t("type." + (r.type || "news")),
+    const tags = [r.country ? country(r.country) : r.reader ? "" : t("src.noCountry"), t("type." + (r.type || "news")),
       r.state ? t("src.state") : "", r.origin ? t("src.origin") : "",
       r.reader ? t("src.reader") : "", r.lang ? nativeName(r.lang) : ""].filter(Boolean);
     return el("li", {},

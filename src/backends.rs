@@ -187,15 +187,15 @@ impl Search {
                 match ct.editions.iter().find(|e| index::edition_lang(e) == want).or(ct.editions.first()) {
                     Some(e) => e.clone(),
                     // No edition for that country: Google News in English, naming it.
-                    None => return self.googlenews_at("US:en", &format!("{} {}", q.q, country_name(c)), q, n, Some(c)).await,
+                    None => return self.googlenews_at("US:en", &format!("{} {}", q.q, country_name(c)), q, n).await,
                 }
             }
             None => index::edition_for_lang(q.lang.as_deref().unwrap_or("en")).unwrap_or_else(|| "US:en".into()),
         };
-        self.googlenews_at(&edition, &Self::words(q), q, n, q.country.as_deref()).await
+        self.googlenews_at(&edition, &Self::words(q), q, n).await
     }
 
-    async fn googlenews_at(&self, edition: &str, words: &str, q: &Query, n: usize, country: Option<&str>) -> Result<Vec<Hit>, String> {
+    async fn googlenews_at(&self, edition: &str, words: &str, q: &Query, n: usize) -> Result<Vec<Hit>, String> {
         let days = (index::span_secs(if q.span.is_empty() { "1w" } else { &q.span }) / 86_400).max(1);
         let text = format!("{} when:{days}d", words.trim());
         let (hl, gl, ceid) = index::edition_params(edition);
@@ -203,14 +203,14 @@ impl Search {
             .map_err(|e| e.to_string())?;
         let body = self.rss(url.as_str()).await?;
         let lang = index::edition_lang(edition);
-        Ok(parse_googlenews(&body, &lang, country, n))
+        Ok(parse_googlenews(&body, &lang, n))
     }
 
     /// Google News's top stories in one edition: edition candidates.
     pub async fn googlenews_top(&self, edition: &str, n: usize) -> Result<Vec<Hit>, String> {
         let (hl, gl, ceid) = index::edition_params(edition);
         let url = reqwest::Url::parse_with_params("https://news.google.com/rss", &[("hl", hl.as_str()), ("gl", &gl), ("ceid", &ceid)]).map_err(|e| e.to_string())?;
-        self.rss(url.as_str()).await.map(|b| parse_googlenews(&b, &index::edition_lang(edition), None, n))
+        self.rss(url.as_str()).await.map(|b| parse_googlenews(&b, &index::edition_lang(edition), n))
     }
 
     /// Google News RSS, through the polite layer: one request at a time with a
@@ -375,7 +375,9 @@ impl Search {
                     url: s(&a["url"]),
                     snippet: clip(&s(&a["body"]), 300),
                     backend: "eventregistry".into(),
-                    country: q.country.as_deref().map(country_name).unwrap_or_else(|| host_country(&site)),
+                    // A known outlet's own country first; Event Registry's source-location
+                    // filter is only the fallback.
+                    country: Some(host_country(&site)).filter(|c| !c.is_empty()).or_else(|| q.country.as_deref().map(country_name)).unwrap_or_default(),
                     lang: iso1(&s(&a["lang"])),
                     seen: s(&a["dateTime"]),
                     site,
@@ -831,7 +833,7 @@ pub fn parse_gdeltcloud(v: &Value, country: Option<&str>, lang: &str, n: usize) 
     out
 }
 
-pub fn parse_googlenews(xml: &str, lang: &str, country: Option<&str>, n: usize) -> Vec<Hit> {
+pub fn parse_googlenews(xml: &str, lang: &str, n: usize) -> Vec<Hit> {
     crate::feeds::parse(xml)
         .items
         .into_iter()
@@ -847,7 +849,9 @@ pub fn parse_googlenews(xml: &str, lang: &str, country: Option<&str>, n: usize) 
                 url: it.url,
                 snippet: String::new(),
                 backend: "googlenews".into(),
-                country: country.map(country_name).unwrap_or_else(|| host_country(&site)),
+                // The outlet's own country, never the edition searched: a Google News
+                // edition lists outlets from anywhere. Unknown stays empty.
+                country: host_country(&site),
                 lang: lang.to_string(),
                 seen: index::parse_date(&it.published).map(gdelt_time).unwrap_or(it.published),
                 site,
@@ -947,12 +951,29 @@ mod tests {
         let xml = r#"<rss><channel><title>"taux" - Google Actualités</title><item><title>La BCE relève ses taux - Le Monde</title>
 <link>https://news.google.com/rss/articles/CBMiabc?oc=5</link><pubDate>Tue, 15 Dec 2026 08:01:57 GMT</pubDate>
 <description>&lt;a href="x"&gt;La BCE&lt;/a&gt;</description><source url="https://www.lemonde.fr">Le Monde</source></item></channel></rss>"#;
-        let h = parse_googlenews(xml, "fr", None, 5);
+        let h = parse_googlenews(xml, "fr", 5);
         assert_eq!(h.len(), 1);
         assert_eq!(h[0].title, "La BCE relève ses taux");
         assert_eq!(h[0].domain(), "lemonde.fr");
         assert_eq!(h[0].country, "France");
         assert_eq!(h[0].seen, "20261215T080157Z");
         assert_eq!(h[0].lang, "fr");
+    }
+
+    #[test]
+    fn a_google_news_edition_does_not_name_the_outlets_country() {
+        // Found while searching Iran's edition: the outlets' own countries, or unknown.
+        let item = |title: &str, src: &str| format!("<item><title>{title}</title><link>https://news.google.com/rss/articles/x{}</link><pubDate>Tue, 23 Dec 2026 08:00:00 GMT</pubDate><source url=\"{src}\">S</source></item>", title.len());
+        let xml = format!(
+            "<rss><channel>{}{}{}{}{}</channel></rss>",
+            item("US weighs options on Cuba - PBS", "https://www.pbs.org"),
+            item("Cuba warns against invasion - BBC", "https://www.bbc.com"),
+            item("Cuba and the United States - Al Jazeera", "https://www.aljazeera.com"),
+            item("Planes over the Caribbean - Some blog", "https://someblog.com"),
+            item("Cuba: what we know so far - Startup", "https://news.example.io"),
+        );
+        let h = parse_googlenews(&xml, "fa", 10);
+        let got: Vec<&str> = h.iter().map(|x| x.country.as_str()).collect();
+        assert_eq!(got, ["United States", "United Kingdom", "Qatar", "", ""]);
     }
 }

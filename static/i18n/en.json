@@ -1648,5 +1648,6 @@
   "an.sent": "Sent",
   "an.sentNote": "In Debate & Notes. The desk agent reviews it within a minute or two, and the Agent Log says what it decided.",
   "an.sentCut": "Sent the first {n} characters, the most a note holds. The desk agent reviews it within a minute or two.",
-  "an.sendNoStory": "Open the story first: a note belongs to one story."
+  "an.sendNoStory": "Open the story first: a note belongs to one story.",
+  "src.noCountry": "country not known"
 }

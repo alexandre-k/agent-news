@@ -275,7 +275,8 @@ struct Src {
     angle: String,
 }
 
-/// One bucket of search results: (hits, from a rival country's press, how many to take per round).
+/// One bucket of search results: (hits, every hit counts as rival press, how many to take
+/// per round). Country searches set false: a hit is rival by its own outlet's country.
 type Bucket = (Vec<Hit>, bool, usize);
 
 /// Add sources from the buckets, taking a few from each in turn so every camp is
@@ -366,7 +367,9 @@ async fn search_countries(app: &App, query: &str, countries: &[String], plan: Op
     for (c, (h, e)) in futures_util::future::join_all(runs).await {
         note_country(state, c, h.len(), &e);
         errors.extend(e.into_iter().map(|x| format!("{c}: {x}")));
-        buckets.push((h, true, 2));
+        // Not marked rival as a bucket: a country's search returns outlets from anywhere,
+        // so pick() counts a source as rival only by the outlet's own country.
+        buckets.push((h, false, 2));
     }
     (buckets, errors)
 }
@@ -1010,7 +1013,9 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
             ck.state["errors"] = json!(errors);
             let from = srcs.len();
             // A retry may go past the usual number: it adds what was missing.
-            pick(&mut srcs, &buckets, &rival_list, if retry { max + 6 } else { max });
+            let mut rival_names = rival_list.clone();
+            rival_names.extend(failed.iter().filter(|c| !rival_list.contains(c)).cloned());
+            pick(&mut srcs, &buckets, &rival_names, if retry { max + 6 } else { max });
             ck.partial("more", &srcs).await;
             from
         };
@@ -1018,11 +1023,12 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
             progress("read");
             read_pages(app, &mut srcs, from, &mut ck, "more").await;
         }
-        // Rival or not, by the countries the plan settled on.
+        // Rival or not, by the countries the plan settled on. An outlet whose country
+        // is not known is never counted as rival.
         for s in srcs.iter_mut() {
             let c = rivals::canon(&s.hit.country);
-            if !c.is_empty() && !s.from_reader {
-                s.rival = rival_list.contains(&c);
+            if !s.from_reader {
+                s.rival = !c.is_empty() && rival_list.contains(&c);
             }
         }
         if retry && srcs.len() <= from0 {
@@ -1354,9 +1360,83 @@ fn count_refs(v: &Value, m: &mut HashMap<u64, usize>) {
     }
 }
 
+/// One source whose label `relabel` would change: (n, site, old country, new country,
+/// old rival, new rival).
+pub type Relabel = (u64, String, String, String, bool, bool);
+
+/// Recompute a built story's source labels with today's rules: a known outlet's own
+/// country (data/outlets.tsv), else the country its address ends in, else unknown when
+/// the old label is one of the story's rival countries and nothing else backs it (that
+/// label came from the country that was searched, not from the outlet). Rival again only
+/// for a known country in the story's rival list. Reader sources are left alone. Returns
+/// what changed; the story's text, debate and cross-check are not touched.
+pub fn relabel_refs(data: &mut Value) -> Vec<Relabel> {
+    let rival_list: Vec<String> = data["rivals"].as_array().into_iter().flatten().filter_map(|c| c.as_str()).map(rivals::canon).collect();
+    let origin = rivals::canon(&s(&data["origin"]["country"]));
+    let mut out = vec![];
+    for r in data["refs"].as_array_mut().into_iter().flatten() {
+        if r["reader"] == true {
+            continue;
+        }
+        let site = s(&r["site"]);
+        let old = rivals::canon(&s(&r["country"]));
+        let host = crate::index::country_of_host(&site);
+        let new = if !host.is_empty() {
+            rivals::canon(&host)
+        } else if rival_list.contains(&old) {
+            String::new()
+        } else {
+            old.clone()
+        };
+        let old_rival = r["rival"] == true;
+        let new_rival = !new.is_empty() && rival_list.contains(&new);
+        if new == old && new_rival == old_rival {
+            continue;
+        }
+        out.push((r["n"].as_u64().unwrap_or(0), site, old, new.clone(), old_rival, new_rival));
+        r["country"] = json!(new);
+        r["bloc"] = json!(if new.is_empty() { "" } else { rivals::bloc(&new) });
+        r["rival"] = json!(new_rival);
+        r["origin"] = json!(!new.is_empty() && new == origin);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relabel_fixes_countries_that_came_from_the_search() {
+        let mut d = json!({"origin": {"country": "united states"}, "rivals": ["iran", "venezuela", "china"], "refs": [
+            {"n": 1, "site": "pbs.org", "country": "iran", "rival": true},
+            {"n": 2, "site": "infobae.com", "country": "venezuela", "rival": true},
+            {"n": 3, "site": "8world.com", "country": "china", "rival": true},
+            {"n": 4, "site": "irna.ir", "country": "iran", "rival": true},
+            {"n": 5, "site": "informat.ro", "country": "china", "rival": true},
+            {"n": 6, "site": "nytimes.com", "country": "united states", "rival": false, "origin": true},
+            {"n": 7, "site": "blog.example", "country": "", "rival": false, "reader": true}
+        ]});
+        let ch = relabel_refs(&mut d);
+        let got: Vec<(u64, &str, bool)> = ch.iter().map(|c| (c.0, c.3.as_str(), c.5)).collect();
+        assert_eq!(got, [(1, "united states", false), (2, "argentina", false), (3, "", false), (5, "romania", false)]);
+        assert_eq!(d["refs"][0]["origin"], true);
+        assert_eq!(d["refs"][2]["bloc"], "");
+        assert_eq!(d["refs"][3]["rival"], true, "an Iranian outlet stays rival");
+        assert_eq!(d["refs"].as_array().unwrap().iter().filter(|r| r["rival"] == true).count(), 1);
+        assert!(relabel_refs(&mut d).is_empty(), "a second run changes nothing");
+    }
+
+    #[test]
+    fn a_country_search_counts_only_that_countrys_outlets_as_rival() {
+        let hit = |site: &str, country: &str| Hit { url: format!("https://{site}/a"), site: site.into(), country: country.into(), title: "t".into(), ..Default::default() };
+        // What Iran's search returned: an American outlet, an Iranian one, one of no known country.
+        let bucket: Bucket = (vec![hit("pbs.org", "United States"), hit("irna.ir", "Iran"), hit("someblog.com", "")], false, 5);
+        let mut picked = vec![];
+        pick(&mut picked, &[bucket], &["iran".to_string()], 10);
+        let rival: Vec<(&str, bool)> = picked.iter().map(|s| (s.hit.site.as_str(), s.rival)).collect();
+        assert_eq!(rival, [("pbs.org", false), ("irna.ir", true), ("someblog.com", false)]);
+    }
 
     #[test]
     fn quotes_get_the_words_around_them() {
