@@ -20,7 +20,7 @@ globalThis.fetch = async (url, init = {}) => {
 };
 
 const { SiteActions } = await import(new URL("site-actions.js", AGENT));
-const { AlteraApi } = await import(new URL("altera-api.js", AGENT));
+const { AgentNewsApi } = await import(new URL("agent-news-api.js", AGENT));
 const { AssistantMount } = await import(new URL("site.js", AGENT));
 
 const defs = SiteActions.definitions();
@@ -188,7 +188,7 @@ test("lookup_term returns definitions and background with links", async () => {
 
 test("open_page navigates through the page's own router", async () => {
   const went = [];
-  globalThis.window = { AlteraPage: { go: (p) => went.push(p), view: { kind: "front", path: "/" }, lang: "ja", member: false, selection: () => "ledger" } };
+  globalThis.window = { AgentNewsPage: { go: (p) => went.push(p), view: { kind: "front", path: "/" }, lang: "ja", member: false, selection: () => "ledger" } };
   assert.deepEqual(await byName.open_page.execute({ page: "story", id: "s1" }), { ok: true, opened: "/story/s1" });
   assert.equal((await byName.open_page.execute({ page: "topic" })).field, "topic");
   assert.deepEqual(went, ["/story/s1"]);
@@ -199,20 +199,20 @@ test("open_page navigates through the page's own router", async () => {
 });
 
 test("the confirmation refuses non-members and shows what an analysis says", () => {
-  globalThis.window = { AlteraPage: { member: false, signedIn: true } };
+  globalThis.window = { AgentNewsPage: { member: false, signedIn: true } };
   assert.match(AssistantMount.reviewDetails("post_comment", { id: "s1", body: "x" }).refusal, /membership/);
-  globalThis.window = { AlteraPage: { member: true, signedIn: true, handle: "a1b2c3",
+  globalThis.window = { AgentNewsPage: { member: true, signedIn: true, handle: "a1b2c3",
     story: { id: "s1", title: "Story" } } };
   const d = AssistantMount.reviewDetails("add_analysis", { id: "s1", kind: "factcheck", title: "T", body: "B", links: [{ url: "https://x.example" }], model: "m1" });
   assert.equal(d.Story, "Story");
   assert.equal(d.Kind, "Fact check");
   assert.equal(d.Links, "https://x.example");
   assert.equal(d.Model, "m1");
-  globalThis.window = { AlteraPage: { member: false, signedIn: false } };
+  globalThis.window = { AgentNewsPage: { member: false, signedIn: false } };
   assert.match(AssistantMount.reviewDetails("add_analysis", { id: "s1", title: "T", body: "B" }).refusal, /not signed in/);
-  globalThis.window = { AlteraPage: { member: false, signedIn: true, handle: "a1b2c3" } };
+  globalThis.window = { AgentNewsPage: { member: false, signedIn: true, handle: "a1b2c3" } };
   assert.equal(AssistantMount.reviewDetails("add_analysis", { id: "s1", title: "T", body: "B" }).refusal, undefined, "no membership needed");
-  globalThis.window = { AlteraPage: { member: true, signedIn: true, handle: "a1b2c3", story: { id: "s1", title: "Story" } } };
+  globalThis.window = { AgentNewsPage: { member: true, signedIn: true, handle: "a1b2c3", story: { id: "s1", title: "Story" } } };
   assert.equal(AssistantMount.reviewDetails("post_comment", { id: "s1", body: "Hi" })["Shown as"], "Member a1b2c3");
   delete globalThis.window;
 });

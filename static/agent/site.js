@@ -7,7 +7,7 @@
 
 /** The page object app.js exposes. */
 function page() {
-  return (typeof window !== "undefined" && window.AlteraPage) || { member: false, signedIn: false, story: null, handle: "" };
+  return (typeof window !== "undefined" && window.AgentNewsPage) || { member: false, signedIn: false, story: null, handle: "" };
 }
 
 export class AssistantMount {

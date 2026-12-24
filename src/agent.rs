@@ -478,7 +478,7 @@ The website and its JSON API are for people in a browser. Crawlers, scrapers and
 get `429 Too Many Requests` there, with this address in the answer. To lower the load, connect your own agent \
 to the MCP server above: tools front_page, list_stories, find_story, get_story (sources, sentiment and signals in one call), \
 and, with any reader's billing key, add_analysis, improve_story and add_translation.\n\n\
-- Claude Code: `claude mcp add --transport http altera-news {u}/mcp`\n\
+- Claude Code: `claude mcp add --transport http agent-news {u}/mcp`\n\
 - Other clients: streamable HTTP at {u}/mcp, optional header `Authorization: Bearer YOUR_BILLING_KEY`\n\
 - ChatGPT, Claude and other apps with custom connectors: {u}/mcp/member signs in with OAuth (dynamic client registration, PKCE)\n\
 - Languages: en, ja, fr, es, pt, de, ru, zh\n"
