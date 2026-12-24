@@ -35,6 +35,7 @@ mod feeds;
 mod guard;
 mod inbound;
 mod index;
+mod line;
 mod llm;
 mod lookup;
 mod mcp;

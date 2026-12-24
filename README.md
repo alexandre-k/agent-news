@@ -390,6 +390,7 @@ Settings come from the environment. The main ones:
 | `GDELTCLOUD_API_KEY` | gdeltcloud.com, first in the default search order in GDELT's place. Without the key it is skipped and the next source answers. |
 | `NEWSDATA_API_KEY` | newsdata.io. Its articles are read into the site's index, once for each setting saved on the admin page, then only on Fetch now or a repeat interval set there. |
 | `INDEX_ENABLED`, `INDEX_INTERVAL_MIN`, `INDEX_KEEP_DAYS` | The local index of outlets' feeds: on, read every 30 minutes, items kept 7 days. |
+| `INDEX_CONNECTS_PER_SEC`, `INDEX_CONCURRENCY` | How many new connections a second the feed reader may open (default `1`, from 0.1 to 50) and how many outlets it reads at once (default `8`, at most 32). See *Sparing the internet line*. |
 | `CCNEWS_FILES_PER_DAY` | CC-NEWS files imported into the local index each day (about 1 GB each). `0` (the default) turns it off. |
 | `RELATIONS_FILE`, `OUTLETS_FILE` | Your own copy of the country rivalries or the outlet list, in place of the built-in ones. |
 | `LOG_FORMAT` | `text` (the default) or `json`: one JSON object per line with every field (level, module, the span it ran in), for Loki or any log shipper. |
@@ -497,6 +498,25 @@ Everything read is kept in Postgres (`fetch_cache`, gzipped) and read from
 there instead of being fetched again: an article page for 30 days, a feed until
 its lane's "reuse for" time passes (then a 304 usually confirms it). Copies
 older than 30 days are deleted every hour. Both numbers are on `/admin`.
+
+### Sparing the internet line
+
+A home line that shares its IPv4 address with other customers (DS-Lite, CGNAT) can
+hold only so many connections, and may keep each one for minutes after it closes.
+The feed reader, with about 1,500 outlets to read, is held back so it cannot fill
+such a line (`src/line.rs`):
+
+- **A steady pace:** at most `INDEX_CONNECTS_PER_SEC` new connections a second.
+  Every connection of the shared client counts, but only the feed reader waits.
+  At the default of 1, a line that keeps each connection 4 minutes after it closes
+  holds about 260 of them, and reading every outlet once takes roughly 25 to 50
+  minutes. Double the setting and both the speed and the connections held double.
+- **A pause when the line is full:** when 8 different sites in a row cannot be
+  reached, the reader stops, tries one site after a minute, and waits longer each
+  time that fails, up to 10 minutes. Outlets that failed meanwhile are read later
+  and not marked as failing. Story builds, searches and the edition are not held up.
+- **Fewer addresses:** at most two addresses of each kind are tried per site, and
+  IPv6 ones only when the server has an IPv6 route.
 
 Each request logs one line saying what it is for and how often that lane is being asked:
 

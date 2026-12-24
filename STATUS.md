@@ -2,6 +2,10 @@
 
 ## Done recently
 
+- **The feed reader spares the internet line** (`src/line.rs`): at most `INDEX_CONNECTS_PER_SEC` (1) new
+  connections a second, and a pause when 8 sites in a row cannot be reached. Also fixed: the result of each
+  outlet's read was never saved (a type error in `outlet_result`, ignored), so every pass read all outlets
+  again, searched for every feed again, and never let a failing one wait.
 - **OAuth sign-in on `/mcp/member`** (#15): dynamic client registration (`/oauth/register`), authorize page,
   1 h access / 30 d refresh tokens, connected apps listed with Disconnect in Settings (migration 14).
 - **Embedded npm web components** (#21, #24, #27, #30–#31, #33, #44, #51–#52, #56): `connect-llm-provider`
