@@ -3,7 +3,7 @@
   "networks": [
     {
       "name": "agent_news",
-      "front_man": "altera_desk",
+      "front_man": "agent_desk",
       "hocon": "./agent_news.network.json",
       "description": "Ask about any story on Agent News: what is confirmed, what is disputed, how rival countries report it, and which claims hold up.",
       "tags": [
@@ -42,7 +42,7 @@
   "agent_mcp": {
     "protocol": "nsdeploy-agent-mcp/v1",
     "network": "agent_news",
-    "front_man": "altera_desk",
+    "front_man": "agent_desk",
     "available": true,
     "url": "/mcp",
     "transport": "streamable-http",
@@ -56,10 +56,10 @@
     "exports": [
       {
         "network": "agent_news",
-        "front_man": "altera_desk",
+        "front_man": "agent_desk",
         "aliases": [
           "agent_news",
-          "altera_desk"
+          "agent_desk"
         ],
         "url": "agent_news"
       }
