@@ -23,6 +23,7 @@ const LOCK: i64 = 724_118_103;
 const CC_LOCK: i64 = 724_118_104;
 const OUTLETS: &str = include_str!("../data/outlets.tsv");
 const COUNTRIES: &str = include_str!("../data/countries.tsv");
+const SOURCE_COUNTRIES: &str = include_str!("../data/source_countries.tsv");
 /// Where feeds usually live when the home page names none.
 const COMMON_FEEDS: &[&str] = &["/feed", "/rss", "/rss.xml", "/feed.xml", "/index.xml", "/atom.xml", "/feeds/all.rss", "/rss/index.xml"];
 
@@ -196,7 +197,7 @@ pub fn country_of_host(host: &str) -> String {
     if host.is_empty() {
         return String::new();
     }
-    if let Some(c) = outlet_country(host) {
+    if let Some(c) = listed_source_country(host).or_else(|| outlet_country(host)) {
         return c;
     }
     let tld = host.rsplit('.').next().unwrap_or("").to_ascii_uppercase();
@@ -218,6 +219,35 @@ pub fn country_of_host(host: &str) -> String {
 /// right under one says nothing of where the outlet is; under com, org or the like
 /// (example.com.co) it still names the country.
 const GENERIC_CCTLDS: &[&str] = &["io", "ai", "co", "tv", "me", "fm", "ly", "gg", "cc", "ws", "to", "sh", "la", "nu", "tk", "ac", "so", "cx", "im", "gd", "vc"];
+
+/// The country data/source_countries.tsv gives for a host or one of its parent domains
+/// (m.sohu.com finds sohu.com): sites that are sources but not in the feed list, and
+/// fixes for sites the feed list files under the wrong country.
+pub fn listed_source_country(host: &str) -> Option<String> {
+    static M: OnceLock<std::collections::HashMap<String, String>> = OnceLock::new();
+    let m = M.get_or_init(|| {
+        SOURCE_COUNTRIES
+            .lines()
+            .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+            .filter_map(|l| {
+                let mut p = l.split('\t');
+                let h = p.next()?.trim().to_ascii_lowercase();
+                let c = p.next()?.trim().to_ascii_lowercase();
+                (!h.is_empty() && !c.is_empty()).then_some((h, c))
+            })
+            .collect()
+    });
+    let mut h = host.trim_start_matches("www.");
+    loop {
+        if let Some(c) = m.get(h) {
+            return Some(c.clone());
+        }
+        match h.split_once('.') {
+            Some((_, rest)) if rest.contains('.') => h = rest,
+            _ => return None,
+        }
+    }
+}
 
 /// The country data/outlets.tsv gives for a host or one of its parent domains
 /// (news.bbc.co.uk finds bbc.co.uk). A host whose outlets disagree, with none at its
@@ -1001,6 +1031,21 @@ async fn import_warc(app: &App, url: &str, by_host: &HashMap<String, (String, St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn listed_sources_win_over_the_feed_list_and_the_ending() {
+        assert_eq!(country_of_host("m.sohu.com"), "china");
+        assert_eq!(country_of_host("news.tvb.com"), "hong kong");
+        assert_eq!(country_of_host("svoboda.org"), "united states");
+        assert_eq!(country_of_host("radiofarda.com"), "united states");
+        assert_eq!(country_of_host("reuters.com"), "united kingdom");
+        assert_eq!(country_of_host("8world.com"), "singapore");
+        assert_eq!(country_of_host("t.co"), "");
+        for l in SOURCE_COUNTRIES.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')) {
+            let c = l.split('\t').nth(1).unwrap_or("");
+            assert!(countries().iter().any(|k| k.name == c), "{l}: {c} is not in countries.tsv");
+        }
+    }
 
     #[test]
     fn builtin_outlets_read_cleanly() {
