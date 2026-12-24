@@ -38,14 +38,17 @@
     #   them in the agent's tools (an agent calls no one else), and checks that the
     #   manifest's allowed_peers are exactly these partner sites.
     # callers: the sites whose agents may call this network's shared reads through its
-    #   bridge (bridge/callers.js). [] lets no other site in; "*" would let every site in.
+    #   bridge (bridge/callers.js). [] lets no other site in; "*" lets every site in.
+    #   "*" here: the shared reads (bridge/bridge-actions.js) only return what the public
+    #   pages and the public API already give any visitor, and none of them writes. Keep
+    #   exact origins if a shared action ever reads more than that.
     # Visitors cannot add partners of their own (no-visitor-partners in index.html).
     "friends": {
         "agents": {
             "agent_desk": ["skeptic", "https://lingo-bridge-271272218381.us-central1.run.app/lingo_bridge"],
             "skeptic": []
         },
-        "callers": ["https://lingo-bridge-271272218381.us-central1.run.app"]
+        "callers": ["*"]
     },
 
     "cruse": {

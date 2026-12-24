@@ -216,7 +216,8 @@ Agent News is an [Open Agentic Web](https://github.com/cognizant-ai-labs/agentic
   `friends.agents` lists subagents and partner sites each agent may call (such
   as **Lingo Bridge** for loose-text translation), and `friends.callers` lists
   the sites allowed to call the public reads through
-  `/agent/bridge/action-bridge.html`. `no-visitor-partners` prevents visitors
+  `/agent/bridge/action-bridge.html`: `["*"]`, every agent site, because those
+  reads return only what the public pages show and none of them writes. `no-visitor-partners` prevents visitors
   from adding partners of their own.
 - **Claim check:** `GET /api/check?claim=...` and the MCP tool `check_claim`
   (`src/claims.rs`) check a claim against published stories without calling a
