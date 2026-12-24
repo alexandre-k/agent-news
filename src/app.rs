@@ -475,6 +475,10 @@ const BRAND: &[(&str, &str, &[u8])] = &[
     ("mark.svg", "image/svg+xml", include_bytes!("../static/brand/mark.svg")),
     ("apple-touch-icon.png", "image/png", include_bytes!("../static/brand/apple-touch-icon.png")),
     ("mark-512.png", "image/png", include_bytes!("../static/brand/mark-512.png")),
+    // From docs/brand/agent-news.jpeg: the robot reading the paper, by the title and in the tab.
+    ("logo-96.png", "image/png", include_bytes!("../static/brand/logo-96.png")),
+    ("icon-32.png", "image/png", include_bytes!("../static/brand/icon-32.png")),
+    ("icon-192.png", "image/png", include_bytes!("../static/brand/icon-192.png")),
 ];
 /// The page's typefaces (latin subsets, SIL Open Font License, see static/fonts/OFL.txt).
 const FONTS: &[(&str, &[u8])] = &[
