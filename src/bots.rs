@@ -79,7 +79,7 @@ It gives every story, its sources, sentiment and signals in one compact call, ne
 and your agent can also add analyses, corrections and translations for every reader.\n\n\
   MCP server (streamable HTTP): {public}/mcp\n\
   How to connect, and what it offers: {public}/llms.txt\n\
-  Claude Code: claude mcp add --transport http altera-news {public}/mcp\n\n\
+  Claude Code: claude mcp add --transport http agent-news {public}/mcp\n\n\
 Thank you for helping keep the site fast and free for everyone.\n"
     )
 }
