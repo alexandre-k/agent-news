@@ -4,7 +4,7 @@
 # each feed from the home page's <link rel="alternate">, then tries /feed and /rss.
 # Edit freely: an outlet that fails is retried later and reported by `altera-news index`.
 united states	en	Associated Press	https://apnews.com/
-united states	en	Reuters	https://www.reuters.com/
+united kingdom	en	Reuters	https://www.reuters.com/
 united states	en	The New York Times	https://www.nytimes.com/
 united states	en	The Washington Post	https://www.washingtonpost.com/
 united states	en	The Wall Street Journal	https://www.wsj.com/
@@ -630,7 +630,7 @@ georgia	ka	Netgazeti	https://netgazeti.ge/
 georgia	en	Georgia Today	https://georgiatoday.ge/
 armenia	hy	Armenpress	https://armenpress.am/
 armenia	en	Armenpress (English)	https://armenpress.am/en
-armenia	en	Azatutyun	https://www.azatutyun.am/
+united states	en	Azatutyun	https://www.azatutyun.am/
 armenia	en	CivilNet	https://www.civilnet.am/en/
 armenia	en	Asbarez	https://asbarez.com/
 azerbaijan	az	APA	https://apa.az/
@@ -1017,7 +1017,7 @@ iran	fa	Donya-e-Eqtesad	https://donya-e-eqtesad.com/
 iran	en	Iran Front Page	https://ifpnews.com/
 iran	fa	Iran International	https://www.iranintl.com/
 iran	en	Iran International (English)	https://www.iranintl.com/en
-iran	fa	Radio Farda	https://www.radiofarda.com/
+united states	fa	Radio Farda	https://www.radiofarda.com/
 iran	en	IranWire	https://iranwire.com/en/
 iran	en	Amwaj.media	https://amwaj.media/
 turkey	tr	Hürriyet	https://www.hurriyet.com.tr/

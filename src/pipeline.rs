@@ -297,7 +297,7 @@ fn pick(picked: &mut Vec<Src>, buckets: &[Bucket], rivals: &[String], max: usize
                 let h = &hits[idx[b]];
                 idx[b] += 1;
                 let site = h.domain();
-                if site.is_empty() || !seen_url.insert(h.url.clone()) || per_site.get(&site).copied().unwrap_or(0) >= 3 {
+                if site.is_empty() || search::is_shortener(&site) || !seen_url.insert(h.url.clone()) || per_site.get(&site).copied().unwrap_or(0) >= 3 {
                     continue;
                 }
                 *per_site.entry(site).or_default() += 1;
@@ -1454,9 +1454,10 @@ pub fn relabel_refs(data: &mut Value) -> Vec<Relabel> {
         if r["reader"] == true {
             continue;
         }
-        let site = s(&r["site"]);
+        let raw = s(&r["site"]);
+        let site = search::clean_site(&raw, &s(&r["url"]));
         let old = rivals::canon(&s(&r["country"]));
-        let host = crate::index::country_of_host(&site);
+        let host = if search::is_shortener(&site) { String::new() } else { crate::index::country_of_host(&site) };
         let new = if !host.is_empty() {
             rivals::canon(&host)
         } else if rival_list.contains(&old) {
@@ -1466,6 +1467,9 @@ pub fn relabel_refs(data: &mut Value) -> Vec<Relabel> {
         };
         let old_rival = r["rival"] == true;
         let new_rival = !new.is_empty() && rival_list.contains(&new);
+        if site != raw && !site.is_empty() {
+            r["site"] = json!(site);
+        }
         if new == old && new_rival == old_rival {
             continue;
         }
@@ -1495,12 +1499,28 @@ mod tests {
         ]});
         let ch = relabel_refs(&mut d);
         let got: Vec<(u64, &str, bool)> = ch.iter().map(|c| (c.0, c.3.as_str(), c.5)).collect();
-        assert_eq!(got, [(1, "united states", false), (2, "argentina", false), (3, "", false), (5, "romania", false)]);
+        assert_eq!(got, [(1, "united states", false), (2, "argentina", false), (3, "singapore", false), (5, "romania", false)]);
         assert_eq!(d["refs"][0]["origin"], true);
-        assert_eq!(d["refs"][2]["bloc"], "");
+        assert_eq!(d["refs"][2]["country"], "singapore");
         assert_eq!(d["refs"][3]["rival"], true, "an Iranian outlet stays rival");
         assert_eq!(d["refs"].as_array().unwrap().iter().filter(|r| r["rival"] == true).count(), 1);
         assert!(relabel_refs(&mut d).is_empty(), "a second run changes nothing");
+    }
+
+    #[test]
+    fn relabel_fixes_glued_sites_listed_sources_and_shorteners() {
+        let mut d = json!({"origin": {"country": "united states"}, "rivals": ["china", "iran", "russia"], "refs": [
+            {"n": 1, "site": "chinanews.com.cnhttps", "url": "https://www.chinanews.com.cn/gj/1.shtml", "country": "", "rival": true},
+            {"n": 2, "site": "m.sohu.com", "country": "china", "rival": true},
+            {"n": 3, "site": "radiofarda.com", "country": "", "rival": false},
+            {"n": 4, "site": "svoboda.org", "country": "russia", "rival": true},
+            {"n": 5, "site": "t.co", "country": "china", "rival": true}
+        ]});
+        let ch = relabel_refs(&mut d);
+        let got: Vec<(u64, &str, bool)> = ch.iter().map(|c| (c.0, c.3.as_str(), c.5)).collect();
+        assert_eq!(got, [(1, "china", true), (3, "united states", false), (4, "united states", false), (5, "", false)]);
+        assert_eq!(d["refs"][0]["site"], "chinanews.com.cn");
+        assert_eq!(d["refs"][1]["rival"], true, "a Chinese site keeps its rival mark");
     }
 
     #[test]

@@ -8,6 +8,11 @@
 //!   altera-news index      read the outlets' feeds that are due now, show the index
 //!   altera-news ccnews [n] import the n newest CC-NEWS files (about 1 GB each)
 //!   altera-news relations  where the country rivalries come from, pairs to review
+//!   altera-news relabel [--apply] [STORY_ID...]
+//!                          sources whose country or rival mark is wrong by today's rules
+//!   altera-news refresh STORY_ID...
+//!                          search again and rebuild these stories, one after another,
+//!                          on the house key (the same as an admin's refresh)
 //!   altera-news compare "keywords" [--country NAME]
 //!                          one query in every language through every search option
 //!   altera-news admin code | list | remove HANDLE
@@ -113,6 +118,7 @@ async fn run(args: Vec<String>) -> Result<(), String> {
         "relations" => tools::relations(),
         "check-notes" => tools::check_notes(&app, &args[1..]).await,
         "relabel" => tools::relabel(&app, &args[1..]).await,
+        "refresh" => tools::refresh(&app, &args[1..]).await,
         "compare" => tools::compare(&app, &args[1..]).await,
         "admin" => tools::admin(&app, &args[1..]).await,
         "pass" => access::cli(&app, &args[1..]).await,

@@ -1,0 +1,48 @@
+# Countries of sites that show up as sources but are not in outlets.tsv (so the feed
+# reader never fetches them), and fixes for sites outlets.tsv files under the wrong
+# country. One per line, tab-separated:  host  country  [why]
+# A host covers its subdomains (sohu.com covers m.sohu.com). This list wins over
+# outlets.tsv and over the address's ending. Country names are rivals.rs's lower-case
+# English names, as in countries.tsv. Leave a site out when you are not sure: no
+# country is better than a wrong rival mark.
+#
+# U.S.-funded international broadcasters count as American, whichever country they
+# broadcast to (Radio Free Europe/Radio Liberty, Voice of America, Radio Free Asia).
+svoboda.org	united states	RFE/RL Russian service
+radiosvoboda.org	united states	RFE/RL Ukrainian service
+svaboda.org	united states	RFE/RL Belarusian service
+currenttime.tv	united states	RFE/RL Russian-language TV
+radiofarda.com	united states	RFE/RL Persian service
+azatutyun.am	united states	RFE/RL Armenian service
+#
+# Chinese-language sites
+sohu.com	china
+jin10.com	china
+dongqiudi.com	china
+chinanews.com.cn	china
+tvb.com	hong kong
+futunn.com	hong kong	Futu Holdings, Hong Kong
+8world.com	singapore	Mediacorp, Singapore
+#
+# Others
+tnnthailand.com	thailand
+korrespondent.net	ukraine
+hapag-lloyd.com	germany	shipping company
+youlinmagazine.com	pakistan
+albertonews.com	venezuela
+rumafia.io	russia
+activatica.org	russia
+dev.by	belarus
+devby.io	belarus	dev.by's newer address
+rediff.com	india
+siliconindia.com	india
+koran-jakarta.com	indonesia
+menafn.com	jordan
+fresnobee.com	united states
+sofx.com	united states
+digg.com	united states
+foxreno.com	united states
+kstp.com	united states
+wtop.com	united states
+progressivepolicy.org	united states
+cfr.org	united states	outlets.tsv files it as global

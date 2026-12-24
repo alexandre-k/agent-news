@@ -119,6 +119,52 @@ pub async fn relabel(app: &App, args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// `altera-news refresh STORY_ID...`: what an admin's refresh does (POST
+/// /api/stories/{id}/refresh), for several stories, one after another so the search
+/// stays gentle on the line: search again from the story's seed and rebuild it on the
+/// house key. A new build replaces a story only when it has more sources or more from
+/// rival countries; otherwise the story stays as it was. About four model calls a story
+/// (plan, weigh, debate, signals), more when a model fails and the next one is tried.
+pub async fn refresh(app: &App, ids: &[String]) -> Result<(), String> {
+    if ids.is_empty() {
+        return Err("name the stories: altera-news refresh STORY_ID...".into());
+    }
+    if !app.llm.house_configured() {
+        return Err("NEWS_HOUSE_KEY is not set: the site has no model to rebuild with".into());
+    }
+    let count = |v: &Value| (v["refs"].as_array().map(Vec::len).unwrap_or(0), v["refs"].as_array().map(|x| x.iter().filter(|r| r["rival"] == true).count()).unwrap_or(0));
+    for id in ids {
+        let Some(r) = app.db.story(id).await? else {
+            println!("{id}: no such story");
+            continue;
+        };
+        let (n0, rv0) = count(&r.data);
+        let d = &r.data;
+        let seed = crate::pipeline::Seed {
+            title: d["seed"]["title"].as_str().filter(|t| !t.is_empty()).or(d["title"].as_str()).unwrap_or("").to_string(),
+            url: d["seed"]["url"].as_str().filter(|u| !u.is_empty()).map(str::to_string),
+            query: String::new(),
+            topic: r.topic.clone(),
+            trend: r.trend.clone(),
+            context: d["dek"].as_str().unwrap_or("").to_string(),
+            lang: crate::app::story_lang(d),
+        };
+        let job = format!("j-{}", &crate::util::hash(&format!("refresh{id}{}", crate::now()))[..16]);
+        let row = crate::builds::new_row(&job, "refresh", None, &seed, json!({"story": id, "by": "command line"}));
+        let progress = |_: &str| {};
+        println!("{id}: {n0} sources, {rv0} from rival countries; searching again…");
+        match crate::builds::run(app, &row, &Payer::House, &progress).await {
+            Ok(crate::builds::Ended::Story(new)) => {
+                let after = app.db.story(&new).await?.map(|r| count(&r.data)).unwrap_or((0, 0));
+                println!("{id}: rebuilt, {} sources, {} from rival countries", after.0, after.1);
+            }
+            Ok(crate::builds::Ended::Kept(_, msg)) => println!("{id}: kept as it was: {msg}"),
+            Err(e) => println!("{id}: failed: {e}"),
+        }
+    }
+    Ok(())
+}
+
 pub fn relations() -> Result<(), String> {
     println!("{}", serde_json::to_string_pretty(&crate::rivals::summary()).unwrap_or_default());
     let (rel, _) = crate::rivals::current();

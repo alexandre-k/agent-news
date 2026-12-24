@@ -59,7 +59,7 @@ pub struct Hit {
 
 impl Hit {
     pub fn domain(&self) -> String {
-        if self.site.is_empty() { domain(&self.url) } else { self.site.trim_start_matches("www.").to_string() }
+        clean_site(&self.site, &self.url)
     }
 
     /// When the source says it was published, as seconds since 1970, whatever
@@ -86,6 +86,34 @@ pub fn seen_secs(s: &str) -> Option<i64> {
         s.to_string()
     };
     crate::index::parse_date(&iso).filter(|&n| n > 0)
+}
+
+/// A source's site as a bare host: a backend's domain field when it reads as one,
+/// else the host of the address. Some backends glue an address to the domain
+/// ("chinanews.com.cnhttps://..."): the host is what comes before it.
+pub fn clean_site(site: &str, url: &str) -> String {
+    let s = site.trim().to_ascii_lowercase();
+    let s = s.trim_start_matches("https://").trim_start_matches("http://");
+    let s = s.split(['/', '?', '#', ' ', ':']).next().unwrap_or("");
+    let s = match s.find("http") {
+        Some(i) if i > 0 && s[..i].contains('.') => &s[..i],
+        _ => s,
+    };
+    let s = s.trim_matches('.').trim_start_matches("www.");
+    if s.contains('.') && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') {
+        s.to_string()
+    } else {
+        domain(url)
+    }
+}
+
+/// Link shorteners: an address on one says nothing of the outlet behind it, so such a
+/// hit is no source (a post's t.co link, say).
+pub fn is_shortener(site: &str) -> bool {
+    matches!(
+        site.trim_start_matches("www."),
+        "t.co" | "bit.ly" | "ow.ly" | "buff.ly" | "tinyurl.com" | "goo.gl" | "dlvr.it" | "lnkd.in" | "trib.al" | "fb.me" | "is.gd" | "shorturl.at" | "rebrand.ly" | "flip.it" | "ift.tt"
+    )
 }
 
 pub fn domain(url: &str) -> String {
@@ -1585,6 +1613,17 @@ fn md_inline(buf: &mut String, s: &str) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sites_are_bare_hosts() {
+        use super::{clean_site, is_shortener};
+        assert_eq!(clean_site("chinanews.com.cnhttps", "https://www.chinanews.com.cn/a"), "chinanews.com.cn");
+        assert_eq!(clean_site("www.BBC.co.uk", ""), "bbc.co.uk");
+        assert_eq!(clean_site("https://example.org/news", ""), "example.org");
+        assert_eq!(clean_site("", "https://www.reuters.com/world/x"), "reuters.com");
+        assert_eq!(clean_site("Reuters", "https://www.reuters.com/world/x"), "reuters.com");
+        assert!(is_shortener("t.co") && is_shortener("www.bit.ly") && !is_shortener("reuters.com"));
+    }
+
     #[test]
     fn article_html_becomes_markdown() {
         let html = r#"<html><head><title>T</title><style>p{}</style></head><body><nav><a href="/">Home</a></nav>
