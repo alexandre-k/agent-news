@@ -241,6 +241,48 @@ After you edit `static/agent/altera_news.hocon` or `static/agent/agent-manifest.
 node tools/agentify/scripts/build_network.mjs static/agent/altera_news.hocon --manifest static/agent/agent-manifest.json
 ```
 
+## Conformance check (Open Agentic Web Challenge)
+
+`./conformance.sh` runs Cognizant AI Labs' conformance check
+([agentic-web/conformance](https://github.com/cognizant-ai-labs/agentic-web/tree/main/conformance),
+Apache License 2.0) against the site. It fetches the check once, pinned to one commit
+(`AGENTIC_WEB_REF` in the script), into `.conformance/`, then runs `check_site.mjs`.
+It needs Node.js 22 or newer and, for the page check, Google Chrome or Chromium 120+
+(not Ubuntu's snap Chromium). It is a check you run by hand: nothing runs it on a schedule,
+and it does not guard the site's replies.
+
+```shell
+./conformance.sh                                   # the live site: files, page, and the real request if a key is set
+./conformance.sh --files-only                      # the live site's files only
+CONFORMANCE_OPENROUTER_API_KEY=... ./conformance.sh --yes --json
+./conformance.sh http://localhost:8080/agent/ --local-site --show-browser   # a copy run with deploy/local/run.sh
+```
+
+Every option of the check passes through (`--origin`, `--timeout`, `--json`,
+`--files-only`, `--scripted-only`, `--local-site`, `--show-browser`, `--chrome`). With no
+URL it checks `https://news.packetwraith.site/agent/`. Before it runs the page check on a
+site that is not on this computer, it asks, because that check calls the site's actions with
+made-up values, and some writes can really happen. `--yes` skips the question. A
+`--files-only` run always ends in FAIL, even when every file passes, because the page
+check did not run: read the lines above the result. The one real model request uses only
+a `CONFORMANCE_*` key, such as `CONFORMANCE_OPENROUTER_API_KEY`. Without a key, that
+request is skipped and the rest still runs.
+
+The site's own image is distroless, with no shell, Node or Chrome, so the check can't run
+inside it. `conformance.Dockerfile` builds a separate image with Node 22, Google Chrome and
+the pinned check:
+
+```shell
+docker build -f conformance.Dockerfile -t news-conformance .
+docker run --rm news-conformance --files-only
+docker run --rm -e CONFORMANCE_OPENROUTER_API_KEY news-conformance --yes
+```
+
+In the cluster, once that image is in a registry the cluster can pull from, run it as a
+one-off pod: `kubectl run news-conformance --rm -it --restart=Never --image=<that image> -- --files-only`.
+Use `--yes` to run the page check too. Chrome keeps its sandbox on, so the pod runs as the
+image's non-root user.
+
 ## Configuration
 
 Settings come from the environment. The main ones:

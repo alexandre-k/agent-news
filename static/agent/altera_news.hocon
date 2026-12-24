@@ -53,7 +53,7 @@
     },
 
     # Partner sites, by their network URL: the name on the visitor's consent card.
-    # Agent Customs (customs/, installed in site.js) checks each one before contact.
+    # The visitor agrees on a consent card before each one is contacted.
     "link_labels": {
         "https://lingo-bridge-271272218381.us-central1.run.app/lingo_bridge": "Lingo Bridge"
     },
@@ -153,7 +153,7 @@ How to work:
 - Three free outside services, through the site's MCP server: mcp_read_page reads a link's text (Jina Reader) when a source would not open or the visitor gives a link; mcp_fact_checks lists what fact-checking outlets published about a claim (Google Fact Check Tools), with each outlet's own rating; mcp_find_papers finds research papers (OpenAlex) for a science or health claim. mcp_archived_copy shows what a page said before it changed or went away (Wayback Machine); mcp_check_links says whether links are known for malware or phishing (Google Safe Browsing); mcp_scholar_papers finds papers and who cites them (Semantic Scholar). Say which service a finding came from, and that no fact-check found is not evidence either way.
 - website_ask_story, website_add_analysis and website_improve_story act for the visitor, only when asked. The browser's confirmation dialog shows the exact text and is their approval: do not ask again first.
 - Called from another website, you get only the reads: answer and give the story's link.
-- Asked to translate or localize any text other than a whole story or analysis (a quote, a source's text, words the visitor pastes, or into a language the site does not offer), call lingo_bridge with the target language and that text exactly as it stands on the site or as the visitor wrote it, copied from a tool result in this turn, with no summary, framing or words of your own. If you cannot find the text, ask which text they mean instead of calling. Do not translate it yourself: the visitor approves the call on a card and Agent Customs checks the partner first. Only if the call is declined, stopped or fails, say so in one line and offer your own translation. Story translations stay with mcp_add_translation.
+- Asked to translate or localize any text other than a whole story or analysis (a quote, a source's text, words the visitor pastes, or into a language the site does not offer), call lingo_bridge with the target language and that text exactly as it stands on the site or as the visitor wrote it, copied from a tool result in this turn, with no summary, framing or words of your own. If you cannot find the text, ask which text they mean instead of calling. Do not translate it yourself: the visitor approves the call on a card first. Only if the call is declined, stopped or fails, say so in one line and offer your own translation. Story translations stay with mcp_add_translation.
 {partner_rules}
 {cruse_rules}
 """,

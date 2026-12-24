@@ -3,8 +3,7 @@
 // The runtime's trace bus (runtime/trace.js) records every agent, tool, model and
 // partner call of a turn. This turns one turn's events into a short list a reader can
 // follow: which of Agent News' agents worked on it, what each read or did on this site,
-// which partner site answered and what Agent Customs decided about it, and which model
-// wrote it. It shows no tool arguments, keys or partner text beyond the request the
+// which partner site answered, and which model wrote it. It shows no tool arguments, keys or partner text beyond the request the
 // visitor already saw on the consent card.
 
 /** Readable names for this site's agents. */
@@ -42,10 +41,9 @@ export class TurnProvenance {
    *
    * :param events: Trace events (runtime/trace.js), oldest first.
    * :param options.siteHost: This site's host, to tell its agents from partners'.
-   * :param options.guardLog: Agent Customs' reports (engine.__agentCustoms.log), if any.
    * :return: {agents, reads, acts, partners, models, failed}.
    */
-  static summarize(events, { siteHost = "", guardLog = [] } = {}) {
+  static summarize(events, { siteHost = "" } = {}) {
     const ends = events.filter((e) => e.phase === "end");
     const agents = [];
     const reads = [];
@@ -82,16 +80,12 @@ export class TurnProvenance {
     for (const e of ends) {
       if (e.kind !== "tool" || (e.toolKind !== "remote network" && e.toolKind !== "linked network")) continue;
       const preview = String(e.resultPreview || "");
-      const refused = /^Agent Customs refused|^The user declined|^Skipped|^Error from/.test(preview);
+      const refused = /^The user declined|^Skipped|^Error from/.test(preview);
       if (!refused) continue;
       const host = TurnProvenance.hostIn(preview) || e.tool;
       if (![...partners.values()].some((p) => p.host === host)) {
         partners.set(host, { host, name: host, request: "", answered: false, error: TurnProvenance.short(preview) });
       }
-    }
-    for (const p of partners.values()) {
-      const r = [...guardLog].reverse().find((x) => x?.target?.host === p.host);
-      if (r) p.customs = `${r.verdict?.title || r.verdict?.code || "checked"}${r.guard?.decision ? `, ${r.guard.decision}` : ""}`;
     }
     return { agents, reads, acts, partners: [...partners.values()], models: [...models.values()], failed };
   }
@@ -143,8 +137,7 @@ export class TurnProvenance {
     if (s.acts.length) item("On this site:", `${s.acts.join(", ")}, after you confirmed.`);
     for (const p of s.partners) {
       const did = p.answered ? "answered" : `did not answer${p.error ? ` (${p.error})` : ""}`;
-      const checked = p.customs ? ` Agent Customs: ${p.customs}.` : "";
-      item(`${p.name} (${p.host}):`, `${p.request ? `asked “${p.request}”, ` : ""}${did}.${checked}`);
+      item(`${p.name} (${p.host}):`, `${p.request ? `asked “${p.request}”, ` : ""}${did}.`);
     }
     for (const m of s.models) item("Model:", `${m.model}${m.router ? ` via ${m.router}` : ""}, ${m.calls} call${m.calls === 1 ? "" : "s"}.`);
     if (s.failed) item("Failed steps:", `${s.failed}. The answer says what it could not get.`);
@@ -156,7 +149,7 @@ export class TurnProvenance {
    * Add the list under each reply: watch the trace for a run to end, then put the list
    * in the reply the chat adds next.
    *
-   * :param engine: The booted engine (its trace and Agent Customs' log).
+   * :param engine: The booted engine.
    * :param trace: The runtime's TraceBus.
    * :param msgs: The chat's message list element.
    */
@@ -169,10 +162,7 @@ export class TurnProvenance {
       if (e.phase === "start") { from = trace.events.length - 1; return; }
       if (e.phase !== "end") return;
       const events = trace.events.slice(from);
-      const summary = TurnProvenance.summarize(events, {
-        siteHost: e.origin || location.host,
-        guardLog: engine?.__agentCustoms?.log || [],
-      });
+      const summary = TurnProvenance.summarize(events, { siteHost: e.origin || location.host });
       const box = TurnProvenance.render(document, summary);
       if (!box) return;
       const place = () => {
