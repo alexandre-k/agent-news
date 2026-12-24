@@ -1631,5 +1631,15 @@
   "disc.retrying": "最近几分钟搜索次数太多。约{n}分钟后会自动重试。",
   "rw.minutes": "阅读约{n}分钟",
   "log.k.reopened": "重新开启辩论",
-  "log.t.reopened": "{by} 重新开启了关于{where}的辩论：{detail}"
+  "log.t.reopened": "{by} 重新开启了关于{where}的辩论：{detail}",
+  "share.device": "从此设备分享…",
+  "share.deviceNote": "手机或电脑自带的分享菜单：已安装的 Signal、Instagram、Matrix 等应用会出现在其中。",
+  "share.copiedFor": "已复制标题、摘要和链接：请粘贴到 {app}。",
+  "share.pasteNote": "没有分享页面：已复制标题、摘要和链接，供您粘贴。",
+  "share.instaNote": "Instagram 没有网页分享页面：已复制文字和链接，可用于帖子、快拍或私信。",
+  "share.copyLink": "复制链接",
+  "exp.md": "Markdown（.md）",
+  "exp.html": "网页（.html）",
+  "exp.notion": "用于 Notion",
+  "exp.notionHow": "已下载为 Markdown。在 Notion 中：设置 → 导入 → Markdown 或文本，然后选择该文件。"
 }

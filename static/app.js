@@ -3693,8 +3693,8 @@ function dosHead(st, r) {
     refs.length ? (countries > 1 ? t("art.across", { n: refs.length, c: countries }) : t(refs.length === 1 ? "story.source1" : "story.sources", { n: refs.length })) : ""].filter(Boolean).join(" · ");
   const status = el("span", { class: "note", "aria-live": "polite" });
   const acts = el("div", { class: "art-acts" }, status,
-    el("button", { type: "button", class: "ghost", title: t("exp.title"), onclick: () => exportMarkdown(st) }, ico("download"), el("span", { text: t("art.export") })),
-    el("button", { type: "button", class: "ghost", onclick: () => shareStory(st, status) }, ico("ext"), el("span", { text: t("art.share") })));
+    actMenu(ico("download"), t("art.export"), exportItems(st, status)),
+    actMenu(ico("ext"), t("art.share"), shareItems(st, status)));
   return el("header", { class: "art-head" }, acts,
     el("div", { class: "art-kick" },
       el("span", { class: "art-topic", text: [t("topic." + (st.topic || "world")), refs.length > 1 ? t("art.checked") : ""].filter(Boolean).join(" · ") }),
@@ -3772,6 +3772,64 @@ function storyMarkdown(st) {
 }
 
 // The phone's or the browser's share sheet where there is one; otherwise the link is copied.
+// A small menu under an action button (Export, Share): a <details>, so it opens
+// and closes with the keyboard too, and closes after a pick.
+function actMenu(icon, label, items) {
+  const box = el("details", { class: "act-menu" },
+    el("summary", { class: "ghost" }, icon, el("span", { text: label })),
+    el("div", { class: "act-list", role: "menu" }, ...items.filter(Boolean).map(([text, fn, note]) =>
+      el("button", { type: "button", role: "menuitem", class: "mini", title: note || null, onclick: () => { box.open = false; fn(); } }, text))));
+  return box;
+}
+
+// The text a share carries: the headline, its one-line summary and the link.
+function shareText(st) {
+  return [mdPlain(st.title || ""), mdPlain(st.dek || ""), storyLink(st.id || "")].filter(Boolean).join("\n\n");
+}
+
+// Sharing happens only in the reader's own browser and accounts, when they pick one:
+// the device's share sheet (where Signal, Instagram and Matrix apps appear on a
+// phone), X and Facebook's own share pages, or the text copied for apps with no
+// share page (Matrix, Signal, Instagram on a computer). The site posts nothing.
+function shareItems(st, status) {
+  const url = storyLink(st.id || "");
+  const title = mdPlain(st.title || "");
+  const open = (u) => window.open(u, "_blank", "noopener,noreferrer");
+  const copied = (app) => () => copy(shareText(st), status, t("share.copiedFor", { app }));
+  return [
+    navigator.share ? [t("share.device"), () => shareStory(st, status), t("share.deviceNote")] : null,
+    ["X (Twitter)", () => open("https://x.com/intent/post?text=" + encodeURIComponent(title) + "&url=" + encodeURIComponent(url))],
+    ["Facebook", () => open("https://www.facebook.com/sharer/sharer.php?u=" + encodeURIComponent(url))],
+    ["Matrix", copied("Matrix"), t("share.pasteNote")],
+    ["Signal", copied("Signal"), t("share.pasteNote")],
+    ["Instagram", copied("Instagram"), t("share.instaNote")],
+    [t("share.copyLink"), () => copy(url, status, t("art.linkCopied"))],
+  ];
+}
+
+// The whole article as a file: Markdown, HTML, or Markdown to import into Notion
+// (Notion's Import reads both; no Notion sign-in or key is needed).
+function exportItems(st, status) {
+  return [
+    [t("exp.md"), () => exportMarkdown(st)],
+    [t("exp.html"), () => exportHtml(st)],
+    [t("exp.notion"), () => { exportMarkdown(st); status.textContent = t("exp.notionHow"); }, t("exp.notionHow")],
+  ];
+}
+
+function exportHtml(st) {
+  const body = el("article", {}, ...md(storyMarkdown(st)));
+  const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const html = "<!doctype html>\n<html lang=\"" + esc(S.lang || "en") + "\"><head><meta charset=\"utf-8\"><title>" + esc(mdPlain(st.title || "Agent News")) +
+    "</title><meta name=\"viewport\" content=\"width=device-width\"><style>body{max-width:44rem;margin:2rem auto;padding:0 1rem;font:17px/1.6 Georgia,serif}</style></head><body>" +
+    body.outerHTML + "</body></html>\n";
+  const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+  const a = el("a", { href: URL.createObjectURL(blob), download: (st.id || "story") + ".html", hidden: true });
+  document.body.append(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
 async function shareStory(st, status) {
   const url = storyLink(st.id || "");
   if (navigator.share) {

@@ -1631,5 +1631,15 @@
   "disc.retrying": "Muitas pesquisas nos últimos minutos. Nova tentativa automática em cerca de {n} min.",
   "rw.minutes": "{n} min de leitura",
   "log.k.reopened": "Debate reaberto",
-  "log.t.reopened": "{by} reabriu o debate sobre {where}: {detail}"
+  "log.t.reopened": "{by} reabriu o debate sobre {where}: {detail}",
+  "share.device": "Partilhar a partir deste dispositivo…",
+  "share.deviceNote": "O menu de partilha do seu telemóvel ou computador: Signal, Instagram, Matrix e outras apps aparecem lá quando instaladas.",
+  "share.copiedFor": "Título, resumo e link copiados: cole-os no {app}.",
+  "share.pasteNote": "Não há página de partilha: o título, o resumo e o link são copiados para colar.",
+  "share.instaNote": "O Instagram não tem página de partilha na web: o texto e o link são copiados para uma publicação, um story ou uma mensagem.",
+  "share.copyLink": "Copiar link",
+  "exp.md": "Markdown (.md)",
+  "exp.html": "Página web (.html)",
+  "exp.notion": "Para o Notion",
+  "exp.notionHow": "Transferido em Markdown. No Notion: Definições, Importar, Markdown ou texto, e escolha o ficheiro."
 }

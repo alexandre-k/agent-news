@@ -1631,5 +1631,15 @@
   "disc.retrying": "この数分間に検索が多すぎました。約{n}分後に自動でもう一度試します。",
   "rw.minutes": "{n}分で読めます",
   "log.k.reopened": "議論を再開",
-  "log.t.reopened": "{by}が{where}の議論を再開しました：{detail}"
+  "log.t.reopened": "{by}が{where}の議論を再開しました：{detail}",
+  "share.device": "この端末から共有…",
+  "share.deviceNote": "スマートフォンやパソコンの共有メニューです。Signal、Instagram、Matrixなどのアプリが入っていればそこに表示されます。",
+  "share.copiedFor": "見出し・要約・リンクをコピーしました。{app}に貼り付けてください。",
+  "share.pasteNote": "共有ページがないため、見出し・要約・リンクをコピーします。貼り付けてお使いください。",
+  "share.instaNote": "Instagramにはウェブの共有ページがないため、投稿・ストーリーズ・メッセージ用に本文とリンクをコピーします。",
+  "share.copyLink": "リンクをコピー",
+  "exp.md": "Markdown（.md）",
+  "exp.html": "ウェブページ（.html）",
+  "exp.notion": "Notion用",
+  "exp.notionHow": "Markdownでダウンロードしました。Notionで「設定」→「インポート」→「Markdown・テキスト」を選び、ファイルを指定してください。"
 }

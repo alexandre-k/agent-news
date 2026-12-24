@@ -1631,5 +1631,15 @@
   "disc.retrying": "Viele Suchen in den letzten Minuten. Neuer Versuch automatisch in etwa {n} Min.",
   "rw.minutes": "{n} Min. Lesezeit",
   "log.k.reopened": "Debatte wieder eröffnet",
-  "log.t.reopened": "{by} hat die Debatte zu {where} wieder eröffnet: {detail}"
+  "log.t.reopened": "{by} hat die Debatte zu {where} wieder eröffnet: {detail}",
+  "share.device": "Von diesem Gerät teilen…",
+  "share.deviceNote": "Das Teilen-Menü Ihres Handys oder Computers: Signal, Instagram, Matrix und andere Apps erscheinen dort, wenn sie installiert sind.",
+  "share.copiedFor": "Schlagzeile, Zusammenfassung und Link kopiert: in {app} einfügen.",
+  "share.pasteNote": "Keine Teilen-Seite vorhanden: Schlagzeile, Zusammenfassung und Link werden zum Einfügen kopiert.",
+  "share.instaNote": "Instagram hat keine Teilen-Seite im Web: Text und Link werden für einen Beitrag, eine Story oder eine Nachricht kopiert.",
+  "share.copyLink": "Link kopieren",
+  "exp.md": "Markdown (.md)",
+  "exp.html": "Webseite (.html)",
+  "exp.notion": "Für Notion",
+  "exp.notionHow": "Als Markdown heruntergeladen. In Notion: Einstellungen, Importieren, Markdown oder Text, dann die Datei wählen."
 }

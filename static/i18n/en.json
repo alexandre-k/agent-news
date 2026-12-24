@@ -1631,5 +1631,15 @@
   "disc.retrying": "Many searches in the last few minutes. Trying again by itself in about {n} min.",
   "rw.minutes": "{n} min read",
   "log.k.reopened": "Debate reopened",
-  "log.t.reopened": "{by} reopened the debate on {where}: {detail}"
+  "log.t.reopened": "{by} reopened the debate on {where}: {detail}",
+  "share.device": "Share from this device…",
+  "share.deviceNote": "Your phone or computer's own share sheet: Signal, Instagram, Matrix and other apps appear there when installed.",
+  "share.copiedFor": "Copied the headline, summary and link: paste them in {app}.",
+  "share.pasteNote": "No share page exists: the headline, summary and link are copied for you to paste.",
+  "share.instaNote": "Instagram has no web share page: the text and link are copied for a post, a Story or a message.",
+  "share.copyLink": "Copy link",
+  "exp.md": "Markdown (.md)",
+  "exp.html": "Web page (.html)",
+  "exp.notion": "For Notion",
+  "exp.notionHow": "Downloaded as Markdown. In Notion: Settings, Import, Markdown or text, then pick the file."
 }
