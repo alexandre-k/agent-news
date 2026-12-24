@@ -1,0 +1,33 @@
+cff-version: 1.2.0
+message: "If you use Agent News, please cite it as below. Its MCP guard builds on the work listed under references; please cite that too."
+title: "Agent News (altera-news)"
+type: software
+authors:
+  - alias: alexandre-k
+repository-code: "https://github.com/alexandre-k/altera-news"
+url: "https://news.packetwraith.site"
+license: Apache-2.0
+keywords:
+  - news
+  - agentic web
+  - MCP
+  - prompt injection
+references:
+  - type: article
+    title: "Border Control for the Agentic Web: Deterministic Inspection, Version Pinning and Runtime Locks for AI Agents Called Across Websites"
+    authors:
+      - family-names: Bagati
+        given-names: Monty
+    year: 2026
+    month: 12
+    status: preprint
+    doi: "10.13140/RG.2.2.22522.32963"
+    url: "https://doi.org/10.13140/RG.2.2.22522.32963"
+  - type: software
+    title: "Agent Customs"
+    authors:
+      - family-names: Bagati
+        given-names: Monty
+    year: 2026
+    license: Apache-2.0
+    repository-code: "https://github.com/montbaga/agent-customs"
