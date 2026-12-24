@@ -17,13 +17,13 @@ const build = (hocon, manifest, check = true) => {
   }
 };
 
-test("each agent calls only its friends, and the bridge lets in only the friends' sites", () => {
+test("each agent calls only its friends, and the bridge lets in every site for its public reads", () => {
   const net = JSON.parse(readFileSync(join(ROOT, "static/agent/agent_news.network.json"), "utf8"));
   const tools = (name) => net.tools.find((t) => t.name === name).tools.filter((x) => typeof x === "string" && !x.startsWith("website_"));
   assert.deepEqual(tools("agent_desk"), ["skeptic", "https://lingo-bridge-271272218381.us-central1.run.app/lingo_bridge"]);
   assert.deepEqual(tools("skeptic"), []);
   assert.equal(net.friends, undefined);
-  assert.match(readFileSync(join(ROOT, "static/agent/bridge/callers.js"), "utf8"), /CALLERS = \["https:\/\/lingo-bridge-271272218381\.us-central1\.run\.app"\]/);
+  assert.match(readFileSync(join(ROOT, "static/agent/bridge/callers.js"), "utf8"), /CALLERS = \["\*"\]/);
   assert.match(readFileSync(join(ROOT, "static/index.html"), "utf8"), /<page-side-agent [^>]*no-visitor-partners/);
 });
 
