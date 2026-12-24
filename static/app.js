@@ -2650,7 +2650,7 @@ async function findDiscuss(ev) {
   if (!isMember()) return $("discS").replaceChildren(memberPrompt());
   $("discS").textContent = t("disc.finding");
   try {
-    const r = await api("POST", "/api/discuss/find", { input });
+    const r = await api("GET", "/api/discuss/find?input=" + encodeURIComponent(input));
     if (r.existing) {
       $("discS").textContent = t("disc.exists");
       m.append(el("div", { class: "match" }, el("b", {}, nav("/story/" + encodeURIComponent(r.existing.id), r.existing.title))));
@@ -4621,7 +4621,6 @@ function ensurePageAgent() {
       pa.greeting = AssistantMount.GREETING;
       pa.dialogs = AssistantMount.DIALOGS;
       pa.reviewDetails = AssistantMount.reviewDetails;
-      pa.guard = AssistantMount.guard;
       if (provider) pa.provider = provider;
       else pa.wallet = { app: "news" };
       pa.onTurn = (d) => {
