@@ -80,6 +80,15 @@ pub fn manifest(app: &App) -> Value {
     let raw = file_of("agent-manifest.json").unwrap_or(b"{}");
     let mut m: Value = serde_json::from_slice(raw).unwrap_or_else(|_| json!({}));
     let byok = m["llm_router"]["byok_router"].as_str().unwrap_or("https://api.otari.ai/api/v1").to_string();
+    // The site's own MCP server is in the network at its full address (network_doc),
+    // so callers on other sites need its origin among the allowed peers.
+    let own = origin_of(&app.cfg.public_url);
+    if let Some(peers) = m["allowed_peers"].as_array_mut()
+        && !own.is_empty()
+        && !peers.iter().any(|p| p.as_str() == Some(own.as_str()))
+    {
+        peers.push(json!(own));
+    }
     m["llm_router"] = json!({
         "base_url": format!("{}/agent/llm/v1", app.cfg.public_url),
         "publisher_funded": true,
@@ -88,6 +97,33 @@ pub fn manifest(app: &App) -> Value {
         "note": "Members of Agent News use the site's model. Anyone can add their own key in the assistant's settings instead.",
     });
     m
+}
+
+/// The network as served: each MCP server it lists by a path ("/mcp", the site's own)
+/// gets the site's full address, as callers on other sites and the reference runtime
+/// need. The file keeps the path, so a copy run elsewhere serves its own address.
+pub fn network_doc(app: &App) -> Option<Value> {
+    let mut v: Value = serde_json::from_slice(file_of("agent_news.network.json")?).ok()?;
+    let base = app.cfg.public_url.trim_end_matches('/').to_string();
+    fn walk(v: &mut Value, base: &str) {
+        match v {
+            Value::Object(m) => {
+                if let Some(Value::String(u)) = m.get_mut("url")
+                    && u.starts_with('/')
+                    && !u.starts_with("//")
+                {
+                    *u = format!("{base}{u}");
+                }
+                for x in m.values_mut() {
+                    walk(x, base);
+                }
+            }
+            Value::Array(a) => a.iter_mut().for_each(|x| walk(x, base)),
+            _ => {}
+        }
+    }
+    walk(&mut v, &base);
+    Some(v)
 }
 
 fn nsdeploy(app: &App) -> Value {
@@ -127,10 +163,11 @@ pub async fn file(State(app): St, Path(rel): Path<String>) -> Response {
     // The network's name is the address llms.txt and the page give for it. Its old
     // name, altera_news, and the old file keep answering with the same network, so the
     // challenge's listing and callers that saved them still read it.
-    let rel = match rel.as_str() {
-        "agent_news" | "altera_news" | "altera_news.network.json" => "agent_news.network.json".to_string(),
-        _ => rel,
-    };
+    if matches!(rel.as_str(), "agent_news" | "agent_news.network.json" | "altera_news" | "altera_news.network.json")
+        && let Some(v) = network_doc(&app)
+    {
+        return json_doc(&v, "no-cache", true);
+    }
     let Some(body) = file_of(&rel) else {
         return StatusCode::NOT_FOUND.into_response();
     };

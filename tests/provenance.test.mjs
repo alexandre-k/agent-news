@@ -8,7 +8,7 @@ const site = "news.packetwraith.site";
 const lingo = "lingo-bridge-271272218381.us-central1.run.app";
 const turn = [
   { phase: "start", kind: "run", origin: site },
-  { phase: "start", kind: "agent", agent: "altera_desk", origin: site },
+  { phase: "start", kind: "agent", agent: "agent_desk", origin: site },
   { phase: "end", kind: "model_call", model: "smart", routerHost: site, mock: false },
   { phase: "end", kind: "tool", tool: "website_get_story", toolKind: "toolbox", origin: site, args: { id: "x" } },
   { phase: "end", kind: "tool", tool: "mcp_get_sources", toolKind: "MCP", origin: site },
@@ -37,7 +37,7 @@ test("a turn lists the agents, what they read, the partner and the model", () =>
 
 test("a partner the visitor declined is listed as not answering", () => {
   const declined = [
-    { phase: "start", kind: "agent", agent: "altera_desk", origin: site },
+    { phase: "start", kind: "agent", agent: "agent_desk", origin: site },
     { phase: "end", kind: "tool", tool: "lingo_bridge", toolKind: "linked network", origin: site, status: "error",
       resultPreview: `The user declined the call to "lingo_bridge" from ${lingo}.` },
   ];

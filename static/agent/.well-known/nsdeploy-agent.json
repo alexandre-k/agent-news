@@ -1,7 +1,7 @@
 {
   "protocol": "nsdeploy-agent-mcp/v1",
   "network": "agent_news",
-  "front_man": "altera_desk",
+  "front_man": "agent_desk",
   "available": true,
   "url": "/mcp",
   "transport": "streamable-http",

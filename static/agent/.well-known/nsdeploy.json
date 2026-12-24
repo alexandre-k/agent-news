@@ -3,10 +3,10 @@
   "exports": [
     {
       "network": "agent_news",
-      "front_man": "altera_desk",
+      "front_man": "agent_desk",
       "aliases": [
         "agent_news",
-        "altera_desk"
+        "agent_desk"
       ],
       "url": "agent_news"
     }

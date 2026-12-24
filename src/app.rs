@@ -769,6 +769,10 @@ pub fn router(app: App) -> Router {
         .route("/api/agent/log", post(crate::agent::turn_log).layer(axum::extract::DefaultBodyLimit::max(128 * 1024)))
         .route("/agent/llm/v1/chat/completions", post(crate::agent::chat).layer(axum::extract::DefaultBodyLimit::max(512 * 1024)))
         .route("/agent/llm/v1/models", get(crate::agent::models))
+        // The site folder that holds agent-manifest.json is also a page that runs the
+        // network, the one the conformance check opens when given /agent/.
+        .route("/agent", get(index))
+        .route("/agent/", get(index))
         .route("/agent/{*path}", get(crate::agent::file))
         .route("/agent-manifest.json", get(crate::agent::root_manifest))
         .route("/links.json", get(crate::agent::root_links))
