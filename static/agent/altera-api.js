@@ -338,7 +338,7 @@ export class AlteraApi {
 
   /** Other outlets' coverage of a link or a few words (members). */
   static async findCoverage(args) {
-    const r = await AlteraApi.call("POST", "/api/discuss/find", { input: args.input });
+    const r = await AlteraApi.call("GET", "/api/discuss/find?input=" + encodeURIComponent(args.input || ""));
     if (!r.ok) return { ok: false, reason: r.reason };
     const d = r.data;
     if (d.existing) {

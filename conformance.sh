@@ -87,6 +87,11 @@ if ((update)) || [[ ! -f "$src/conformance/check_site.mjs" ]]; then
   mv "$src.tmp" "$src"
 fi
 
+# The check's files are ES modules with no package.json of their own, so Node would read
+# the nearest one up the tree (this repo's) and warn that it names no module type. One
+# in the cache folder says it, and changes nothing in the pinned check.
+[[ -f "$cache/package.json" ]] || printf '{ "type": "module", "private": true }\n' > "$cache/package.json"
+
 ((fetch)) && { say "the check is in $src"; exit 0; }
 
 # The page check runs the site's actions: ask before doing that to a site elsewhere.
