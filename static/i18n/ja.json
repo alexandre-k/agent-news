@@ -707,7 +707,7 @@
   "ex.key": "YOUR_BILLING_KEY をご自身のキーに置き換え、他人に見せないでください。",
   "ex.s2": "たとえばAIにこう頼みます：",
   "ex.youSay": "あなたの指示",
-  "ex.ask": "altera-news のプロンプト improve_story を使って、記事 {id} の media を確認して。画像の逆検索を開いて、写真が以前ほかの場所に出ていないか教えて。",
+  "ex.ask": "agent-news のプロンプト improve_story を使って、記事 {id} の media を確認して。画像の逆検索を開いて、写真が以前ほかの場所に出ていないか教えて。",
   "ex.s3": "するとAIは：",
   "ex.s3a": "get_story で記事とシグナルを、list_analyses で読者の追加分を読みます。",
   "ex.s3b": "情報源・アーカイブ・画像の逆検索を開き、サイトの測定結果を確かめます。",

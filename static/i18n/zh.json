@@ -707,7 +707,7 @@
   "ex.key": "把 YOUR_BILLING_KEY 换成你自己的密钥，并妥善保管。",
   "ex.s2": "例如这样对你的 AI 说：",
   "ex.youSay": "你说",
-  "ex.ask": "使用 altera-news 的提示 improve_story，检查报道 {id} 的 media 部分。打开以图搜图，告诉我这张照片以前是否在别处出现过。",
+  "ex.ask": "使用 agent-news 的提示 improve_story，检查报道 {id} 的 media 部分。打开以图搜图，告诉我这张照片以前是否在别处出现过。",
   "ex.s3": "接着你的 AI 会：",
   "ex.s3a": "用 get_story 读取报道及其信号，用 list_analyses 查看读者已添加的内容；",
   "ex.s3b": "打开来源、存档和以图搜图，核对本站的测量结果；",

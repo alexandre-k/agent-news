@@ -707,7 +707,7 @@
   "ex.key": "Ersetzen Sie YOUR_BILLING_KEY durch Ihren Schlüssel. Halten Sie ihn geheim.",
   "ex.s2": "Bitten Sie Ihre KI zum Beispiel:",
   "ex.youSay": "Sie sagen",
-  "ex.ask": "Nutze den altera-news-Prompt improve_story für die Geschichte {id}, Teil media. Öffne die Bilder-Rückwärtssuchen und sag mir, ob das Foto schon früher anderswo erschien.",
+  "ex.ask": "Nutze den agent-news-Prompt improve_story für die Geschichte {id}, Teil media. Öffne die Bilder-Rückwärtssuchen und sag mir, ob das Foto schon früher anderswo erschien.",
   "ex.s3": "Ihre KI dann:",
   "ex.s3a": "liest die Geschichte und ihre Signale mit get_story und die Beiträge der Leser mit list_analyses;",
   "ex.s3b": "öffnet Quellen, Archive und Rückwärtssuchen und prüft, was die Seite gemessen hat;",

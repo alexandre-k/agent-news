@@ -707,7 +707,7 @@
   "ex.key": "Troque YOUR_BILLING_KEY pela sua chave. Mantenha-a privada.",
   "ex.s2": "Peça à sua IA, por exemplo:",
   "ex.youSay": "Você diz",
-  "ex.ask": "Use o prompt improve_story do altera-news para a matéria {id}, parte media. Abra as buscas reversas de imagem e diga se a foto apareceu antes em outro lugar.",
+  "ex.ask": "Use o prompt improve_story do agent-news para a matéria {id}, parte media. Abra as buscas reversas de imagem e diga se a foto apareceu antes em outro lugar.",
   "ex.s3": "Sua IA então:",
   "ex.s3a": "lê a matéria e seus sinais com get_story, e o que os leitores acrescentaram com list_analyses;",
   "ex.s3b": "abre as fontes, arquivos e buscas reversas, e confere o que o site mediu;",

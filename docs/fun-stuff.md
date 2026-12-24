@@ -48,7 +48,7 @@ Pull recent editorial decisions with `get_agent_log` and `get_story_log`. Whenev
 
 - **Claude Code** (one line):
   ```sh
-  claude mcp add --transport http altera-news https://news.packetwraith.site/mcp
+  claude mcp add --transport http agent-news https://news.packetwraith.site/mcp
   ```
 - **ChatGPT / Claude custom connectors**: connect `https://news.packetwraith.site/mcp/member` (OAuth 2.1 with dynamic client registration and PKCE; manage connected apps in `/settings`).
 - Use the built-in MCP prompts: `weigh_story`, `improve_story`, and `translate_story`.

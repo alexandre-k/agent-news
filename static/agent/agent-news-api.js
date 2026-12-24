@@ -23,7 +23,7 @@ export const VERDICTS = ["supported", "mixed", "unsupported", "false", "unverifi
 // the runtime shortens older answers as a conversation grows (context-fit.js).
 const MAX_RESULT = 16000;
 
-export class AlteraApi {
+export class AgentNewsApi {
   /**
    * Call the site's API.
    *
@@ -50,7 +50,7 @@ export class AlteraApi {
         ok: false,
         status: r.status,
         code: data.error || String(r.status),
-        reason: AlteraApi.reason(data.error, data.message || r.statusText),
+        reason: AgentNewsApi.reason(data.error, data.message || r.statusText),
       };
     }
     return { ok: true, data };
@@ -91,35 +91,35 @@ export class AlteraApi {
       rivalSources: s.rivalRefs ?? null,
       kind: s.kind || "",
       archived: !!s.archived,
-      link: AlteraApi.link(s.id),
+      link: AgentNewsApi.link(s.id),
     };
   }
 
   /** The latest front page. */
   static async frontPage(args) {
-    const lang = AlteraApi.lang(args && args.lang);
-    const r = await AlteraApi.call("GET", `/api/edition?lang=${lang}`);
+    const lang = AgentNewsApi.lang(args && args.lang);
+    const r = await AgentNewsApi.call("GET", `/api/edition?lang=${lang}`);
     if (!r.ok) {
       return r.status === 404 ? { ok: true, edition: null, stories: [], note: "No front page has been built yet." } : { ok: false, reason: r.reason };
     }
     const d = r.data;
     return {
       ok: true,
-      edition: { label: d.label || "", created: AlteraApi.when(d.created) },
-      stories: (d.stories || []).map(AlteraApi.summary),
+      edition: { label: d.label || "", created: AgentNewsApi.when(d.created) },
+      stories: (d.stories || []).map(AgentNewsApi.summary),
     };
   }
 
   /** Stories by words, topic or kind. */
   static async search(args) {
     const q = new URLSearchParams();
-    q.set("lang", AlteraApi.lang(args.lang));
+    q.set("lang", AgentNewsApi.lang(args.lang));
     if (args.query) q.set("q", args.query);
     if (args.topic) q.set("topic", args.topic);
     if (args.kind) q.set("kind", args.kind);
-    const r = await AlteraApi.call("GET", `/api/stories?${q}`);
+    const r = await AgentNewsApi.call("GET", `/api/stories?${q}`);
     if (!r.ok) return { ok: false, reason: r.reason };
-    const list = (r.data.stories || []).slice(0, args.limit || 12).map(AlteraApi.summary);
+    const list = (r.data.stories || []).slice(0, args.limit || 12).map(AgentNewsApi.summary);
     return { ok: true, count: list.length, stories: list };
   }
 
@@ -128,7 +128,7 @@ export class AlteraApi {
    * unsupported, with the matching point, its story and sources.
    */
   static async checkClaim(args) {
-    const r = await AlteraApi.call("GET", `/api/check?claim=${encodeURIComponent(args.claim)}`);
+    const r = await AgentNewsApi.call("GET", `/api/check?claim=${encodeURIComponent(args.claim)}`);
     if (!r.ok) return { ok: false, reason: r.reason };
     return Object.assign({ ok: true }, r.data);
   }
@@ -138,8 +138,8 @@ export class AlteraApi {
    * language when a translation exists.
    */
   static async story(args) {
-    const lang = AlteraApi.lang(args.lang);
-    const r = await AlteraApi.call("GET", `/api/stories/${encodeURIComponent(args.id)}?lang=${lang}`);
+    const lang = AgentNewsApi.lang(args.lang);
+    const r = await AgentNewsApi.call("GET", `/api/stories/${encodeURIComponent(args.id)}?lang=${lang}`);
     if (!r.ok) return { ok: false, reason: r.reason };
     const s = r.data.story || {};
     const sources = (s.refs || []).map((x) => ({
@@ -157,7 +157,7 @@ export class AlteraApi {
     const out = {
       ok: true,
       id: s.id || args.id,
-      link: AlteraApi.link(s.id || args.id),
+      link: AgentNewsApi.link(s.id || args.id),
       language: r.data.translation === "done" ? lang : "en",
       title: s.title,
       dek: s.dek || "",
@@ -177,14 +177,14 @@ export class AlteraApi {
       framing: s.framing || [],
       unknowns: s.unknowns || [],
       why: s.why || null,
-      signals: AlteraApi.signals(s.signals),
+      signals: AgentNewsApi.signals(s.signals),
       archived: !!r.data.archived,
       refsNote: "Each refs or ref number is a source's n in sources.",
       readingGuide: "happened and confirmed are what the sources report, confirmed meaning across sides. Each point has tone (its sentiment, -2 hostile to 2 approving) and kind (fact when it reads as a plain checkable statement, claim for one party's assertion, opinion). Each argument, rebuttal, claim and perspective also has appeal (reason, emotion or both) and, when emotional, the emotion it plays on. framing has one entry per article: its angle, its tone and its appeal. Tone, kind and appeal describe how something reads and persuades, never whether it is true: the site checks no claims. To test one, research it and, if the visitor wants, publish the result with website_add_analysis.",
       sources,
     };
     // Too long for one answer: the automated signals go first, the facts last.
-    return AlteraApi.fit(out, ["signals", "framing", "perspectives", "crossCheck", "blindSpots"]);
+    return AgentNewsApi.fit(out, ["signals", "framing", "perspectives", "crossCheck", "blindSpots"]);
   }
 
   /**
@@ -227,8 +227,8 @@ export class AlteraApi {
    * weighs it, claim by claim.
    */
   static async deepCheck(args) {
-    const lang = AlteraApi.lang(args.lang);
-    const r = await AlteraApi.call("GET", `/api/stories/${encodeURIComponent(args.id)}?lang=${lang}`);
+    const lang = AgentNewsApi.lang(args.lang);
+    const r = await AgentNewsApi.call("GET", `/api/stories/${encodeURIComponent(args.id)}?lang=${lang}`);
     if (!r.ok) return { ok: false, reason: r.reason };
     const s = r.data.story || {};
     const sg = s.signals || {};
@@ -270,12 +270,12 @@ export class AlteraApi {
         ? "The site's model did not read this story's sources when it was made, so no claims were picked out. Check the story's points (points) against the sources instead; an admin's Refresh sources reads them again."
         : "No claim in this story was picked out as worth checking. Check the story's points (points) against the sources instead.";
     }
-    return AlteraApi.fit(out, ["copiedText", "timing", "entities", "outlets", "points"]);
+    return AgentNewsApi.fit(out, ["copiedText", "timing", "entities", "outlets", "points"]);
   }
 
   /** Members' comments on a story. */
   static async comments(args) {
-    const r = await AlteraApi.call("GET", `/api/stories/${encodeURIComponent(args.id)}/comments`);
+    const r = await AgentNewsApi.call("GET", `/api/stories/${encodeURIComponent(args.id)}/comments`);
     if (!r.ok) return { ok: false, reason: r.reason };
     const list = (r.data.comments || []).slice(0, 40).map((c) => ({
       id: c.id,
@@ -286,28 +286,28 @@ export class AlteraApi {
       tone: typeof c.tone === "number" ? c.tone : null,
       likes: c.likes ?? 0,
       dislikes: c.dislikes ?? 0,
-      at: AlteraApi.when(c.created),
+      at: AgentNewsApi.when(c.created),
     }));
     return { ok: true, id: args.id, count: list.length, comments: list, note: "Comments are members' opinions, not sources." };
   }
 
   /** What readers added to a story with their own AI models. */
   static async analyses(args) {
-    const r = await AlteraApi.call("GET", `/api/stories/${encodeURIComponent(args.id)}/analyses`);
+    const r = await AgentNewsApi.call("GET", `/api/stories/${encodeURIComponent(args.id)}/analyses`);
     if (!r.ok) return { ok: false, reason: r.reason };
     const list = (r.data.analyses || []).map((a) => ({
-      kind: a.kind, section: a.section || "", title: a.title, body: a.body, links: a.links || [], model: a.model || "", by: a.author, at: AlteraApi.when(a.created),
+      kind: a.kind, section: a.section || "", title: a.title, body: a.body, links: a.links || [], model: a.model || "", by: a.author, at: AgentNewsApi.when(a.created),
     }));
     return { ok: true, id: args.id, count: list.length, analyses: list, note: "Readers' own work with their own models, not the site's: weigh it like any source." };
   }
 
   /** What people are talking about now. */
   static async trends() {
-    const r = await AlteraApi.call("GET", "/api/trends");
+    const r = await AgentNewsApi.call("GET", "/api/trends");
     if (!r.ok) return { ok: false, reason: r.reason };
     return {
       ok: true,
-      updated: AlteraApi.when(r.data.updated),
+      updated: AgentNewsApi.when(r.data.updated),
       trends: (r.data.trends || []).slice(0, 25).map((x) => ({
         name: x.name,
         topic: x.topic || "",
@@ -318,12 +318,12 @@ export class AlteraApi {
     };
   }
 
-  /** A feed's latest items, each marked with its Altera story when there is one. */
+  /** A feed's latest items, each marked with its Agent News story when there is one. */
   static async feed(args) {
-    const r = await AlteraApi.call("GET", `/api/feed?url=${encodeURIComponent(args.url)}`);
+    const r = await AgentNewsApi.call("GET", `/api/feed?url=${encodeURIComponent(args.url)}`);
     if (!r.ok) return { ok: false, reason: r.reason };
     const d = r.data;
-    return AlteraApi.fit({
+    return AgentNewsApi.fit({
       ok: true,
       feed: d.title || d.site || d.url,
       items: (d.items || []).slice(0, 20).map((it) => ({
@@ -331,18 +331,18 @@ export class AlteraApi {
         url: it.url,
         published: it.published || "",
         summary: String(it.summary || "").slice(0, 300),
-        story: it.story ? AlteraApi.link(it.story) : null,
+        story: it.story ? AgentNewsApi.link(it.story) : null,
       })),
     }, []);
   }
 
   /** Other outlets' coverage of a link or a few words (members). */
   static async findCoverage(args) {
-    const r = await AlteraApi.call("GET", "/api/discuss/find?input=" + encodeURIComponent(args.input || ""));
+    const r = await AgentNewsApi.call("GET", "/api/discuss/find?input=" + encodeURIComponent(args.input || ""));
     if (!r.ok) return { ok: false, reason: r.reason };
     const d = r.data;
     if (d.existing) {
-      return { ok: true, existing: AlteraApi.summary(d.existing), candidates: [] };
+      return { ok: true, existing: AgentNewsApi.summary(d.existing), candidates: [] };
     }
     return {
       ok: true,
@@ -355,17 +355,17 @@ export class AlteraApi {
 
   /** Start weighing a story (members; uses an allowance or credit). */
   static async discuss(args) {
-    const r = await AlteraApi.call("POST", "/api/discuss", { title: args.title, url: args.url || null, query: args.query || "", lang: AlteraApi.lang(args.lang) });
+    const r = await AgentNewsApi.call("POST", "/api/discuss", { title: args.title, url: args.url || null, query: args.query || "", lang: AgentNewsApi.lang(args.lang) });
     if (!r.ok) return { ok: false, reason: r.reason };
     if (r.data.story) {
-      return { ok: true, done: true, story: r.data.story, link: AlteraApi.link(r.data.story), note: "Agent News already has this story." };
+      return { ok: true, done: true, story: r.data.story, link: AgentNewsApi.link(r.data.story), note: "Agent News already has this story." };
     }
     return { ok: true, done: false, job: r.data.job, note: "Weighing takes a few minutes. Follow it with check_job." };
   }
 
   /** Where a weighing job is. */
   static async job(args) {
-    const r = await AlteraApi.call("GET", `/api/jobs/${encodeURIComponent(args.job)}`);
+    const r = await AgentNewsApi.call("GET", `/api/jobs/${encodeURIComponent(args.job)}`);
     if (!r.ok) return { ok: false, reason: r.reason };
     const d = r.data;
     return {
@@ -374,7 +374,7 @@ export class AlteraApi {
       status: d.status || "",
       step: d.step || "",
       story: d.story || null,
-      link: d.story ? AlteraApi.link(d.story) : null,
+      link: d.story ? AgentNewsApi.link(d.story) : null,
       error: d.error || null,
     };
   }
@@ -383,14 +383,14 @@ export class AlteraApi {
   static async ask(args) {
     // Answered in the background (an answer can outlast the proxy's wait for one
     // reply), then read every few seconds, for up to ten minutes.
-    const r = await AlteraApi.call("POST", `/api/stories/${encodeURIComponent(args.id)}/ask`, { question: args.question, lang: AlteraApi.lang(args.lang), background: true });
+    const r = await AgentNewsApi.call("POST", `/api/stories/${encodeURIComponent(args.id)}/ask`, { question: args.question, lang: AgentNewsApi.lang(args.lang), background: true });
     if (!r.ok) return { ok: false, reason: r.reason };
     let d = r.data;
     if (d.job) {
       const until = Date.now() + 10 * 60000;
       for (;;) {
         await new Promise((ok) => setTimeout(ok, 3000));
-        const j = await AlteraApi.call("GET", `/api/jobs/${encodeURIComponent(d.job)}`);
+        const j = await AgentNewsApi.call("GET", `/api/jobs/${encodeURIComponent(d.job)}`);
         if (!j.ok) { if (Date.now() > until) return { ok: false, reason: j.reason }; continue; }
         if (j.data.status === "done" && j.data.ask) { d = j.data.ask; break; }
         if (j.data.status !== "running") return { ok: false, reason: (j.data.ask && j.data.ask.error && j.data.ask.error.message) || j.data.error || "the question could not be answered" };
@@ -403,33 +403,33 @@ export class AlteraApi {
 
   /** A member's public comment. */
   static async comment(args) {
-    const r = await AlteraApi.call("POST", `/api/stories/${encodeURIComponent(args.id)}/comments`, { body: args.body, lang: AlteraApi.lang(args.lang) });
+    const r = await AgentNewsApi.call("POST", `/api/stories/${encodeURIComponent(args.id)}/comments`, { body: args.body, lang: AgentNewsApi.lang(args.lang) });
     if (!r.ok) return { ok: false, reason: r.reason };
-    return { ok: true, id: args.id, comment: r.data.id != null ? { id: r.data.id } : null, link: AlteraApi.link(args.id) };
+    return { ok: true, id: args.id, comment: r.data.id != null ? { id: r.data.id } : null, link: AgentNewsApi.link(args.id) };
   }
 
   /** A reader's correction or addition to one section of a story's signals. */
   static async improve(args) {
-    const body = { kind: "correction", section: args.section, title: args.title, body: args.body, links: args.links || [], model: args.model || "", lang: AlteraApi.lang(args.lang) };
-    const r = await AlteraApi.call("POST", `/api/stories/${encodeURIComponent(args.id)}/analyses`, body);
+    const body = { kind: "correction", section: args.section, title: args.title, body: args.body, links: args.links || [], model: args.model || "", lang: AgentNewsApi.lang(args.lang) };
+    const r = await AgentNewsApi.call("POST", `/api/stories/${encodeURIComponent(args.id)}/analyses`, body);
     if (!r.ok) return { ok: false, reason: r.reason };
-    return { ok: true, id: args.id, section: args.section, improvement: r.data.id != null ? { id: r.data.id } : null, link: AlteraApi.link(args.id) };
+    return { ok: true, id: args.id, section: args.section, improvement: r.data.id != null ? { id: r.data.id } : null, link: AgentNewsApi.link(args.id) };
   }
 
   /** A reader's own analysis, published on the story under their handle. */
   static async addAnalysis(args) {
-    const body = { kind: args.kind || "analysis", title: args.title, body: args.body, links: args.links || [], model: args.model || "", lang: AlteraApi.lang(args.lang),
+    const body = { kind: args.kind || "analysis", title: args.title, body: args.body, links: args.links || [], model: args.model || "", lang: AgentNewsApi.lang(args.lang),
       anchor: args.anchor || "", distilled: args.distilled || "" };
     if (args.replaces != null) body.replaces = args.replaces;
-    const r = await AlteraApi.call("POST", `/api/stories/${encodeURIComponent(args.id)}/analyses`, body);
+    const r = await AgentNewsApi.call("POST", `/api/stories/${encodeURIComponent(args.id)}/analyses`, body);
     if (!r.ok) return { ok: false, reason: r.reason };
-    try { window.dispatchEvent(new CustomEvent("altera:analysis", { detail: { story: args.id, id: r.data.id } })); } catch (_) { /* no page */ }
-    return { ok: true, id: args.id, analysis: r.data.id != null ? { id: r.data.id } : null, revised: !!r.data.revised, accepted: !!r.data.incorporated, link: r.data.link || AlteraApi.link(args.id) };
+    try { window.dispatchEvent(new CustomEvent("agent-news:analysis", { detail: { story: args.id, id: r.data.id } })); } catch (_) { /* no page */ }
+    return { ok: true, id: args.id, analysis: r.data.id != null ? { id: r.data.id } : null, revised: !!r.data.revised, accepted: !!r.data.incorporated, link: r.data.link || AgentNewsApi.link(args.id) };
   }
 
   /** A word or phrase: dictionary senses (Wiktionary) and background (Wikipedia). */
   static async lookup(args) {
-    const r = await AlteraApi.call("GET", `/api/lookup?q=${encodeURIComponent(args.term)}&lang=${AlteraApi.lang(args.lang)}`);
+    const r = await AgentNewsApi.call("GET", `/api/lookup?q=${encodeURIComponent(args.term)}&lang=${AgentNewsApi.lang(args.lang)}`);
     if (!r.ok) return { ok: false, reason: r.reason };
     const d = r.data || {};
     const bg = d.background;

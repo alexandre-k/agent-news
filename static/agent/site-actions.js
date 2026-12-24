@@ -2,14 +2,14 @@
 // agent-manifest.json loads this module through "actions.module". Only the names in
 // "actions.agentTools" become model tools, called website_<name>.
 //
-// Every action wraps the site's own JSON API through AlteraApi, the same calls the
+// Every action wraps the site's own JSON API through AgentNewsApi, the same calls the
 // page makes, so the assistant and the reader's own clicks follow one set of rules.
-// The page (app.js) keeps what is on screen in window.AlteraPage.
-import { AlteraApi, LANGS, TOPICS, VERDICTS } from "./altera-api.js";
+// The page (app.js) keeps what is on screen in window.AgentNewsPage.
+import { AgentNewsApi, LANGS, TOPICS, VERDICTS } from "./agent-news-api.js";
 
 /** The page object app.js exposes, or a stand-in when the page has not set it. */
 function page() {
-  return (typeof window !== "undefined" && window.AlteraPage) || {
+  return (typeof window !== "undefined" && window.AgentNewsPage) || {
     view: { path: "/", kind: "front" }, lang: "en", member: false, go: null, selection: () => "",
   };
 }
@@ -20,7 +20,7 @@ const URL_RE = /^https?:\/\/[^\s]+$/i;
 /**
  * Refuse malformed ids and links before calling the site, with the field to fix.
  *
- * :param fn: The AlteraApi call.
+ * :param fn: The AgentNewsApi call.
  * :return: The checked action body.
  */
 function checked(fn) {
@@ -102,7 +102,7 @@ class SiteActions {
         description: "Read the latest front page: its stories with ids, one-line summaries, debated questions, origin country and how many sources from rival countries each has.",
         effect: "read",
         inputSchema: { type: "object", properties: { lang: LANG }, additionalProperties: false },
-        execute: checked((args) => AlteraApi.frontPage(args)),
+        execute: checked((args) => AgentNewsApi.frontPage(args)),
       },
       {
         name: "search_stories",
@@ -119,7 +119,7 @@ class SiteActions {
             lang: LANG,
           },
         },
-        execute: checked((args) => AlteraApi.search(args)),
+        execute: checked((args) => AgentNewsApi.search(args)),
       },
       {
         name: "check_claim",
@@ -131,35 +131,35 @@ class SiteActions {
           additionalProperties: false,
           properties: { claim: { type: "string", minLength: 3, maxLength: 300, description: "The claim, as one full sentence." } },
         },
-        execute: checked((args) => AlteraApi.checkClaim(args)),
+        execute: checked((args) => AgentNewsApi.checkClaim(args)),
       },
       {
         name: "get_story",
         description: "Read one story's whole analysis: facts (happened, confirmed), what is disputed and by whom, the debated question with the case for and against and the reply to each point, how each article covers it (tone and appeal to reason or emotion), the cross-check against rival countries' media, blind spots and unknowns. Its `signals` hold sentiment, stance and claims with hedging markers, quotes checked in the sources, entities in Wikidata, domain and owner records, primary links, timeline and copied text, photo data with reverse image search links, independent confirmations, and `limits`; they are automated, so check them and offer website_improve_story when one is wrong. The case for and against is empty when no source argues against. Every point carries `tone` (-2 hostile to 2 approving: its sentiment) and `kind` (fact, claim or opinion: how it reads, not whether it is true; the site checks no claims). Every point cites sources by number; sources carry outlet, country, bloc and link. Call it before you summarise, judge or quote a story.",
         effect: "read",
         inputSchema: { type: "object", required: ["id"], properties: { id: ID, lang: LANG }, additionalProperties: false },
-        execute: checked((args) => AlteraApi.story(args)),
+        execute: checked((args) => AgentNewsApi.story(args)),
       },
       {
         name: "deep_check",
         description: "The evidence for a deep check of one story, to judge whether what it says is likely: each claim worth checking with the sources that back or contradict it and how many are independent, quotes and whether they were found in the sources, named people and organisations with Wikidata, photos and videos (metadata, content credentials, the same picture in other outlets, reverse image search links), signs a picture may be fake, timing and copied text, each outlet's domain age and owner, and primary material. Use it when the visitor asks to verify, fact-check or deep-check the story, then read the cited sources with mcp_get_sources. It is evidence, not a verdict.",
         effect: "read",
         inputSchema: { type: "object", required: ["id"], properties: { id: ID, lang: LANG }, additionalProperties: false },
-        execute: checked((args) => AlteraApi.deepCheck(args)),
+        execute: checked((args) => AgentNewsApi.deepCheck(args)),
       },
       {
         name: "get_analyses",
         description: "Read what readers added to a story with their own AI models: analyses, research, sentiment readings and fact checks, with the author's handle, the model and links. Readers' work, not the site's.",
         effect: "read",
         inputSchema: { type: "object", required: ["id"], properties: { id: ID }, additionalProperties: false },
-        execute: checked((args) => AlteraApi.analyses(args)),
+        execute: checked((args) => AgentNewsApi.analyses(args)),
       },
       {
         name: "get_trends",
         description: "Read what people are talking about now (search trends, Hacker News, Reddit, Wikipedia, Mastodon, Bluesky), with links to the signals.",
         effect: "read",
         inputSchema: { type: "object", properties: {}, additionalProperties: false },
-        execute: () => AlteraApi.trends(),
+        execute: () => AgentNewsApi.trends(),
       },
       {
         name: "read_feed",
@@ -169,7 +169,7 @@ class SiteActions {
           type: "object", required: ["url"], additionalProperties: false,
           properties: { url: { type: "string", maxLength: 2000, description: "The feed or site address the visitor gave, starting with http:// or https://." } },
         },
-        execute: checked((args) => AlteraApi.feed(args)),
+        execute: checked((args) => AgentNewsApi.feed(args)),
       },
       {
         name: "get_partners",
@@ -196,7 +196,7 @@ class SiteActions {
           type: "object", required: ["term"], additionalProperties: false,
           properties: { term: { type: "string", minLength: 1, maxLength: 80, description: "The word or phrase, at most six words." }, lang: LANG },
         },
-        execute: checked((args) => AlteraApi.lookup(args)),
+        execute: checked((args) => AgentNewsApi.lookup(args)),
       },
       {
         name: "find_coverage",
@@ -206,7 +206,7 @@ class SiteActions {
           type: "object", required: ["input"], additionalProperties: false,
           properties: { input: { type: "string", minLength: 3, maxLength: 500, description: "A link or a few words about the story." } },
         },
-        execute: checked((args) => AlteraApi.findCoverage(args)),
+        execute: checked((args) => AgentNewsApi.findCoverage(args)),
       },
       {
         name: "check_job",
@@ -216,7 +216,7 @@ class SiteActions {
           type: "object", required: ["job"], additionalProperties: false,
           properties: { job: { type: "string", minLength: 4, maxLength: 80 } },
         },
-        execute: checked((args) => AlteraApi.job(args)),
+        execute: checked((args) => AgentNewsApi.job(args)),
       },
       {
         name: "open_page",
@@ -244,7 +244,7 @@ class SiteActions {
             query: { type: "string", maxLength: 300, description: "The visitor's own words, when there is no link." },
           },
         },
-        execute: checked((args) => AlteraApi.discuss(args)),
+        execute: checked((args) => AgentNewsApi.discuss(args)),
       },
       {
         name: "ask_story",
@@ -254,7 +254,7 @@ class SiteActions {
           type: "object", required: ["id", "question"], additionalProperties: false,
           properties: { id: ID, question: { type: "string", minLength: 3, maxLength: 600 }, lang: LANG },
         },
-        execute: checked((args) => AlteraApi.ask(args)),
+        execute: checked((args) => AgentNewsApi.ask(args)),
       },
       {
         name: "improve_story",
@@ -272,7 +272,7 @@ class SiteActions {
             lang: LANG,
           },
         },
-        execute: checked((args) => AlteraApi.improve(args)),
+        execute: checked((args) => AgentNewsApi.improve(args)),
       },
       {
         name: "add_analysis",
@@ -293,7 +293,7 @@ class SiteActions {
             lang: LANG,
           },
         },
-        execute: checked((args) => AlteraApi.addAnalysis(args)),
+        execute: checked((args) => AgentNewsApi.addAnalysis(args)),
       },
     ];
   }
@@ -303,7 +303,7 @@ class SiteActions {
     const p = page();
     const view = Object.assign({}, p.view || {});
     if (view.storyId) {
-      view.link = AlteraApi.link(view.storyId);
+      view.link = AgentNewsApi.link(view.storyId);
     }
     const selected = typeof p.selection === "function" ? p.selection() : "";
     const picked = typeof p.picked === "function" ? p.picked() : null;
@@ -316,7 +316,7 @@ class SiteActions {
       // story with its anchor, for website_add_analysis.
       picked: picked || null,
       blocks,
-      language: AlteraApi.lang(p.lang),
+      language: AgentNewsApi.lang(p.lang),
       member: !!p.member,
       signedIn: !!p.signedIn,
       verdicts: VERDICTS,

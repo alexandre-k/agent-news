@@ -707,7 +707,7 @@
   "ex.key": "Replace YOUR_BILLING_KEY with your own key. Keep it private.",
   "ex.s2": "Ask your AI, for example:",
   "ex.youSay": "You say",
-  "ex.ask": "Use the altera-news prompt improve_story for story {id}, section media. Open the reverse image searches and tell me if the photo appeared earlier elsewhere.",
+  "ex.ask": "Use the agent-news prompt improve_story for story {id}, section media. Open the reverse image searches and tell me if the photo appeared earlier elsewhere.",
   "ex.s3": "Your AI then:",
   "ex.s3a": "reads the story and its signals with get_story, and what readers added with list_analyses;",
   "ex.s3b": "opens the sources, archives and reverse image searches, and checks what the site measured;",
