@@ -222,9 +222,16 @@ mod tests {
         assert_eq!(get("/story/abc", CHROME).await.unwrap().status(), 200);
         assert_eq!(get("/llms.txt", "GPTBot/1.2").await.unwrap().status(), 200);
         // The agent network, at the address llms.txt gives.
-        let net = get("/agent/altera_news", "local-agent/1").await.unwrap();
+        let net = get("/agent/agent_news", "local-agent/1").await.unwrap();
         assert_eq!(net.status(), 200);
         assert!(net.text().await.unwrap().contains("website_improve_story"));
+        // Its old name and file, from before the rename, still answer with it, for anyone.
+        for old in ["/agent/altera_news", "/agent/altera_news.network.json"] {
+            let r = get(old, "local-agent/1").await.unwrap();
+            assert_eq!(r.status(), 200, "{old}");
+            assert_eq!(r.headers()["access-control-allow-origin"], "*", "{old}");
+            assert!(r.text().await.unwrap().contains("website_improve_story"), "{old}");
+        }
         let robots = get("/robots.txt", "curl/8").await.unwrap().text().await.unwrap();
         assert!(robots.contains("Disallow: /") && robots.contains("Allow: /mcp"));
         let mcp = c.post(format!("{base}/mcp")).header("user-agent", "python-httpx/0.27")

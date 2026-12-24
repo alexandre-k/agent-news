@@ -1,7 +1,7 @@
-# Agent News agent network. This file is the source of truth for altera_news.network.json.
+# Agent News agent network. This file is the source of truth for agent_news.network.json.
 #
 # Build and check from the repository root:
-#   node scripts/build_network.mjs static/agent/altera_news.hocon --manifest static/agent/agent-manifest.json
+#   node scripts/build_network.mjs static/agent/agent_news.hocon --manifest static/agent/agent-manifest.json
 # (scripts/build_network.mjs is the agentify-website skill's build script, vendored; see
 # static/agent/README.md.)
 #

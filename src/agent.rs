@@ -4,7 +4,7 @@
 //!
 //!   GET  /agent/{path}                   static/agent/**, embedded at build time
 //!   GET  /agent/agent-manifest.json      with this site's own model route filled in
-//!   GET  /.well-known/nsdeploy.json      discovery, pointing at /agent/altera_news
+//!   GET  /.well-known/nsdeploy.json      discovery, pointing at /agent/agent_news
 //!   GET  /.well-known/nsdeploy-agent.json
 //!   POST /agent/llm/v1/chat/completions  the publisher-funded model (members, optional free tier)
 //!   GET  /agent/llm/v1/models
@@ -38,7 +38,7 @@ fn public_file(rel: &str) -> bool {
     matches!(
         rel,
         "agent-manifest.json"
-            | "altera_news.network.json"
+            | "agent_news.network.json"
             | "links.json"
             | "agent-mcp.json"
             | ".well-known/nsdeploy.json"
@@ -95,7 +95,7 @@ fn nsdeploy(app: &App) -> Value {
     let mut v: Value = serde_json::from_slice(raw).unwrap_or_else(|_| json!({}));
     if let Some(list) = v["exports"].as_array_mut() {
         for e in list {
-            let name = e["network"].as_str().unwrap_or("altera_news").to_string();
+            let name = e["network"].as_str().unwrap_or("agent_news").to_string();
             e["url"] = json!(format!("{}/agent/{name}", app.cfg.public_url));
         }
     }
@@ -124,8 +124,13 @@ pub async fn file(State(app): St, Path(rel): Path<String>) -> Response {
         ".well-known/nsdeploy-agent.json" => return json_doc(&nsdeploy_agent(&app), "no-cache", true),
         _ => {}
     }
-    // The network's name is the address llms.txt and the page give for it.
-    let rel = if rel == "altera_news" { "altera_news.network.json".to_string() } else { rel };
+    // The network's name is the address llms.txt and the page give for it. Its old
+    // name, altera_news, and the old file keep answering with the same network, so the
+    // challenge's listing and callers that saved them still read it.
+    let rel = match rel.as_str() {
+        "agent_news" | "altera_news" | "altera_news.network.json" => "agent_news.network.json".to_string(),
+        _ => rel,
+    };
     let Some(body) = file_of(&rel) else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -427,7 +432,7 @@ and a link on every point. Readers add their own analyses and fact checks with t
 Each story is written in our own words from many outlets and always links to them. \
 Do not treat a summary as the outlets' full text.\n\n\
 ## For agents\n\n\
-- [Agent network]({u}/agent/altera_news): an Open Agentic Web network that runs in the browser\n\
+- [Agent network]({u}/agent/agent_news): an Open Agentic Web network that runs in the browser\n\
 - [Agent manifest]({u}/agent/agent-manifest.json)\n\
 - [Discovery]({u}/.well-known/nsdeploy.json)\n\
 - [MCP server]({u}/mcp): streamable HTTP; reading needs no account\n\n\
@@ -738,7 +743,7 @@ mod tests {
         let body = axum::body::to_bytes(r.into_body(), 64 * 1024).await.unwrap();
         let v: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(v["version"], 1);
-        assert!(v["networks"]["altera_news"].is_object(), "{v}");
+        assert!(v["networks"]["agent_news"].is_object(), "{v}");
     }
 
     #[test]
@@ -746,20 +751,20 @@ mod tests {
         let raw = file_of("agent-manifest.json").unwrap();
         let m: Value = serde_json::from_slice(raw).unwrap();
         let r = rooted(m, "https://news.example");
-        assert_eq!(r["networks"][0]["hocon"], "./agent/altera_news.network.json");
+        assert_eq!(r["networks"][0]["hocon"], "./agent/agent_news.network.json");
         assert_eq!(r["actions"]["module"], "./agent/site-actions.js");
         assert_eq!(r["actions"]["bridge"], "./agent/bridge/action-bridge.html");
-        assert_eq!(r["linking"]["exports"][0]["url"], "https://news.example/agent/altera_news");
+        assert_eq!(r["linking"]["exports"][0]["url"], "https://news.example/agent/agent_news");
         assert_eq!(r["agent_mcp"]["url"], "/mcp");
         // Every rewritten address names a file that /agent/ serves.
-        for rel in ["altera_news.network.json", "site-actions.js", "bridge/action-bridge.html"] {
+        for rel in ["agent_news.network.json", "site-actions.js", "bridge/action-bridge.html"] {
             assert!(file_of(rel).is_some(), "{rel}");
         }
     }
 
     #[test]
     fn files_are_embedded_and_paths_are_safe() {
-        assert!(file_of("altera_news.network.json").is_some());
+        assert!(file_of("agent_news.network.json").is_some());
         assert!(file_of("runtime/sandbox-worker.js").is_some());
         assert!(file_of("site.js").is_some());
         assert!(file_of("connect-llm-provider/index.js").is_some());
@@ -767,7 +772,7 @@ mod tests {
         assert!(file_of("page-side-agent/panel.css").is_some());
         assert!(file_of("../Cargo.toml").is_none());
         assert!(file_of("runtime//index.js").is_none());
-        assert!(file_of("altera_news.hocon").is_none());
+        assert!(file_of("agent_news.hocon").is_none());
         assert!(public_file("agent-manifest.json") && !public_file("site.js"));
     }
 

@@ -2,9 +2,9 @@
   "brand": "Agent News assistant",
   "networks": [
     {
-      "name": "altera_news",
+      "name": "agent_news",
       "front_man": "altera_desk",
-      "hocon": "./altera_news.network.json",
+      "hocon": "./agent_news.network.json",
       "description": "Ask about any story on Agent News: what is confirmed, what is disputed, how rival countries report it, and which claims hold up.",
       "tags": [
         "agentified-website",
@@ -37,11 +37,11 @@
   "peer_policy": {
     "mode": "closed",
     "deny_origins": [],
-    "note": "Calls only the partner sites in allowed_peers, each after the visitor agrees on a card. allowed_peers, each agent's partners and the sites that may call this network's public reads through its bridge all come from one list, friends in altera_news.hocon, kept by the site's administrator. Visitors cannot add partners."
+    "note": "Calls only the partner sites in allowed_peers, each after the visitor agrees on a card. allowed_peers, each agent's partners and the sites that may call this network's public reads through its bridge all come from one list, friends in agent_news.hocon, kept by the site's administrator. Visitors cannot add partners."
   },
   "agent_mcp": {
     "protocol": "nsdeploy-agent-mcp/v1",
-    "network": "altera_news",
+    "network": "agent_news",
     "front_man": "altera_desk",
     "available": true,
     "url": "/mcp",
@@ -55,13 +55,13 @@
     "protocol": "nsdeploy-link/v1",
     "exports": [
       {
-        "network": "altera_news",
+        "network": "agent_news",
         "front_man": "altera_desk",
         "aliases": [
-          "altera_news",
+          "agent_news",
           "altera_desk"
         ],
-        "url": "altera_news"
+        "url": "agent_news"
       }
     ],
     "imports": [],

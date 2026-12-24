@@ -41,7 +41,7 @@ function checkSchema(schema, where) {
 
 test("manifest, network file and actions agree", async () => {
   const manifest = await json("agent-manifest.json");
-  const network = await json("altera_news.network.json");
+  const network = await json("agent_news.network.json");
   assert.deepEqual([...manifest.actions.agentTools].sort(), defs.map((d) => d.name).sort());
   const names = new Set(network.tools.map((t) => t.name));
   assert.ok(names.has(manifest.networks[0].front_man));
@@ -52,7 +52,7 @@ test("manifest, network file and actions agree", async () => {
   }
   assert.equal(manifest.peer_policy.mode, "closed");
   const links = await json("links.json");
-  assert.ok(links.networks.altera_news);
+  assert.ok(links.networks.agent_news);
 });
 
 test("every action has a description, an effect and an allowed schema", () => {

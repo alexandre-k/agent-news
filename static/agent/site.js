@@ -82,10 +82,28 @@ export class AssistantMount {
     }
   }
 
+  /**
+   * The network was called altera_news, and the runtime keeps a visitor's open chat
+   * under the network's name: carry it over once, so the rename loses no chat.
+   */
+  static keepOldChat() {
+    for (const store of [globalThis.localStorage, globalThis.sessionStorage]) {
+      try {
+        for (const suffix of ["", ":draft"]) {
+          const from = "nsweb-chat:altera_news" + suffix, to = "nsweb-chat:agent_news" + suffix;
+          const old = store?.getItem(from);
+          if (old != null && store.getItem(to) == null) store.setItem(to, old);
+          if (old != null) store.removeItem(from);
+        }
+      } catch { /* private mode: nothing kept to carry over */ }
+    }
+  }
+
   static async boot() {
     const status = document.querySelector("#assistant-status");
     const siteBase = new URL("./", import.meta.url).href;
     try {
+      AssistantMount.keepOldChat();
       const { boot } = await import("./runtime/index.js");
       const booted = await boot("#agent-app", {
         originUrl: siteBase,
