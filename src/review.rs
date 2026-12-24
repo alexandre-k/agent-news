@@ -109,7 +109,11 @@ async fn review(app: &App, n: &Note) -> Result<(), String> {
     // The story as readers see it now, with the edits and notes already merged.
     let data = crate::app::current_data(app, &n.story).await?.ok_or("no such story")?;
     let st = Current { data };
-    let links = n.links.as_array().map_or(0, Vec::len);
+    // The agent may work into the story only the links the site can open.
+    let urls = crate::citations::note_urls(&n.links, "");
+    let verdict = crate::citations::check(app, &st.data, &urls).await;
+    let open_links = crate::citations::keep_links(&n.links, &verdict);
+    let links = open_links.as_array().map_or(0, Vec::len);
     let fits = if n.kind == "edit" { edit_fits(&st.data, &n.anchor, &n.body, 0) } else { Ok(()) };
     let (mut merge, mut anchor, mut text) = (false, n.anchor.clone(), String::new());
     let mut reason: String;
@@ -125,7 +129,7 @@ async fn review(app: &App, n: &Note) -> Result<(), String> {
             let sources: Vec<String> = st.data["refs"].as_array().into_iter().flatten().enumerate()
                 .map(|(i, r)| format!("[{}] {} — {}", i + 1, r["outlet"].as_str().unwrap_or(""), util::clip(r["title"].as_str().unwrap_or(""), 120))).collect();
             let list: Vec<String> = blocks(&st.data).into_iter().map(|(a, t)| format!("{a}: {}", util::clip(&t, 300))).collect();
-            let note_links: Vec<String> = n.links.as_array().into_iter().flatten().enumerate()
+            let note_links: Vec<String> = open_links.as_array().into_iter().flatten().enumerate()
                 .map(|(i, l)| format!("[L{}] {} {}", i + 1, l["title"].as_str().unwrap_or(""), l["url"].as_str().unwrap_or(""))).collect();
             let user = format!(
                 "Story (JSON):\n{}\n\nThe story's sources:\n{}\n\nThe story's blocks (anchor: text):\n{}\n\nThe note's kind: {}\nThe block it is about: {}\n{}\n\n<reader_note>\nTitle: {}\n{}\nLinks:\n{}\n</reader_note>",

@@ -27,6 +27,56 @@ pub async fn ccnews(app: &App, files: usize) -> Result<(), String> {
     Ok(())
 }
 
+/// `altera-news check-notes [STORY_ID...]`: list the notes on the live stories whose
+/// links or text cite an address the site cannot open, or a site's home page
+/// (citations.rs), and say which of them were worked into a story. It changes
+/// nothing.
+pub async fn check_notes(app: &App, args: &[String]) -> Result<(), String> {
+    let ids = if args.is_empty() { app.db.live_story_ids().await? } else { args.to_vec() };
+    let (mut notes, mut bad_notes, mut merged_bad) = (0, 0, 0);
+    for chunk in ids.chunks(50) {
+        for row in app.db.stories_by_ids(chunk).await? {
+            for n in app.db.analyses(&row.id, None).await? {
+                let body = n["body"].as_str().unwrap_or("");
+                let merged = n["mergedText"].as_str().unwrap_or("");
+                let mut urls = crate::citations::note_urls(&n["links"], body);
+                for u in crate::citations::urls_in(merged) {
+                    if !urls.contains(&u) {
+                        urls.push(u);
+                    }
+                }
+                if urls.is_empty() {
+                    continue;
+                }
+                notes += 1;
+                let verdict = crate::citations::check(app, &row.data, &urls).await;
+                let bad = crate::citations::failed(&verdict);
+                if bad.is_empty() {
+                    continue;
+                }
+                bad_notes += 1;
+                // Which failing links the merged text cites, as [Lk] or by address.
+                let links: Vec<&str> = n["links"].as_array().into_iter().flatten().filter_map(|l| l["url"].as_str()).collect();
+                let cited: Vec<&str> = bad
+                    .iter()
+                    .filter(|(u, _)| merged.contains(u.as_str()) || links.iter().position(|l| l == u).is_some_and(|k| merged.contains(&format!("[L{}]", k + 1))))
+                    .map(|(u, _)| u.as_str())
+                    .collect();
+                let state = if n["incorporated"].is_null() { "beside the article" } else if merged.is_empty() { "accepted" } else { "merged into the article" };
+                if !cited.is_empty() {
+                    merged_bad += 1;
+                }
+                println!("{}  note {} by @{} ({}, {state}): {}", row.id, n["id"], n["author"].as_str().unwrap_or(""), n["kind"].as_str().unwrap_or(""), n["title"].as_str().unwrap_or(""));
+                for (u, why) in &bad {
+                    println!("  {u}: {why}{}", if cited.contains(&u.as_str()) { "; cited in the article" } else { "" });
+                }
+            }
+        }
+    }
+    println!("\n{bad_notes} of {notes} notes with links cite an address that fails; {merged_bad} of them in text merged into an article. Nothing was changed.");
+    Ok(())
+}
+
 /// `altera-news relabel [--apply] [STORY_ID...]`: say which sources of the live stories
 /// carry a wrong country or rival mark, by today's rules (pipeline::relabel_refs), and
 /// with --apply save the new labels. Without --apply nothing changes. Only the labels
