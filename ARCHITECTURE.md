@@ -10,16 +10,19 @@ plain JavaScript with no framework and no build step.
 
 ```
 browser ── static/app.js (page) ── /api/* ──┐
-        └─ static/agent/ (Research assistant: runtime/ui.js, engine.js) ── /api/agent/llm (proxy) ──┤
-AI agents ── /mcp (src/mcp.rs) ─────────────────────────────────────────────────────────────────────┤
-                                                                                                     ▼
-                                     src/app.rs (routes) ── src/db.rs (PostgreSQL)
-                                         │
-             ┌───────────────┬───────────┼──────────────┬──────────────┬───────────────┐
-        pipeline.rs      edition.rs   synth.rs     translate.rs    signals.rs     search.rs + backends.rs
-        (one story)      (front page) (rewrites)   (on request)    (measured)     (GDELT, SearXNG, Google News…)
-             │                                                                        │
-          llm.rs ── llm-gateway (LLM_URL, house key or member's key)       polite.rs (rate limits, robots, fetch cache)
+        └─ <page-side-agent> 0.3.0 + connect-llm-provider 0.5.1 + static/agent/
+           └─ /agent/llm/v1/chat/completions (proxy) ──────────────────────────┤
+AI agents ── /mcp, /mcp/member (src/mcp.rs, src/oauth.rs) ─────────────────────┤
+                                                                               ▼
+                                         src/app.rs (routes) ── src/db.rs (PostgreSQL)
+                                             │
+   ┌──────────────┬──────────────┬───────────┼──────────────┬──────────────┬──────────────┐
+pipeline.rs   edition.rs     synth.rs   translate.rs   signals.rs    review.rs      search.rs + backends.rs
+(one story)   (front page)   (rewrites) (on request)   (measured)    (note review)  (GDELT, SearXNG, Google News…)
+   │                                                                     │              │
+llm.rs ── llm-gateway (LLM_URL, house or member key)             newsroom.rs       polite.rs (rate limits,
+page.rs (SSR /story/{id}) · claims.rs (/api/check)               (scheduled agents  robots, fetch cache)
+partners.rs (6 external read-only MCP services) · inbound.rs      + /metrics)
 ```
 
 ## Building a story (pipeline.rs, builds.rs)
@@ -30,12 +33,18 @@ failed or was cut off resumes from the first stage not yet done (`POST /api/buil
 1. `articles`: the story's coverage is searched and read. No model call.
 2. `rivals`: the press of rival countries is searched and read; the origin is guessed from where the
    sources come from (`likely_origin`), the rivals from `rivals.rs`. No model call.
-3. `plan`: one call to the fast model: origin, parties, keywords in each language. Saved at once.
-4. `more`: what the plan showed is missing (rivals it adds, other languages, primary material) and every
-   country whose search failed, searched and read. No model call.
+3. `plan`: one call to the fast model: origin, parties, keywords in each language, and research `lens`:
+   `geopolitical` (rival countries' press) or `case` (3 to 5 perspectives the model names for this case,
+   each searched separately). Saved at once. If the plan call fails while gathering, the build falls back
+   to country search and retries the plan rather than stopping.
+4. `more`: what the plan showed is missing (rivals or case perspectives it adds, other languages, primary
+   material) and every country whose search failed, searched and read. No model call.
 5. `weigh`: the analysis model writes what happened, confirmed, disputed, perspectives, unknowns.
 6. `debate`: the case for and against, and the model's reading of the signals.
 7. `signals`: measurements finished (`signals.rs`) and the story assembled.
+
+When `get_sources` (`story_sources`) serves a source with no kept text because an outlet turned the site's
+own reader away, it falls back to Jina Reader (`partners.rs`).
 
 Within a stage, the sources picked are saved before reading and every three pages (`state.partial`, each
 source marked `tried`), so a cut-off build goes on from the next page without searching again; pages come
@@ -63,69 +72,121 @@ analyses of kind `method` that admins adopt:
 No fact-checking; signs that a picture, quote or account is fake or AI-made are in scope. In Markdown the
 labels are spans: `[words]{.claim weight=prior tone=-1 device=authority emotion=fear}`.
 
-## Models (llm.rs)
+## Models (llm.rs, synth.rs)
 
 All server calls go through `Llm::json_inner` or `Llm::text_streamed`, behind a semaphore of
 `LLM_CONCURRENCY` slots with `LLM_TIMEOUT_SECS` per call; a timeout is not retried. Configured models:
 `MODEL_ANALYSIS`, `MODEL_FAST` (plan, editor), `MODEL_TRANSLATE`. An admin can send every call to one model
 (kv `site_model`, `PUT /api/admin/model`, from the Research settings); `Llm::route` applies it, and every
-server reloads it each minute. Reasoning models that think aloud are handled: JSON is extracted or repaired,
-and long writing (rewrites) streams plain Markdown after a marker line (`synth::MARK`).
+server reloads it each minute. If that `site_model` fails, a circuit breaker skips it and sends calls to
+the configured model group (30 minutes when unusable or no healthy deployment, 5 minutes when busy), and
+then to `MODEL_LAST` if configured. Reasoning models that think aloud are handled: JSON is extracted or
+repaired, and long writing (rewrites) streams plain Markdown after a marker line (`synth::MARK`).
+
+Rewrites (`synth.rs`) aim for 1,500–3,000 words and cap at `MAX_WORDS` (4,000 words, a 20-minute read at
+`READ_WPM` = 200 wpm), keeping the draft and previous version alongside the story.
 
 `activity.rs` keeps, in memory per server, every model call in flight (waiting for a slot or running,
 which attempt, under which job label from `polite::why`), the last ones finished and the last errors:
 `GET /api/admin/activity`.
 
+## Reviewing agent, Autonomous Newsroom & Revision History (review.rs, newsroom.rs, inbound.rs)
+
+- **Block-anchored notes**: readers and agents publish notes tied to a story block (`anchor`, `distilled`,
+  kinds including `challenge`, `evidence`, `edit`, up to `NOTE_MAX` = 24,000 characters).
+- **`review.rs`**: reviews each published note asynchronously against the current merged story
+  (`current_data`), reading up to 12,000 characters of the note. For `edit` notes, `edit_fits` checks that
+  the block exists, length stays proportional, and `[n]` / `[L#]` citations are valid. Accepted notes are
+  written into `merged_text` (applied dynamically on read, with `[L#]` links promoted to sources); declined
+  notes remain beside the article. Every decision and text diff is logged to `story_log` (shown at
+  `/story/{id}/history` and `/agent-log`).
+- **`reopen_debate`** (`POST /api/stories/{id}/reopen`, MCP `reopen_debate`): lets signed-in callers post a
+  challenge against a logged change with new evidence, after screening by `inbound.rs` (`C-CONCEAL`,
+  `C-ENCODED`, `C-OVERRIDE`, `C-EXEC`, `C-SECRETS`).
+- **`newsroom.rs`**: runs scheduled autonomous agents configured in `NEWSROOM_AGENTS` or
+  `NEWSROOM_AGENTS_FILE`, using either a model on the site's gateway or an external OpenAI-compatible
+  endpoint (`url`, `key_env`). Each picks a recent story, reads it and its sources, and publishes a note
+  reviewed by `review.rs`. State is served at `GET /api/agents`, and Prometheus `newsroom_*` metrics are
+  served on `METRICS_ADDR` (a separate non-public port).
+
+## Claim check & Free partner tools (claims.rs, partners.rs)
+
+- **`claims.rs`** (`GET /api/check?claim=...`, MCP `check_claim`): checks a claim against published stories
+  with no model call, using word-overlap matching across `confirmed`, `happened`, `disputed`, `caseFor` and
+  `caseAgainst` (evaluated by `tools/claims-eval/`).
+- **`partners.rs`**: wraps six free, read-only external services exposed as MCP tools (rate-limited to
+  30 calls per caller and service per 10 minutes; public HTTP(S) URLs only to prevent SSRF): Jina Reader
+  (`read_page`), Google Fact Check Tools (`fact_checks`), OpenAlex (`find_papers`), Wayback Machine
+  (`archived_copy`), Google Safe Browsing (`check_links`), and Semantic Scholar (`scholar_papers`).
+
 ## Storage (db.rs)
 
 Migrations are a list applied in order; the database records how many ran (`schema_version`). Never insert
-one in the middle: append.
+one in the middle: append. There are currently **17 migrations**:
 
 1 stories, editions, translations, kv, members, usage, comments, votes · 2 claim_votes · 3 outlet_feeds,
 news_items (local index) · 4 admins, admin_codes · 5 fetch_cache · 6 analyses · 7–10 analyses columns and
 kinds (sections, incorporation, length, `method`) · 11 builds · 12 passes (guest passes; owner and pass plans) ·
-13 translations may be `partial` (`data.trDone` lists the texts done; the rest is sent later and merged).
-The high-likelihood summary is kv `likely:{id}` (`POST`/`DELETE /api/stories/{id}/likely`): written in the
-reader's browser by their own Research model from the points weighed "high"; the server keeps only lines
-citing sources of such points (`rhetoric::clean_likely`). Any member makes the first; only an admin replaces it
+13 translations may be `partial` (`data.trDone` lists the texts done; the rest is sent later and merged) ·
+14 `oauth_clients`, `oauth_grants` (`/mcp/member` OAuth) · 15 `analyses.anchor`, `analyses.distilled`, kinds
+`challenge`/`evidence`/`edit`, and `story_log` · 16 `analyses.merged_text` · 17 `analyses.body` limit raised
+to 24,000 characters.
+
+The high-likelihood summary is kv `likely:{id}:{lang}` (falling back to legacy `likely:{id}` for older
+stories): written in the reader's browser by their own Research model from the points weighed "high"; the
+server keeps only lines citing sources of such points (`rhetoric::clean_likely`). Any member makes the first;
+only an admin replaces it.
 
 kv holds settings and small records: `search_settings`, `site_model`, `trends`, `edition_status`,
 `rewrite:{id}`, `rewrite_draft:{id}`, `rewrite_prev:{id}`, `story_prev:{id}`, `tr:an:{aid}:{lang}`,
 `tr:rw:{id}:{v}:{lang}`.
 
-## The Research assistant and the site's tools
+## The Research assistant and the site's tools (agent.rs, static/agent/)
 
-The page's assistant (`static/agent/agent_news.hocon`, built into `agent_news.network.json`) has the
-page's `website_*` actions and the site's own MCP server (`{"url": "/mcp", "exclude": [...]}`: the tools the
-actions do not already cover, as `mcp_*`). Its instructions make it fetch what it needs itself: the sources'
-text in their own language (`get_sources`, from the build's record), the texts of a translation still
-missing (`translation_source`, then `add_translation` in parts). On the page `/mcp` takes the reader's
-sign-in cookie, only when the browser marks the call `Sec-Fetch-Site: same-origin`; an MCP tool that is not
-read-only goes through the same confirmation dialog as a website action (runtime/runner.js). The runner keeps
-each conversation inside the model's window (runtime/context-fit.js): over budget, older tool answers are
-cut first, then earlier turns, then the newest answers; tool descriptions are sent cut to their first
-sentence when they would take over 40% of the budget. The budget starts at 16,000 tokens; a provider's
-"context exceeded" refusal lowers it (to what the error names, else a step of 30%), it is kept in
-localStorage `nsweb-ctx:<model>` for 12 hours, and the step is retried, up to three times. Tool answers are
-small to begin with: a story at most 16,000 characters (signals dropped first), `get_sources` about 9,000.
+The page's assistant (`static/agent/agent_news.hocon`, built into `agent_news.network.json`; front agent
+`agent_desk`, debate partner `skeptic`; legacy `/agent/altera_news` aliases still answer) has the page's
+`website_*` actions and an explicit allowlist of the site's own MCP tools (`{"url": "/mcp", "only": [...]}`).
+When serving `agent_news.network.json`, `agent.rs::network_doc` rewrites `/mcp` to `PUBLIC_URL + /mcp`, and
+adds the site's own origin to `allowed_peers`. One admin-maintained `friends` list in `agent_news.hocon`
+governs both `friends.agents` (subagents and partner sites such as `Lingo Bridge`) and `friends.callers`
+(sites allowed to call the public bridge); `no-visitor-partners` prevents visitors from adding partners.
 
-## The page (static/)
+`build.rs` embeds `static/agent/**` plus the npm packages `connect-llm-provider` (`0.5.1`) and
+`page-side-agent` (`0.3.0`), rewriting `connect-llm-provider` imports so they load under strict CSP with no
+bundler or inline import map. Discovery files are also served at `/agent-manifest.json`, `/links.json`,
+`/.well-known/nsdeploy.json`, and `/.well-known/nsdeploy-agent.json`; `/agent/` serves the page so
+conformance checks (`./conformance.sh`) can run the network directly.
 
-- `app.js`: routing, story page (layout after `design/article_body/` and `design/multilanguage_analysis/`:
-  and `design/overall_analysis/`: a three-column summary strip under the headline (evidence weight and
-  tone, coverage by country, provenance and the models of each pass), one centred column, the
-  high-likelihood summary first, then lead, central question, record and divergence tables, "How it was
-  checked" folded; source dossiers sit in the page under the paragraph that cites them: the passage in its
-  own language and direction, the words around it, the literal translation. A labelled passage or a [n]
-  opens its dossier in place on click, tap or Enter; there is no hover card), Research panel glue, admin tools
-  (complexity and rewrite, refresh sources, fetch a section), selection bar, translations.
-- `agent/runtime/`: the Research assistant (shared with `tools/agentify/runtime`, a symlink). Streams replies,
-  queues guidance while busy (cancellable), keeps the chat in localStorage across reloads.
+On the page `/mcp` takes the reader's sign-in cookie, only when the browser marks the call
+`Sec-Fetch-Site: same-origin`; an MCP tool that is not read-only goes through the same confirmation dialog
+as a website action (runtime/runner.js). `provenance.js` attaches "How this answer was made" under each
+reply from the runtime's trace bus. The runner keeps each conversation inside the model's window
+(runtime/context-fit.js): over budget, older tool answers are cut first, then earlier turns, then the newest
+answers; tool descriptions are sent cut to their first sentence when they would take over 40% of the budget.
+The budget starts at 16,000 tokens; a provider's "context exceeded" refusal lowers it (to what the error names,
+else a step of 30%), it is kept in localStorage `nsweb-ctx:<model>` for 12 hours, and the step is retried, up
+to three times. Tool answers are small to begin with: a story at most 16,000 characters (signals dropped
+first), `get_sources` about 9,000.
+
+## The page (static/, page.rs)
+
+- `app.js`: routing, Stitch dossier story page (three-column summary strip, tabs for **Deep Research**,
+  **Central Question**, **The Record** and **Deep Check**, Debate & Notes rail, in-page source dossiers that
+  open on click, tap or Enter with no hover card, high-likelihood summary, Share and Export menus, Deep
+  Check chat-to-note publishing), **Revision History** (`/story/{id}/history`) and **Agent Log**
+  (`/agent-log`), Research panel glue, admin tools (complexity and rewrite, refresh sources, fetch a
+  section), selection bar, translations.
+- `page.rs`: server-renders `/story/{id}` with title, Open Graph tags, `schema.org` `NewsArticle` JSON-LD,
+  and plain HTML in `<main>` for link previews and browser page readers before `app.js` takes over.
+- `agent/runtime/`: the Research assistant runtime (shared with `tools/agentify/runtime`, a symlink). Streams
+  replies, queues guidance while busy (cancellable), keeps the chat in localStorage across reloads.
 - `i18n/*.json`: 8 languages (en, fr, es, pt, de, ru, ja, zh); every key used must exist in all of them with
   the same `{placeholders}`.
 - The CSP is strict: `style-src 'self'`, no inline `<style>`; inline style attributes are allowed.
 
-## Sign-in (access.rs, session.rs, billing.rs)
+## Sign-in (access.rs, session.rs, billing.rs, oauth.rs)
 
 Members through the billing service (inside the cluster); locally, `OWNER_KEY` signs in as owner and admin,
-and guest passes (`altera-news pass new DAYS LABEL`) sign in as members.
+and guest passes (`altera-news pass new DAYS LABEL`) sign in as members. AI assistants use OAuth 2.1 with
+dynamic client registration on `/mcp/member` (`/oauth/register`, `/oauth/authorize`, `/oauth/token`,
+`/oauth/revoke`, `/api/oauth/apps`).

@@ -1648,5 +1648,6 @@
   "an.sent": "Enviada",
   "an.sentNote": "En Debate y notas. El agente de redacción la revisa en uno o dos minutos, y el registro de agentes dice qué decidió.",
   "an.sentCut": "Se enviaron los primeros {n} caracteres, el máximo de una nota. El agente de redacción la revisa en uno o dos minutos.",
-  "an.sendNoStory": "Abre primero la noticia: una nota pertenece a una noticia."
+  "an.sendNoStory": "Abre primero la noticia: una nota pertenece a una noticia.",
+  "src.noCountry": "país desconocido"
 }

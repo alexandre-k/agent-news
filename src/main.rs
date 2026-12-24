@@ -110,6 +110,7 @@ async fn run(args: Vec<String>) -> Result<(), String> {
         "ccnews" => tools::ccnews(&app, args.get(1).and_then(|n| n.parse().ok()).unwrap_or(1)).await,
         "relations" => tools::relations(),
         "check-notes" => tools::check_notes(&app, &args[1..]).await,
+        "relabel" => tools::relabel(&app, &args[1..]).await,
         "compare" => tools::compare(&app, &args[1..]).await,
         "admin" => tools::admin(&app, &args[1..]).await,
         "pass" => access::cli(&app, &args[1..]).await,

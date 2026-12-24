@@ -1648,5 +1648,6 @@
   "an.sent": "Gesendet",
   "an.sentNote": "Unter Debatte & Notizen. Der Redaktionsagent prüft sie in ein, zwei Minuten, und das Agentenprotokoll zeigt seine Entscheidung.",
   "an.sentCut": "Die ersten {n} Zeichen wurden gesendet, mehr fasst eine Notiz nicht. Der Redaktionsagent prüft sie in ein, zwei Minuten.",
-  "an.sendNoStory": "Öffnen Sie zuerst den Artikel: Eine Notiz gehört zu einem Artikel."
+  "an.sendNoStory": "Öffnen Sie zuerst den Artikel: Eine Notiz gehört zu einem Artikel.",
+  "src.noCountry": "Land unbekannt"
 }

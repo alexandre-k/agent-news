@@ -24,7 +24,7 @@
 //!   POST /api/logout · GET /api/me
 //!   POST /api/subscribe {plan}        month | year, charged by billing
 //!   POST /api/subscribe/auto {on}     renew automatically or not
-//!   POST /api/discuss/find {input}    link or words → candidate stories (no model)
+//!   GET  /api/discuss/find?input=…    link or words → candidate stories (no model; POST {input} too)
 //!   POST /api/discuss {title,url,query}  build it for everyone → job
 //!   POST /api/stories/{id}/ask {question, lang}
 //!   POST /api/stories/{id}/comments {body, lang} · DELETE /api/comments/{id}
@@ -755,7 +755,7 @@ pub fn router(app: App) -> Router {
         .route("/api/me", get(me))
         .route("/api/subscribe", post(subscribe))
         .route("/api/subscribe/auto", post(auto_renew))
-        .route("/api/discuss/find", post(discuss_find))
+        .route("/api/discuss/find", get(discuss_find_get).post(discuss_find))
         .route("/api/discuss", post(discuss))
         .route("/api/admin", get(admin_get))
         .route("/api/admin/search", axum::routing::put(admin_search).delete(admin_search_reset))
@@ -2643,6 +2643,11 @@ async fn auto_renew(State(app): St, h: HeaderMap, Json(b): Json<AutoB>) -> R<Jso
 #[derive(Deserialize)]
 pub(crate) struct FindB {
     input: String,
+}
+
+/// The search as a GET: it only reads, so callers and checks see it as a read.
+pub(crate) async fn discuss_find_get(state: St, h: HeaderMap, Query(b): Query<FindB>) -> R<Json<Value>> {
+    discuss_find(state, h, Json(b)).await
 }
 
 pub(crate) async fn discuss_find(State(app): St, h: HeaderMap, Json(b): Json<FindB>) -> R<Json<Value>> {
