@@ -121,7 +121,7 @@
   "disc.useWords": "Utiliser mes mots",
   "disc.allowance": "Compté dans vos sujets du mois.",
   "disc.credit": "Payé avec votre crédit, vos sujets du mois étant épuisés.",
-  "disc.ready": "Prêt.",
+  "disc.ready": "Votre assistant est connecté : appuyez sur Trouver.",
   "step.start": "Démarrage…",
   "step.search": "Recherche dans l'actualité…",
   "step.rivals": "Recherche dans les médias des pays rivaux…",
@@ -1651,5 +1651,10 @@
   "an.sendNoStory": "Ouvrez d'abord l'article : une note appartient à un article.",
   "src.noCountry": "pays inconnu",
   "byok.local-llama.by": "llama-server, llama-swap ou un autre serveur compatible OpenAI",
-  "byok.local-llama.fact": "Sur cet ordinateur, ou à une adresse https"
+  "byok.local-llama.fact": "Sur cet ordinateur, ou à une adresse https",
+  "member.closed": "La connexion des membres est fermée sur ce site pour le moment.",
+  "disc.connect": "Pour ajouter un sujet sans vous connecter, branchez votre propre fournisseur d'IA dans l'assistant : sa recherche compte comme votre travail.",
+  "disc.connectBtn": "Connecter un assistant",
+  "disc.orJoin": "Ou",
+  "err.daily": "Cette adresse a déjà ajouté les sujets du jour sans connexion. Réessayez demain."
 }

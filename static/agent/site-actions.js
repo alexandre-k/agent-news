@@ -200,7 +200,7 @@ class SiteActions {
       },
       {
         name: "find_coverage",
-        description: "Members only. Find other outlets' coverage of a link or a few words, and whether Agent News already has the story. Changes nothing and costs nothing. Use it before website_discuss_story.",
+        description: "Members, and visitors whose assistant runs on their own AI provider. Find other outlets' coverage of a link or a few words, and whether Agent News already has the story. Changes nothing and costs nothing. Use it before website_discuss_story.",
         effect: "read",
         inputSchema: {
           type: "object", required: ["input"], additionalProperties: false,
@@ -234,7 +234,7 @@ class SiteActions {
       },
       {
         name: "discuss_story",
-        description: "Members only. Have Agent News weigh a story for everyone: it gathers coverage from rival and non-aligned countries, writes the debate and checks each claim. Uses one of the member's monthly analyses, then their credit. Call website_find_coverage first and pass the title and link of the candidate the visitor picked. The browser asks the visitor to confirm. Returns a job id to follow with website_check_job, or the existing story.",
+        description: "Members, and visitors whose assistant runs on their own AI provider (no sign-in needed; a few a day). Have Agent News weigh a story for everyone: it gathers coverage from rival and non-aligned countries, writes the debate and checks each claim. Uses one of the member's monthly analyses, then their credit; a visitor's comes from a shared allowance. Call website_find_coverage first and pass the title and link of the candidate the visitor picked. The browser asks the visitor to confirm. Returns a job id to follow with website_check_job, or the existing story.",
         effect: "irreversible",
         inputSchema: {
           type: "object", required: ["title"], additionalProperties: false,

@@ -168,6 +168,7 @@ async fn serve(app: app::App) -> Result<(), String> {
     }
     access::ensure_owner(&app).await?;
     access::ensure_open(&app).await?;
+    access::ensure_visitors(&app).await?;
     if let Some(until) = app.cfg.mcp_open_until.filter(|_| access::open_now(&app)) {
         tracing::warn!("MCP_OPEN_UNTIL: until {}, anyone's agent can use the MCP write tools as {} without a key", util::day(until), util::handle(access::OPEN));
     }

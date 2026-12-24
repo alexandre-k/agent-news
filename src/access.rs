@@ -18,6 +18,12 @@
 //!   process knows ([`open_code`]) and puts on such calls itself (src/mcp.rs), so it
 //!   opens nothing outside `/mcp`. Not an admin. Everyone shares its allowance and its
 //!   rate limits, and everything it publishes is signed with its handle.
+//! - **Visitors' agents:** with `VISITOR_AGENTS` on (the default), a visitor who is not
+//!   signed in acts from the page as one shared member, [`VISITORS`]: they may send
+//!   their assistant's answer as a review note, and find and add a story when the
+//!   assistant runs on their own AI provider. The page says so with a header
+//!   ([`OWN_MODEL_HEADER`]), which only the discuss routes read. Neither works over
+//!   `/mcp`, whose calls carry neither header.
 
 use crate::app::App;
 use crate::session::Session;
@@ -29,6 +35,12 @@ const PASS_PREFIX: &str = "pass:";
 pub const CODE_PREFIX: &str = "gp_";
 /// The shared member that anonymous MCP calls act as while `MCP_OPEN_UNTIL` lasts.
 pub const OPEN: &str = "pass:open-mcp";
+
+/// The shared member that visitors without a sign-in act as when they add a story
+/// from the page with their own AI assistant connected (`VISITOR_AGENTS`).
+pub const VISITORS: &str = "pass:visitor-agents";
+/// The header the page sends when its assistant runs on the visitor's own provider.
+pub const OWN_MODEL_HEADER: &str = "x-agent-news-assistant";
 
 /// Whether anonymous MCP calls may write now (`MCP_OPEN_UNTIL`).
 pub fn open_now(app: &App) -> bool {
@@ -126,6 +138,36 @@ pub async fn ensure_open(app: &App) -> Result<(), String> {
         }
         _ => Ok(()),
     }
+}
+
+/// Keep the visitors' shared member a member while `VISITOR_AGENTS` is on.
+pub async fn ensure_visitors(app: &App) -> Result<(), String> {
+    if !app.cfg.visitor_agents {
+        return Ok(());
+    }
+    let now = crate::now();
+    app.db.grant_member(VISITORS, "pass", now + 10 * 365 * 86_400, now).await
+}
+
+/// A session for the visitors' shared member when the request says the page's
+/// assistant runs on the visitor's own provider. The server can't check that: the
+/// header is the page's word for it, so the daily cap per address and the shared
+/// monthly allowance are what bound it.
+pub fn visitor_session(app: &App, h: &axum::http::HeaderMap) -> Option<Session> {
+    let own = h.get(OWN_MODEL_HEADER).and_then(|v| v.to_str().ok()) == Some("own");
+    (app.cfg.visitor_agents && own).then(|| Session { cred: "pass".into(), sub: VISITORS.into(), exp: 0 })
+}
+
+/// A session for the visitors' shared member, for a review note sent from the page
+/// (its writes carry `X-News: 1`; `/mcp`'s calls don't).
+pub fn visitor_note_session(app: &App, h: &axum::http::HeaderMap) -> Option<Session> {
+    let page = h.get("x-news").and_then(|v| v.to_str().ok()) == Some("1");
+    (app.cfg.visitor_agents && page).then(|| Session { cred: "pass".into(), sub: VISITORS.into(), exp: 0 })
+}
+
+/// Whether the session is one of the members everyone without a sign-in shares.
+pub fn shared(s: &Session) -> bool {
+    s.sub == OPEN || s.sub == VISITORS
 }
 
 fn new_code() -> String {

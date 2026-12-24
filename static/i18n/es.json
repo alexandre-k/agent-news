@@ -121,7 +121,7 @@
   "disc.useWords": "Usar mis palabras",
   "disc.allowance": "Cuenta en sus noticias del mes.",
   "disc.credit": "Pagada con su crédito, porque ya usó sus noticias del mes.",
-  "disc.ready": "Lista.",
+  "disc.ready": "Tu asistente está conectado: pulsa Buscar.",
   "step.start": "Empezando…",
   "step.search": "Buscando en las noticias…",
   "step.rivals": "Buscando en medios de países rivales…",
@@ -1651,5 +1651,10 @@
   "an.sendNoStory": "Abre primero la noticia: una nota pertenece a una noticia.",
   "src.noCountry": "país desconocido",
   "byok.local-llama.by": "llama-server, llama-swap u otro servidor compatible con OpenAI",
-  "byok.local-llama.fact": "En este ordenador o en una dirección https"
+  "byok.local-llama.fact": "En este ordenador o en una dirección https",
+  "member.closed": "El inicio de sesión de miembros está cerrado en este sitio por ahora.",
+  "disc.connect": "Para añadir una noticia sin iniciar sesión, conecta tu propio proveedor de IA en el asistente: su búsqueda cuenta como tu trabajo.",
+  "disc.connectBtn": "Conectar un asistente",
+  "disc.orJoin": "O",
+  "err.daily": "Esta dirección ya añadió las noticias de hoy sin iniciar sesión. Vuelve a intentarlo mañana."
 }

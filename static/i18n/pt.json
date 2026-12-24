@@ -121,7 +121,7 @@
   "disc.useWords": "Usar minhas palavras",
   "disc.allowance": "Conta nas suas notícias do mês.",
   "disc.credit": "Pago com seu crédito, pois as notícias do mês acabaram.",
-  "disc.ready": "Pronta.",
+  "disc.ready": "Seu assistente está conectado: toque em Encontrar.",
   "step.start": "Começando…",
   "step.search": "Buscando nas notícias…",
   "step.rivals": "Buscando na mídia de países rivais…",
@@ -1651,5 +1651,10 @@
   "an.sendNoStory": "Abra a notícia primeiro: uma nota pertence a uma notícia.",
   "src.noCountry": "país desconhecido",
   "byok.local-llama.by": "llama-server, llama-swap ou outro servidor compatível com OpenAI",
-  "byok.local-llama.fact": "Neste computador ou num endereço https"
+  "byok.local-llama.fact": "Neste computador ou num endereço https",
+  "member.closed": "O login de membros está fechado neste site por enquanto.",
+  "disc.connect": "Para adicionar uma notícia sem entrar, conecte seu próprio provedor de IA no assistente: a busca dele conta como seu trabalho.",
+  "disc.connectBtn": "Conectar um assistente",
+  "disc.orJoin": "Ou",
+  "err.daily": "Este endereço já adicionou as notícias de hoje sem login. Tente de novo amanhã."
 }

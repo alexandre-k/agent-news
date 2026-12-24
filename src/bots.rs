@@ -264,9 +264,10 @@ mod tests {
 
         // Open MCP (MCP_OPEN_UNTIL): a call with no key writes as the shared demo member;
         // without it, or once the day is past, it has to sign in. REST never opens.
-        let serve = |until: Option<i64>| {
+        let serve_with = |until: Option<i64>, visitors: bool| {
             let mut cfg = open_cfg.clone();
             cfg.mcp_open_until = until;
+            cfg.visitor_agents = visitors;
             let app = crate::app::App::new(cfg, open_db.clone()).expect("app");
             async move {
                 let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -275,6 +276,7 @@ mod tests {
                 base
             }
         };
+        let serve = |until: Option<i64>| serve_with(until, true);
         let rpc = |base: String, auth: &'static str, body: &'static str| {
             let mut r = c.post(format!("{base}/mcp")).header("content-type", "application/json").body(body);
             if !auth.is_empty() {
@@ -289,12 +291,33 @@ mod tests {
         assert!(!signin(&rpc(open.clone(), "", note).await), "open: no key needed");
         assert!(signin(&rpc(open.clone(), "Bearer op_000000000000000000000000000000000000000000000000", note).await), "a guessed code is not the open member");
         assert!(rpc(open.clone(), "", init).await["result"]["instructions"].as_str().unwrap().contains("shared by every caller"));
-        let rest = c.post(format!("{open}/api/stories/s/analyses")).header("content-type", "application/json")
-            .header("user-agent", CHROME).header("x-news", "1").body(r#"{"kind":"analysis","title":"T","body":"B"}"#).send().await.unwrap();
-        assert_eq!(rest.status(), 401, "the REST API stays closed");
+        // Over /mcp, a new story needs no key while the demo is open.
+        let story = r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"discuss_story","arguments":{"title":"ab"}}}"#;
+        let v = rpc(open.clone(), "", story).await;
+        // (This test's database is unreachable, so the call stops just past the sign-in.)
+        assert!(!signin(&v), "open: keyless discuss_story gets past the sign-in: {v}");
+        // From the page, without a sign-in (VISITOR_AGENTS): a review note goes in as the
+        // visitors' shared member; with VISITOR_AGENTS off it has to sign in.
+        let page_note = |base: String| c.post(format!("{base}/api/stories/s/analyses")).header("content-type", "application/json")
+            .header("user-agent", CHROME).header("x-news", "1").body(r#"{"kind":"analysis","title":"T","body":"B"}"#).send();
+        assert_ne!(page_note(open.clone()).await.unwrap().status(), 401, "a visitor's note gets past the sign-in");
+        let novis = serve_with(Some(crate::now() + 3_600), false).await;
+        assert_eq!(page_note(novis.clone()).await.unwrap().status(), 401, "VISITOR_AGENTS off: the REST API stays closed");
+        // Finding and adding a story from the page needs the visitor's own assistant.
+        let find = |base: String, own: bool| {
+            let mut r = c.get(format!("{base}/api/discuss/find?input=ab")).header("user-agent", CHROME);
+            if own {
+                r = r.header(crate::access::OWN_MODEL_HEADER, "own");
+            }
+            r.send()
+        };
+        assert_eq!(find(open.clone(), false).await.unwrap().status(), 401, "no assistant of their own: sign in");
+        assert_eq!(find(open.clone(), true).await.unwrap().status(), 400, "their own assistant: past the sign-in (too short)");
+        assert_eq!(find(novis, true).await.unwrap().status(), 401, "VISITOR_AGENTS off");
         for until in [None, Some(crate::now() - 1)] {
             let closed = serve(until).await;
             assert!(signin(&rpc(closed.clone(), "", note).await), "{until:?}");
+            assert!(signin(&rpc(closed.clone(), "", story).await), "keyless discuss_story closes with the demo: {until:?}");
             assert!(!rpc(closed, "", init).await["result"]["instructions"].as_str().unwrap().contains("shared by every caller"));
         }
 
@@ -318,5 +341,12 @@ mod tests {
         for _ in 0..5 {
             assert!(crate::app::open_daily_cap(&capp, &member("pass:other"), &a, "ask").is_ok(), "other members have no daily cap");
         }
+        // The page's visitors and /mcp share one count per address for new stories.
+        let mut one = open_cfg.clone();
+        one.open_discuss_per_day = 1;
+        let oapp = crate::app::App::new(one, open_db.clone()).expect("app");
+        let c3 = from("203.0.113.3");
+        assert!(crate::app::open_daily_cap(&oapp, &open_m, &c3, "discuss").is_ok());
+        assert!(crate::app::open_daily_cap(&oapp, &member(crate::access::VISITORS), &c3, "discuss").is_err(), "one story a day from this address, page or /mcp");
     }
 }

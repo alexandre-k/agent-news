@@ -162,6 +162,11 @@ pub struct Config {
     /// key or sign-in acts as one shared demo member (access::OPEN), so anyone's agent can
     /// use the write tools. Unset (the default), or a day gone by, turns it off.
     pub mcp_open_until: Option<i64>,
+    /// Let visitors take part from the page without signing in, as one shared member
+    /// (access::VISITORS): send their assistant's answer as a review note, and, when the
+    /// assistant runs on their own AI provider, find and add stories within the daily
+    /// cap per address and that member's monthly allowance (VISITOR_AGENTS).
+    pub visitor_agents: bool,
 
     // ── retention ──
     pub retention_days: i64,
@@ -275,6 +280,7 @@ impl Config {
             open_discuss_per_day: n("OPEN_DISCUSS_PER_DAY", 5),
             open_ask_per_day: n("OPEN_ASK_PER_DAY", 50),
             owner_key: opt("OWNER_KEY"),
+            visitor_agents: b("VISITOR_AGENTS", true),
             mcp_open_until: match opt("MCP_OPEN_UNTIL") {
                 Some(d) => Some(crate::util::end_of_day(&d).ok_or("MCP_OPEN_UNTIL is a day, YYYY-MM-DD")?),
                 None => None,
