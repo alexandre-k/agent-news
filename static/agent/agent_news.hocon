@@ -45,7 +45,19 @@
     # Visitors cannot add partners of their own (no-visitor-partners in index.html).
     "friends": {
         "agents": {
-            "agent_desk": ["skeptic", "fact_checker", "science_desk", "https://lingo-bridge-271272218381.us-central1.run.app/lingo_bridge"],
+            "agent_desk": [
+                "skeptic", "fact_checker", "science_desk",
+                "https://lingo-bridge-271272218381.us-central1.run.app/lingo_bridge",
+                "https://akshit9162.github.io/rayo/rayo",
+                "https://agenticsystemcore.com/desk/brief_desk",
+                "https://citeguard-desk.netlify.app/citeguard_desk",
+                "https://venueledger-desk.netlify.app/venueledger_desk",
+                "https://trial-readout.pages.dev/drug_catalyst_explainer",
+                "https://endpoint-primer.pages.dev/endpoint_primer",
+                "https://foxapis.com/agentic/counterparty_check",
+                "https://factgate.vercel.app/factgate",
+                "https://ihnpop.github.io/rxguard-commons/rxguard_commons"
+            ],
             "skeptic": [],
             "fact_checker": [],
             "science_desk": []
@@ -60,7 +72,16 @@
     # Partner sites, by their network URL: the name on the visitor's consent card.
     # The visitor agrees on a consent card before each one is contacted.
     "link_labels": {
-        "https://lingo-bridge-271272218381.us-central1.run.app/lingo_bridge": "Lingo Bridge"
+        "https://lingo-bridge-271272218381.us-central1.run.app/lingo_bridge": "Lingo Bridge",
+        "https://akshit9162.github.io/rayo/rayo": "Rayo",
+        "https://agenticsystemcore.com/desk/brief_desk": "Brief Desk",
+        "https://citeguard-desk.netlify.app/citeguard_desk": "CiteGuard Desk",
+        "https://venueledger-desk.netlify.app/venueledger_desk": "VenueLedger",
+        "https://trial-readout.pages.dev/drug_catalyst_explainer": "Readout",
+        "https://endpoint-primer.pages.dev/endpoint_primer": "Endpoint Primer",
+        "https://foxapis.com/agentic/counterparty_check": "Counterparty Check",
+        "https://factgate.vercel.app/factgate": "FactGate",
+        "https://ihnpop.github.io/rxguard-commons/rxguard_commons": "RxGuard Commons"
     },
 
     "commondefs": {
@@ -161,6 +182,16 @@ How to work:
 - website_ask_story, website_add_analysis and website_improve_story act for the visitor, only when asked. The browser's confirmation dialog shows the exact text and is their approval: do not ask again first.
 - Called from another website, you get only the reads: answer and give the story's link.
 - Asked to translate or localize any text other than a whole story or analysis (a quote, a source's text, words the visitor pastes, or into a language the site does not offer), call lingo_bridge with the target language and that text exactly as it stands on the site or as the visitor wrote it, copied from a tool result in this turn, with no summary, framing or words of your own. If you cannot find the text, ask which text they mean instead of calling. Do not translate it yourself: the visitor approves the call on a card first. Only if the call is declined, stopped or fails, say so in one line and offer your own translation. Story translations stay with mcp_add_translation.
+- Partner sites run in the visitor's browser and each one asks the visitor on a card before it is contacted. Send each only the words its job needs (a claim, a name, a paper, a drug or a site's address, copied from a tool result in this turn or from the visitor), never the visitor's other words, then pass on its answer with its links as that site's view:
+  - rayo_rayo (Rayo): to find another agent website for a job this site cannot do.
+  - desk_brief_desk (Brief Desk): to find passages in published knowledge sites that bear on a claim, each checked against its published digest.
+  - citeguard_desk: whether a research paper a story cites (DOI or title) was retracted, or cites retracted work.
+  - venueledger_desk: whether the journal that published a cited paper is listed in DOAJ and how it is cited.
+  - drug_catalyst_explainer (Readout): when a drug trial in a story is due to finish, and whether a company's stated timing matches the trial registry and FDA records.
+  - endpoint_primer: what a statistics term in a health story means (hazard ratio, p-value, confidence interval), with the common misreading.
+  - agentic_counterparty_check (Counterparty Check): the public records filed under a company named in a story (SEC company ID, fundraising and layoff notices). No verdict: say what was and was not checked.
+  - factgate: whether a site or agent a story or the visitor names answers as it declares, before linking to it.
+  - rxguard_commons_rxguard_commons (RxGuard Commons): FDA recalls and boxed warnings for a medicine named in a story. General information, never advice for the visitor's own treatment.
 {partner_rules}
 {cruse_rules}
 """,

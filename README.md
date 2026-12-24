@@ -214,7 +214,10 @@ Agent News is an [Open Agentic Web](https://github.com/cognizant-ai-labs/agentic
 - **Friends & partners:** one administrator-maintained `friends` list in
   `static/agent/agent_news.hocon` decides who may talk to whom:
   `friends.agents` lists subagents and partner sites each agent may call (such
-  as **Lingo Bridge** for loose-text translation), and `friends.callers` lists
+  as **Lingo Bridge** for loose-text translation, and nine more hackathon sites
+  for single checks: Rayo, Brief Desk, CiteGuard Desk, VenueLedger, Readout,
+  Endpoint Primer, Counterparty Check, FactGate and RxGuard Commons; each one
+  runs in the visitor's browser after a consent card), and `friends.callers` lists
   the sites allowed to call the public reads through
   `/agent/bridge/action-bridge.html`: `["*"]`, every agent site, because those
   reads return only what the public pages show and none of them writes. `no-visitor-partners` prevents visitors

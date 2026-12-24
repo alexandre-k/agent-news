@@ -32,7 +32,16 @@
     "byok_router": "https://api.otari.ai/api/v1"
   },
   "allowed_peers": [
-    "https://lingo-bridge-271272218381.us-central1.run.app"
+    "https://lingo-bridge-271272218381.us-central1.run.app",
+    "https://akshit9162.github.io",
+    "https://agenticsystemcore.com",
+    "https://citeguard-desk.netlify.app",
+    "https://venueledger-desk.netlify.app",
+    "https://trial-readout.pages.dev",
+    "https://endpoint-primer.pages.dev",
+    "https://foxapis.com",
+    "https://factgate.vercel.app",
+    "https://ihnpop.github.io"
   ],
   "peer_policy": {
     "mode": "closed",
