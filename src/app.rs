@@ -347,6 +347,21 @@ async fn member(app: &App, h: &HeaderMap) -> R<(Session, Member)> {
 }
 
 /// House-paid while the monthly allowance lasts, then the member's own credit.
+/// The shared open MCP member (access::OPEN): one address may start
+/// OPEN_DISCUSS_PER_DAY stories and ask OPEN_ASK_PER_DAY questions a day, so no one
+/// caller uses up the member's monthly allowance for everyone. Other sessions pass.
+pub(crate) fn open_daily_cap(app: &App, s: &Session, h: &HeaderMap, kind: &str) -> R<()> {
+    if s.sub != crate::access::OPEN {
+        return Ok(());
+    }
+    let (max, what) = if kind == "discuss" { (app.cfg.open_discuss_per_day, "new stories") } else { (app.cfg.open_ask_per_day, "questions") };
+    if max > 0 && !app.allow(&format!("open:{kind}:{}", client_ip(app, h)), max, 86_400) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "daily",
+            &format!("the open demo allows {max} {what} a day from one address: try again tomorrow, or sign in with your own key")));
+    }
+    Ok(())
+}
+
 async fn payer(app: &App, s: &Session, kind: &str, limit: i32) -> R<(Payer, bool)> {
     let period = util::period(crate::now());
     // The owner and guest passes have no wallet: the house pays, the owner always,
@@ -2225,6 +2240,7 @@ pub(crate) async fn ask(State(app): St, h: HeaderMap, Path(id): Path<String>, Js
     let r = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
     let lang = lang_of(Some(&b.lang));
     let lang_name = translate::lang_name(&lang).unwrap_or("English").to_string();
+    open_daily_cap(&app, &s, &h, "ask")?;
     let (pay, counted) = payer(&app, &s, "ask", app.cfg.allowance_ask).await?;
     if !b.background {
         let res = pipeline::ask(&app, &r.data, &b.question, &lang_name, &pay, &|_| {}).await;
@@ -2432,6 +2448,7 @@ async fn resume_build(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R
     }
     // A reader's own story is paid as before; the site's builds by the house key.
     let (pay, counted) = if b.kind == "discuss" && mine && admin.is_none() {
+        open_daily_cap(&app, &s, &h, "discuss")?;
         payer(&app, &s, "discuss", app.cfg.allowance_discuss).await?
     } else {
         if !app.llm.house_configured() {
@@ -2770,6 +2787,7 @@ pub(crate) async fn discuss(State(app): St, h: HeaderMap, Json(b): Json<DiscussB
     if app.db.running_jobs(&s.sub, now - 900).await.map_err(dbe)? >= 2 {
         return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "two of your stories are still being weighed"));
     }
+    open_daily_cap(&app, &s, &h, "discuss")?;
     let (pay, counted) = payer(&app, &s, "discuss", app.cfg.allowance_discuss).await?;
     if !counted
         && let Some(b) = &app.billing

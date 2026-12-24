@@ -297,5 +297,26 @@ mod tests {
             assert!(signin(&rpc(closed.clone(), "", note).await), "{until:?}");
             assert!(!rpc(closed, "", init).await["result"]["instructions"].as_str().unwrap().contains("shared by every caller"));
         }
+
+        // One address may ask the open member for OPEN_ASK_PER_DAY questions a day;
+        // another address, or any other member, is not counted against it.
+        let mut capped = open_cfg.clone();
+        capped.open_ask_per_day = 2;
+        let capp = crate::app::App::new(capped, open_db.clone()).expect("app");
+        let member = |sub: &str| crate::session::Session { cred: "pass".into(), sub: sub.into(), exp: 0 };
+        let from = |ip: &str| {
+            let mut h = axum::http::HeaderMap::new();
+            h.insert("x-real-ip", ip.parse().unwrap());
+            h
+        };
+        let (open_m, a, b) = (member(crate::access::OPEN), from("203.0.113.1"), from("203.0.113.2"));
+        assert!(crate::app::open_daily_cap(&capp, &open_m, &a, "ask").is_ok());
+        assert!(crate::app::open_daily_cap(&capp, &open_m, &a, "ask").is_ok());
+        assert!(crate::app::open_daily_cap(&capp, &open_m, &a, "ask").is_err(), "the third question from one address in a day");
+        assert!(crate::app::open_daily_cap(&capp, &open_m, &b, "ask").is_ok(), "another address");
+        assert!(crate::app::open_daily_cap(&capp, &open_m, &a, "discuss").is_ok(), "stories are counted apart");
+        for _ in 0..5 {
+            assert!(crate::app::open_daily_cap(&capp, &member("pass:other"), &a, "ask").is_ok(), "other members have no daily cap");
+        }
     }
 }
