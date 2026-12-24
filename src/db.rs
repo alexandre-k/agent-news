@@ -2167,15 +2167,6 @@ pub(crate) mod pg_tests {
         assert!(db.claim_translation("t", "ja", "s2", 14).await.unwrap(), "story changed");
     }
     #[tokio::test]
-    async fn the_open_mcp_member_fits_the_plan_check() {
-        let _serial = SERIAL.lock().await;
-        let Some(db) = db().await else { return };
-        // ensure_open runs at start-up: a plan the table refuses stops the server.
-        assert!(db.grant_member(crate::access::OPEN, "open-mcp", 1_000, 10).await.is_err());
-        db.grant_member(crate::access::OPEN, "pass", 1_000, 10).await.unwrap();
-        assert_eq!(db.member(crate::access::OPEN).await.unwrap().unwrap().plan, "pass");
-    }
-    #[tokio::test]
     async fn passes_and_granted_members() {
         let _serial = SERIAL.lock().await;
         let Some(db) = db().await else { return };

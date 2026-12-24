@@ -153,10 +153,6 @@ pub struct Config {
     // ── sign-ins without billing (src/access.rs) ──
     /// Signs in as the site's owner: always an admin and a member, paid by the house key.
     pub owner_key: Option<String>,
-    /// `MCP_OPEN_UNTIL=YYYY-MM-DD`: until the end of that day (UTC), an MCP call with no
-    /// key or sign-in acts as one shared demo member (access::OPEN), so anyone's agent can
-    /// use the write tools. Unset (the default), or a day gone by, turns it off.
-    pub mcp_open_until: Option<i64>,
 
     // ── retention ──
     pub retention_days: i64,
@@ -268,10 +264,6 @@ impl Config {
             agent_free_calls: n("AGENT_FREE_CALLS", 0),
             agent_free_daily_cap: n("AGENT_FREE_DAILY_CAP", 0),
             owner_key: opt("OWNER_KEY"),
-            mcp_open_until: match opt("MCP_OPEN_UNTIL") {
-                Some(d) => Some(crate::util::end_of_day(&d).ok_or("MCP_OPEN_UNTIL is a day, YYYY-MM-DD")?),
-                None => None,
-            },
             retention_days: n("RETENTION_DAYS", 365),
             archive_grace_days: n("ARCHIVE_GRACE_DAYS", 30),
             likely_keep_days: n("LIKELY_KEEP_DAYS", 30),

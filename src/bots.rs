@@ -197,8 +197,6 @@ mod tests {
         }
         let cfg = crate::config::Config::from_env().expect("config");
         let db = crate::db::Db::connect(&cfg.database_url, 1).await.expect("lazy pool");
-        let open_cfg = cfg.clone();
-        let open_db = db.clone();
         let app = crate::app::App::new(cfg, db).expect("app");
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", l.local_addr().unwrap());
@@ -261,41 +259,5 @@ mod tests {
         assert_eq!(last, 429);
         // Pages' own files never count.
         assert_eq!(get("/style.css", CHROME).await.unwrap().status(), 200);
-
-        // Open MCP (MCP_OPEN_UNTIL): a call with no key writes as the shared demo member;
-        // without it, or once the day is past, it has to sign in. REST never opens.
-        let serve = |until: Option<i64>| {
-            let mut cfg = open_cfg.clone();
-            cfg.mcp_open_until = until;
-            let app = crate::app::App::new(cfg, open_db.clone()).expect("app");
-            async move {
-                let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-                let base = format!("http://{}", l.local_addr().unwrap());
-                tokio::spawn(async move { axum::serve(l, crate::app::router(app)).await.unwrap() });
-                base
-            }
-        };
-        let rpc = |base: String, auth: &'static str, body: &'static str| {
-            let mut r = c.post(format!("{base}/mcp")).header("content-type", "application/json").body(body);
-            if !auth.is_empty() {
-                r = r.header("authorization", auth);
-            }
-            async move { r.send().await.unwrap().json::<serde_json::Value>().await.unwrap() }
-        };
-        let note = r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"add_analysis","arguments":{"id":"s","kind":"analysis","title":"T","body":"B"}}}"#;
-        let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#;
-        let signin = |v: &serde_json::Value| v.to_string().contains("sign in first");
-        let open = serve(Some(crate::now() + 3_600)).await;
-        assert!(!signin(&rpc(open.clone(), "", note).await), "open: no key needed");
-        assert!(signin(&rpc(open.clone(), "Bearer op_000000000000000000000000000000000000000000000000", note).await), "a guessed code is not the open member");
-        assert!(rpc(open.clone(), "", init).await["result"]["instructions"].as_str().unwrap().contains("shared by every caller"));
-        let rest = c.post(format!("{open}/api/stories/s/analyses")).header("content-type", "application/json")
-            .header("user-agent", CHROME).header("x-news", "1").body(r#"{"kind":"analysis","title":"T","body":"B"}"#).send().await.unwrap();
-        assert_eq!(rest.status(), 401, "the REST API stays closed");
-        for until in [None, Some(crate::now() - 1)] {
-            let closed = serve(until).await;
-            assert!(signin(&rpc(closed.clone(), "", note).await), "{until:?}");
-            assert!(!rpc(closed, "", init).await["result"]["instructions"].as_str().unwrap().contains("shared by every caller"));
-        }
     }
 }

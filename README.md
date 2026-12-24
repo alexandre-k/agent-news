@@ -375,7 +375,6 @@ Settings come from the environment. The main ones:
 | `ALLOWANCE_DISCUSS`, `ALLOWANCE_ASK`, `ALLOWANCE_AGENT` | House-paid uses per member per month, then their own credit. |
 | `AGENT_FREE_CALLS`, `AGENT_FREE_DAILY_CAP` | Assistant calls a day per visitor without an account, on the house key, and a daily limit for all of them together. `0` (the default) turns each off. |
 | `OWNER_KEY` | A secret of at least 24 characters that signs in as the site's owner: an administrator and a member, paid by the house key, with no billing account. |
-| `MCP_OPEN_UNTIL` | Temporary, for a demo: a day (`YYYY-MM-DD`, UTC). Until the end of that day, an `/mcp` call with no key or sign-in can use the write tools as one shared demo member (not an admin), with one shared monthly allowance and rate limits. Unset by default; remove it, or let the day pass, to turn it off. The REST API is never opened. |
 | `FEEDS`, `FEED_MODE` | Feeds the front page starts from, and whether to mix in trends and topics. |
 | `SEARCH_BACKENDS`, `SEARCH_MODE` | Where coverage is searched, in order (see below). `first` (the default) stops at the first option that finds something; `merge` asks them all and mixes the results; `agree` asks them all and puts first the stories several options found. These are the starting values: an administrator can change them on the site (see *Administrators*). |
 | `SEARCH_LANGS` | Languages every story is also searched in, with the keywords written as that press would write them. Default `en,fr,ja,zh,pt,ar,hi,es`. |
