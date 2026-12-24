@@ -1,0 +1,214 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 480" width="800" height="480">
+  <defs>
+    <style>
+      .bg { fill: #f4f1ea; }
+      .navy { fill: #183147; }
+      .navy-stroke { stroke: #183147; stroke-linecap: round; stroke-linejoin: round; }
+      .orange { fill: #e36a4a; }
+      .orange-light { fill: #ef8a6e; }
+      .blue-mid { fill: #2f5675; }
+      .gold { fill: #d4a65e; }
+      .white { fill: #ffffff; }
+      .cream { fill: #f9f7f2; }
+      .title {
+        font-family: Georgia, "Times New Roman", serif;
+        font-weight: 700;
+        font-size: 64px;
+        fill: #183147;
+        letter-spacing: 3px;
+      }
+      .subtitle {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        font-weight: 500;
+        font-size: 16px;
+        fill: #183147;
+        letter-spacing: 1.5px;
+      }
+    </style>
+  </defs>
+
+  
+  <rect class="bg" width="800" height="480" />
+
+  
+  <g fill="none" stroke="#8fa1ae" stroke-width="2" stroke-linecap="round">
+    <path d="M145,148 Q175,142 205,152" />
+    <path d="M160,158 Q182,155 202,162" />
+    <path d="M655,172 Q625,168 598,178" />
+    <path d="M640,262 Q610,270 578,258" />
+    <path d="M210,222 Q216,232 225,238" />
+    <path d="M204,228 Q210,238 219,244" />
+  </g>
+
+  
+  <g transform="translate(208,162) rotate(12)">
+    <polygon points="0,0 48,10 14,18" fill="#ffffff" stroke="#183147" stroke-width="2.5" stroke-linejoin="round" />
+    <polygon points="14,18 48,10 18,26" fill="#dce4e9" stroke="#183147" stroke-width="2.5" stroke-linejoin="round" />
+    <path d="M14,18 L48,10" stroke="#183147" stroke-width="1.5" />
+    <path d="M21,10 L24,13 L30,7" fill="none" stroke="#2d9d6b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+
+  
+  <g transform="translate(594,184) rotate(165)">
+    <polygon points="0,0 46,10 12,17" fill="#ffffff" stroke="#183147" stroke-width="2.5" stroke-linejoin="round" />
+    <polygon points="12,17 46,10 16,24" fill="#dce4e9" stroke="#183147" stroke-width="2.5" stroke-linejoin="round" />
+    <path d="M20,9 L23,12 L28,6" fill="none" stroke="#2d9d6b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+
+  
+  <g transform="translate(566,242) rotate(195)">
+    <polygon points="0,0 44,10 12,16" fill="#ffffff" stroke="#183147" stroke-width="2.5" stroke-linejoin="round" />
+    <polygon points="12,16 44,10 16,24" fill="#dce4e9" stroke="#183147" stroke-width="2.5" stroke-linejoin="round" />
+  </g>
+  <text x="548" y="255" font-family="sans-serif" font-weight="700" font-size="12" fill="#e36a4a">?</text>
+
+  
+  <g class="navy-stroke" stroke-width="3">
+    <path d="M358,195 Q326,188 308,158" fill="none" stroke="#183147" stroke-width="14" stroke-linecap="round" />
+    <path d="M358,195 Q326,188 308,158" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round" />
+    <circle cx="326" cy="181" r="6" class="gold" stroke="#183147" stroke-width="2.5" />
+    
+    <ellipse cx="301" cy="149" rx="14" ry="6" fill="#ffffff" stroke="#183147" stroke-width="2.5" />
+  </g>
+
+  
+  <g transform="translate(301,100)">
+    <line x1="0" y1="0" x2="0" y2="44" stroke="#183147" stroke-width="3" />
+    <line x1="-10" y1="44" x2="10" y2="44" stroke="#183147" stroke-width="3" stroke-linecap="round" />
+    <path d="M-28,6 Q0,-2 28,6" fill="none" stroke="#d4a65e" stroke-width="4" stroke-linecap="round" />
+    <path d="M-28,6 Q0,-2 28,6" fill="none" stroke="#183147" stroke-width="1.5" stroke-linecap="round" />
+    <circle cx="0" cy="1" r="4" class="gold" stroke="#183147" stroke-width="2" />
+    
+    <line x1="-26" y1="6" x2="-34" y2="26" stroke="#183147" stroke-width="1.5" />
+    <line x1="-26" y1="6" x2="-18" y2="26" stroke="#183147" stroke-width="1.5" />
+    <path d="M-36,26 Q-26,35 -16,26 Z" class="gold" stroke="#183147" stroke-width="2" />
+    
+    <line x1="26" y1="6" x2="18" y2="26" stroke="#183147" stroke-width="1.5" />
+    <line x1="26" y1="6" x2="34" y2="26" stroke="#183147" stroke-width="1.5" />
+    <path d="M16,26 Q26,35 36,26 Z" class="gold" stroke="#183147" stroke-width="2" />
+  </g>
+
+  
+  <g class="navy-stroke" stroke-width="3">
+    <path d="M312,248 Q276,246 250,218" fill="none" stroke="#183147" stroke-width="14" stroke-linecap="round" />
+    <path d="M312,248 Q276,246 250,218" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round" />
+    <circle cx="282" cy="240" r="6" class="gold" stroke="#183147" stroke-width="2.5" />
+    
+    <ellipse cx="240" cy="212" rx="13" ry="8" transform="rotate(-28 240 212)" fill="#ffffff" stroke="#183147" stroke-width="2.5" />
+    <path d="M233,204 L225,198 M239,202 L234,193 M246,204 L244,195" stroke="#183147" stroke-width="2.5" stroke-linecap="round" />
+  </g>
+
+  
+  <g class="navy-stroke" stroke-width="3">
+    <path d="M474,230 Q512,226 516,184" fill="none" stroke="#183147" stroke-width="14" stroke-linecap="round" />
+    <path d="M474,230 Q512,226 516,184" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round" />
+    <circle cx="508" cy="215" r="6" class="gold" stroke="#183147" stroke-width="2.5" />
+  </g>
+
+  
+  <g transform="translate(448,142) rotate(12)">
+    <rect x="0" y="0" width="38" height="26" rx="2" fill="#f9f7f2" stroke="#183147" stroke-width="2.5" />
+    <path d="M0,2 L19,15 L38,2" fill="none" stroke="#183147" stroke-width="2.5" stroke-linejoin="round" />
+  </g>
+
+  
+  <g transform="translate(490,145)">
+    <line x1="16" y1="16" x2="36" y2="36" stroke="#183147" stroke-width="10" stroke-linecap="round" />
+    <line x1="16" y1="16" x2="36" y2="36" stroke="#e36a4a" stroke-width="5" stroke-linecap="round" />
+    <circle cx="0" cy="0" r="22" fill="#dceaf2" fill-opacity="0.7" stroke="#183147" stroke-width="4" />
+    <circle cx="0" cy="0" r="17" fill="none" stroke="#8fb3c9" stroke-width="2" />
+    <path d="M-10,-8 Q-5,-13 2,-12" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" />
+  </g>
+
+  
+  <g>
+    <circle cx="516" cy="171" r="10" fill="#ffffff" stroke="#183147" stroke-width="2.5" />
+    <line x1="510" y1="166" x2="521" y2="174" stroke="#183147" stroke-width="2" />
+    <line x1="510" y1="173" x2="520" y2="180" stroke="#183147" stroke-width="2" />
+  </g>
+
+  
+  <rect x="385" y="168" width="30" height="22" fill="#8fa1ae" stroke="#183147" stroke-width="3" />
+  <line x1="385" y1="177" x2="415" y2="177" stroke="#183147" stroke-width="2" />
+  
+  <path d="M348,225 Q352,188 400,188 Q448,188 452,225 L446,275 L354,275 Z" fill="#ffffff" stroke="#183147" stroke-width="3.5" stroke-linejoin="round" />
+  
+  <path d="M350,198 Q362,185 376,192 L364,210 Z" class="gold" stroke="#183147" stroke-width="2.5" />
+  <path d="M450,198 Q438,185 424,192 L436,210 Z" class="gold" stroke="#183147" stroke-width="2.5" />
+  
+  <g transform="translate(400,236)" opacity="0.35">
+    <polygon points="0,-20 5,-5 20,0 5,5 0,20 -5,5 -20,0 -5,-5" fill="#183147" />
+    <circle cx="0" cy="0" r="6" fill="#ffffff" />
+  </g>
+
+  
+  <line x1="354" y1="128" x2="354" y2="86" stroke="#183147" stroke-width="3.5" stroke-linecap="round" />
+  <circle cx="354" cy="83" r="4.5" fill="#183147" />
+  <line x1="446" y1="128" x2="446" y2="86" stroke="#183147" stroke-width="3.5" stroke-linecap="round" />
+  <circle cx="446" cy="83" r="4.5" fill="#183147" />
+
+  
+  <rect x="348" y="118" width="12" height="32" rx="5" class="gold" stroke="#183147" stroke-width="3" />
+  <rect x="440" y="118" width="12" height="32" rx="5" class="gold" stroke="#183147" stroke-width="3" />
+
+  
+  <ellipse cx="400" cy="134" rx="45" ry="40" fill="#ffffff" stroke="#183147" stroke-width="4" />
+  
+  <path d="M376,101 Q400,92 424,101 L418,113 Q400,107 382,113 Z" class="gold" stroke="#183147" stroke-width="2.5" stroke-linejoin="round" />
+  
+  <rect x="364" y="114" width="72" height="44" rx="20" class="navy" stroke="#183147" stroke-width="2" />
+  
+  <path d="M377,138 Q384,127 391,138" fill="none" stroke="#8ad4f5" stroke-width="4.5" stroke-linecap="round" />
+  <path d="M409,138 Q416,127 423,138" fill="none" stroke="#8ad4f5" stroke-width="4.5" stroke-linecap="round" />
+
+  
+  
+  <path d="M400,264 L318,220 L306,225 L318,284 L400,316 Z" fill="#e6ecf0" stroke="#183147" stroke-width="3" stroke-linejoin="round" />
+  <path d="M400,264 L482,220 L494,225 L482,284 L400,316 Z" fill="#f9e6df" stroke="#183147" stroke-width="3" stroke-linejoin="round" />
+
+  
+  <path d="M400,268 L294,230 L314,308 L400,340 Z" fill="#21425d" stroke="#183147" stroke-width="3.5" stroke-linejoin="round" />
+  
+  <polygon points="311,246 346,258 352,282 317,270" fill="#4f708a" />
+  <g stroke="#8ba6ba" stroke-width="3" stroke-linecap="round">
+    <line x1="354" y1="262" x2="386" y2="274" />
+    <line x1="356" y1="271" x2="388" y2="283" />
+    <line x1="358" y1="280" x2="390" y2="292" />
+    <line x1="322" y1="280" x2="352" y2="291" />
+    <line x1="324" y1="289" x2="354" y2="300" />
+    <line x1="326" y1="298" x2="356" y2="309" />
+    <line x1="360" y1="294" x2="391" y2="306" />
+    <line x1="362" y1="303" x2="392" y2="314" />
+  </g>
+
+  
+  <path d="M400,268 L506,230 L486,308 L400,340 Z" fill="#e36a4a" stroke="#183147" stroke-width="3.5" stroke-linejoin="round" />
+  
+  <polygon points="444,264 484,250 477,282 438,296" fill="#d45638" />
+  <g stroke="#f5b19c" stroke-width="3" stroke-linecap="round">
+    <line x1="412" y1="274" x2="438" y2="265" />
+    <line x1="412" y1="283" x2="436" y2="274" />
+    <line x1="412" y1="292" x2="434" y2="284" />
+    <line x1="411" y1="306" x2="442" y2="295" />
+    <line x1="410" y1="315" x2="440" y2="304" />
+    <line x1="446" y1="301" x2="473" y2="291" />
+  </g>
+
+  
+  
+  <g transform="translate(298,274) rotate(-14)">
+    <rect x="-10" y="-12" width="24" height="32" rx="10" fill="#ffffff" stroke="#183147" stroke-width="3" />
+    <line x1="-10" y1="-2" x2="14" y2="-2" stroke="#183147" stroke-width="2.5" />
+    <line x1="-10" y1="7" x2="14" y2="7" stroke="#183147" stroke-width="2.5" />
+  </g>
+  
+  <g transform="translate(502,274) rotate(14)">
+    <rect x="-14" y="-12" width="24" height="32" rx="10" fill="#ffffff" stroke="#183147" stroke-width="3" />
+    <line x1="-14" y1="-2" x2="10" y2="-2" stroke="#183147" stroke-width="2.5" />
+    <line x1="-14" y1="7" x2="10" y2="7" stroke="#183147" stroke-width="2.5" />
+  </g>
+
+  
+  <text x="400" y="408" text-anchor="middle" class="title">AGENT NEWS</text>
+  <text x="400" y="436" text-anchor="middle" class="subtitle">AUDI ALTERAM PARTEM • SEE BOTH SIDES</text>
+</svg>

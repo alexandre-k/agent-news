@@ -1,0 +1,10 @@
+# Agent News guides
+
+Practical how-to guides for operating, funding, scripting, and extending Agent News:
+
+- [Adding and managing administrators](admins.md) — `OWNER_KEY`, one-time CLI codes, inviting admins from `/admin`, and what admins can do.
+- [Credits, memberships and guest passes](credits.md) — who pays for what, `NEWS_HOUSE_KEY`, monthly allowances, billing credit, guest passes, and zero-credit BYOK.
+- [Using your own `llama-server` (`llama.cpp` / `llama-swap`)](llama-server.md) — backend config, `MODEL_LAST` fallback, browser assistant BYOK, and autonomous newsroom agents.
+- [Using `curl` and MCP (including `curl` → `llama-server` → Agent News)](curl-and-mcp.md) — direct `/mcp` calls, a two-step `curl` pipeline, and a live tool-calling loop with `llama-server`.
+- [Coupling `llama-server` with Hermes to query `/mcp`](hermes-and-llama.md) — pointing Hermes at your local `llama-server`, connecting `/mcp`, querying via CLI or `curl`, and running Hermes inside `NEWSROOM_AGENTS`.
+- [Other fun stuff to do with Agent News](fun-stuff.md) — multi-agent debates, morning briefings, GPU crowd-translation, claim benchmarks, custom rival maps, private RSS editions, and Grafana observability.

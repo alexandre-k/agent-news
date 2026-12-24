@@ -1,59 +1,65 @@
-# Status (2026-12-16)
+# Status (2026-12-24)
 
 ## Done recently
 
-- One analysis method everywhere (evidence weight, sentiment, Schopenhauer's stratagems), enforced, refined
-  by readers; no fact-checking; signs of fake or AI-made media are in scope.
-- Story page after `design/article_body/` and `design/color_code/`: highlights, the inspect card, numbered
-  source references, a sticky side summary, tables for the record and for where coverage diverges.
-- Selecting text: Verify, Refine, "Fake?" in the Research assistant; offer to publish what is worth it.
-- Admins: page complexity score and rewrite (drafted live by the site's model, streamed), refresh a story's
-  sources, fetch today's news for a section, the site's one model (`PUT /api/admin/model`, optionally
-  following the assistant's model), the Activity panel (`GET /api/admin/activity`).
-- Research assistant: streamed replies, Escape closes it, copy for debugging (a setting), queued guidance
-  can be cancelled, the chat and the site's long jobs survive a reload.
-  A question asked before a model is set up, or cut off by a reload ("Save and start" reloads), is kept and
-  shown as "Not answered yet" with Continue; what is typed or prefilled in the box is kept too.
-- Translations: optional, kept once per language when published; sources never translated by the site.
-- Story builds in saved stages (articles, rival articles, plan, more sources, then weigh, debate, signals),
-  saved every few pages, each country's search noted and the failed ones retried alone; shown stage by
-  stage with what each is doing, resumable from the progress card, the Research panel or the Activity panel.
-- Merged origin/master (#13: owner key, guest passes, `deploy/local`).
-
-- Multilanguage analysis: quotes keep their source's language, a literal translation (`gloss`) and the words
-  around them; every cited sentence opens them (hover, or tap on a phone). Translations can be partial and
-  are finished later with only what is missing. The Research assistant uses the site's MCP tools by default.
-- Story page after `design/overall_analysis`: summary strip, centred column, in-page source dossiers (no
-  hover cards), the high-likelihood summary (made with the reader's own model; admins refresh it).
-- Settings after `design/settings`: title row, admin card (admins only; the admin-code form is on /admin),
-  two-column membership card, site and coverage; no MCP section (the Research panel lists the tools).
-  The top bar's language picker shows a drawn flag.
-- The top bar's Research button is "Explore & discuss"; "Discuss a story" (find and weigh a story) is a
-  form in that panel, opened from its suggestions, a trend or a feed. No separate button.
-- Logs use levels (see `src/telemetry.rs`): failures are ERROR, polled requests TRACE, so `LOG_LEVEL=debug`
-  shows the steps without the admin console's polling.
-- Assistant settings after `design/assistant_settings`: two cards (the built-in helper, "For members" to
-  others; or your own AI endpoint with saved profiles, endpoint, model, key, nickname and Test & save, which
-  tries the endpoint's /models before saving), then Advanced & developer tools (instructions, clear chats,
-  Developer, the MCP example). The runtime renders it bare in `[data-ns-slot=settings][data-ns-bare]`.
-- High-likelihood summary: one per story and language (`likely:{id}:{lang}`), written in the language chosen at the top, kept
-  LIKELY_KEEP_DAYS (30); older ones under `likely:{id}` count for the story's language until replaced.
-- Research lens: the plan now runs at stage 2 and picks `lens` geopolitical (rival countries' press, as before) or case
-  (3 to 5 perspectives the model names for this case, each with its own news and web search; no rival countries, no
-  language sweep). Stories keep `lens`, `angles` and each ref's `angle`; the strip shows sentiment by perspective.
-- Admin console after `design/admin_settings`: live switch, four status cards (model slots, jobs, edition,
-  article store), four tabs kept in the address (#sources, #reading, #team), source registry with switches.
+- **OAuth sign-in on `/mcp/member`** (#15): dynamic client registration (`/oauth/register`), authorize page,
+  1 h access / 30 d refresh tokens, connected apps listed with Disconnect in Settings (migration 14).
+- **Embedded npm web components** (#21, #24, #27, #30–#31, #33, #44, #51–#52, #56): `connect-llm-provider`
+  (`0.5.1`, translated into all 8 languages) and `page-side-agent` (`0.3.0`, handed `connect-llm-provider` as
+  its AI provider), installed via `npm ci` and embedded by `build.rs`; connecting an AI account no longer
+  reloads the page.
+- **Stitch dossier redesign & Agent News rebrand** (#45, #53): story tabs (**Deep Research**,
+  **Central Question**, **The Record**, **Deep Check**), category bar restored, members' comments removed
+  from the UI, block-anchored notes and wiki-style edits (up to 24,000 chars), and Deep Check chat replies
+  publishable directly to the story as review notes.
+- **Desk reviewing agent & revision history** (#45, #49, #53): `src/review.rs` reviews each note beside the
+  current story (up to 12,000 chars), merges accepted notes into `merged_text` or keeps them beside the
+  article, and records every change in `story_log` (`/story/{id}/history`, `/agent-log`; migrations 15–17).
+- **Autonomous newsroom** (#45): `src/newsroom.rs` runs scheduled agents from `NEWSROOM_AGENTS` /
+  `NEWSROOM_AGENTS_FILE`, exposing state at `GET /api/agents` and Prometheus `newsroom_*` metrics on
+  `METRICS_ADDR`.
+- **Public claim check & benchmark** (#25, #29, #40): `GET /api/check` and MCP `check_claim` (`src/claims.rs`)
+  match claims against published stories (including `caseFor`/`caseAgainst`) without a model call, evaluated
+  by `tools/claims-eval/` and `.github/workflows/claims-eval.yaml`.
+- **Free partner MCP tools & newsroom/reopen tools** (#49, #53): `src/partners.rs` adds `read_page` (Jina
+  Reader, also used as fallback in `get_sources`), `fact_checks` (Google Fact Check Tools), `find_papers`
+  (OpenAlex), `archived_copy` (Wayback Machine), `check_links` (Google Safe Browsing), and `scholar_papers`
+  (Semantic Scholar). Also added `get_story_log`, `get_agent_log`, `list_agents`, and `reopen_debate`
+  (screened by `src/inbound.rs`).
+- **Open Agentic Web & conformance** (#26, #28, #37–#39, #41, #54–#55): single admin `friends` list in
+  `agent_news.hocon` (with `Lingo Bridge` for loose-text translation and `no-visitor-partners`), turn
+  provenance ("How this answer was made", `static/agent/provenance.js`), root `/agent-manifest.json` and
+  `/links.json`, SSR story pages (`src/page.rs`), Agent Customs removed, `./conformance.sh` and
+  `conformance.Dockerfile` added, network and front agent renamed to `agent_news` / `agent_desk` (legacy
+  `/agent/altera_news` aliases kept), `/agent/` serving the page, and full `PUBLIC_URL + /mcp` injection.
+- **Share & Export menus** (#50): client-side Share (device share sheet, X, Facebook, copy for Matrix,
+  Signal, Instagram) and Export (Markdown, HTML, Markdown with Notion import instructions).
+- **Reliability & limits** (#22–#23, #35–#36, #46–#48): front page skips single-social-post stories; "Ask
+  about this story" runs in the background with progress; translation timeouts stop cleanly; failing
+  `site_model` falls back to configured model groups (30 min unusable/no deployment, 5 min busy) plus
+  `MODEL_LAST`; plan failure at stage 2 no longer stops builds; search rate limit raised to 100/10 min with
+  auto-retry; rewritten articles up to 4,000 words (20-minute read shown in byline).
+- **Core platform** (earlier): one enforced Bayesian analysis method (`rhetoric.rs`), staged resumable story
+  builds with `geopolitical`/`case` research lens, optional kept translations (including partial),
+  high-likelihood summary (`likely:{id}:{lang}`), owner key & guest passes (`deploy/local/`), admin console,
+  and level-based telemetry logging.
 
 ## Open
 
-- Nothing started is left half done. Ideas: show the live model call (from the activity view) inside a
-  reader's own progress card; let an admin cancel a running job.
+- Human verification of the remaining `DRAFT` rows in `tools/claims-eval/claims.tsv`.
+- Ideas not yet started: show the live model call (from the activity view) inside a reader's own progress
+  card; let an admin cancel a running job.
 
 ## To know
 
-- Migrations: 11 is `builds`, 12 is `passes`, 13 lets translations be `partial`. A database made only from upstream's code before this merge
-  recorded `passes` as migration 6, where this code has `analyses`: such a database would skip creating
-  `analyses`. Build a fresh one, or create `analyses` by hand from migrations 6–10 before migrating.
+- **Migrations** (17 total): 11 `builds`, 12 `passes`, 13 `translations` partial status, 14
+  `oauth_clients`/`oauth_grants`, 15 `analyses.anchor`/`distilled` + `story_log`, 16 `analyses.merged_text`,
+  17 `analyses.body` limit raised to 24,000 characters. A database made only from upstream's code before the
+  #13 merge recorded `passes` as migration 6, where this code has `analyses`: such a database would skip
+  creating `analyses`. Build a fresh one, or create `analyses` by hand from migrations 6–10 before
+  migrating.
+- **Build prerequisite**: run `npm ci` before `cargo build` or `cargo test` so `connect-llm-provider`
+  (`0.5.1`) and `page-side-agent` (`0.3.0`) are installed for `build.rs`.
 - The server must be restarted for Rust changes; static files only need a reload.
 - `LLM_TIMEOUT_SECS` (300) per call and `LLM_CONCURRENCY` (3) slots; the editor model gets 90 s before
   stories are picked without it.
