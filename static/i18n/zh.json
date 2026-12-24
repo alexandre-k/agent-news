@@ -722,8 +722,8 @@
   "err.bot": "你的连接发出的请求过多，请稍等几分钟。自动化工具请改用我们的 MCP 服务器。",
   "assist.resize": "调整助手面板宽度",
   "assist.dock": "放在页面旁边",
-  "an.fromChat": "作为分析发布",
-  "an.fromChatNote": "填入本报道的分析表单；由你检查后发布。",
+  "an.fromChat": "作为审阅笔记提交",
+  "an.fromChatNote": "把这条回答作为你的笔记加到这篇报道上。编辑台代理随后会把它并入文章，或保留在“辩论与笔记”中。",
   "an.allIn": "所有读者分析现已纳入上方报道。",
   "an.incorporate": "加入报道",
   "an.unincorporate": "移出报道",
@@ -1643,5 +1643,10 @@
   "exp.md": "Markdown（.md）",
   "exp.html": "网页（.html）",
   "exp.notion": "用于 Notion",
-  "exp.notionHow": "已下载为 Markdown。在 Notion 中：设置 → 导入 → Markdown 或文本，然后选择该文件。"
+  "exp.notionHow": "已下载为 Markdown。在 Notion 中：设置 → 导入 → Markdown 或文本，然后选择该文件。",
+  "an.sending": "正在发送…",
+  "an.sent": "已发送",
+  "an.sentNote": "已在“辩论与笔记”中。编辑台代理会在一两分钟内审阅，代理日志会写明它的决定。",
+  "an.sentCut": "已发送前 {n} 个字符，这是一条笔记的上限。编辑台代理会在一两分钟内审阅。",
+  "an.sendNoStory": "请先打开报道：笔记属于某一篇报道。"
 }

@@ -1304,6 +1304,16 @@ pub(crate) async fn story_sources(app: &App, id: &str, want: &[usize], from: usi
                 text = p.text;
                 how = "read";
             }
+            // Outlets that turn the site's reader away (paywalls, bot walls) often still
+            // open through Jina Reader, the free reader the assistant has as read_page.
+            if text.trim().is_empty()
+                && let Ok(v) = crate::partners::read_page(app, url, max_chars).await
+            {
+                text = v["text"].as_str().unwrap_or("").to_string();
+                if !text.is_empty() {
+                    how = "reader";
+                }
+            }
         }
         out.push(json!({"n": n, "outlet": rf["outlet"], "site": rf["site"], "country": rf["country"], "rival": rf["rival"],
             "lang": rf["lang"], "title": rf["title"], "url": url, "text": util::clip(&text, max_chars), "chars": text.chars().count(), "from": how}));
@@ -1311,7 +1321,7 @@ pub(crate) async fn story_sources(app: &App, id: &str, want: &[usize], from: usi
     let last = ns.last().copied().unwrap_or(0);
     Ok(json!({"id": id, "count": refs.len(), "sources": out,
         "next": if want.is_empty() && last < refs.len() { json!({"from": last + 1}) } else { Value::Null },
-        "note": "Texts in their own language, as read for the analysis. Ask only for the numbers you need (refs), a few at a time: one answer holds about 9,000 characters in all. A text that was cut can be asked for again alone, with a larger max_chars."}))
+        "note": "Texts in their own language, as read for the analysis (from: kept), read again now (read), or read through Jina Reader when the outlet turned the site away (reader); none means no text could be read, so say so rather than guess. Ask only for the numbers you need (refs), a few at a time: one answer holds about 9,000 characters in all. A text that was cut can be asked for again alone, with a larger max_chars."}))
 }
 
 /// A JSON value read into a type, or its default.
@@ -1520,6 +1530,9 @@ fn clean_links(links: &[Value]) -> Value {
     json!(out)
 }
 
+/// The longest note a reader may add (characters), as long as a 20-minute article.
+pub(crate) const NOTE_MAX: usize = 24_000;
+
 pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<AnalysisB>) -> R<Json<Value>> {
     let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
     let kind = b.kind.trim().to_ascii_lowercase();
@@ -1539,8 +1552,9 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
     // Labels in the text are kept in the method's own terms (rhetoric.rs).
     let body = crate::rhetoric::normalize_spans(b.body.trim());
     let (title, body) = (b.title.trim(), body.trim());
-    if title.is_empty() || title.chars().count() > 200 || body.is_empty() || body.chars().count() > 12_000 {
-        return Err(err(StatusCode::BAD_REQUEST, "length", "a title of 1 to 200 characters and a text of 1 to 12,000"));
+    // A deep check, claim by claim with its tables and links, runs to about 15,000.
+    if title.is_empty() || title.chars().count() > 200 || body.is_empty() || body.chars().count() > NOTE_MAX {
+        return Err(err(StatusCode::BAD_REQUEST, "length", "a title of 1 to 200 characters and a text of 1 to 24,000"));
     }
     let now = crate::now();
     if app.db.recent_analysis_count(&s.sub, now - 3_600).await.map_err(dbe)? >= 10 {

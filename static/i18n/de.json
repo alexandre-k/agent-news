@@ -722,8 +722,8 @@
   "err.bot": "Zu viele Anfragen von Ihrer Verbindung. Warten Sie ein paar Minuten. Automatisierte Werkzeuge: bitte unseren MCP-Server nutzen.",
   "assist.resize": "Größe des Assistenten-Bereichs ändern",
   "assist.dock": "Neben der Seite",
-  "an.fromChat": "Als Analyse veröffentlichen",
-  "an.fromChatNote": "Füllt das Analyseformular der Geschichte aus; Sie prüfen und veröffentlichen.",
+  "an.fromChat": "Als Prüfnotiz senden",
+  "an.fromChatNote": "Fügt diese Antwort als Ihre Notiz zum Artikel hinzu. Der Redaktionsagent arbeitet sie dann in den Artikel ein oder behält sie unter Debatte & Notizen.",
   "an.allIn": "Alle Leseranalysen sind jetzt Teil der Geschichte oben.",
   "an.incorporate": "Zur Geschichte hinzufügen",
   "an.unincorporate": "Aus der Geschichte entfernen",
@@ -1643,5 +1643,10 @@
   "exp.md": "Markdown (.md)",
   "exp.html": "Webseite (.html)",
   "exp.notion": "Für Notion",
-  "exp.notionHow": "Als Markdown heruntergeladen. In Notion: Einstellungen, Importieren, Markdown oder Text, dann die Datei wählen."
+  "exp.notionHow": "Als Markdown heruntergeladen. In Notion: Einstellungen, Importieren, Markdown oder Text, dann die Datei wählen.",
+  "an.sending": "Wird gesendet…",
+  "an.sent": "Gesendet",
+  "an.sentNote": "Unter Debatte & Notizen. Der Redaktionsagent prüft sie in ein, zwei Minuten, und das Agentenprotokoll zeigt seine Entscheidung.",
+  "an.sentCut": "Die ersten {n} Zeichen wurden gesendet, mehr fasst eine Notiz nicht. Der Redaktionsagent prüft sie in ein, zwei Minuten.",
+  "an.sendNoStory": "Öffnen Sie zuerst den Artikel: Eine Notiz gehört zu einem Artikel."
 }

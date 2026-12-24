@@ -722,8 +722,8 @@
   "err.bot": "Trop de requêtes depuis votre connexion. Patientez quelques minutes. Outils automatisés : utilisez plutôt notre serveur MCP.",
   "assist.resize": "Redimensionner le panneau de l'assistant",
   "assist.dock": "À côté de la page",
-  "an.fromChat": "Publier comme analyse",
-  "an.fromChatNote": "Remplit le formulaire d'analyse de l'article ; vous vérifiez et publiez.",
+  "an.fromChat": "Envoyer comme note de relecture",
+  "an.fromChatNote": "Ajoute cette réponse à l'article comme votre note. L'agent de rédaction l'intègre ensuite à l'article ou la garde dans Débat et notes.",
   "an.allIn": "Toutes les analyses des lecteurs font désormais partie de l'article ci-dessus.",
   "an.incorporate": "Ajouter à l'article",
   "an.unincorporate": "Retirer de l'article",
@@ -1643,5 +1643,10 @@
   "exp.md": "Markdown (.md)",
   "exp.html": "Page web (.html)",
   "exp.notion": "Pour Notion",
-  "exp.notionHow": "Téléchargé en Markdown. Dans Notion : Paramètres, Importer, Markdown ou texte, puis choisissez le fichier."
+  "exp.notionHow": "Téléchargé en Markdown. Dans Notion : Paramètres, Importer, Markdown ou texte, puis choisissez le fichier.",
+  "an.sending": "Envoi…",
+  "an.sent": "Envoyée",
+  "an.sentNote": "Dans Débat et notes. L'agent de rédaction la relit d'ici une ou deux minutes, et le journal des agents dit ce qu'il a décidé.",
+  "an.sentCut": "Les {n} premiers caractères ont été envoyés, le maximum d'une note. L'agent de rédaction la relit d'ici une ou deux minutes.",
+  "an.sendNoStory": "Ouvrez d'abord l'article : une note appartient à un article."
 }
