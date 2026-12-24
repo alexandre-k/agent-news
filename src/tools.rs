@@ -27,6 +27,48 @@ pub async fn ccnews(app: &App, files: usize) -> Result<(), String> {
     Ok(())
 }
 
+/// `altera-news relabel [--apply] [STORY_ID...]`: say which sources of the live stories
+/// carry a wrong country or rival mark, by today's rules (pipeline::relabel_refs), and
+/// with --apply save the new labels. Without --apply nothing changes. Only the labels
+/// change: a story whose rival sources changed was weighed on the old ones, so its
+/// debate and cross-check need a rebuild, which this lists but does not start.
+pub async fn relabel(app: &App, args: &[String]) -> Result<(), String> {
+    let apply = args.iter().any(|a| a == "--apply");
+    let named: Vec<String> = args.iter().filter(|a| !a.starts_with("--")).cloned().collect();
+    let ids = if named.is_empty() { app.db.live_story_ids().await? } else { named };
+    let (mut stories, mut sources, mut rebuild) = (0, 0, vec![]);
+    for chunk in ids.chunks(50) {
+        for mut row in app.db.stories_by_ids(chunk).await? {
+            let before = row.data["refs"].as_array().map(|a| a.iter().filter(|r| r["rival"] == true).count()).unwrap_or(0);
+            let changes = crate::pipeline::relabel_refs(&mut row.data);
+            if changes.is_empty() {
+                continue;
+            }
+            let after = row.data["refs"].as_array().map(|a| a.iter().filter(|r| r["rival"] == true).count()).unwrap_or(0);
+            stories += 1;
+            sources += changes.len();
+            println!("{}  rival sources {before} → {after}", row.id);
+            for (n, site, old, new, r0, r1) in &changes {
+                let name = |c: &str| if c.is_empty() { "unknown".to_string() } else { c.to_string() };
+                let mark = |r: bool| if r { " (rival)" } else { "" };
+                println!("  [{n}] {site}: {}{} → {}{}", name(old), mark(*r0), name(new), mark(*r1));
+            }
+            if before != after {
+                rebuild.push(row.id.clone());
+            }
+            if apply {
+                let title = row.data["title"].as_str().unwrap_or("").to_string();
+                app.db.replace_story_data(&row.id, &title, &row.topic, &row.data).await?;
+            }
+        }
+    }
+    println!("\n{sources} sources in {stories} stories {}", if apply { "relabelled" } else { "would change (nothing saved; add --apply)" });
+    if !rebuild.is_empty() {
+        println!("weighed on the old rival marks, so their debate and cross-check need a rebuild: {}", rebuild.join(" "));
+    }
+    Ok(())
+}
+
 pub fn relations() -> Result<(), String> {
     println!("{}", serde_json::to_string_pretty(&crate::rivals::summary()).unwrap_or_default());
     let (rel, _) = crate::rivals::current();

@@ -1648,5 +1648,6 @@
   "an.sent": "Envoyée",
   "an.sentNote": "Dans Débat et notes. L'agent de rédaction la relit d'ici une ou deux minutes, et le journal des agents dit ce qu'il a décidé.",
   "an.sentCut": "Les {n} premiers caractères ont été envoyés, le maximum d'une note. L'agent de rédaction la relit d'ici une ou deux minutes.",
-  "an.sendNoStory": "Ouvrez d'abord l'article : une note appartient à un article."
+  "an.sendNoStory": "Ouvrez d'abord l'article : une note appartient à un article.",
+  "src.noCountry": "pays inconnu"
 }

@@ -191,12 +191,80 @@ pub fn edition_params(ceid: &str) -> (String, String, String) {
 
 /// Country of a site from its top-level domain (".jp" → japan), when it has one.
 pub fn country_of_host(host: &str) -> String {
+    let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    let host = host.trim_start_matches("www.");
+    if host.is_empty() {
+        return String::new();
+    }
+    if let Some(c) = outlet_country(host) {
+        return c;
+    }
     let tld = host.rsplit('.').next().unwrap_or("").to_ascii_uppercase();
+    // Two-letter endings that sites anywhere buy (.io, .tv, .ai...) say nothing of a country.
+    let labels: Vec<&str> = host.split('.').collect();
+    let second = if labels.len() >= 3 { labels[labels.len() - 2] } else { "" };
+    let under_generic = matches!(second, "com" | "org" | "net" | "gov" | "edu" | "co" | "ac" | "gob" | "go" | "or" | "ne" | "info" | "news");
+    if GENERIC_CCTLDS.contains(&tld.to_ascii_lowercase().as_str()) && !under_generic {
+        return String::new();
+    }
     let code = if tld == "UK" { "GB".to_string() } else { tld };
     if code.len() != 2 {
         return String::new();
     }
     countries().iter().find(|c| c.iso2 == code).map(|c| c.name.clone()).unwrap_or_default()
+}
+
+/// Country-code endings sites anywhere buy as generic ones (example.io), so a name
+/// right under one says nothing of where the outlet is; under com, org or the like
+/// (example.com.co) it still names the country.
+const GENERIC_CCTLDS: &[&str] = &["io", "ai", "co", "tv", "me", "fm", "ly", "gg", "cc", "ws", "to", "sh", "la", "nu", "tk", "ac", "so", "cx", "im", "gd", "vc"];
+
+/// The country data/outlets.tsv gives for a host or one of its parent domains
+/// (news.bbc.co.uk finds bbc.co.uk). A host whose outlets disagree, with none at its
+/// root and no country for most of them, gives none.
+pub fn outlet_country(host: &str) -> Option<String> {
+    static M: OnceLock<std::collections::HashMap<String, Option<String>>> = OnceLock::new();
+    let m = M.get_or_init(|| {
+        // A host's outlet at its root (infobae.com/) names it over those under a path
+        // (infobae.com/mexico/). Otherwise the country most of its outlets give, when
+        // that is more than half of them (bbc.com: six British services of ten).
+        let mut votes: std::collections::HashMap<String, (Option<String>, Vec<String>)> = std::collections::HashMap::new();
+        for o in outlets() {
+            let h = crate::search::domain(&o.home);
+            if h.is_empty() || o.country.is_empty() || o.country == "global" {
+                continue;
+            }
+            let root = reqwest::Url::parse(&o.home).map(|u| u.path() == "/" || u.path().is_empty()).unwrap_or(false);
+            let e = votes.entry(h).or_default();
+            if root && e.0.is_none() {
+                e.0 = Some(o.country.clone());
+            }
+            e.1.push(o.country);
+        }
+        votes
+            .into_iter()
+            .map(|(h, (root, all))| {
+                let c = root.or_else(|| {
+                    let mut n: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+                    for c in &all {
+                        *n.entry(c.as_str()).or_default() += 1;
+                    }
+                    n.into_iter().find(|(_, k)| k * 2 > all.len()).map(|(c, _)| c.to_string())
+                });
+                (h, c)
+            })
+            .collect::<std::collections::HashMap<_, _>>()
+    });
+    let mut h = host.trim_start_matches("www.");
+    loop {
+        if let Some(c) = m.get(h) {
+            return c.clone();
+        }
+        match h.split_once('.') {
+            Some((_, rest)) if rest.contains('.') => h = rest,
+            _ => return None,
+        }
+    }
 }
 
 // ── dates ───────────────────────────────────────────────────────────────────
@@ -946,6 +1014,21 @@ mod tests {
         assert_eq!(edition_params("JP:ja").0, "ja-JP");
         assert_eq!(country_of_host("www.asahi.co.jp"), "japan");
         assert_eq!(country_of_host("bbc.co.uk"), "united kingdom");
+        // Known outlets by their own entry in data/outlets.tsv, whatever their ending.
+        assert_eq!(country_of_host("www.pbs.org"), "united states");
+        assert_eq!(country_of_host("thehill.com"), "united states");
+        assert_eq!(country_of_host("bbc.com"), "united kingdom");
+        assert_eq!(country_of_host("www.theguardian.com"), "united kingdom");
+        assert_eq!(country_of_host("aljazeera.com"), "qatar");
+        assert_eq!(country_of_host("www.france24.com"), "france");
+        // The outlet at a host's root names it over one under a path.
+        assert_eq!(country_of_host("www.infobae.com"), "argentina");
+        // A country's own ending still counts; a generic two-letter one does not.
+        assert_eq!(country_of_host("informat.ro"), "romania");
+        assert_eq!(country_of_host("example.io"), "");
+        assert_eq!(country_of_host("example.tv"), "");
+        assert_eq!(country_of_host("eltiempo.com.co"), "colombia");
+        assert_eq!(country_of_host("someblog.com"), "");
         assert_eq!(title_case("democratic republic of the congo"), "Democratic Republic of the Congo");
         assert_eq!(title_case("timor-leste"), "Timor-Leste");
     }
