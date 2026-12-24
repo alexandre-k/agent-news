@@ -16,7 +16,7 @@ Set two variables for the examples below:
 
 ```sh
 export SITE="http://localhost:8080"             # or https://news.packetwraith.site
-export LLAMA_URL="http://127.0.0.1:8081"      # your llama-server (without /v1)
+export LLAMA_URL="http://127.0.0.1:9931"      # your llama-server (without /v1)
 export LLAMA_MODEL="local-model"
 export LLAMA_KEY="local-llama-secret"
 ```
@@ -172,7 +172,7 @@ Fetch a story from `/mcp`, pass it to `llama-server` to analyze, and optionally 
 set -euo pipefail
 
 SITE="${SITE:-http://localhost:8080}"
-LLAMA_URL="${LLAMA_URL:-http://127.0.0.1:8081}"
+LLAMA_URL="${LLAMA_URL:-http://127.0.0.1:9931}"
 LLAMA_MODEL="${LLAMA_MODEL:-local-model}"
 LLAMA_KEY="${LLAMA_KEY:-local-llama-secret}"
 STORY_ID="${1:?usage: $0 STORY_ID}"
@@ -206,7 +206,7 @@ Requires `llama-server` started with `--jinja` and a tool-calling capable model 
 set -euo pipefail
 
 SITE="${SITE:-http://localhost:8080}"
-LLAMA_URL="${LLAMA_URL:-http://127.0.0.1:8081}"
+LLAMA_URL="${LLAMA_URL:-http://127.0.0.1:9931}"
 LLAMA_MODEL="${LLAMA_MODEL:-local-model}"
 LLAMA_KEY="${LLAMA_KEY:-local-llama-secret}"
 QUESTION="${1:-What is on the front page of Agent News today, and which story is the most disputed?}"

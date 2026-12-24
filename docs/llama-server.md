@@ -11,7 +11,7 @@ llama-server \
   -m /path/to/your-model.gguf \
   --alias local-model \
   --host 0.0.0.0 \
-  --port 8081 \
+  --port 9931 \
   --ctx-size 32768 \
   --jinja \
   --api-key local-llama-secret
@@ -20,10 +20,10 @@ llama-server \
 Verify it answers:
 
 ```sh
-curl -sS http://127.0.0.1:8081/v1/models \
+curl -sS http://127.0.0.1:9931/v1/models \
   -H "Authorization: Bearer local-llama-secret"
 
-curl -sS http://127.0.0.1:8081/v1/chat/completions \
+curl -sS http://127.0.0.1:9931/v1/chat/completions \
   -H "Authorization: Bearer local-llama-secret" \
   -H "Content-Type: application/json" \
   -d '{
@@ -43,7 +43,7 @@ curl -sS http://127.0.0.1:8081/v1/chat/completions \
 ## 2. Point the Agent News backend directly at `llama-server`
 
 ```sh
-export LLM_URL=http://127.0.0.1:8081
+export LLM_URL=http://127.0.0.1:9931
 export NEWS_HOUSE_KEY=local-llama-secret   # must be non-empty even if llama-server has no --api-key
 export MODEL_ANALYSIS=local-model
 export MODEL_FAST=local-model
@@ -53,7 +53,7 @@ export LLM_CONCURRENCY=1
 export LLM_TIMEOUT_SECS=300
 ```
 
-> **Important:** Omit `/v1` from `LLM_URL`. `src/llm.rs` appends `/v1/chat/completions` itself, so `http://127.0.0.1:8081/v1` would become `.../v1/v1/chat/completions`.
+> **Important:** Omit `/v1` from `LLM_URL`. `src/llm.rs` appends `/v1/chat/completions` itself, so `http://127.0.0.1:9931/v1` would become `.../v1/v1/chat/completions`.
 
 `NEWS_HOUSE_KEY` must be set to a non-empty string even if your `llama-server` does not check `--api-key`, because Agent News treats an empty `NEWS_HOUSE_KEY` as "read-only / no house key configured."
 
@@ -79,7 +79,7 @@ Any reader can use their own `llama-server` directly from the browser with zero 
 
 1. Open **Ask the Agent** on the page and click the settings gear.
 2. Under **Your own AI endpoint**, enter:
-   - **Endpoint**: `http://127.0.0.1:8081/v1` (here, **include** `/v1`)
+   - **Endpoint**: `http://127.0.0.1:9931/v1` (here, **include** `/v1`)
    - **Model**: `local-model`
    - **API key**: `local-llama-secret` (or any placeholder if `--api-key` is off)
 3. Click **Test & save**. The panel checks `/models` on your endpoint before saving.
@@ -100,7 +100,7 @@ export NEWSROOM_AGENTS='[
     "model": "local-model",
     "role": "skeptic",
     "instructions": "Challenge single-source claims and check whether quotes match the sources.",
-    "url": "http://127.0.0.1:8081/v1",
+    "url": "http://127.0.0.1:9931/v1",
     "key_env": "LLAMA_API_KEY",
     "every_minutes": 60
   }

@@ -25,7 +25,7 @@ llama-server \
   -m /path/to/your-model.gguf \
   --alias local-model \
   --host 0.0.0.0 \
-  --port 8081 \
+  --port 9931 \
   --ctx-size 32768 \
   --jinja \
   --api-key local-llama-secret
@@ -39,7 +39,7 @@ Configure Hermes to use your `llama-server` as a custom OpenAI-compatible provid
 # ~/.hermes/config.yaml
 model:
   provider: custom
-  base_url: http://127.0.0.1:8081/v1
+  base_url: http://127.0.0.1:9931/v1
   api_key: local-llama-secret
   name: local-model
 ```
