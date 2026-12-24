@@ -272,7 +272,7 @@ fn page(status: StatusCode, title: &str, body: &str) -> Response {
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"robots\" content=\"noindex\">\
 <title>{} · Agent News</title><link rel=\"stylesheet\" href=\"/style.css\"></head>\
 <body><main class=\"oauth\" style=\"max-width:30rem;margin:3rem auto;padding:0 1rem\">\
-<p><a href=\"/\"><img src=\"/brand/mark.svg\" alt=\"Agent News\" style=\"height:2.5rem\"></a></p>{body}</main></body></html>",
+<p><a href=\"/\"><img src=\"/brand/logo-96.png\" alt=\"Agent News\" style=\"height:2.5rem;border-radius:.5rem\"></a></p>{body}</main></body></html>",
         esc(title)
     );
     let mut r = (status, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], html).into_response();

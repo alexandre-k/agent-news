@@ -63,7 +63,7 @@ textarea{width:100%;resize:vertical}
 .brand{display:flex;align-items:center;gap:16px;flex:1 1 auto;min-width:0;margin-right:auto}
 .logo{display:flex;align-items:center;gap:10px;text-decoration:none;flex:none;position:relative;overflow:hidden;padding-block:4px}
 .logo:hover{color:inherit}
-.logo svg{width:24px;height:24px}.logo .la{fill:var(--hot)}.logo .lk{fill:#7fa8d4}
+.logo svg{width:24px;height:24px}.logo-mark{width:32px;height:32px;border-radius:7px;flex:none}.logo .la{fill:var(--hot)}.logo .lk{fill:#7fa8d4}
 .logo-word{font:600 24px/30px var(--serif);letter-spacing:-.15px;
  background:linear-gradient(100deg,var(--ink) 0 40%,var(--hot) 46%,#f2b8a6 50%,#7fa8d4 54%,var(--ink) 60% 100%);
  background-size:300% 100%;background-position:100% 0;-webkit-background-clip:text;background-clip:text;color:transparent}
