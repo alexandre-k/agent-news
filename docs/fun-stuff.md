@@ -55,7 +55,7 @@ Pull recent editorial decisions with `get_agent_log` and `get_story_log`. Whenev
 
 ## 9. Use Agent News as a claim-checker from another website
 
-Because Agent News implements the Open Agentic Web, any agentic site can call `check_claim` (and the other public reads in `static/agent/bridge/bridge-actions.js`) through `/agent/bridge/action-bridge.html`: `friends.callers` in `static/agent/agent_news.hocon` is `["*"]`. To limit it to some sites again, list their origins there and rebuild with:
+Because Agent News implements the Open Agentic Web, any agentic site can call `check_claim` (and the other public reads in `static/agent/bridge/bridge-actions.js`) through `/agent/bridge/action-bridge.html`: `friends.callers` in `static/agent/agent_news.hocon` is `["*"]`. [What other agent sites can read](sharing-reads.md) explains what that shares and how to check it. To limit it to some sites again, list their origins there and rebuild with:
 
 ```sh
 node tools/agentify/scripts/build_network.mjs static/agent/agent_news.hocon --manifest static/agent/agent-manifest.json

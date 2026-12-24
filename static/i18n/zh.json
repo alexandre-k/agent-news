@@ -121,7 +121,7 @@
   "disc.useWords": "用我的词",
   "disc.allowance": "计入本月新闻次数。",
   "disc.credit": "本月新闻次数已用完，从余额中扣费。",
-  "disc.ready": "完成。",
+  "disc.ready": "助手已连接：请点击“查找”。",
   "step.start": "正在开始…",
   "step.search": "正在搜索新闻…",
   "step.rivals": "正在搜索对立国家的媒体…",
@@ -1651,5 +1651,10 @@
   "an.sendNoStory": "请先打开报道：笔记属于某一篇报道。",
   "src.noCountry": "国家不明",
   "byok.local-llama.by": "llama-server、llama-swap 或其他兼容 OpenAI 的服务器",
-  "byok.local-llama.fact": "在这台电脑上，或使用 https 地址"
+  "byok.local-llama.fact": "在这台电脑上，或使用 https 地址",
+  "member.closed": "本站目前暂不开放会员登录。",
+  "disc.connect": "如需不登录添加报道，请在助手中连接您自己的 AI 服务：它的搜索即算作您的工作。",
+  "disc.connectBtn": "连接助手",
+  "disc.orJoin": "或",
+  "err.daily": "此地址今天不登录可添加的报道已用完。请明天再试。"
 }

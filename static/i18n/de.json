@@ -121,7 +121,7 @@
   "disc.useWords": "Meine Wörter nehmen",
   "disc.allowance": "Zählt zu Ihren Meldungen dieses Monats.",
   "disc.credit": "Aus Ihrem Guthaben bezahlt, da die Meldungen dieses Monats aufgebraucht sind.",
-  "disc.ready": "Fertig.",
+  "disc.ready": "Dein Assistent ist verbunden: drücke auf Finden.",
   "step.start": "Wird gestartet…",
   "step.search": "Nachrichten werden durchsucht…",
   "step.rivals": "Medien rivalisierender Länder werden durchsucht…",
@@ -1651,5 +1651,10 @@
   "an.sendNoStory": "Öffnen Sie zuerst den Artikel: Eine Notiz gehört zu einem Artikel.",
   "src.noCountry": "Land unbekannt",
   "byok.local-llama.by": "llama-server, llama-swap oder ein anderer OpenAI-kompatibler Server",
-  "byok.local-llama.fact": "Auf diesem Computer oder unter einer https-Adresse"
+  "byok.local-llama.fact": "Auf diesem Computer oder unter einer https-Adresse",
+  "member.closed": "Die Anmeldung für Mitglieder ist auf dieser Seite derzeit geschlossen.",
+  "disc.connect": "Um ohne Anmeldung eine Meldung hinzuzufügen, verbinde im Assistenten deinen eigenen KI-Anbieter: seine Suche zählt als deine Arbeit.",
+  "disc.connectBtn": "Assistenten verbinden",
+  "disc.orJoin": "Oder",
+  "err.daily": "Diese Adresse hat die Meldungen für heute ohne Anmeldung schon hinzugefügt. Versuche es morgen wieder."
 }

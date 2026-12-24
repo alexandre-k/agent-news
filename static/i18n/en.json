@@ -121,7 +121,7 @@
   "disc.useWords": "Use my words",
   "disc.allowance": "Counted in your monthly stories.",
   "disc.credit": "Paid from your credit, as your monthly stories are used up.",
-  "disc.ready": "Ready.",
+  "disc.ready": "Your assistant is connected: press Find it.",
   "step.start": "Starting…",
   "step.search": "Searching the news…",
   "step.rivals": "Searching rival countries' media…",
@@ -1651,5 +1651,10 @@
   "an.sendNoStory": "Open the story first: a note belongs to one story.",
   "src.noCountry": "country not known",
   "byok.local-llama.by": "llama-server, llama-swap or another OpenAI-compatible server",
-  "byok.local-llama.fact": "On this computer, or at an https address"
+  "byok.local-llama.fact": "On this computer, or at an https address",
+  "member.closed": "Membership sign-in is closed on this site for now.",
+  "disc.connect": "To add a story without signing in, connect your own AI provider in the assistant: its search counts as your work.",
+  "disc.connectBtn": "Connect an assistant",
+  "disc.orJoin": "Or",
+  "err.daily": "This address has added today's stories without a sign-in. Try again tomorrow."
 }

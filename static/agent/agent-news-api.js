@@ -36,6 +36,8 @@ export class AgentNewsApi {
    */
   static async call(method, path, body) {
     const init = { method, headers: { Accept: "application/json" }, credentials: "same-origin" };
+    // The visitor's own provider runs this assistant: lets them add a story unsigned.
+    if (globalThis.AgentNewsPage?.ownModel?.()) init.headers["X-Agent-News-Assistant"] = "own";
     if (method !== "GET") {
       init.headers["Content-Type"] = "application/json";
       // The site's CSRF check for writes.
@@ -59,7 +61,7 @@ export class AgentNewsApi {
   /** A refusal the visitor can act on, in plain words. */
   static reason(code, message) {
     const plain = {
-      signin: "The visitor is not signed in. Members sign in on the Settings page.",
+      signin: "The visitor is not signed in. Members sign in on the Settings page; a visitor can add a story without one by connecting their own AI provider in this assistant's settings.",
       subscribe: "This needs a membership. The visitor can join on the Settings page.",
       funds: "The visitor's credit is used up. They can add credit from the Settings page.",
       busy: "Too many requests just now. Wait a few minutes.",
