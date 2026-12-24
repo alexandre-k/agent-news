@@ -1656,5 +1656,10 @@
   "disc.connect": "To add a story without signing in, connect your own AI provider in the assistant: its search counts as your work.",
   "disc.connectBtn": "Connect an assistant",
   "disc.orJoin": "Or",
-  "err.daily": "This address has added today's stories without a sign-in. Try again tomorrow."
+  "err.daily": "This address has added today's stories without a sign-in. Try again tomorrow.",
+  "chat.front": "Front page, {day}",
+  "chat.page": "{name}, {day}",
+  "an.fromChatOther": "This chat began on another story, so the note goes there.",
+  "an.noteFor": "Story:",
+  "an.thatStory": "the story this chat began on"
 }

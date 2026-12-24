@@ -1656,5 +1656,10 @@
   "disc.connect": "Pour ajouter un sujet sans vous connecter, branchez votre propre fournisseur d'IA dans l'assistant : sa recherche compte comme votre travail.",
   "disc.connectBtn": "Connecter un assistant",
   "disc.orJoin": "Ou",
-  "err.daily": "Cette adresse a déjà ajouté les sujets du jour sans connexion. Réessayez demain."
+  "err.daily": "Cette adresse a déjà ajouté les sujets du jour sans connexion. Réessayez demain.",
+  "chat.front": "Une, {day}",
+  "chat.page": "{name}, {day}",
+  "an.fromChatOther": "Cette discussion a commencé sur un autre article : la note va à celui-ci.",
+  "an.noteFor": "Article :",
+  "an.thatStory": "l’article où cette discussion a commencé"
 }

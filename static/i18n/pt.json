@@ -1656,5 +1656,10 @@
   "disc.connect": "Para adicionar uma notícia sem entrar, conecte seu próprio provedor de IA no assistente: a busca dele conta como seu trabalho.",
   "disc.connectBtn": "Conectar um assistente",
   "disc.orJoin": "Ou",
-  "err.daily": "Este endereço já adicionou as notícias de hoje sem login. Tente de novo amanhã."
+  "err.daily": "Este endereço já adicionou as notícias de hoje sem login. Tente de novo amanhã.",
+  "chat.front": "Capa, {day}",
+  "chat.page": "{name}, {day}",
+  "an.fromChatOther": "Esta conversa começou em outra matéria, então a nota vai para ela.",
+  "an.noteFor": "Matéria:",
+  "an.thatStory": "a matéria onde esta conversa começou"
 }

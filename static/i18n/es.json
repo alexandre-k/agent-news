@@ -1656,5 +1656,10 @@
   "disc.connect": "Para añadir una noticia sin iniciar sesión, conecta tu propio proveedor de IA en el asistente: su búsqueda cuenta como tu trabajo.",
   "disc.connectBtn": "Conectar un asistente",
   "disc.orJoin": "O",
-  "err.daily": "Esta dirección ya añadió las noticias de hoy sin iniciar sesión. Vuelve a intentarlo mañana."
+  "err.daily": "Esta dirección ya añadió las noticias de hoy sin iniciar sesión. Vuelve a intentarlo mañana.",
+  "chat.front": "Portada, {day}",
+  "chat.page": "{name}, {day}",
+  "an.fromChatOther": "Este chat empezó en otra noticia, así que la nota va a esa.",
+  "an.noteFor": "Noticia:",
+  "an.thatStory": "la noticia donde empezó este chat"
 }
