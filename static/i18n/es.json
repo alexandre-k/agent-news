@@ -1235,7 +1235,7 @@
   "byok.otari.fact": "Tú fijas el límite de gasto y la caducidad",
   "byok.openrouter.by": "Cientos de modelos",
   "byok.openrouter.fact": "Empieza con un modelo gratuito con límite diario",
-  "byok.packetwraith-pay.by": "Monedero de créditos prepago",
+  "byok.packetwraith-pay.by": "Tus créditos de PacketWraith",
   "byok.packetwraith-pay.fact": "Recarga una vez y úsalo en varios sitios",
   "byok.region.us": "Cuenta de EE. UU.",
   "byok.region.eu": "Cuenta de la UE",
@@ -1649,5 +1649,7 @@
   "an.sentNote": "En Debate y notas. El agente de redacción la revisa en uno o dos minutos, y el registro de agentes dice qué decidió.",
   "an.sentCut": "Se enviaron los primeros {n} caracteres, el máximo de una nota. El agente de redacción la revisa en uno o dos minutos.",
   "an.sendNoStory": "Abre primero la noticia: una nota pertenece a una noticia.",
-  "src.noCountry": "país desconocido"
+  "src.noCountry": "país desconocido",
+  "byok.local-llama.by": "llama-server, llama-swap u otro servidor compatible con OpenAI",
+  "byok.local-llama.fact": "En este ordenador o en una dirección https"
 }

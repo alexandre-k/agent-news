@@ -1235,7 +1235,7 @@
   "byok.otari.fact": "由你设置消费上限和有效期",
   "byok.openrouter.by": "数百种模型",
   "byok.openrouter.fact": "从带每日限额的免费模型开始",
-  "byok.packetwraith-pay.by": "预付积分钱包",
+  "byok.packetwraith-pay.by": "你的 PacketWraith 额度",
   "byok.packetwraith-pay.fact": "充值一次,可在多个网站使用",
   "byok.region.us": "美国账户",
   "byok.region.eu": "欧盟账户",
@@ -1649,5 +1649,7 @@
   "an.sentNote": "已在“辩论与笔记”中。编辑台代理会在一两分钟内审阅，代理日志会写明它的决定。",
   "an.sentCut": "已发送前 {n} 个字符，这是一条笔记的上限。编辑台代理会在一两分钟内审阅。",
   "an.sendNoStory": "请先打开报道：笔记属于某一篇报道。",
-  "src.noCountry": "国家不明"
+  "src.noCountry": "国家不明",
+  "byok.local-llama.by": "llama-server、llama-swap 或其他兼容 OpenAI 的服务器",
+  "byok.local-llama.fact": "在这台电脑上，或使用 https 地址"
 }
