@@ -4599,6 +4599,17 @@ function ensurePageAgent() {
         import("/agent/site.js"),
       ]);
       drawStartersFn = drawStarters;
+      // page-side-agent 0.3 takes connect-llm-provider as its AI provider; 0.2 has no
+      // adapter to import and draws the same panel by itself, with the wallet below.
+      // Ready before the element upgrades, so a sign-in return still opens the panel.
+      let provider = null;
+      try {
+        const [{ connectLlmProvider }, clp] = await Promise.all([
+          import("/agent/page-side-agent/providers/connect-llm-provider.js"),
+          import("/agent/connect-llm-provider/index.js"),
+        ]);
+        provider = connectLlmProvider(clp, { wallet: { app: "news" } });
+      } catch {}
       definePageSideAgent();
       const pa = $("pageAgent");
       if (!pa) return null;
@@ -4611,7 +4622,8 @@ function ensurePageAgent() {
       pa.dialogs = AssistantMount.DIALOGS;
       pa.reviewDetails = AssistantMount.reviewDetails;
       pa.guard = AssistantMount.guard;
-      pa.wallet = { app: "news" };
+      if (provider) pa.provider = provider;
+      else pa.wallet = { app: "news" };
       pa.onTurn = (d) => {
         const badge = (assistantPanel()?.querySelector(".ns-llmbadge")?.textContent) || "";
         const body = JSON.stringify(Object.assign({}, d, { page: location.pathname + location.search, model: badge.trim() }));
