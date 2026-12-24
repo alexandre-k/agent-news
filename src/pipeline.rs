@@ -772,6 +772,78 @@ fn same_story_site(title: &str, hits: &[Hit]) -> String {
 }
 
 /// Text with at least one letter or digit: "...", "—" or "" is a placeholder.
+/// The example values of the JSON shapes the model is shown ("argument against", "one
+/// paragraph: what survives the cross-check, what does not"), lower case. A small model
+/// sometimes copies them back as if they were its answer.
+fn placeholders() -> &'static std::collections::HashSet<String> {
+    static P: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
+    P.get_or_init(|| {
+        let mut out = std::collections::HashSet::new();
+        fn walk(v: &Value, out: &mut std::collections::HashSet<String>) {
+            match v {
+                Value::String(t) if t.contains(' ') || t.contains('|') => {
+                    out.insert(t.trim().to_lowercase());
+                }
+                Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
+                Value::Object(m) => m.values().for_each(|x| walk(x, out)),
+                _ => {}
+            }
+        }
+        for shape in [WEIGH_A_SHAPE, WEIGH_B_SHAPE, signals::READ_SHAPE] {
+            if let Ok(v) = serde_json::from_str::<Value>(shape) {
+                walk(&v, &mut out);
+            }
+        }
+        out
+    })
+}
+
+/// Whether a text is one of the shapes' example values, alone or leading the text
+/// ("argument for the motion; SpaceX said …").
+pub fn is_placeholder(t: &str) -> bool {
+    let t = t.trim().to_lowercase();
+    if t.is_empty() {
+        return false;
+    }
+    placeholders().iter().any(|p| t == *p || t.strip_prefix(p.as_str()).is_some_and(|rest| rest.starts_with([';', ':', '.', ','])))
+}
+
+/// Take the shapes' example values out of a model's answer: a list item whose main
+/// text is one goes, any other field that holds one is emptied. Returns how many it took
+/// out, so a build can tell an answer that was only the template.
+pub fn drop_placeholders(v: &mut Value) -> usize {
+    const MAIN: &[&str] = &["text", "says", "view", "angle", "omits", "stance"];
+    let mut n = 0;
+    match v {
+        Value::Array(items) => {
+            let before = items.len();
+            items.retain(|x| !MAIN.iter().any(|k| x[*k].as_str().is_some_and(is_placeholder)));
+            n += before - items.len();
+            for x in items.iter_mut() {
+                n += drop_placeholders(x);
+            }
+        }
+        Value::Object(m) => {
+            for (_, x) in m.iter_mut() {
+                match x {
+                    Value::String(t) if is_placeholder(t) => {
+                        t.clear();
+                        n += 1;
+                    }
+                    Value::Object(o) if MAIN.iter().any(|k| o.get(*k).and_then(Value::as_str).is_some_and(is_placeholder)) => {
+                        // A rebuttal that is only the template.
+                        *x = Value::Null;
+                        n += 1;
+                    }
+                    _ => n += drop_placeholders(x),
+                }
+            }
+        }
+        _ => {}
+    }
+    n
+}
+
 pub fn real_text(t: &str) -> bool {
     t.chars().any(char::is_alphanumeric)
 }
@@ -1118,7 +1190,9 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
             }
         };
         let (a, ()) = tokio::join!(weigh_a, look_up);
-        ck.state["a"] = clean(&a?, n);
+        let mut a = clean(&a?, n);
+        drop_placeholders(&mut a);
+        ck.state["a"] = a;
         ck.state["measured"] = measured.clone();
         ck.save("weigh").await;
     }
@@ -1159,7 +1233,9 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
         progress("debate");
         ck.doing(json!({"what": "model", "pass": "debate", "model": app.llm.route(&cfg.model_analysis), "sources": n}));
         let (b, read) = tokio::join!(weigh_b, read);
-        ck.state["b"] = clean(&b?, n);
+        let mut b = clean(&b?, n);
+        drop_placeholders(&mut b);
+        ck.state["b"] = b;
         ck.state["read"] = read.unwrap_or(Value::Null);
         ck.save("debate").await;
     }
@@ -1515,6 +1591,22 @@ mod tests {
         assert_eq!(appeal(&json!("unsure")), Value::Null);
         assert!(!real_text("...") && !real_text(" — ") && real_text("G20 opens"));
         assert!(!says_something(&json!({"title": "...", "happened": []}), &json!({"caseFor": [{"text": "..."}]})));
+        // The Starlink story of Dec 23 came back as the template itself.
+        let mut b = json!({
+            "caseFor": [{"text": "argument for the motion", "by": "who argues it", "rebuttal": {"text": "strongest reply", "by": "who"}}],
+            "caseAgainst": [{"text": "argument against", "by": ""}, {"text": "Ukraine says the limit cut its drones off.", "by": "Kyiv", "rebuttal": {"text": "strongest reply"}}],
+            "crossCheck": [{"ref": 5, "stance": "agrees|differs|contradicts", "says": "what this outlet reports or claims differently"}],
+            "crossVerdict": "one paragraph: what survives the cross-check, what does not",
+            "framing": [{"ref": 3, "angle": "how this outlet frames the story", "toward": "who or what that tone is about"}]
+        });
+        assert!(drop_placeholders(&mut b) >= 5);
+        assert_eq!(b["caseFor"], json!([]));
+        assert_eq!(b["caseAgainst"].as_array().unwrap().len(), 1);
+        assert!(b["caseAgainst"][0]["rebuttal"].is_null());
+        assert_eq!((b["crossVerdict"].as_str(), b["crossCheck"].as_array().unwrap().len(), b["framing"].as_array().unwrap().len()), (Some(""), 0, 0));
+        assert!(is_placeholder("argument for the motion; SpaceX said the limit applied to Mini terminals."));
+        assert!(!is_placeholder("Argument for the motion is strong here"));
+        assert!(!says_something(&json!({"happened": []}), &json!({"caseFor": []})));
         assert!(says_something(&json!({"happened": [{"text": "Leaders met in Miami"}]}), &json!({})));
         let hits = vec![Hit { title: "US agencies hit by new AI hacking wave, data shows - Reuters".into(), site: "reuters.com".into(), ..Default::default() }];
         assert_eq!(same_story_site("US agencies hit by new AI hacking wave - Reuters", &hits), "reuters.com");
