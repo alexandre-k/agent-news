@@ -35,6 +35,18 @@ pub fn next_month(t: i64) -> i64 {
     days_from_civil(y, m, 1) * 86_400
 }
 
+/// The Unix time at the end of a UTC day written YYYY-MM-DD, or None.
+pub fn end_of_day(day: &str) -> Option<i64> {
+    let mut p = day.trim().splitn(3, '-');
+    let y: i64 = p.next()?.parse().ok()?;
+    let m: u32 = p.next()?.parse().ok()?;
+    let d: u32 = p.next()?.parse().ok()?;
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) || !(2000..=2100).contains(&y) {
+        return None;
+    }
+    Some((days_from_civil(y, m, d) + 1) * 86_400 - 1)
+}
+
 fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
@@ -90,6 +102,10 @@ pub fn sig(v: &Value) -> String {
 pub fn handle(subject: &str) -> String {
     if let Some(name) = subject.strip_prefix("agent:") {
         return name.to_string();
+    }
+    // The open MCP member (MCP_OPEN_UNTIL) signs as "open-demo": never a hex handle.
+    if subject == crate::access::OPEN {
+        return "open-demo".to_string();
     }
     hash(&format!("handle:{subject}"))[..6].to_string()
 }
@@ -186,6 +202,15 @@ pub fn code_norm(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn end_of_day_is_the_last_second_of_that_day() {
+        assert_eq!(super::end_of_day("2027-01-12"), Some(1_799_798_399));
+        assert_eq!(super::day(super::end_of_day("2027-01-12").unwrap()), "2027-01-12");
+        for bad in ["", "2027-13-01", "2027-01", "soon", "1999-01-01"] {
+            assert_eq!(super::end_of_day(bad), None, "{bad}");
+        }
+    }
+
     #[test]
     fn no_nul_cleans_strings_and_keys() {
         let v = serde_json::json!({"a\u{0000}": ["x\u{0000}y", 1], "b": "ok"});

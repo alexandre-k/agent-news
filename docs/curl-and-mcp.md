@@ -97,6 +97,8 @@ curl -sS "$SITE/mcp" \
 
 ### Writing (requires `Authorization: Bearer $TOKEN`)
 
+While the site runs with `MCP_OPEN_UNTIL` set (a temporary demo mode), these calls also work without the `Authorization` header: they act as one demo member shared by every caller, and `initialize` says until when.
+
 `$TOKEN` can be a billing key (`bk_...`), a guest pass (`gp_...`), or `OWNER_KEY`.
 
 ```sh

@@ -11,6 +11,13 @@
 //!
 //! Both are pasted where a member pastes an account number or key. Neither is
 //! ever sent to billing or to the model gateway.
+//!
+//! - **Open MCP (temporary, for the hackathon demo):** with `MCP_OPEN_UNTIL` set, an
+//!   MCP call that brings no key or sign-in acts as one shared member, [`OPEN`], until
+//!   the end of that day. It is a guest pass in all but its code, which only this
+//!   process knows ([`open_code`]) and puts on such calls itself (src/mcp.rs), so it
+//!   opens nothing outside `/mcp`. Not an admin. Everyone shares its allowance and its
+//!   rate limits, and everything it publishes is signed with its handle.
 
 use crate::app::App;
 use crate::session::Session;
@@ -20,6 +27,19 @@ pub const OWNER: &str = "owner";
 const PASS_PREFIX: &str = "pass:";
 /// What a guest pass code starts with, so it is never mistaken for a billing key.
 pub const CODE_PREFIX: &str = "gp_";
+/// The shared member that anonymous MCP calls act as while `MCP_OPEN_UNTIL` lasts.
+pub const OPEN: &str = "pass:open-mcp";
+
+/// Whether anonymous MCP calls may write now (`MCP_OPEN_UNTIL`).
+pub fn open_now(app: &App) -> bool {
+    app.cfg.mcp_open_until.is_some_and(|u| u > crate::now())
+}
+
+/// This process's code for the open MCP member: random, never shown or logged.
+pub fn open_code() -> &'static str {
+    static CODE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    CODE.get_or_init(|| format!("op_{}", &new_code()[CODE_PREFIX.len()..]))
+}
 
 /// Who is behind a session that billing doesn't know.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -60,6 +80,16 @@ pub async fn sign_in(app: &App, cred: &str, ttl: i64) -> Result<Option<Session>,
             exp: now + ttl,
         }));
     }
+    if let Some(until) = app.cfg.mcp_open_until
+        && until > now
+        && same(cred, open_code())
+    {
+        return Ok(Some(Session {
+            cred: "pass".into(),
+            sub: OPEN.into(),
+            exp: until.min(now + ttl),
+        }));
+    }
     if cred.starts_with(CODE_PREFIX)
         && let Some((sub, until)) = app.db.pass_by_hash(&crate::util::hash(cred), now).await?
     {
@@ -83,6 +113,18 @@ pub async fn ensure_owner(app: &App) -> Result<(), String> {
         .grant_member(OWNER, "owner", now + 10 * 365 * 86_400, now)
         .await?;
     Ok(())
+}
+
+/// While `MCP_OPEN_UNTIL` lasts, keep the open MCP member's membership to that day.
+pub async fn ensure_open(app: &App) -> Result<(), String> {
+    let now = crate::now();
+    match app.cfg.mcp_open_until {
+        Some(until) if until > now => {
+            app.db.grant_member(OPEN, "open-mcp", until, now).await?;
+            Ok(())
+        }
+        _ => Ok(()),
+    }
 }
 
 fn new_code() -> String {
