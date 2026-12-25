@@ -6,7 +6,7 @@ description = "Balanced news: every story weighed against outlets from rival and
 license = "Apache-2.0"
 
 [dependencies]
-gentle-crawl = { version = "0.2.0", "gentle-crawl" }
+gentle-crawl = { version = "0.2.0" }
 # Which country each outlet is from, and how tense pairs of countries are (src/index.rs, src/rivals.rs).
 outlet-origins = "0.1.0"
 flate2 = "1"
