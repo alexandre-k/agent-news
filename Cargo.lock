@@ -1297,7 +1297,8 @@ dependencies = [
 [[package]]
 name = "outlet-origins"
 version = "0.1.0"
-source = "git+https://github.com/alexandre-k/outlet-origins?rev=9ee6eb19b8c1b5e1523439df98e393bb7c970799#9ee6eb19b8c1b5e1523439df98e393bb7c970799"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "17cb6af6a91d7169a572b35ddbe69417b751eac6fdb97b532bdf63a3e3381a58"
 
 [[package]]
 name = "parking_lot"
