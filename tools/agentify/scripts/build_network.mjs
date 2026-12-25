@@ -216,7 +216,7 @@ class NetworkBuilder {
     }
     this.added = this.runtimeContextSizes(runtime, network, frontMan);
     this.cruse = Boolean(network.config.cruse);
-    this.outputs.set(this.options.out, `${JSON.stringify(config, null, 2)}\n`);
+    this.outputs.set(this.options.out, `${JSON.stringify(this.mcpToolLists(config), null, 2)}\n`);
     if (manifest !== null) {
       this.addDiscoveryFiles(manifest);
       await this.addBridgeFiles();
@@ -688,6 +688,37 @@ class NetworkBuilder {
    * :param manifest: The parsed agent-manifest.json, or null.
    * :return: config itself when no toolbox agent is added, otherwise a copy with the new ones.
    */
+  /**
+   * Write each MCP server's tool list under both names: "tools", as the Open
+   * Agentic Web spec has it ({"url", "tools": [...]}), and "only", which
+   * page-side-agent reads. Both come from this one list, so they can't differ; a
+   * HOCON that gives both with different lists is an error.
+   *
+   * :param config: The network, with its agents' tools.
+   * :return: A copy with both keys on every MCP reference that limits its tools.
+   */
+  mcpToolLists(config) {
+    const result = structuredClone(config);
+    for (const agent of Array.isArray(result.tools) ? result.tools : []) {
+      if (!agent || !Array.isArray(agent.tools)) continue;
+      for (const ref of agent.tools) {
+        if (ref === null || typeof ref !== "object" || typeof ref.url !== "string") continue;
+        const only = Array.isArray(ref.only) ? ref.only : null;
+        const tools = Array.isArray(ref.tools) ? ref.tools : null;
+        if (only && tools && JSON.stringify(only) !== JSON.stringify(tools)) {
+          this.errors.push(`${agent.name}: the MCP server ${ref.url} gives "only" and "tools" with different lists. Give one; the build writes both.`);
+          continue;
+        }
+        const list = only || tools;
+        if (list) {
+          ref.tools = [...list];
+          ref.only = [...list];
+        }
+      }
+    }
+    return result;
+  }
+
   /**
    * Agent News: the network's one list of who may talk to whom ("friends").
    *

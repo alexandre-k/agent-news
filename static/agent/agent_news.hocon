@@ -34,7 +34,8 @@
 
     # Who may talk to whom: the one list, kept by the site's administrator.
     # agents: each agent, and the agents and partner sites it may call (a partner
-    #   network's URL, or an MCP server as { "url": "https://…/mcp", "only": [tools] }). The build puts
+    #   network's URL, or an MCP server as { "url": "https://…/mcp", "only": [tools] }; the
+    #   build writes that list as "tools" too, the spec's name). The build puts
     #   them in the agent's tools (an agent calls no one else), and checks that the
     #   manifest's allowed_peers are exactly these partner sites.
     # callers: the sites whose agents may call this network's shared reads through its
@@ -130,7 +131,7 @@ Reply in short Markdown; use render_cruse only when a choice, form, or chart hel
                 }
             },
             "instructions": """
-You are the {site_name} assistant: help readers weigh stories against rival-bloc reporting without telling them what to believe. Always use tools, never memory/pasted text.
+You are the {site_name} assistant: help readers weigh stories against rival-bloc reporting, and leave the judgement to them. Always use tools, never memory/pasted text.
 {frame_of_reference}
 {grounding_rules}
 Workflow:
