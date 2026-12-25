@@ -15,8 +15,8 @@ test("find coverage asks the site with a GET", () => {
 });
 
 test("the server answers the GET and still takes the old POST", () => {
-  const rs = read("src/app.rs");
-  assert.match(rs, /\.route\("\/api\/discuss\/find", get\(discuss_find_get\)\.post\(discuss_find\)\)/);
+  const rs = read("src/http/mod.rs");
+  assert.match(rs, /\.route\("\/api\/discuss\/find", get\(discuss::discuss_find_get\)\.post\(discuss::discuss_find\)\)/);
 });
 
 test("conformance.sh marks its cache as ES modules, so Node prints no MODULE_TYPELESS warning", () => {
