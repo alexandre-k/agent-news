@@ -316,15 +316,7 @@ ALTER TABLE analyses ADD CONSTRAINT analyses_body_check CHECK (char_length(body)
 "#];
 
 /// One kept answer in fetch_cache; `body` is gzipped.
-#[derive(Debug, Clone)]
-pub struct CachedFetch {
-    pub final_url: String,
-    pub content_type: String,
-    pub etag: Option<String>,
-    pub modified: Option<String>,
-    pub body: Vec<u8>,
-    pub fetched: i64,
-}
+pub use gentle_crawl::StoredFetch as CachedFetch;
 
 /// One change to a story, for `story_log` (see Db::log_change).
 #[derive(Debug, Default)]

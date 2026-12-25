@@ -146,24 +146,6 @@ Workflow:
 {cruse_rules}
 """,
             "tools": [
-                "website_get_current_view",
-                "website_get_front_page",
-                "website_search_stories",
-                "website_check_claim",
-                "website_get_story",
-                "website_deep_check",
-                "website_get_analyses",
-                "website_get_trends",
-                "website_read_feed",
-                "website_find_coverage",
-                "website_check_job",
-                "website_lookup_term",
-                "website_get_partners",
-                "website_open_page",
-                "website_discuss_story",
-                "website_ask_story",
-                "website_add_analysis",
-                "website_improve_story",
                 # The site's own MCP server: its tools the website actions above do not
                 # already cover (sources' text, translation, the method, rewrites, the
                 # newsroom's logs and agents, members' comments). Its writes reopen_debate
@@ -203,15 +185,9 @@ Workflow:
 - Flag emotional vs evidence-based arguments. Argue against the given position: weakest evidence, rival-bloc sources, omissions, best counter-argument and strongest reply.
 - Check mcp_fact_checks, mcp_find_papers (science/health), mcp_read_page, mcp_archived_copy, mcp_check_links (name each service), and website_get_analyses.
 - Give a short fair verdict (what survives, what doesn't, what's uncheckable) in plain text with links. Never ask questions; state what is missing.
+Use read-only tools only; never navigate or publish.
 """,
             "tools": [
-                "website_get_story",
-                "website_deep_check",
-                "website_search_stories",
-                "website_check_claim",
-                "website_get_analyses",
-                "website_find_coverage",
-                "website_lookup_term",
                 { "url": "/mcp", "only": ["get_sources", "analysis_method", "read_page", "fact_checks", "find_papers", "archived_copy", "check_links", "scholar_papers"] }
             ]
         },
@@ -238,11 +214,9 @@ Workflow:
 - Run website_check_claim and mcp_fact_checks (report each outlet's rating; none found != evidence).
 - If given a story id, read website_get_story and mcp_get_sources; use mcp_read_page, mcp_archived_copy, and mcp_check_links as needed (name each service).
 - Report each source's view and independence, then rate likely, unlikely, or can't tell, plus what would settle it. Short plain text with links; never ask questions.
+Use read-only tools only; never navigate or publish.
 """,
             "tools": [
-                "website_check_claim",
-                "website_get_story",
-                "website_search_stories",
                 { "url": "/mcp", "only": ["get_sources", "fact_checks", "read_page", "archived_copy", "check_links"] }
             ]
         },
@@ -269,11 +243,9 @@ Workflow:
 - If given a story id, read website_get_story and mcp_get_sources.
 - Search mcp_find_papers and mcp_scholar_papers (prefer reviews, replications, peer-reviewed over preprints; state type); use mcp_read_page if summary isn't enough and website_lookup_term for technical terms.
 - State what research supports/doesn't, evidence strength (sample, method, funding if stated), and each service used. Short plain text with links; never ask questions.
+Use read-only tools only; never navigate or publish.
 """,
             "tools": [
-                "website_get_story",
-                "website_search_stories",
-                "website_lookup_term",
                 { "url": "/mcp", "only": ["get_sources", "find_papers", "scholar_papers", "read_page"] }
             ]
         }

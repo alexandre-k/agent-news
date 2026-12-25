@@ -32,7 +32,7 @@ test("the build refuses a partner that is not in the friends list", () => {
   cpSync(join(ROOT, "static/agent"), dir, { recursive: true });
   const hocon = join(dir, "agent_news.hocon");
   const text = readFileSync(hocon, "utf8");
-  writeFileSync(hocon, text.replace('"website_lookup_term",\n                { "url": "/mcp"', '"website_lookup_term",\n                "https://stranger.example/net",\n                { "url": "/mcp"'));
+  writeFileSync(hocon, text.replace('{ "url": "/mcp", "only": ["get_sources", "analysis_method", "read_page"', '"https://stranger.example/net",\n                { "url": "/mcp", "only": ["get_sources", "analysis_method", "read_page"'));
   const r = build(hocon, join(dir, "agent-manifest.json"), false);
   assert.equal(r.ok, false);
   assert.match(r.out, /skeptic's tools name https:\/\/stranger\.example\/net\. Agents and partners go in friends\.agents\.skeptic/);

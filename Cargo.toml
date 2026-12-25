@@ -1,3 +1,6 @@
+[workspace]
+members = [".", "crates/gentle-crawl"]
+
 [package]
 name = "altera-news"
 version = "0.1.0"
@@ -6,6 +9,7 @@ description = "Balanced news: every story weighed against outlets from rival and
 license = "Apache-2.0"
 
 [dependencies]
+gentle-crawl = { path = "crates/gentle-crawl" }
 flate2 = "1"
 encoding_rs = "0.8"
 aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc", "getrandom"] }

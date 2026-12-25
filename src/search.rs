@@ -327,7 +327,7 @@ impl Search {
             db: None,
             http: client(&line).build().expect("http client"),
             gdelt_next: Arc::new(Mutex::new(Instant::now())),
-            polite: Arc::new(crate::polite::Polite::new(line)),
+            polite: Arc::new(crate::polite::new_polite(line)),
             strikes: Arc::default(),
             rest: Default::default(),
             stats: Default::default(),
@@ -337,7 +337,7 @@ impl Search {
 
     /// Give the local index backend its database.
     pub fn with_db(mut self, db: crate::db::Db) -> Self {
-        self.polite.set_db(db.clone());
+        self.polite.set_store(Arc::new(crate::polite::DbStore(db.clone())));
         self.db = Some(db);
         self
     }
@@ -366,7 +366,7 @@ impl Search {
             tracing::info!("search: {} ({}), languages {}", s.backends.join(","), s.mode, s.langs.join(","));
             self.set_settings(s);
         }
-        self.polite.load(db).await;
+        self.polite.reload_settings().await;
     }
 
     pub fn langs(&self) -> Vec<String> {
@@ -1095,17 +1095,7 @@ pub fn agree(lists: Vec<Vec<Hit>>, n: usize) -> Vec<Hit> {
 /// An error with its causes: reqwest's own text ("error sending request for url")
 /// hides whether the connection timed out, was refused or was reset.
 pub fn error_chain(e: &dyn std::error::Error) -> String {
-    let mut out = e.to_string();
-    let mut src = e.source();
-    while let Some(c) = src {
-        let t = c.to_string();
-        if !out.contains(&t) {
-            out.push_str(": ");
-            out.push_str(&t);
-        }
-        src = c.source();
-    }
-    out
+    gentle_crawl::error_chain(e)
 }
 
 pub(crate) fn clip(s: &str, n: usize) -> String {

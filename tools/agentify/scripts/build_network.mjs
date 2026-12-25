@@ -263,6 +263,16 @@ class NetworkBuilder {
     if (resolved.cruse) {
       names.push("render_cruse");
     }
+    if (!NetworkBuilder.siteActionAgents(resolved).length) {
+      const agentTools = manifest && manifest.actions && manifest.actions.agentTools;
+      if (Array.isArray(agentTools)) {
+        for (const action of agentTools) {
+          if (typeof action === "string") {
+            names.push(`website_${action}`);
+          }
+        }
+      }
+    }
     return names;
   }
 
@@ -869,6 +879,12 @@ class NetworkBuilder {
     const actions = manifest.actions || {};
     const agentTools = Array.isArray(actions.agentTools) ? actions.agentTools : [];
     const agents = Array.isArray(resolved.tools) ? resolved.tools : [];
+    const listsWebsite = agents.some((agent) =>
+      (Array.isArray(agent.tools) ? agent.tools : []).some((tool) => typeof tool === "string" && tool.startsWith("website_"))
+    );
+    if (!entries.length && !listsWebsite) {
+      return;
+    }
     for (const entry of entries) {
       if (!entry.toolbox.startsWith("website_")) {
         this.errors.push(`${entry.name}: toolbox "${entry.toolbox}" is not a website action. A static site's toolbox holds only its website actions, each called website_<action>.`);
@@ -1421,6 +1437,12 @@ class NetworkBuilder {
           shared = ` Called from another site, it gets the ones bridge/${NetworkBuilder.BRIDGE_MODULE} shares with that site.`;
         }
         console.log(`Website tools: each agent gets only the toolbox agents in its tools. On this site's page, it gets those the page registers as local-only.${shared}`);
+      } else if (Array.isArray(resolved.tools) && resolved.tools.length && this.writesBridge) {
+        let shared = " Called from another site, it gets none, because no bridge shares actions.";
+        if (this.bridgeModule) {
+          shared = ` Called from another site, it gets the ones bridge/${NetworkBuilder.BRIDGE_MODULE} shares with that site.`;
+        }
+        console.log(`Website tools: portable data profile (no toolbox entries); on this site's page, the runtime offers actions.agentTools as website_<name>.${shared}`);
       }
       if (this.cruse) {
         console.log("Added to every agent by the runtime: render_cruse");

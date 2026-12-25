@@ -120,14 +120,17 @@ which attempt, under which job label from `polite::why`), the last ones finished
   (`read_page`), Google Fact Check Tools (`fact_checks`), OpenAlex (`find_papers`), Wayback Machine
   (`archived_copy`), Google Safe Browsing (`check_links`), and Semantic Scholar (`scholar_papers`).
 
-## The feed reader and the internet line (index.rs, line.rs)
+## The feed reader and the internet line (index.rs, crates/gentle-crawl)
 
 `index.rs` reads the outlets that are due (`outlet_feeds.next_at`) in a mixed order, `INDEX_CONCURRENCY` at a
-time, under a Postgres advisory lock. Requests go through `polite.rs` (pace per site), and `line.rs` guards
-the line as a whole: a connector layer on the shared HTTP client (`search::client`) counts every new
-connection, redirects included; work run inside `line::reader` waits for its turn (`INDEX_CONNECTS_PER_SEC`)
-and pauses while the line refuses everyone. A failed outlet is only recorded once another site was reached,
-so an outage of the line does not push outlets back. Everything else is counted but never held.
+time, under a Postgres advisory lock. Polite fetching and home-line protection live in the standalone workspace
+crate `crates/gentle-crawl` (re-exported through `src/polite.rs` and `src/line.rs`), backed by its pluggable
+`Store` trait (`MemoryStore`, `FileStore`, and `src/polite.rs`'s PostgreSQL `DbStore`). Requests go through
+`polite.rs` (pace per site), and `line.rs` guards the line as a whole: a connector layer on the shared HTTP
+client (`search::client`) counts every new connection, redirects included; work run inside `line::reader` waits
+for its turn (`INDEX_CONNECTS_PER_SEC`) and pauses while the line refuses everyone. A failed outlet is only
+recorded once another site was reached, so an outage of the line does not push outlets back. Everything else is
+counted but never held.
 
 ## Storage (db.rs)
 
