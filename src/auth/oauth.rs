@@ -224,7 +224,8 @@ fn sign_in_form(name: &str, ru: &str, req: &str, signed_in: Option<&Session>, no
 After you allow it, you will be sent back to <strong>{host}</strong>.</p>\
 <p>It will be able to read stories and to do what members do here: find and discuss stories, ask questions about them, \
 comment and vote. Those cost what they cost on the site, from your monthly allowance first, then your own credit. \
-You can disconnect it at any time in Settings.</p>{who}{note}\
+It can also see the account's membership and change it, from your credit as well. \
+You can disconnect it at any time at /settings on this site.</p>{who}{note}\
 <form method=\"post\" action=\"/oauth/authorize\">\
 <input type=\"hidden\" name=\"req\" value=\"{req}\">\
 <p><label>Account number or key<br><input name=\"credential\" type=\"password\" autocomplete=\"current-password\" \

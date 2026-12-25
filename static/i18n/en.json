@@ -1705,5 +1705,8 @@
   "turn.stepsDoneFailed": "Steps ({count}, {failed} failed), {time}",
   "turn.stepsEarlier": "…and {count} earlier steps",
   "turn.alreadySent": "Already sent: still working on it",
-  "turn.stillStarting": "One moment: your request is starting"
+  "turn.stillStarting": "One moment: your request is starting",
+  "member.byAgent": "An AI agent can sign in and join for you: connect it to {url}.",
+  "adm.signin": "This page is for administrators. Sign in with an administrator's account.",
+  "apps.signin": "Sign in to see the AI assistants connected to your account and disconnect them."
 }

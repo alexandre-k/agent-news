@@ -1705,5 +1705,8 @@
   "turn.stepsDoneFailed": "Schritte ({count}, {failed} fehlgeschlagen), {time}",
   "turn.stepsEarlier": "…und {count} frühere Schritte",
   "turn.alreadySent": "Schon gesendet: die Antwort ist unterwegs",
-  "turn.stillStarting": "Einen Moment: Ihre Anfrage startet"
+  "turn.stillStarting": "Einen Moment: Ihre Anfrage startet",
+  "member.byAgent": "Ein KI-Agent kann sich für Sie anmelden und beitreten: Verbinden Sie ihn mit {url}.",
+  "adm.signin": "Diese Seite ist für Administratoren. Melden Sie sich mit einem Administratorkonto an.",
+  "apps.signin": "Melden Sie sich an, um die mit Ihrem Konto verbundenen KI-Assistenten zu sehen und zu trennen."
 }

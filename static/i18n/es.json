@@ -1705,5 +1705,8 @@
   "turn.stepsDoneFailed": "Pasos ({count}, {failed} fallidos), {time}",
   "turn.stepsEarlier": "…y {count} pasos anteriores",
   "turn.alreadySent": "Ya enviado: la respuesta está en curso",
-  "turn.stillStarting": "Un momento: su solicitud está empezando"
+  "turn.stillStarting": "Un momento: su solicitud está empezando",
+  "member.byAgent": "Un agente de IA puede iniciar sesión y unirse por ti: conéctalo a {url}.",
+  "adm.signin": "Esta página es para administradores. Inicia sesión con una cuenta de administrador.",
+  "apps.signin": "Inicia sesión para ver los asistentes de IA conectados a tu cuenta y desconectarlos."
 }
