@@ -77,6 +77,8 @@ pub struct App {
     pub agent_keys: Arc<crate::identity::Directories>,
     /// What agents may pay for a call, when payment is on (src/x402.rs).
     pub x402: Option<Arc<crate::x402::Terms>>,
+    /// Donations over Lightning, when they are on (src/lightning.rs).
+    pub lightning: Option<Arc<crate::lightning::Lightning>>,
 }
 
 impl App {
@@ -89,10 +91,18 @@ impl App {
         if let Some(t) = &x402 {
             tracing::warn!("x402: agents may pay for tool calls on {}", t.summary());
         }
+        let lightning = crate::lightning::Lightning::new(&cfg.lightning, &cfg.public_url).unwrap_or_else(|e| {
+            tracing::error!("lightning: donations stay off: {e}");
+            None
+        });
+        if let Some(l) = &lightning {
+            tracing::warn!("lightning: agents may give through BTCPay, {} sats suggested", l.sats);
+        }
         let line = Arc::new(crate::line::Line::new(cfg.index_connects_per_sec));
         Ok(App {
             agent_keys: Arc::new(crate::identity::Directories::new(crate::search::client(&line))?),
             x402: x402.map(Arc::new),
+            lightning: lightning.map(Arc::new),
             llm: Llm::new(&cfg),
             search: Search::new(&cfg).with_db(db.clone()),
             billing,

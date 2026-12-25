@@ -1,5 +1,6 @@
 //! Optional payment by agents, with x402 (https://github.com/x402-foundation/x402,
-//! version 2, its MCP transport): a price that is asked, never required.
+//! version 2, its MCP transport): a price that is asked, never required. In USDC, for
+//! agents that can't pay over Lightning, which comes first (src/lightning.rs).
 //!
 //! x402 as written refuses a call until it is paid. A server can't see whether an
 //! agent has a wallet, so refusing would shut out every agent without one. Here:
@@ -235,7 +236,7 @@ impl Terms {
 }
 
 /// True the first time `key` is seen, and again only after `until`.
-fn once(m: &Mutex<HashMap<String, i64>>, key: &str, until: i64) -> bool {
+pub fn once(m: &Mutex<HashMap<String, i64>>, key: &str, until: i64) -> bool {
     let now = crate::now();
     let mut m = m.lock().unwrap_or_else(|e| e.into_inner());
     if m.len() > 10_000 {
@@ -254,15 +255,15 @@ enum Mismatch {
     Unreadable,
 }
 
-/// Whether the caller says it can pay with x402: `Accept-Payment: x402/exact`, the
-/// header of draft-httpauth-payment ("method/intent", with q=0 for "no"). A bare `*/*`
-/// doesn't count, since it says nothing about this method.
-pub fn says_it_pays(h: &HeaderMap) -> bool {
+/// Whether the caller's `Accept-Payment` names this method and intent (`x402/exact`,
+/// `lightning/charge`): the header of draft-httpauth-payment, with q=0 for "no". A bare
+/// `*/*` doesn't count, since it says nothing about this method.
+pub fn accepts(h: &HeaderMap, method: &str, intent: &str) -> bool {
     h.get_all("accept-payment").iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(',')).any(|r| {
         let mut p = r.split(';').map(str::trim);
         let name = p.next().unwrap_or("").to_ascii_lowercase();
         let q = p.find_map(|x| x.strip_prefix("q=").or_else(|| x.strip_prefix("Q="))).map_or(Some(1.0), |q| q.parse::<f32>().ok());
-        matches!(name.as_str(), "x402/exact" | "x402/*") && q.is_some_and(|q| q > 0.0)
+        name.split_once('/').is_some_and(|(m, i)| m == method && (i == intent || i == "*")) && q.is_some_and(|q| q > 0.0)
     })
 }
 
@@ -294,7 +295,7 @@ impl Turn {
         let failed = |reason: &str| Turn::Failed { reason: reason.into() };
         let pay = &meta["x402/payment"];
         if pay.is_null() {
-            return if says_it_pays(h) { ask(&who, "You said that you can pay.", Turn::Free { price }) } else { Ok(Turn::Free { price }) };
+            return if accepts(h, "x402", "exact") { ask(&who, "You said that you can pay.", Turn::Free { price }) } else { Ok(Turn::Free { price }) };
         }
         let (id, ends) = match t.matches(pay, price) {
             Ok(m) => m,
@@ -387,7 +388,7 @@ impl Turn {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use std::sync::{Arc, atomic::AtomicU32};
 
@@ -437,13 +438,13 @@ mod tests {
         let says = |v: &str| {
             let mut h = HeaderMap::new();
             h.insert("accept-payment", v.parse().unwrap());
-            says_it_pays(&h)
+            accepts(&h, "x402", "exact")
         };
         assert!(says("x402/exact") && says("tempo/charge, X402/*;q=0.5"));
         for no in ["x402/exact;q=0", "*/*", "tempo/charge", "x402", "x402/exact;q=x"] {
             assert!(!says(no), "{no}");
         }
-        assert!(!says_it_pays(&HeaderMap::new()));
+        assert!(!accepts(&HeaderMap::new(), "x402", "exact"));
     }
 
     /// A stand-in facilitator. The payment's signature field says how it goes.
@@ -475,15 +476,19 @@ mod tests {
                 "validAfter": "0", "validBefore": (crate::now() + 60).to_string(), "nonce": nonce}}})
     }
 
-    struct Site {
+    pub struct Site {
         url: String,
         c: reqwest::Client,
     }
 
     impl Site {
         async fn new(x402: Settings) -> Self {
+            Self::with(x402, Default::default()).await
+        }
+        pub async fn with(x402: Settings, lightning: crate::lightning::Settings) -> Self {
             let mut cfg = crate::config::for_tests();
             cfg.x402 = x402;
+            cfg.lightning = lightning;
             let db = crate::db::Db::connect(&cfg.database_url, 1).await.unwrap();
             let app = App::new(cfg, db).unwrap();
             let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -492,13 +497,17 @@ mod tests {
             Site { url, c: reqwest::Client::builder().no_proxy().build().unwrap() }
         }
         async fn rpc(&self, h: &[(&str, &str)], method: &str, params: Value) -> Value {
+            self.message(h, method, params).await["result"].clone()
+        }
+        /// The whole answer, with its `result` or `error`.
+        pub async fn message(&self, h: &[(&str, &str)], method: &str, params: Value) -> Value {
             let mut r = self.c.post(&self.url).json(&json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}));
             for (k, v) in h {
                 r = r.header(*k, *v);
             }
             let r = r.send().await.unwrap();
             assert_eq!(r.status(), 200, "never an HTTP refusal");
-            r.json::<Value>().await.unwrap()["result"].clone()
+            r.json().await.unwrap()
         }
         async fn call(&self, h: &[(&str, &str)], pay: Option<Value>) -> Value {
             let mut p = json!({"name": "list_agents"});

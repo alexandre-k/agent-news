@@ -2,6 +2,10 @@
 
 ## Done recently
 
+- **Agents may give over Bitcoin Lightning** (`src/lightning.rs`, `docs/agents-identity-and-payment.md`), through the
+  site's own BTCPay Server: a `donate` tool for any wallet, and the "Payment" scheme (MPP) for wallets that pay by
+  themselves. Asked, never required; Lightning comes before USDC. Off until `BTCPAY_URL`, `BTCPAY_STORE_ID` and
+  `BTCPAY_API_KEY` are set. Tested against a stand-in BTCPay only, not yet with a real one.
 - **Agents may say who they are, or pay** (`src/identity.rs`, `src/x402.rs`,
   `docs/agents-identity-and-payment.md`): signed requests (Web Bot Auth) are checked and named on `/mcp`, and an
   agent with a wallet may pay for a call (x402). Both optional; no call is refused for lacking either, and neither
