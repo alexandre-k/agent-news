@@ -300,7 +300,7 @@
   "adm.title": "管理者",
   "adm.open": "管理ページを開く",
   "adm.code": "管理者コード",
-  "adm.claimIntro": "このサイトの運営者は、`altera-news admin code` で作った使い捨てコード（または他の管理者が作ったコード）を入力すると管理者になれます。",
+  "adm.claimIntro": "このサイトの運営者は、`agent-news admin code` で作った使い捨てコード（または他の管理者が作ったコード）を入力すると管理者になれます。",
   "adm.claim": "管理者になる",
   "adm.notAdmin": "ログインしていますが、管理者ではありません。",
   "adm.toSettings": "設定へ",

@@ -1,24 +1,24 @@
 #![recursion_limit = "256"]
 //! Agent News: a balanced news service (README.md).
 //!
-//!   altera-news serve      web app + API (:8080), edition and retention loops
-//!   altera-news migrate    apply the schema and exit
-//!   altera-news edition    build one front page now
-//!   altera-news trends     refresh the trends now
-//!   altera-news index      read the outlets' feeds that are due now, show the index
-//!   altera-news ccnews [n] import the n newest CC-NEWS files (about 1 GB each)
-//!   altera-news relations  where the country rivalries come from, pairs to review
-//!   altera-news relabel [--apply] [STORY_ID...]
+//!   agent-news serve      web app + API (:8080), edition and retention loops
+//!   agent-news migrate    apply the schema and exit
+//!   agent-news edition    build one front page now
+//!   agent-news trends     refresh the trends now
+//!   agent-news index      read the outlets' feeds that are due now, show the index
+//!   agent-news ccnews [n] import the n newest CC-NEWS files (about 1 GB each)
+//!   agent-news relations  where the country rivalries come from, pairs to review
+//!   agent-news relabel [--apply] [STORY_ID...]
 //!                          sources whose country or rival mark is wrong by today's rules
-//!   altera-news refresh STORY_ID...
+//!   agent-news refresh STORY_ID...
 //!                          search again and rebuild these stories, one after another,
 //!                          on the house key (the same as an admin's refresh)
-//!   altera-news compare "keywords" [--country NAME]
+//!   agent-news compare "keywords" [--country NAME]
 //!                          one query in every language through every search option
-//!   altera-news admin code | list | remove HANDLE
-//!   altera-news pass new DAYS [LABEL] | list | revoke LABEL_OR_HANDLE
+//!   agent-news admin code | list | remove HANDLE
+//!   agent-news pass new DAYS [LABEL] | list | revoke LABEL_OR_HANDLE
 //!                          guest passes: sign-ins without a billing account
-//!   altera-news version
+//!   agent-news version
 
 mod access;
 mod activity;
@@ -92,7 +92,7 @@ fn main() {
 async fn run(args: Vec<String>) -> Result<(), String> {
     let cmd = args.first().map(String::as_str).unwrap_or("serve");
     if matches!(cmd, "version" | "--version" | "-V") {
-        println!("altera-news {}", util::version());
+        println!("agent-news {}", util::version());
         return Ok(());
     }
     let cfg = config::Config::from_env()?;
@@ -189,7 +189,7 @@ async fn serve(app: app::App) -> Result<(), String> {
     let listener = tokio::net::TcpListener::bind(&app.cfg.listen)
         .await
         .map_err(|e| format!("{}: {e}", app.cfg.listen))?;
-    tracing::info!("altera-news {} listening on {}", util::version(), app.cfg.listen);
+    tracing::info!("agent-news {} listening on {}", util::version(), app.cfg.listen);
     // The peer address, for the log and for clients that come without a proxy.
     axum::serve(listener, app::router(app).into_make_service_with_connect_info::<std::net::SocketAddr>())
         .with_graceful_shutdown(async {

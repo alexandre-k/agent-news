@@ -269,7 +269,7 @@ function pageMeta(title, desc) {
 function versionLine() {
   const short = S.commit.slice(0, 7);
   const link = /^[0-9a-f]{40}$/.test(S.commit)
-    ? el("a", { href: "https://github.com/alexandre-k/altera-news/commit/" + S.commit, rel: "noopener", text: short })
+    ? el("a", { href: "https://github.com/alexandre-k/agent-news/commit/" + S.commit, rel: "noopener", text: short })
     : short;
   return [t("foot.version", { v: S.version }), " (", link, ")"];
 }
@@ -3187,7 +3187,7 @@ function adminStrip(d) {
 
 // The front page edition: what is published, its build state, the command to build one.
 function editionCard() {
-  const cmd = "kubectl exec -n news deploy/news -- /usr/local/bin/altera-news edition";
+  const cmd = "kubectl exec -n news deploy/news -- /usr/local/bin/agent-news edition";
   const status = el("span", { class: "note", "aria-live": "polite" });
   return el("section", { class: "blk" }, el("h2", { text: t("ed.title") }), editionProgress(true, null),
     el("p", { class: "note", text: t("ed.cmd") }),

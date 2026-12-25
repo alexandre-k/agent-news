@@ -19,7 +19,7 @@
 //! * OTEL_EXPORTER_OTLP_ENDPOINT, such as
 //!   http://otel-collector.monitoring.svc.cluster.local:4318: when set, traces
 //!   and logs also go there over OTLP/HTTP (to Tempo and Loki through the
-//!   collector). OTEL_SERVICE_NAME names the service (default `altera-news`);
+//!   collector). OTEL_SERVICE_NAME names the service (default `agent-news`);
 //!   the other standard OTEL_* variables apply too.
 //!
 //! Spans: each request this server answers (`http`), each piece of work named
@@ -101,14 +101,14 @@ pub fn init() -> Guard {
     let mut otel_layers: Vec<Box<dyn Layer<_> + Send + Sync>> = vec![];
     if let Some(endpoint) = env("OTEL_EXPORTER_OTLP_ENDPOINT") {
         let resource = Resource::builder()
-            .with_service_name(env("OTEL_SERVICE_NAME").unwrap_or_else(|| "altera-news".into()))
+            .with_service_name(env("OTEL_SERVICE_NAME").unwrap_or_else(|| "agent-news".into()))
             .with_attribute(KeyValue::new("service.version", crate::util::version()))
             .build();
         opentelemetry::global::set_text_map_propagator(opentelemetry_sdk::propagation::TraceContextPropagator::new());
         match opentelemetry_otlp::SpanExporter::builder().with_http().build() {
             Ok(exp) => {
                 let tp = SdkTracerProvider::builder().with_batch_exporter(exp).with_resource(resource.clone()).build();
-                let tracer = tp.tracer("altera-news");
+                let tracer = tp.tracer("agent-news");
                 otel_layers.push(tracing_opentelemetry::layer().with_tracer(tracer).boxed());
                 guard.traces = Some(tp);
             }

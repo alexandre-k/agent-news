@@ -2,7 +2,7 @@
 #   country  language  name  home page  [feed address, when the home page names none]
 # Country names are the lower-case English names rivals.rs uses. The server finds
 # each feed from the home page's <link rel="alternate">, then tries /feed and /rss.
-# Edit freely: an outlet that fails is retried later and reported by `altera-news index`.
+# Edit freely: an outlet that fails is retried later and reported by `agent-news index`.
 united states	en	Associated Press	https://apnews.com/
 united kingdom	en	Reuters	https://www.reuters.com/
 united states	en	The New York Times	https://www.nytimes.com/

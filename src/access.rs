@@ -4,7 +4,7 @@
 //!   who is always an admin and a member, and whose model calls always come from
 //!   the house key. It is meant for running the site on your own computer, where
 //!   the billing service isn't reachable, but works on any deployment.
-//! - **Guest passes:** `altera-news pass new DAYS LABEL` prints a code that signs in
+//! - **Guest passes:** `agent-news pass new DAYS LABEL` prints a code that signs in
 //!   as a member until it expires, for judges and testers. A pass holder's model
 //!   calls come from the house key within the members' monthly allowance, and
 //!   never from a wallet, because a pass has none.
@@ -162,7 +162,7 @@ fn new_code() -> String {
     format!("{CODE_PREFIX}{}", hex::encode(b))
 }
 
-/// `altera-news pass new DAYS [LABEL] | list | revoke LABEL_OR_HANDLE`
+/// `agent-news pass new DAYS [LABEL] | list | revoke LABEL_OR_HANDLE`
 pub async fn cli(app: &App, args: &[String]) -> Result<(), String> {
     let now = crate::now();
     match args.first().map(String::as_str) {
@@ -171,7 +171,7 @@ pub async fn cli(app: &App, args: &[String]) -> Result<(), String> {
                 .get(1)
                 .and_then(|d| d.parse().ok())
                 .filter(|d| (1..=366).contains(d))
-                .ok_or("usage: altera-news pass new DAYS [LABEL]   (DAYS from 1 to 366)")?;
+                .ok_or("usage: agent-news pass new DAYS [LABEL]   (DAYS from 1 to 366)")?;
             let label = args.get(2..).map(|l| l.join(" ")).unwrap_or_default();
             let label = crate::util::clip(&label, 60);
             let code = new_code();
@@ -198,7 +198,7 @@ pub async fn cli(app: &App, args: &[String]) -> Result<(), String> {
         Some("list") => {
             let list = app.db.passes().await?;
             if list.is_empty() {
-                println!("no guest passes yet: run `altera-news pass new DAYS LABEL`");
+                println!("no guest passes yet: run `agent-news pass new DAYS LABEL`");
             }
             for (sub, label, until, _, created) in list {
                 let state = if until > now {
@@ -220,7 +220,7 @@ pub async fn cli(app: &App, args: &[String]) -> Result<(), String> {
                 .get(1..)
                 .map(|l| l.join(" "))
                 .filter(|l| !l.trim().is_empty())
-                .ok_or("usage: altera-news pass revoke LABEL_OR_HANDLE")?;
+                .ok_or("usage: agent-news pass revoke LABEL_OR_HANDLE")?;
             let want = want.trim();
             let hits: Vec<String> = app
                 .db
@@ -242,12 +242,12 @@ pub async fn cli(app: &App, args: &[String]) -> Result<(), String> {
                     Ok(())
                 }
                 _ => Err(format!(
-                    "{} live passes match {want}: revoke them by handle (altera-news pass list)",
+                    "{} live passes match {want}: revoke them by handle (agent-news pass list)",
                     hits.len()
                 )),
             }
         }
-        _ => Err("usage: altera-news pass new DAYS [LABEL] | list | revoke LABEL_OR_HANDLE".into()),
+        _ => Err("usage: agent-news pass new DAYS [LABEL] | list | revoke LABEL_OR_HANDLE".into()),
     }
 }
 

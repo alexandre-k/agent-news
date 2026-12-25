@@ -300,7 +300,7 @@
   "adm.title": "Administrateur",
   "adm.open": "Ouvrir la page d'administration",
   "adm.code": "Code d'administration",
-  "adm.claimIntro": "Si vous gérez ce site, saisissez le code à usage unique donné par `altera-news admin code` (ou créé par un autre administrateur) pour devenir administrateur.",
+  "adm.claimIntro": "Si vous gérez ce site, saisissez le code à usage unique donné par `agent-news admin code` (ou créé par un autre administrateur) pour devenir administrateur.",
   "adm.claim": "Devenir administrateur",
   "adm.notAdmin": "Vous êtes connecté, mais vous n'êtes pas administrateur.",
   "adm.toSettings": "Aller aux réglages",

@@ -53,7 +53,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "altera-news"
+name = "agent-news"
 version = "0.1.0"
 dependencies = [
  "aes-gcm",

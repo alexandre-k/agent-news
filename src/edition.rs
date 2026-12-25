@@ -89,7 +89,7 @@ pub async fn run_once(app: &App) -> Result<Value, String> {
 }
 
 /// The build's progress, kept in kv "edition_status" for the site and printed
-/// to the log (so `altera-news edition` and `kubectl logs` show each step).
+/// to the log (so `agent-news edition` and `kubectl logs` show each step).
 #[derive(Clone)]
 struct Run(std::sync::Arc<std::sync::Mutex<Value>>);
 
@@ -541,7 +541,7 @@ pub fn describe(v: &Value) -> String {
     line
 }
 
-/// `altera-news edition` while another pod or the loop is building one:
+/// `agent-news edition` while another pod or the loop is building one:
 /// print its progress until it ends.
 pub async fn follow(app: &App) -> Result<Value, String> {
     tracing::info!("an edition is already being built; following it (Ctrl-C stops watching, not the build)");

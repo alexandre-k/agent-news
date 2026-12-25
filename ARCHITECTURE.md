@@ -200,6 +200,6 @@ first), `get_sources` about 9,000.
 ## Sign-in (access.rs, session.rs, billing.rs, oauth.rs)
 
 Members through the billing service (inside the cluster); locally, `OWNER_KEY` signs in as owner and admin,
-and guest passes (`altera-news pass new DAYS LABEL`) sign in as members. AI assistants use OAuth 2.1 with
+and guest passes (`agent-news pass new DAYS LABEL`) sign in as members. AI assistants use OAuth 2.1 with
 dynamic client registration on `/mcp/member` (`/oauth/register`, `/oauth/authorize`, `/oauth/token`,
 `/oauth/revoke`, `/api/oauth/apps`).

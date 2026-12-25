@@ -451,7 +451,7 @@ pub async fn chat(State(app): St, h: HeaderMap, body: axum::body::Bytes) -> Resp
 
 pub async fn models() -> Response {
     json_doc(
-        &json!({"object": "list", "data": [{"id": "altera-news", "object": "model", "owned_by": "altera-news"}]}),
+        &json!({"object": "list", "data": [{"id": "agent-news", "object": "model", "owned_by": "agent-news"}]}),
         "public, max-age=3600",
         false,
     )

@@ -300,7 +300,7 @@
   "adm.title": "管理员",
   "adm.open": "打开管理页面",
   "adm.code": "管理员代码",
-  "adm.claimIntro": "如果你运营此网站，请输入 `altera-news admin code` 生成的一次性代码（或其他管理员创建的代码）成为管理员。",
+  "adm.claimIntro": "如果你运营此网站，请输入 `agent-news admin code` 生成的一次性代码（或其他管理员创建的代码）成为管理员。",
   "adm.claim": "成为管理员",
   "adm.notAdmin": "你已登录，但不是管理员。",
   "adm.toSettings": "前往设置",

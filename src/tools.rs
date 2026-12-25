@@ -27,7 +27,7 @@ pub async fn ccnews(app: &App, files: usize) -> Result<(), String> {
     Ok(())
 }
 
-/// `altera-news check-notes [STORY_ID...]`: list the notes on the live stories whose
+/// `agent-news check-notes [STORY_ID...]`: list the notes on the live stories whose
 /// links or text cite an address the site cannot open, or a site's home page
 /// (citations.rs), and say which of them were worked into a story. It changes
 /// nothing.
@@ -77,7 +77,7 @@ pub async fn check_notes(app: &App, args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// `altera-news relabel [--apply] [STORY_ID...]`: say which sources of the live stories
+/// `agent-news relabel [--apply] [STORY_ID...]`: say which sources of the live stories
 /// carry a wrong country or rival mark, by today's rules (pipeline::relabel_refs), and
 /// with --apply save the new labels. Without --apply nothing changes. Only the labels
 /// change: a story whose rival sources changed was weighed on the old ones, so its
@@ -119,7 +119,7 @@ pub async fn relabel(app: &App, args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// `altera-news refresh STORY_ID...`: what an admin's refresh does (POST
+/// `agent-news refresh STORY_ID...`: what an admin's refresh does (POST
 /// /api/stories/{id}/refresh), for several stories, one after another so the search
 /// stays gentle on the line: search again from the story's seed and rebuild it on the
 /// house key. A new build replaces a story only when it has more sources or more from
@@ -127,7 +127,7 @@ pub async fn relabel(app: &App, args: &[String]) -> Result<(), String> {
 /// (plan, weigh, debate, signals), more when a model fails and the next one is tried.
 pub async fn refresh(app: &App, ids: &[String]) -> Result<(), String> {
     if ids.is_empty() {
-        return Err("name the stories: altera-news refresh STORY_ID...".into());
+        return Err("name the stories: agent-news refresh STORY_ID...".into());
     }
     if !app.llm.house_configured() {
         return Err("NEWS_HOUSE_KEY is not set: the site has no model to rebuild with".into());
@@ -209,7 +209,7 @@ pub async fn compare(app: &App, args: &[String]) -> Result<(), String> {
     }
     let q = words.join(" ");
     if q.trim().is_empty() {
-        return Err("usage: altera-news compare \"keywords\" [--country NAME]".into());
+        return Err("usage: agent-news compare \"keywords\" [--country NAME]".into());
     }
     let v = compare_run(app, &q, country.as_deref()).await?;
     if let Some(e) = v["translationError"].as_str() {
@@ -337,7 +337,7 @@ pub async fn admin(app: &App, args: &[String]) -> Result<(), String> {
         Some("list") => {
             let list = app.db.admins().await?;
             if list.is_empty() {
-                println!("no admins yet: run `altera-news admin code`");
+                println!("no admins yet: run `agent-news admin code`");
             }
             for (sub, added, by) in list {
                 println!("{}  since {}  by {}", crate::util::handle(&sub), crate::util::day(added), if by == "cli" { "command".to_string() } else { crate::util::handle(&by) });
@@ -345,7 +345,7 @@ pub async fn admin(app: &App, args: &[String]) -> Result<(), String> {
             Ok(())
         }
         Some("remove") => {
-            let h = args.get(1).ok_or("usage: altera-news admin remove HANDLE")?;
+            let h = args.get(1).ok_or("usage: agent-news admin remove HANDLE")?;
             let list = app.db.admins().await?;
             let Some((sub, _, _)) = list.iter().find(|(s, _, _)| crate::util::handle(s).eq_ignore_ascii_case(h.trim())) else {
                 return Err(format!("{h} is not an admin"));
@@ -357,6 +357,6 @@ pub async fn admin(app: &App, args: &[String]) -> Result<(), String> {
                 Err("the last admin can't be removed".into())
             }
         }
-        _ => Err("usage: altera-news admin code | list | remove HANDLE".into()),
+        _ => Err("usage: agent-news admin code | list | remove HANDLE".into()),
     }
 }

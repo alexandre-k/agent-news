@@ -1,10 +1,10 @@
 cff-version: 1.2.0
 message: "If you use Agent News, please cite it as below. Its MCP guard builds on the work listed under references; please cite that too."
-title: "Agent News (altera-news)"
+title: "Agent News (agent-news)"
 type: software
 authors:
   - alias: alexandre-k
-repository-code: "https://github.com/alexandre-k/altera-news"
+repository-code: "https://github.com/alexandre-k/agent-news"
 url: "https://news.packetwraith.site"
 license: Apache-2.0
 keywords:

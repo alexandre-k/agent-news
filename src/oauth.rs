@@ -76,7 +76,7 @@ struct Claims {
 /// The OAuth key: derived from SESSION_KEY, so a cookie can never pass for a token.
 fn key(app: &App) -> [u8; 32] {
     let mut h = Sha256::new();
-    h.update(b"altera-news oauth v1\0");
+    h.update(b"agent-news oauth v1\0");
     h.update(&app.cfg.session_key);
     h.finalize().into()
 }

@@ -300,7 +300,7 @@
   "adm.title": "Administrator",
   "adm.open": "Open the admin page",
   "adm.code": "Admin code",
-  "adm.claimIntro": "If you run this site, enter the one-time code from `altera-news admin code` (or one another admin made) to become an administrator.",
+  "adm.claimIntro": "If you run this site, enter the one-time code from `agent-news admin code` (or one another admin made) to become an administrator.",
   "adm.claim": "Become admin",
   "adm.notAdmin": "You're signed in, but you're not an administrator.",
   "adm.toSettings": "Go to Settings",

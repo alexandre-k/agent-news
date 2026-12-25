@@ -1,5 +1,5 @@
 {
-  "name": "altera-news",
+  "name": "agent-news",
   "private": true,
   "description": "Front-end packages the server embeds (see build.rs).",
   "dependencies": {

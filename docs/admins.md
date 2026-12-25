@@ -24,13 +24,13 @@ When running without `OWNER_KEY` (for example, in production with billing accoun
 
 ```sh
 # Directly on the server
-altera-news admin code
+agent-news admin code
 
 # Local Docker/cargo helper (deploy/local/)
 ./deploy/local/run.sh cli admin code
 
 # Kubernetes cluster
-kubectl -n news exec deploy/news -- altera-news admin code
+kubectl -n news exec deploy/news -- agent-news admin code
 ```
 
 This prints a single-use code (such as `ABCD-EFGH-JKMN`) valid for **30 minutes**. Only its SHA-256 hash is stored.
@@ -52,8 +52,8 @@ Once you have at least one administrator:
 From the command line:
 
 ```sh
-altera-news admin list
-altera-news admin remove HANDLE
+agent-news admin list
+agent-news admin remove HANDLE
 ```
 
 Or with the local helper:

@@ -2914,7 +2914,7 @@ async fn end_build_job(a: &App, jid: &str, sub: &str, counted: bool, started: i6
 //
 // An admin changes what applies to everyone: which news sources are asked, in
 // which order, how their results combine, and the search languages. The first
-// admin claims a code made with `altera-news admin code` on the server; admins
+// admin claims a code made with `agent-news admin code` on the server; admins
 // then make codes for others. Settings live in kv "search_settings" and every
 // pod reloads them each minute.
 

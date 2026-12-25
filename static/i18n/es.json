@@ -300,7 +300,7 @@
   "adm.title": "Administrador",
   "adm.open": "Abrir la página de administración",
   "adm.code": "Código de administrador",
-  "adm.claimIntro": "Si gestionas este sitio, introduce el código de un solo uso de `altera-news admin code` (o uno creado por otro administrador) para ser administrador.",
+  "adm.claimIntro": "Si gestionas este sitio, introduce el código de un solo uso de `agent-news admin code` (o uno creado por otro administrador) para ser administrador.",
   "adm.claim": "Ser administrador",
   "adm.notAdmin": "Has iniciado sesión, pero no eres administrador.",
   "adm.toSettings": "Ir a Ajustes",

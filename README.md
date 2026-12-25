@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/brand/altera-news-animated.gif" alt="Agent News" width="560"></p>
+<p align="center"><img src="docs/brand/agent-news-animated.gif" alt="Agent News" width="560"></p>
 
 # Agent News
 
@@ -439,12 +439,12 @@ each saved setting, never in a loop, unless a repeat interval is set there.
 To see which works best for you, run one query in every language through every option:
 
 ```sh
-altera-news compare "ledger wallet flaw"
-altera-news compare "election" --country brazil
+agent-news compare "ledger wallet flaw"
+agent-news compare "election" --country brazil
 ```
 
 It prints the hits per language, how many outlets they came from, the time
-taken and any errors. `altera-news index` reads the feeds that are due and
+taken and any errors. `agent-news index` reads the feeds that are due and
 lists those that fail.
 
 ## Country rivalries
@@ -454,7 +454,7 @@ economy, society and culture, with the date it was last reviewed and why. The
 story's topic decides which dimension counts most, so a French politics story
 is checked against Russian media and a Chinese economy story against American
 media. Relations change, so edit the file (or the copy in `RELATIONS_FILE`) and
-update the date; a running server picks it up within a minute. `altera-news
+update the date; a running server picks it up within a minute. `agent-news
 relations` lists pairs not reviewed for a year.
 
 ## The front page
@@ -466,7 +466,7 @@ admin page show which story is being built and how far it got
 (`/api/edition/status`). To build one now:
 
 ```sh
-altera-news edition         # prints each step; if a build is already running, follows it
+agent-news edition         # prints each step; if a build is already running, follows it
 ```
 
 If the editor model's answer can't be read, the stories are picked from the
@@ -477,7 +477,7 @@ can be switched off for everyone on `/admin`.
 ## Version and caching
 
 The footer and `/admin` show the release and the commit the server was built
-from (`altera-news --version` prints the same, and `/api/version` returns it).
+from (`agent-news --version` prints the same, and `/api/version` returns it).
 The page's script, style and texts are loaded from addresses that change with
 every build, so a browser never runs an older version after a deploy; a page
 left open across a deploy offers a reload.
@@ -615,23 +615,23 @@ unfinished stories in the Research panel (`GET /api/builds`).
 To become the first administrator, sign in on the site, then on the server run:
 
 ```sh
-altera-news admin code      # prints a one-time code, valid 30 minutes
+agent-news admin code      # prints a one-time code, valid 30 minutes
 ```
 
 Enter the code under *Administrator* in Settings. Administrators can then make
-invite codes for others on the admin page. `altera-news admin list` and
-`altera-news admin remove HANDLE` manage the list from the server; the last
+invite codes for others on the admin page. `agent-news admin list` and
+`agent-news admin remove HANDLE` manage the list from the server; the last
 administrator can't be removed.
 
 With `OWNER_KEY` set, signing in with it makes you an administrator straight away.
 
 **Guest passes** let someone in as a member without a billing account, for example the judges of a
-challenge or a tester: `altera-news pass new DAYS LABEL` prints a code (shown once; only its hash is
+challenge or a tester: `agent-news pass new DAYS LABEL` prints a code (shown once; only its hash is
 kept), valid up to 366 days. They paste it in the sign-in field under Settings, or send it as a bearer
 token to `/mcp`. Their model calls come from the house key, within the members' allowance.
-`altera-news pass list` shows them and `altera-news pass revoke LABEL` ends one at once.
+`agent-news pass list` shows them and `agent-news pass revoke LABEL` ends one at once.
 
-The admin page also runs a comparison: one search through every source and language, with hits, outlets, speed and errors, the same as `altera-news compare`. Sources that are switched off are compared too, so you can see whether one has recovered. *Back to the server's settings* returns to `SEARCH_BACKENDS`, `SEARCH_MODE` and `SEARCH_LANGS`.
+The admin page also runs a comparison: one search through every source and language, with hits, outlets, speed and errors, the same as `agent-news compare`. Sources that are switched off are compared too, so you can see whether one has recovered. *Back to the server's settings* returns to `SEARCH_BACKENDS`, `SEARCH_MODE` and `SEARCH_LANGS`.
 
 ## Guides
 

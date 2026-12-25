@@ -12,7 +12,7 @@ use std::sync::Arc;
 pub fn new_polite(line: Arc<crate::line::Line>) -> Polite {
     Polite::with_user_agent(
         line,
-        format!("Mozilla/5.0 (compatible; AlteraNews/{}; +https://github.com/alexandre-k/altera-news)", crate::util::VERSION),
+        format!("Mozilla/5.0 (compatible; AlteraNews/{}; +https://github.com/alexandre-k/agent-news)", crate::util::VERSION),
         "alteranews",
     )
 }

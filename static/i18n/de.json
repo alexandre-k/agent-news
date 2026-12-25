@@ -300,7 +300,7 @@
   "adm.title": "Administrator",
   "adm.open": "Admin-Seite öffnen",
   "adm.code": "Admin-Code",
-  "adm.claimIntro": "Wenn Sie diese Seite betreiben, geben Sie den Einmalcode von `altera-news admin code` (oder einen von einem anderen Admin) ein, um Administrator zu werden.",
+  "adm.claimIntro": "Wenn Sie diese Seite betreiben, geben Sie den Einmalcode von `agent-news admin code` (oder einen von einem anderen Admin) ein, um Administrator zu werden.",
   "adm.claim": "Admin werden",
   "adm.notAdmin": "Sie sind angemeldet, aber kein Administrator.",
   "adm.toSettings": "Zu den Einstellungen",

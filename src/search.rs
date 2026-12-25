@@ -213,7 +213,7 @@ pub(crate) fn client(line: &Arc<crate::line::Line>) -> reqwest::ClientBuilder {
         .connector_layer(crate::line::Count(line.clone()))
         .pool_max_idle_per_host(1)
         .pool_idle_timeout(Duration::from_secs(15))
-        .user_agent(concat!("Mozilla/5.0 (compatible; altera-news/", env!("CARGO_PKG_VERSION"), ")"))
+        .user_agent(concat!("Mozilla/5.0 (compatible; agent-news/", env!("CARGO_PKG_VERSION"), ")"))
 }
 
 #[derive(Debug, Clone, Default, Serialize)]

@@ -383,7 +383,7 @@ async fn one(app: &App, h: &HeaderMap, who: &Caller, m: Value) -> Option<Value> 
             let mut r = json!({
                 "protocolVersion": v,
                 "capabilities": {"tools": {"listChanged": false}, "prompts": {"listChanged": false}},
-                "serverInfo": {"name": "altera-news", "title": "Agent News", "version": env!("CARGO_PKG_VERSION")},
+                "serverInfo": {"name": "agent-news", "title": "Agent News", "version": env!("CARGO_PKG_VERSION")},
                 "instructions": instructions(app) + if app.x402.is_some() { crate::x402::HINT } else { "" },
             });
             if let Some(l) = &app.lightning {

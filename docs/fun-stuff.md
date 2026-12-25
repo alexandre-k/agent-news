@@ -23,8 +23,8 @@ Use a small loop over `/mcp` (`list_stories` → `translation_source` → `llama
   You can also help review the remaining `DRAFT` rows in `tools/claims-eval/claims.tsv`.
 - **Race search backends across 8 languages**:
   ```sh
-  altera-news compare "semiconductor export controls"
-  altera-news compare "election" --country brazil
+  agent-news compare "semiconductor export controls"
+  agent-news compare "election" --country brazil
   ```
   This measures hit counts, unique outlets, latency, and errors across GDELT, Currents, Google News, Bluesky, Mastodon, and the local 1,500-outlet index.
 
@@ -33,7 +33,7 @@ Use a small loop over `/mcp` (`list_stories` → `translation_source` → `llama
 Override `data/relations.tsv` and `data/outlets.tsv` with `RELATIONS_FILE` and `OUTLETS_FILE`. A running server reloads them within a minute. Model regional rivalries, corporate/regulatory conflicts, or your country's local press ecosystems. Check stale pairs with:
 
 ```sh
-altera-news relations
+agent-news relations
 ```
 
 ## 6. Run a private niche edition from your own RSS feeds

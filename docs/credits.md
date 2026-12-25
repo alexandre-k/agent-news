@@ -56,7 +56,7 @@ Create a pass (valid from 1 to 366 days):
 
 ```sh
 # Directly on the server
-altera-news pass new 7 "Sam"
+agent-news pass new 7 "Sam"
 
 # Local helper (deploy/local/)
 ./deploy/local/run.sh cli pass new 7 "Sam"
@@ -71,8 +71,8 @@ The command prints a `gp_...` code **once** (only its SHA-256 hash is stored in 
 List and revoke passes:
 
 ```sh
-altera-news pass list
-altera-news pass revoke "Sam"     # or pass revoke HANDLE
+agent-news pass list
+agent-news pass revoke "Sam"     # or pass revoke HANDLE
 ```
 
 ## Zero-credit option: bring your own key or local model
