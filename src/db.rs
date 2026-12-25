@@ -335,23 +335,15 @@ CREATE INDEX IF NOT EXISTS agent_charges_caller ON agent_charges (caller, kind);
 /// One kept answer in fetch_cache; `body` is gzipped.
 pub use gentle_crawl::StoredFetch as CachedFetch;
 
-/// One amount an agent was asked to pay (agent_charges, src/lightning.rs).
-#[derive(Clone, Debug)]
-pub struct Charge {
-    /// The Lightning payment hash, in hex.
-    pub hash: String,
-    /// BTCPay's id of the invoice.
-    pub invoice: String,
-    pub challenge: Value,
-    /// When the invoice can't be paid any more.
-    pub ends: i64,
-    pub paid: bool,
-}
+/// One amount an agent was asked to pay (agent_charges, src/lightning.rs). Its `item`
+/// is the row's kind.
+pub use mcp_open_access::payment::Charge;
 
-impl Charge {
-    fn of(r: &tokio_postgres::Row) -> Self {
-        Charge { hash: r.get(0), invoice: r.get(1), challenge: r.get(2), ends: r.get(3), paid: r.get(4) }
-    }
+const CHARGE: &str = "hash, invoice, challenge, caller, kind, uses, ends, paid_at IS NOT NULL";
+
+fn charge(r: &tokio_postgres::Row) -> Charge {
+    let uses: i32 = r.get(5);
+    Charge { hash: r.get(0), invoice: r.get(1), challenge: r.get(2), caller: r.get(3), item: r.get(4), uses: u32::try_from(uses).unwrap_or(0), ends: r.get(6), paid: r.get(7) }
 }
 
 /// One change to a story, for `story_log` (see Db::log_change).
@@ -1249,14 +1241,14 @@ impl Db {
     }
 
     /// Keep what an agent was asked to pay, and forget what is long over.
-    pub async fn charge_add(&self, ch: &Charge, caller: &str, kind: &str, uses: i32, now: i64) -> Result<()> {
+    pub async fn charge_add(&self, ch: &Charge, kind: &str, now: i64) -> Result<()> {
         let c = self.pool.get().await.map_err(e)?;
         c.execute("DELETE FROM agent_charges WHERE (paid_at IS NULL AND created < $1::bigint - 7 * 86400) OR (paid_at IS NOT NULL AND until < $1::bigint - 90 * 86400)", &[&now])
             .await
             .map_err(e)?;
         c.execute(
             "INSERT INTO agent_charges (hash, caller, kind, invoice, challenge, created, ends, uses) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
-            &[&ch.hash, &caller, &kind, &ch.invoice, &ch.challenge, &now, &ch.ends, &uses],
+            &[&ch.hash, &ch.caller, &kind, &ch.invoice, &ch.challenge, &now, &ch.ends, &i32::try_from(ch.uses).unwrap_or(i32::MAX)],
         )
         .await
         .map_err(e)?;
@@ -1265,18 +1257,18 @@ impl Db {
 
     pub async fn charge(&self, hash: &str) -> Result<Option<Charge>> {
         let c = self.pool.get().await.map_err(e)?;
-        let r = c.query_opt("SELECT hash, invoice, challenge, ends, paid_at IS NOT NULL FROM agent_charges WHERE hash = $1", &[&hash]).await.map_err(e)?;
-        Ok(r.map(|r| Charge::of(&r)))
+        let r = c.query_opt(&format!("SELECT {CHARGE} FROM agent_charges WHERE hash = $1"), &[&hash]).await.map_err(e)?;
+        Ok(r.as_ref().map(charge))
     }
 
     /// A caller's unpaid charges of the last seven days, newest first.
     pub async fn charges_open(&self, caller: &str, kind: &str) -> Result<Vec<Charge>> {
         let c = self.pool.get().await.map_err(e)?;
         let rows = c
-            .query("SELECT hash, invoice, challenge, ends, false FROM agent_charges WHERE caller = $1 AND kind = $2 AND paid_at IS NULL ORDER BY created DESC LIMIT 3", &[&caller, &kind])
+            .query(&format!("SELECT {CHARGE} FROM agent_charges WHERE caller = $1 AND kind = $2 AND paid_at IS NULL ORDER BY created DESC LIMIT 3"), &[&caller, &kind])
             .await
             .map_err(e)?;
-        Ok(rows.iter().map(Charge::of).collect())
+        Ok(rows.iter().map(charge).collect())
     }
 
     /// Mark a charge paid; false when it already was, so one payment counts once.

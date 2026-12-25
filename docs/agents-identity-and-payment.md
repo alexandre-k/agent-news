@@ -90,6 +90,10 @@ addresses only, without following redirects, up to 64 KB, at most 10 per caller 
 
 ## Paying over Lightning (`src/lightning.rs`)
 
+The invoices, the proofs and the BTCPay client are the
+[mcp-open-access](https://github.com/alexandre-k/mcp-open-access) crate's, which any MCP server can use. This site
+gives it the prices, the limits and the database.
+
 Payments go to the site's own [BTCPay Server](https://btcpayserver.org), so no third party holds the money.
 
 **Any Lightning wallet can pay.** The demand carries an ordinary invoice (BOLT11). The agent pays it and calls again;

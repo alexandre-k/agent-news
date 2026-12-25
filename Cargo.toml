@@ -26,11 +26,9 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-# Agents that sign their requests (src/identity.rs), and the security checks on MCP
-# calls (src/guard.rs).
-mcp-open-access = { git = "https://github.com/alexandre-k/mcp-open-access", rev = "08558e8e232a5a8f03231af9f7414c5af33fbce9", default-features = false, features = ["identity", "guard"] }
-# HMAC for payment challenges (src/lightning.rs); already here through rustls.
-ring = "0.17"
+# Agents that sign their requests (src/identity.rs), the security checks on MCP calls
+# (src/guard.rs), and paying past the free limits (src/lightning.rs).
+mcp-open-access = { git = "https://github.com/alexandre-k/mcp-open-access", rev = "8e1178f7ff21bb074dc6c6681f7abee7c486c178", default-features = false, features = ["identity", "guard", "btcpay"] }
 tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "macros", "net", "time", "sync", "signal"] }
 # The HTTP client's connection hook (src/line.rs); reqwest already brings both.
 tower-layer = "0.3"
@@ -43,6 +41,10 @@ opentelemetry_sdk = { version = "0.33", default-features = false, features = ["t
 opentelemetry-otlp = { version = "0.33", default-features = false, features = ["trace", "logs", "http-proto", "reqwest-blocking-client"] }
 tracing-opentelemetry = { version = "0.34", default-features = false }
 opentelemetry-appender-tracing = { version = "0.33", default-features = false }
+
+[dev-dependencies]
+# Signs as an agent does, to test src/identity.rs.
+ring = "0.17"
 
 [profile.release]
 opt-level = "s"

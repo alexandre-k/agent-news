@@ -91,7 +91,7 @@ impl App {
         if let Some(t) = &x402 {
             tracing::warn!("x402: agents may pay for tool calls on {}", t.summary());
         }
-        let lightning = crate::lightning::Lightning::new(&cfg.lightning, &cfg.public_url, &cfg.session_key).unwrap_or_else(|e| {
+        let lightning = crate::lightning::Lightning::new(&cfg.lightning, &cfg.public_url, &cfg.session_key, db.clone()).unwrap_or_else(|e| {
             tracing::error!("lightning: payment stays off: {e}");
             None
         });
@@ -475,7 +475,7 @@ async fn pay_for(app: &App, s: &Session, h: &HeaderMap, kind: &str, limit: i32) 
         (format!("You have had the {max} free {what} that one address gets a day."), now + app.wait_for(&key, 86_400))
     };
     let named = h.get(crate::lightning::NAMED).and_then(|v| v.to_str().ok());
-    match l.past_limit(app, &address, kind, named, &free, resets).await {
+    match l.past_limit(&address, kind, named, &free, resets).await {
         Some(Ok(hash)) => Ok((Payer::House, From::Lightning(hash))),
         Some(Err(ask)) => Err(ApiError(StatusCode::PAYMENT_REQUIRED, ask)),
         // No way to pay just now: questions go on up to the limit without payment.
