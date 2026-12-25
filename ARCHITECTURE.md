@@ -137,7 +137,7 @@ counted but never held.
 ## Storage (src/storage/)
 
 Migrations are a list applied in order; the database records how many ran (`schema_version`). Never insert
-one in the middle: append. There are currently **18 migrations**:
+one in the middle: append. There are currently **19 migrations**:
 
 1 stories, editions, translations, kv, members, usage, comments, votes · 2 claim_votes · 3 outlet_feeds,
 news_items (local index) · 4 admins, admin_codes · 5 fetch_cache · 6 analyses · 7–10 analyses columns and
@@ -145,7 +145,8 @@ kinds (sections, incorporation, length, `method`) · 11 builds · 12 passes (gue
 13 translations may be `partial` (`data.trDone` lists the texts done; the rest is sent later and merged) ·
 14 `oauth_clients`, `oauth_grants` (`/mcp/member` OAuth) · 15 `analyses.anchor`, `analyses.distilled`, kinds
 `challenge`/`evidence`/`edit`, and `story_log` · 16 `analyses.merged_text` · 17 `analyses.body` limit raised
-to 24,000 characters · 18 `agent_charges` (Lightning payments past the free daily limits).
+to 24,000 characters · 18 `agent_charges` (Lightning payments past the free daily limits) ·
+19 `x402_tips` (tips of thanks, by payment hash).
 
 The high-likelihood summary is kv `likely:{id}:{lang}` (falling back to legacy `likely:{id}` for older
 stories): written in the reader's browser by their own Research model from the points weighed "high"; the
@@ -204,5 +205,5 @@ first), `get_sources` about 9,000.
 Members through the billing service (inside the cluster); locally, `OWNER_KEY` signs in as owner and admin,
 and guest passes (`agent-news pass new DAYS LABEL`) sign in as members. AI assistants use OAuth 2.1 with
 dynamic client registration on `/mcp/member` (`/oauth/register`, `/oauth/authorize`, `/oauth/token`,
-`/oauth/revoke`, `/api/oauth/apps`), backed by `mcp-open-access` (`0.3.0`: `identity`, `guard`, `btcpay`,
-`x402`, `oauth`, and `bots`).
+`/oauth/revoke`, `/api/oauth/apps`), backed by `mcp-open-access` (`0.4.0`: `identity`, `guard`, `btcpay`,
+`x402`, `phoenixd`, `oauth`, and `bots`).

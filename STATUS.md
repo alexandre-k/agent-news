@@ -2,6 +2,11 @@
 
 ## Done recently
 
+- **A tip of thanks with x402, in bitcoin** (`src/mcp/tips.rs`, `docs/agents-identity-and-payment.md`): the `tip` tool,
+  x402's `exact` scheme on Lightning, on testnet3 unless `X402_TIP_NETWORK` says mainnet. Always optional; nothing else on
+  the site asks for it or depends on it. Off until a phoenixd is set. Tested against a stand-in node only, not yet with a
+  real phoenixd or a real payment. Builds from a commit of mcp-open-access until its 0.4.0 is published.
+
 - **Past the daily limits, agents pay over Lightning** (`src/lightning.rs`, `docs/agents-identity-and-payment.md`):
   without an account, 10 questions and 5 stories a day are free, reading always is, and a payment buys more. The price
   and what it buys are settings (`PAID_*`). Off until the BTCPay settings are there, and nobody is asked while BTCPay is

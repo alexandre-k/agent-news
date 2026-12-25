@@ -19,6 +19,7 @@ pub mod identity;
 pub mod inbound;
 pub mod lightning;
 pub mod partners;
+pub mod tips;
 pub mod x402;
 
 use crate::http::{self, ApiError, App};
@@ -415,6 +416,9 @@ async fn one(app: &App, h: &HeaderMap, who: &Caller, m: Value) -> Option<Value> 
                 r["capabilities"]["experimental"] = crate::mcp::lightning::Lightning::capability();
                 r["instructions"] = json!(r["instructions"].as_str().unwrap_or("").to_string() + &l.hint());
             }
+            if let Some(t) = &app.tips {
+                r["instructions"] = json!(r["instructions"].as_str().unwrap_or("").to_string() + &t.hint());
+            }
             r
         }
         "ping" => json!({}),
@@ -431,6 +435,9 @@ async fn one(app: &App, h: &HeaderMap, who: &Caller, m: Value) -> Option<Value> 
                 if let Some(t) = t.as_array_mut() {
                     t.push(l.tool());
                 }
+            }
+            if let (Some(tips), Some(t)) = (&app.tips, t.as_array_mut()) {
+                t.push(tips.tool());
             }
             json!({"_meta": {"digest": crate::mcp::guard::digest(&t)}, "tools": t})
         }
@@ -464,6 +471,17 @@ async fn one(app: &App, h: &HeaderMap, who: &Caller, m: Value) -> Option<Value> 
                 let r = l.donate(&who.address, &args).await;
                 crate::mcp::identity::count(who.identity.label(), who.account, if r.is_ok() { "invoice" } else { "off" });
                 return Some(signed(who, json!({"jsonrpc": "2.0", "id": id, "result": r.map_or_else(|e| fail(&e), ok)})));
+            }
+            // A gift, and the only tool that speaks of one (src/mcp/tips.rs).
+            if name == "tip" && let Some(t) = &app.tips {
+                use tips::Reply::{Asked, Thanks};
+                let (r, paid) = match t.tip(&who.address, p).await {
+                    Ok(Thanks(v, receipt)) => (tips::with_receipt(ok(v), receipt), "paid"),
+                    Ok(Asked(v)) => (v, "asked"),
+                    Err(e) => (fail(&e), "off"),
+                };
+                crate::mcp::identity::count(who.identity.label(), who.account, paid);
+                return Some(signed(who, json!({"jsonrpc": "2.0", "id": id, "result": r})));
             }
             // A proof of a Lightning payment (src/lightning.rs): what it paid for is
             // used only when this call is past the free limits.

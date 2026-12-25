@@ -310,4 +310,14 @@ CREATE TABLE IF NOT EXISTS agent_charges (
     uses      INT NOT NULL CHECK (uses >= 0)
 );
 CREATE INDEX IF NOT EXISTS agent_charges_caller ON agent_charges (caller, kind);
+"#, r#"
+-- Tips of thanks paid with x402 over Lightning (src/mcp/tips.rs). A payment proof counts
+-- once: its hash stays here for good. It says nothing of who gave it.
+CREATE TABLE IF NOT EXISTS x402_tips (
+    network  TEXT NOT NULL,
+    hash     TEXT NOT NULL,
+    sats     BIGINT NOT NULL CHECK (sats > 0),
+    paid_at  BIGINT NOT NULL,
+    PRIMARY KEY (network, hash)
+);
 "#];

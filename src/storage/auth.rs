@@ -345,6 +345,25 @@ impl Db {
         Ok(())
     }
 
+    /// Keep a tip by its payment hash; false when it was there already, so it counts once.
+    pub async fn tip_claim(&self, hash: &str, network: &str, sats: u64, now: i64) -> Result<bool> {
+        let c = self.pool.get().await.map_err(e)?;
+        let sats = i64::try_from(sats).map_err(e)?;
+        let n = c
+            .execute("INSERT INTO x402_tips (network, hash, sats, paid_at) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING", &[&network, &hash, &sats, &now])
+            .await
+            .map_err(e)?;
+        Ok(n == 1)
+    }
+
+    /// How many tips came on a network, and their sum in satoshis.
+    #[cfg(test)]
+    pub async fn tips_total(&self, network: &str) -> Result<(i64, i64)> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c.query_one("SELECT count(*), COALESCE(sum(sats), 0)::bigint FROM x402_tips WHERE network = $1", &[&network]).await.map_err(e)?;
+        Ok((r.get(0), r.get(1)))
+    }
+
     /// Keep what an agent was asked to pay, and forget what is long over.
     pub async fn charge_add(&self, ch: &Charge, kind: &str, now: i64) -> Result<()> {
         let c = self.pool.get().await.map_err(e)?;
