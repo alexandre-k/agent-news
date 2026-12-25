@@ -2,7 +2,7 @@
 // Run with: node --test tests/*.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TurnProvenance } from "../static/agent/provenance.js";
+import { PROVENANCE, TurnProvenance } from "../static/agent/provenance.js";
 
 const site = "news.packetwraith.site";
 const lingo = "lingo-bridge-271272218381.us-central1.run.app";
@@ -63,4 +63,19 @@ test("the list reads as plain sentences", () => {
   assert.equal(lines[1], "On this site: posted a comment, after you confirmed.");
   assert.equal(lines[2], `Lingo Bridge (${lingo}): asked “Translate this quote into Japanese”, answered.`);
   assert.equal(lines[3], `Model: smart via ${site}, 2 calls.`);
+});
+
+test("PROVENANCE exports labels for all active agents and key tools", () => {
+  assert.equal(PROVENANCE.siteName, "Agent News");
+  assert.equal(PROVENANCE.agents.fact_checker, "Fact-checker");
+  assert.equal(PROVENANCE.agents.science_desk, "Science desk");
+  const specialistTurn = [
+    { phase: "start", kind: "agent", agent: "fact_checker", origin: site },
+    { phase: "start", kind: "agent", agent: "science_desk", origin: site },
+    { phase: "end", kind: "tool", tool: "website_deep_check", toolKind: "toolbox", origin: site },
+    { phase: "end", kind: "tool", tool: "mcp_fact_checks", toolKind: "MCP", origin: site },
+  ];
+  const s = TurnProvenance.summarize(specialistTurn, { siteHost: site });
+  assert.deepEqual(s.agents, ["Fact-checker", "Science desk"]);
+  assert.deepEqual(s.reads, ["a story's evidence check", "independent fact-checks"]);
 });

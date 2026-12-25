@@ -14,7 +14,7 @@ class Node {
 class Text { constructor(t) { this.textContent = String(t); } }
 globalThis.document = { createElement: (t) => new Node(t), createTextNode: (t) => new Text(t) };
 
-const { renderMarkdown, linkLabel } = await import("../static/agent/runtime/cruse-render.js");
+const { renderMarkdown, linkLabel } = await import("../node_modules/page-side-agent/src/runtime/cruse-render.js");
 
 const render = (md) => { const box = new Node("div"); renderMarkdown(box, md); return box; };
 
@@ -46,11 +46,12 @@ test("named links keep their words, and a link named by its address is shortened
   assert.equal(linkLabel("https://www.bbc.co.uk/news", ""), "bbc.co.uk");
 });
 
-test("a table with <br> in its cells draws line breaks; other HTML and unsafe links stay inert", () => {
+test("a table formats inline Markdown and links in its cells while keeping raw HTML and unsafe links inert", () => {
   const box = render("| What | Source |\n|------|--------|\n| **18-year** limits | CBS News (ref 5) <br>https://news.google.com/rss/articles/abc |\n\n<script>alert(1)</script> [x](javascript:alert(1))");
   assert.equal(box.all("TABLE").length, 1);
   const td = box.all("TD")[1];
-  assert.equal(td.all("BR").length, 1);
+  assert.equal(td.all("BR").length, 0);
+  assert.ok(td.textContent.includes("<br>"), "HTML tags in cells stay literal text");
   assert.equal(td.all("A")[0].textContent, "news.google.com");
   assert.equal(box.all("SCRIPT").length, 0);
   assert.ok(box.textContent.includes("<script>alert(1)</script>"), "raw HTML is shown as text");

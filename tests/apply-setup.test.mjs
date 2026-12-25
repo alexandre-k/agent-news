@@ -1,7 +1,7 @@
 // Choosing a setup in the settings panel switches the engine without a page reload.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Engine } from "../static/agent/runtime/engine.js";
+import { Engine } from "../node_modules/page-side-agent/src/runtime/engine.js";
 
 function engineWithTop() {
   const e = new Engine({ originUrl: "https://news.example" });
@@ -35,7 +35,7 @@ test("applySetup with no setup falls back to the site's router and sends no key"
 
 test("the panel no longer reloads the page", async () => {
   const { readFile } = await import("node:fs/promises");
-  const ui = await readFile(new URL("../static/agent/runtime/ui.js", import.meta.url), "utf8");
+  const ui = await readFile(new URL("../node_modules/page-side-agent/src/runtime/ui.js", import.meta.url), "utf8");
   assert.equal(/<connect-llm-provider[^>]*\breload\b/.test(ui), false);
   assert.equal(/llm-remove[^\n]*location\.reload/.test(ui), false);
 });

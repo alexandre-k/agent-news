@@ -18,7 +18,7 @@ Four LLM agents share the network's `llm_config`:
 Agent News uses two distinct tool surfaces, kept intentionally disjoint:
 
 1. **Browser actions (`website_*` in [`static/agent/site-actions.js`](../static/agent/site-actions.js)):**
-   Executed locally in the visitor's browser by [`static/agent/runtime/runner.js`](../static/agent/runtime/runner.js). These handle capabilities that require the browser context or the visitor's session:
+   Executed locally in the visitor's browser by `page-side-agent`'s browser runtime (`runtime/runner.js`). These handle capabilities that require the browser context or the visitor's session:
    - Reading what is on screen and highlighted text (`get_current_view`).
    - Navigating the single-page app (`open_page`).
    - Member/reader writes that require a browser confirmation dialog and CSRF token (`discuss_story`, `ask_story`, `add_analysis`, `improve_story`).

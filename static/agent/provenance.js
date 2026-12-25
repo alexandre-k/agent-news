@@ -7,7 +7,12 @@
 // visitor already saw on the consent card.
 
 /** Readable names for this site's agents. */
-const AGENTS = { agent_desk: "Desk", skeptic: "Skeptic" };
+const AGENTS = {
+  agent_desk: "Desk",
+  skeptic: "Skeptic",
+  fact_checker: "Fact-checker",
+  science_desk: "Science desk",
+};
 
 /** Readable names for this site's tools, by the name the agents call. */
 const TOOLS = {
@@ -16,6 +21,7 @@ const TOOLS = {
   website_search_stories: "story search",
   website_check_claim: "the claim check",
   website_get_story: "a story's analysis",
+  website_deep_check: "a story's evidence check",
   website_get_comments: "readers' comments",
   website_get_analyses: "readers' analyses",
   website_get_trends: "trends",
@@ -32,8 +38,26 @@ const TOOLS = {
   website_improve_story: "published a correction",
   mcp_get_sources: "the sources' own text",
   mcp_analysis_method: "the analysis method",
+  mcp_get_comments: "readers' notes and corrections",
+  mcp_fact_checks: "independent fact-checks",
+  mcp_find_papers: "research papers (OpenAlex)",
+  mcp_scholar_papers: "research papers (Semantic Scholar)",
+  mcp_read_page: "a cited web page",
+  mcp_archived_copy: "an archived copy",
+  mcp_check_links: "cited link checks",
+  mcp_get_story_log: "a story's build log",
+  mcp_get_agent_log: "an agent's activity log",
+  mcp_list_agents: "the agents on this site",
+  mcp_translation_source: "a story's translation text",
+  mcp_add_translation: "published a story translation",
+  mcp_add_text_translation: "published a note translation",
+  mcp_translate_with_site: "translated with the site's model",
+  mcp_rewrite_story: "rewrote a story from its sources",
   render_cruse: null,
 };
+
+/** Configuration passed to <page-side-agent>.provenance. */
+export const PROVENANCE = { siteName: "Agent News", agents: AGENTS, tools: TOOLS };
 
 export class TurnProvenance {
   /**
@@ -63,7 +87,7 @@ export class TurnProvenance {
         if (e.toolKind === "remote network" || e.toolKind === "linked network" || e.toolKind === "agent") continue;
         const label = Object.prototype.hasOwnProperty.call(TOOLS, e.tool) ? TOOLS[e.tool] : TurnProvenance.plain(e.tool);
         if (!label) continue;
-        const writes = /^(opened|weighed|asked|posted|published)/.test(label);
+        const writes = /^(opened|weighed|asked|posted|published|translated|rewrote)/.test(label);
         add(writes ? acts : reads, label);
       } else if (e.kind === "model_call" && !e.mock && e.model) {
         const k = `${e.model}|${e.routerHost || ""}`;

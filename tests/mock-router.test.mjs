@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isPublishedMockRouter, mayBePublishedMockRouter } from "../static/agent/runtime/engine.js";
+import { isPublishedMockRouter, mayBePublishedMockRouter } from "../node_modules/page-side-agent/src/runtime/engine.js";
 
 test("model providers and local model servers are never asked for an agent manifest", async () => {
   let asked = 0;

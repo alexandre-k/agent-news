@@ -15,6 +15,7 @@
 // sites load: bridge/action-bridge.html and bridge/agent-manifest.json.
 // It exits with code 1 when it finds errors.
 
+import { existsSync } from "node:fs";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -375,7 +376,9 @@ class NetworkBuilder {
    * :raises Error: When the runtime directory does not contain the expected modules.
    */
   async loadRuntime() {
-    const runtimeDir = path.resolve(this.options.runtime);
+    const candidate = path.resolve(this.options.runtime);
+    const fallback = fileURLToPath(new URL("../runtime", import.meta.url));
+    const runtimeDir = existsSync(path.join(candidate, "hocon.js")) ? candidate : fallback;
     try {
       const hocon = await import(pathToFileURL(path.join(runtimeDir, "hocon.js")).href);
       const kernel = await import(pathToFileURL(path.join(runtimeDir, "kernel.js")).href);

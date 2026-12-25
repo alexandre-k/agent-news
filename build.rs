@@ -87,9 +87,16 @@ fn main() {
         let target = format!("page-side-agent/{rel}");
         // Rewrite the bare "connect-llm-provider" import so browsers load it under strict CSP
         // without a bundler or an inline import map.
-        if rel == "runtime/index.js" || rel == "runtime/ui.js" {
+        let rewritten = if rel.ends_with(".js") || rel.ends_with(".mjs") {
             let src = fs::read_to_string(f).unwrap();
-            let rewritten = src.replace("from \"connect-llm-provider\"", "from \"/agent/connect-llm-provider/index.js\"");
+            (src.contains("\"connect-llm-provider\"") || src.contains("'connect-llm-provider'")).then(|| {
+                src.replace("from \"connect-llm-provider\"", "from \"/agent/connect-llm-provider/index.js\"")
+                    .replace("from 'connect-llm-provider'", "from '/agent/connect-llm-provider/index.js'")
+            })
+        } else {
+            None
+        };
+        if let Some(rewritten) = rewritten {
             let dest = psa_out.join(&rel);
             fs::create_dir_all(dest.parent().unwrap()).unwrap();
             fs::write(&dest, rewritten).unwrap();

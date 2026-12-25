@@ -1,5 +1,5 @@
 import { test, expect } from "./expect.mjs";
-import { TurnControl, applyPendingSteering } from "../static/agent/runtime/turn-control.js";
+import { TurnControl, applyPendingSteering } from "../node_modules/page-side-agent/src/runtime/turn-control.js";
 
 test("a queued message can be cancelled until the agent reads it", () => {
   const c = new TurnControl();

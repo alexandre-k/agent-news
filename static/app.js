@@ -4695,6 +4695,7 @@ function ensurePageAgent() {
       pa.greeting = AssistantMount.GREETING;
       pa.dialogs = AssistantMount.DIALOGS;
       pa.reviewDetails = AssistantMount.reviewDetails;
+      pa.provenance = AssistantMount.PROVENANCE;
       if (provider) pa.provider = provider;
       else pa.wallet = { app: "news" };
       pa.onTurn = (d) => {

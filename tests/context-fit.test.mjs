@@ -1,5 +1,5 @@
 import { test, expect } from "./expect.mjs";
-import { contextLimitFrom, fitMessages, fitTools, budgetFor, learnBudget, CHARS_PER_TOKEN } from "../static/agent/runtime/context-fit.js";
+import { contextLimitFrom, fitMessages, fitTools, budgetFor, learnBudget, CHARS_PER_TOKEN } from "../node_modules/page-side-agent/src/runtime/context-fit.js";
 
 const big = (n) => "x".repeat(n);
 const size = (ms) => ms.reduce((a, m) => a + String(m.content || "").length + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0) + 16, 0);

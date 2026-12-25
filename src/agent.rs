@@ -74,29 +74,52 @@ fn with_cors(mut r: Response, public: bool) -> Response {
 }
 
 /// The manifest as built, with this deployment's own model route: the site pays
-/// for `base_url` (members and the optional free tier); a visitor's own key goes
-/// to `byok_router`, never here.
-pub fn manifest(app: &App) -> Value {
+/// for `base_url` only when `funded` is true (free tier enabled or a signed-in
+/// caller who can use the site's model); otherwise `base_url` points to
+/// `byok_router` with `publisher_funded: false` so keyless clients never hit 402.
+pub fn manifest_value(public_url: &str, funded: bool) -> Value {
     let raw = file_of("agent-manifest.json").unwrap_or(b"{}");
     let mut m: Value = serde_json::from_slice(raw).unwrap_or_else(|_| json!({}));
     let byok = m["llm_router"]["byok_router"].as_str().unwrap_or("https://api.otari.ai/api/v1").to_string();
     // The site's own MCP server is in the network at its full address (network_doc),
     // so callers on other sites need its origin among the allowed peers.
-    let own = origin_of(&app.cfg.public_url);
+    let own = origin_of(public_url);
     if let Some(peers) = m["allowed_peers"].as_array_mut()
         && !own.is_empty()
         && !peers.iter().any(|p| p.as_str() == Some(own.as_str()))
     {
         peers.push(json!(own));
     }
-    m["llm_router"] = json!({
-        "base_url": format!("{}/agent/llm/v1", app.cfg.public_url),
-        "publisher_funded": true,
-        "mock": false,
-        "byok_router": byok,
-        "note": "Members of Agent News use the site's model. Anyone can add their own key in the assistant's settings instead.",
-    });
+    m["llm_router"] = if funded {
+        json!({
+            "base_url": format!("{}/agent/llm/v1", public_url.trim_end_matches('/')),
+            "publisher_funded": true,
+            "mock": false,
+            "byok_router": byok,
+            "note": "Members of Agent News use the site's model. Anyone can add their own key in the assistant's settings instead.",
+        })
+    } else {
+        json!({
+            "base_url": byok,
+            "publisher_funded": false,
+            "mock": false,
+            "byok_router": byok,
+            "note": "Add your own model key in the assistant's settings, or sign in as an Agent News member to use the site's model.",
+        })
+    };
     m
+}
+
+/// Whether this caller can send keyless requests to `/agent/llm/v1`.
+async fn caller_funded(app: &App, h: &HeaderMap) -> bool {
+    if app.cfg.agent_free_calls > 0 && app.llm.house_configured() {
+        return true;
+    }
+    match session_of(app, h).await {
+        None => false,
+        Some(s) if crate::access::local(&s).is_some() => app.llm.house_configured(),
+        Some(s) => matches!(app.db.member(&s.sub).await, Ok(Some(m)) if m.paid_until > crate::now()),
+    }
 }
 
 /// The network as served: each MCP server it lists by a path ("/mcp", the site's own)
@@ -154,9 +177,12 @@ fn json_doc(v: &Value, cache: &'static str, public: bool) -> Response {
     with_cors(r, public)
 }
 
-pub async fn file(State(app): St, Path(rel): Path<String>) -> Response {
+pub async fn file(State(app): St, h: HeaderMap, Path(rel): Path<String>) -> Response {
     match rel.as_str() {
-        "agent-manifest.json" => return json_doc(&manifest(&app), "no-cache", true),
+        "agent-manifest.json" => {
+            let funded = caller_funded(&app, &h).await;
+            return json_doc(&manifest_value(&app.cfg.public_url, funded), "no-store", true);
+        }
         ".well-known/nsdeploy-agent.json" => return json_doc(&nsdeploy_agent(&app), "no-cache", true),
         _ => {}
     }
@@ -178,15 +204,7 @@ pub async fn file(State(app): St, Path(rel): Path<String>) -> Response {
     with_cors(r, public_file(&rel))
 }
 
-/// The manifest as served at the site root. Its addresses are relative to
-/// /agent/, where the files live, so each "./" address gains "agent/", and each
-/// exported network's address is made absolute. Without this, a caller or checker
-/// that starts from the site's main address looks for the network file at the root.
-pub fn root_manifest_value(app: &App) -> Value {
-    rooted(manifest(app), &app.cfg.public_url)
-}
-
-/// `root_manifest_value` without the app: the manifest `m`, moved to the root of `public`.
+/// The manifest `m`, moved from `/agent/` to the root of `public`.
 fn rooted(mut m: Value, public: &str) -> Value {
     fn under_agent(v: &mut Value) {
         match v {
@@ -209,8 +227,9 @@ fn rooted(mut m: Value, public: &str) -> Value {
     m
 }
 
-pub async fn root_manifest(State(app): St) -> Response {
-    json_doc(&root_manifest_value(&app), "no-cache", true)
+pub async fn root_manifest(State(app): St, h: HeaderMap) -> Response {
+    let funded = caller_funded(&app, &h).await;
+    json_doc(&rooted(manifest_value(&app.cfg.public_url, funded), &app.cfg.public_url), "no-store", true)
 }
 /// links.json at the site root, beside the root manifest (spec 3.3): a caller or
 /// checker that starts from the site's main address looks for it there.
@@ -237,7 +256,7 @@ pub async fn well_known_agent(State(app): St) -> Response {
 /// `http:` and allow only `'self' https:`: an HTTPS page should not call
 /// plain-http providers.
 pub fn csp_for(path: &str) -> &'static str {
-    if path == "/agent/runtime/sandbox-worker.js" || path == "/agent/page-side-agent/runtime/sandbox-worker.js" {
+    if path == "/agent/page-side-agent/runtime/sandbox-worker.js" {
         "default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'"
     } else if path.starts_with("/oauth/") {
         // The sign-in page for AI assistants: no scripts, and its form ends in a
@@ -811,9 +830,23 @@ mod tests {
     }
 
     #[test]
+    fn router_funding_matches_access() {
+        let funded = manifest_value("https://news.example", true);
+        assert_eq!(funded["llm_router"]["publisher_funded"], true);
+        assert_eq!(funded["llm_router"]["base_url"], "https://news.example/agent/llm/v1");
+        assert!(funded["allowed_peers"].as_array().unwrap().contains(&json!("https://news.example")));
+
+        let byok = manifest_value("https://news.example", false);
+        assert_eq!(byok["llm_router"]["publisher_funded"], false);
+        assert_eq!(byok["llm_router"]["base_url"], byok["llm_router"]["byok_router"]);
+        assert!(byok["allowed_peers"].as_array().unwrap().contains(&json!("https://news.example")));
+    }
+
+    #[test]
     fn files_are_embedded_and_paths_are_safe() {
         assert!(file_of("agent_news.network.json").is_some());
-        assert!(file_of("runtime/sandbox-worker.js").is_some());
+        assert!(file_of("page-side-agent/runtime/sandbox-worker.js").is_some());
+        assert!(file_of("runtime/sandbox-worker.js").is_none());
         assert!(file_of("site.js").is_some());
         assert!(file_of("connect-llm-provider/index.js").is_some());
         assert!(file_of("page-side-agent/define.js").is_some());
@@ -845,7 +878,7 @@ mod tests {
 
     #[test]
     fn csp_by_path() {
-        assert!(csp_for("/agent/runtime/sandbox-worker.js").contains("script-src blob:"));
+        assert!(csp_for("/agent/page-side-agent/runtime/sandbox-worker.js").contains("script-src blob:"));
         assert!(!csp_for("/agent/bridge/action-bridge.html").contains("frame-ancestors"));
         assert!(csp_for("/").contains("frame-ancestors 'none'"));
         // A visitor's own gateway, such as http://localhost:14000/v1, must be reachable.
