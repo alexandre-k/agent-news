@@ -487,7 +487,7 @@ and, with any reader's billing key, add_analysis, improve_story and add_translat
         } else {
             ""
         },
-        app.lightning.as_ref().map(|l| format!("- Agents with a Lightning wallet may give: the `donate` tool ({} sats suggested, any amount), or the Payment scheme's lightning/charge over MCP. Optional: nothing depends on it\n", l.sats)).unwrap_or_default(),
+        app.lightning.as_ref().map(|l| format!("-{}\n", l.hint())).unwrap_or_default(),
         if app.x402.is_some() {
             "- Agents that can pay may (x402, USDC): prices are in each tool's `_meta.x402` in tools/list. Optional: a call without a payment is answered all the same\n"
         } else {

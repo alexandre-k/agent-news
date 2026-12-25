@@ -1,10 +1,15 @@
-# Status (2026-12-24)
+# Status (2026-12-25)
 
 ## Done recently
 
+- **Past the daily limits, agents pay over Lightning** (`src/lightning.rs`, `docs/agents-identity-and-payment.md`):
+  without an account, 10 questions and 5 stories a day are free, reading always is, and a payment buys more. The price
+  and what it buys are settings (`PAID_*`). Off until the BTCPay settings are there, and nobody is asked while BTCPay is
+  down. `docs/an-agent-that-pays.md` sets up an agent that pays (Hermes, or `tools/paying-agent/agent.py` with a local
+  Llama). Tried with stand-ins only: no real BTCPay, wallet or model yet.
 - **Agents may give over Bitcoin Lightning** (`src/lightning.rs`, `docs/agents-identity-and-payment.md`), through the
   site's own BTCPay Server: a `donate` tool for any wallet, and the "Payment" scheme (MPP) for wallets that pay by
-  themselves. Asked, never required; Lightning comes before USDC. Off until `BTCPAY_URL`, `BTCPAY_STORE_ID` and
+  themselves. Off until `BTCPAY_URL`, `BTCPAY_STORE_ID` and
   `BTCPAY_API_KEY` are set. Tested against a stand-in BTCPay only, not yet with a real one.
 - **Agents may say who they are, or pay** (`src/identity.rs`, `src/x402.rs`,
   `docs/agents-identity-and-payment.md`): signed requests (Web Bot Auth) are checked and named on `/mcp`, and an
