@@ -481,6 +481,11 @@ impl<'a> Ck<'a> {
         self.done >= stage_no(stage)
     }
 
+    /// Run `stage`, and those after it, again.
+    fn redo(&mut self, stage: &str) {
+        self.done = self.done.min(stage_no(stage).saturating_sub(1));
+    }
+
     /// The sources of a stage in progress, kept so a resumed build goes on from them.
     fn resumed(&self, stage: &str) -> Option<Vec<Src>> {
         let p = &self.state["partial"];
@@ -850,6 +855,19 @@ pub fn real_text(t: &str) -> bool {
 
 /// Whether an analysis gives a reader anything: a point in what happened, what is
 /// confirmed or disputed, a perspective, or a case for or against.
+/// The first pass, as it is kept: refs checked, placeholders dropped.
+fn weigh_points(v: &Value, n: usize) -> Value {
+    let mut a = clean(v, n);
+    drop_placeholders(&mut a);
+    a
+}
+
+/// Whether the first pass says anything: one real point on what happened, what is
+/// confirmed or disputed, or who says what.
+pub fn weighed(a: &Value) -> bool {
+    says_something(a, &Value::Null)
+}
+
 pub fn says_something(a: &Value, b: &Value) -> bool {
     let has = |v: &Value, k: &str| v[k].as_array().is_some_and(|x| x.iter().any(|p| real_text(&s(&p["text"])) || real_text(&s(p))));
     ["happened", "confirmed", "disputed", "perspectives"].iter().any(|k| has(a, k)) || ["caseFor", "caseAgainst"].iter().any(|k| has(b, k))
@@ -1180,18 +1198,31 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
     let method = crate::editorial::rhetoric::with_refinements(&app.db.method_refinements().await.unwrap_or_default());
     let sys_a = format!("{WEIGH_A_SYS}\n\n{method}");
     let sys_b = format!("{WEIGH_B_SYS}\n\n{method}");
+    // A build saved before empty answers were refused may hold an empty first
+    // pass: weigh again instead of failing the same way on every retry.
+    if ck.has("weigh") && !weighed(&ck.state["a"]) {
+        tracing::info!("build {}: the saved analysis is empty; weighing again", ck.id.as_deref().unwrap_or(""));
+        ck.redo("weigh");
+    }
     if !ck.has("weigh") {
         progress("weigh");
         ck.doing(json!({"what": "model", "pass": "weigh", "model": app.llm.route(&cfg.model_analysis), "sources": n}));
-        let weigh_a = app.llm.json(payer, &cfg.model_analysis, &sys_a, &prompt_a, 3_600);
+        // An answer without a single real point is no answer: ask again, then the
+        // fallback models (an analysis cut off after its headline, or the shape
+        // given back with empty strings, would end as "an empty analysis").
+        let usable = move |v: &Value| weighed(&weigh_points(v, n));
+        let weigh_a = app.llm.json_with(payer, &cfg.model_analysis, &sys_a, &prompt_a, 3_600, Some(&usable as &(dyn Fn(&Value) -> bool + Sync)));
         let look_up = async {
             if mode != "off" {
                 crate::crawl::polite::why("story signals", signals::enrich(app, &inputs, &mut measured)).await;
             }
         };
         let (a, ()) = tokio::join!(weigh_a, look_up);
-        let mut a = clean(&a?, n);
-        drop_placeholders(&mut a);
+        let a = match a {
+            Ok(a) => weigh_points(&a, n),
+            Err(LlmErr::Failed(e)) if e.contains("nothing usable") => return Err(BuildErr::Llm(LlmErr::Failed(format!("the model returned an empty analysis: {e}")))),
+            Err(e) => return Err(e.into()),
+        };
         ck.state["a"] = a;
         ck.state["measured"] = measured.clone();
         ck.save("weigh").await;
@@ -1485,6 +1516,17 @@ pub fn relabel_refs(data: &mut Value) -> Vec<Relabel> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The weigh shape given back as it is, or cut off after the headline, is
+    /// not an analysis; one real point is.
+    #[test]
+    fn an_empty_first_pass_is_not_weighed() {
+        let shape: Value = serde_json::from_str(WEIGH_A_SHAPE).unwrap();
+        assert!(!weighed(&weigh_points(&shape, 3)));
+        assert!(!weighed(&weigh_points(&json!({"title": "T", "dek": "D", "question": "Q?"}), 3)));
+        assert!(!weighed(&weigh_points(&json!({"happened": [{"text": "...", "refs": [1]}]}), 3)));
+        assert!(weighed(&weigh_points(&json!({"happened": [{"text": "The vote passed.", "refs": [1]}]}), 3)));
+    }
 
     #[test]
     fn relabel_fixes_countries_that_came_from_the_search() {

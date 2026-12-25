@@ -238,7 +238,7 @@ impl Config {
             llm_json_mode: b("LLM_JSON_MODE", true),
             llm_concurrency: n("LLM_CONCURRENCY", 3),
             llm_timeout_secs: n("LLM_TIMEOUT_SECS", 300),
-            search_backends: list("SEARCH_BACKENDS", "gdeltcloud,currents,local,googlenews,newsmcp,eventregistry,newscatcher,perigon,searxng,brave"),
+            search_backends: list("SEARCH_BACKENDS", "gdeltcloud,currents,local,googlenews,eventregistry,newscatcher,perigon,searxng,brave"),
             searxng_url: opt("SEARXNG_URL").map(|u| u.trim_end_matches('/').to_string()),
             brave_api_key: opt("BRAVE_API_KEY"),
             eventregistry_key: opt("EVENTREGISTRY_API_KEY"),

@@ -311,7 +311,6 @@
   "adm.b.gdelt": "GDELT：65 种语言的全球新闻，免费，常常较慢",
   "adm.b.local": "本站自有的媒体订阅源索引",
   "adm.b.googlenews": "Google News RSS：免费，按语言和国家",
-  "adm.b.newsmcp": "NewsMCP：免费事件聚类，不支持关键词搜索",
   "adm.b.eventregistry": "Event Registry（NewsAPI.ai）：付费，需要密钥",
   "adm.b.newscatcher": "NewsCatcher：付费，需要密钥",
   "adm.b.perigon": "Perigon：付费，需要密钥",

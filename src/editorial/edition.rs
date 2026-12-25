@@ -208,14 +208,6 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
                 Err(e) => run.problem(format!("Google News {l}: {e}")),
             }
         }
-        match crate::crawl::polite::why("edition: widely covered events", app.search.newsmcp_top(10)).await {
-            Ok(hits) => {
-                for h in hits {
-                    cands.push(json!({"title": h.title, "about": format!("{} ({}), widely covered: {}", h.domain(), h.country, crate::util::clip(&h.snippet, 160)), "query": "", "topic": "", "trend": "", "url": h.url}));
-                }
-            }
-            Err(e) => run.problem(format!("NewsMCP: {e}")),
-        }
     }
     if cands.is_empty() {
         return Err("no candidates: search and trend sources all failed".into());

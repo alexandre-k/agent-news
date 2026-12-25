@@ -311,7 +311,6 @@
   "adm.b.gdelt": "GDELT : actualités mondiales en 65 langues, gratuit, souvent lent",
   "adm.b.local": "L'index des flux de médias de ce site",
   "adm.b.googlenews": "Google News RSS : gratuit, par langue et pays",
-  "adm.b.newsmcp": "NewsMCP : groupes d'événements gratuits, sans recherche par mots",
   "adm.b.eventregistry": "Event Registry (NewsAPI.ai) : payant, clé requise",
   "adm.b.newscatcher": "NewsCatcher : payant, clé requise",
   "adm.b.perigon": "Perigon : payant, clé requise",
