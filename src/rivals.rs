@@ -1,6 +1,6 @@
 //! Whose press to check a story against. The mapping is deterministic so the
 //! cross-check never depends on a model's mood: the planner names where the story
-//! comes from, data/relations.tsv scores how tense each country pair is on
+//! comes from, the outlet-origins crate scores how tense each country pair is on
 //! geopolitics, economy, society and culture, the story's topic picks which score
 //! counts most, and one or two outlets from outside countries are added as a third view.
 //!
@@ -35,8 +35,8 @@ const EU: &[&str] = &[
 ];
 const WEST: &[&str] = &["united states", "united kingdom", "canada", "australia", "new zealand"];
 
-/// Built-in copy of data/relations.tsv; RELATIONS_FILE replaces it at run time.
-const DEFAULT_RELATIONS: &str = include_str!("../data/relations.tsv");
+/// Countries added after the rivals as an outside look.
+const THIRD_VIEW: &[&str] = &["qatar", "india", "singapore", "turkey", "brazil", "south africa", "switzerland"];
 /// Used when the origin is unknown or has no pairs at all.
 const FALLBACK: &[&str] = &["united states", "china", "russia", "qatar", "india"];
 
@@ -58,8 +58,38 @@ pub struct Relations {
     pub problems: Vec<String>,
 }
 
+impl From<&outlet_origins::Tension> for Pair {
+    fn from(t: &outlet_origins::Tension) -> Pair {
+        Pair {
+            a: crate::index::name_of_code(&t.country_a),
+            b: crate::index::name_of_code(&t.country_b),
+            scores: [t.geopolitics, t.economy, t.society, t.culture],
+            reviewed: t.reviewed.clone(),
+            why: t.why.clone(),
+        }
+    }
+}
+
 impl Relations {
+    /// The scores of outlet-origins; RELATIONS_FILE replaces them at run time.
+    fn builtin() -> Relations {
+        Relations::from_tensions(outlet_origins::tensions())
+    }
+
+    fn from_tensions(t: &[outlet_origins::Tension]) -> Relations {
+        Relations { pairs: t.iter().map(Pair::from).collect(), third_view: THIRD_VIEW.iter().map(|c| c.to_string()).collect(), problems: vec![] }
+    }
+
+    /// Read a list of pairs: a copy of outlet-origins' data/country_tensions.tsv, or
+    /// lines of two country names, the four scores, the review date and why, with an
+    /// optional "third-view" line of countries to add after the rivals.
     pub fn parse(text: &str) -> Relations {
+        if text.starts_with("country_a\t") {
+            return match outlet_origins::parse_tensions(text) {
+                Ok(t) => Relations::from_tensions(&t),
+                Err(problems) => Relations { problems, ..Relations::default() },
+            };
+        }
         let mut r = Relations::default();
         for (i, line) in text.lines().enumerate() {
             let line = line.trim_end_matches('\r');
@@ -181,9 +211,9 @@ fn load(path: Option<&str>) -> (Relations, String, Option<std::time::SystemTime>
             }
             Err(e) => tracing::warn!("relations: {p}: {e}, using the built-in list"),
         }
-        return (Relations::parse(DEFAULT_RELATIONS), "built-in".into(), mtime);
+        return (Relations::builtin(), "built-in".into(), mtime);
     }
-    (Relations::parse(DEFAULT_RELATIONS), "built-in".into(), None)
+    (Relations::builtin(), "built-in".into(), None)
 }
 
 /// The current table. With RELATIONS_FILE set (a ConfigMap mount), the file is
@@ -245,13 +275,9 @@ pub fn bloc(country: &str) -> &'static str {
 mod tests {
     use super::*;
 
-    fn builtin() -> Relations {
-        Relations::parse(DEFAULT_RELATIONS)
-    }
-
     #[test]
     fn user_examples() {
-        let r = builtin();
+        let r = Relations::builtin();
         let us = r.rivals("USA", "world", 3);
         assert_eq!(&us[..2], &["china", "iran"]);
         assert_eq!(r.rivals("France", "politics", 1), vec!["russia"]);
@@ -266,11 +292,13 @@ mod tests {
 
     #[test]
     fn builtin_file_reads_cleanly() {
-        let r = builtin();
+        let r = Relations::builtin();
         assert!(r.problems.is_empty(), "{:?}", r.problems);
         assert!(r.pairs.len() > 100);
         assert!(r.pairs.iter().all(|p| p.reviewed.len() == 10));
         assert_eq!(r.third_view[0], "qatar");
+        assert!(r.pairs.iter().all(|p| !p.a.is_empty() && !p.b.is_empty()), "a code countries.tsv does not have");
+        assert_eq!(Relations::parse(outlet_origins::TENSIONS_TSV).pairs, r.pairs);
     }
 
     #[test]

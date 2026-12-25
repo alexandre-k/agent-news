@@ -77,7 +77,7 @@ pub struct App {
     pub agent_keys: Arc<crate::identity::Directories>,
     /// What agents may pay for a call, when payment is on (src/x402.rs).
     pub x402: Option<Arc<crate::x402::Terms>>,
-    /// Donations over Lightning, when they are on (src/lightning.rs).
+    /// Paying past the free limits, and donations, when they are on (src/lightning.rs).
     pub lightning: Option<Arc<crate::lightning::Lightning>>,
 }
 
@@ -91,12 +91,12 @@ impl App {
         if let Some(t) = &x402 {
             tracing::warn!("x402: agents may pay for tool calls on {}", t.summary());
         }
-        let lightning = crate::lightning::Lightning::new(&cfg.lightning, &cfg.public_url).unwrap_or_else(|e| {
-            tracing::error!("lightning: donations stay off: {e}");
+        let lightning = crate::lightning::Lightning::new(&cfg.lightning, &cfg.public_url, &cfg.session_key).unwrap_or_else(|e| {
+            tracing::error!("lightning: payment stays off: {e}");
             None
         });
         if let Some(l) = &lightning {
-            tracing::warn!("lightning: agents may give through BTCPay, {} sats suggested", l.sats);
+            tracing::warn!("lightning: agents pay through BTCPay: {}", l.summary());
         }
         let line = Arc::new(crate::line::Line::new(cfg.index_connects_per_sec));
         Ok(App {
@@ -147,12 +147,26 @@ impl App {
         e.1 <= max
     }
 
+    /// How often `allow` was asked about a key in its present window.
+    fn hits(&self, key: &str) -> u32 {
+        self.limiter.lock().unwrap().get(key).map_or(0, |(_, n)| *n)
+    }
+
+    /// Questions a day for one address without a sign-in, where nothing else is set:
+    /// fewer where an agent can pay to go on.
+    fn open_asks(&self) -> u32 {
+        self.cfg.open_ask_per_day.unwrap_or(if self.lightning.as_ref().is_some_and(|l| l.sells()) { 10 } else { OPEN_ASKS })
+    }
+
     /// Seconds until the window of `allow(key, _, window)` starts again.
     pub(crate) fn wait_for(&self, key: &str, window: i64) -> i64 {
         let m = self.limiter.lock().unwrap();
         m.get(key).map_or(0, |(t, _)| (window - (crate::now() - t)).max(1))
     }
 }
+
+/// Questions a day for one address without a sign-in, where agents can't pay.
+const OPEN_ASKS: u32 = 50;
 
 // ── errors ─────────────────────────────────────────────────────────────────────
 
@@ -382,7 +396,6 @@ async fn discuss_member(app: &App, h: &HeaderMap) -> R<Session> {
     }
 }
 
-/// House-paid while the monthly allowance lasts, then the member's own credit.
 /// The shared members (access::OPEN, access::VISITORS): one address may start
 /// OPEN_DISCUSS_PER_DAY stories and ask OPEN_ASK_PER_DAY questions a day, so no one
 /// caller uses up the member's monthly allowance for everyone. Other sessions pass.
@@ -390,7 +403,7 @@ pub(crate) fn open_daily_cap(app: &App, s: &Session, h: &HeaderMap, kind: &str) 
     if !crate::access::shared(s) {
         return Ok(());
     }
-    let (max, what) = if kind == "discuss" { (app.cfg.open_discuss_per_day, "new stories") } else { (app.cfg.open_ask_per_day, "questions") };
+    let (max, what) = if kind == "discuss" { (app.cfg.open_discuss_per_day, "new stories") } else { (app.open_asks(), "questions") };
     // One count per address for both shared members, so the page and /mcp together
     // give one address OPEN_DISCUSS_PER_DAY new stories.
     if max > 0 && !app.allow(&format!("open:{kind}:{}", client_ip(app, h)), max, 86_400) {
@@ -400,6 +413,80 @@ pub(crate) fn open_daily_cap(app: &App, s: &Session, h: &HeaderMap, kind: &str) 
     Ok(())
 }
 
+/// What a question or a story was paid from, to give it back when it fails.
+#[derive(Clone, Debug, PartialEq)]
+enum From {
+    /// The month's allowance.
+    Allowance,
+    /// The member's own wallet, or the owner's house key.
+    Credit,
+    /// A Lightning payment of this hash (src/lightning.rs).
+    Lightning(String),
+}
+
+impl From {
+    fn label(&self) -> &'static str {
+        match self {
+            From::Allowance => "allowance",
+            From::Credit => "credit",
+            From::Lightning(_) => "lightning",
+        }
+    }
+
+    /// Whether the house key pays the model.
+    fn house(&self) -> bool {
+        *self != From::Credit
+    }
+
+    async fn give_back(&self, app: &App, sub: &str, kind: &str, at: i64) {
+        let _ = match self {
+            From::Allowance => app.db.refund_allowance(sub, &util::period(at), kind).await,
+            From::Lightning(hash) => app.db.charge_give_back(hash).await,
+            From::Credit => Ok(()),
+        };
+    }
+}
+
+/// Who pays for a question ("ask") or a story ("discuss"). Without a sign-in: free up
+/// to the daily limit of one address and the month's of all, and past them, for an agent
+/// on /mcp, from what it paid over Lightning. Without a payment the Err asks for one.
+async fn pay_for(app: &App, s: &Session, h: &HeaderMap, kind: &str, limit: i32) -> R<(Payer, From)> {
+    let (address, now, open) = (client_ip(app, h), crate::now(), s.sub == crate::access::OPEN);
+    let key = format!("open:{kind}:{address}");
+    let max = if kind == "discuss" { app.cfg.open_discuss_per_day } else { app.open_asks() };
+    // Free questions of all agents together: 20 in ten minutes. A paid one doesn't wait
+    // for them.
+    if open && kind == "ask" && (max == 0 || app.hits(&key) < max) && !app.allow(&format!("ask:{}", s.sub), 20, 600) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "too many questions from agents without a sign-in just now, wait a few minutes"));
+    }
+    let no = match open_daily_cap(app, s, h, kind) {
+        Ok(()) => match payer(app, s, kind, limit).await {
+            Ok((p, counted)) => return Ok((p, if counted { From::Allowance } else { From::Credit })),
+            Err(e) if open && e.1["error"] == "allowance" => e,
+            Err(e) => return Err(e),
+        },
+        Err(e) => e,
+    };
+    let (Some(l), true, true) = (&app.lightning, open, app.llm.house_configured()) else { return Err(no) };
+    let what = if kind == "discuss" { "new stories" } else { "questions" };
+    let (free, resets) = if no.1["error"] == "allowance" {
+        (format!("The free {what} that all agents share are used up for this month."), util::next_month(now))
+    } else {
+        (format!("You have had the {max} free {what} that one address gets a day."), now + app.wait_for(&key, 86_400))
+    };
+    let named = h.get(crate::lightning::NAMED).and_then(|v| v.to_str().ok());
+    match l.past_limit(app, &address, kind, named, &free, resets).await {
+        Some(Ok(hash)) => Ok((Payer::House, From::Lightning(hash))),
+        Some(Err(ask)) => Err(ApiError(StatusCode::PAYMENT_REQUIRED, ask)),
+        // No way to pay just now: questions go on up to the limit without payment.
+        None if kind == "ask" && app.cfg.open_ask_per_day.is_none() && no.1["error"] == "daily" && app.hits(&key) <= OPEN_ASKS => {
+            payer(app, s, kind, limit).await.map(|(p, counted)| (p, if counted { From::Allowance } else { From::Credit }))
+        }
+        None => Err(no),
+    }
+}
+
+/// House-paid while the monthly allowance lasts, then the member's own credit.
 async fn payer(app: &App, s: &Session, kind: &str, limit: i32) -> R<(Payer, bool)> {
     let period = util::period(crate::now());
     // The owner and guest passes have no wallet: the house pays, the owner always,
@@ -2287,19 +2374,19 @@ pub(crate) async fn ask(State(app): St, h: HeaderMap, Path(id): Path<String>, Js
     if b.question.trim().len() < 3 || b.question.chars().count() > 600 {
         return Err(err(StatusCode::BAD_REQUEST, "length", "ask in 3 to 600 characters"));
     }
-    if !app.allow(&format!("ask:{}", s.sub), 20, 600) {
+    // The agents without a sign-in share one count, for their free questions (pay_for).
+    if s.sub != crate::access::OPEN && !app.allow(&format!("ask:{}", s.sub), 20, 600) {
         return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "too many questions, wait a few minutes"));
     }
     let r = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
     let lang = lang_of(Some(&b.lang));
     let lang_name = translate::lang_name(&lang).unwrap_or("English").to_string();
-    open_daily_cap(&app, &s, &h, "ask")?;
-    let (pay, counted) = payer(&app, &s, "ask", app.cfg.allowance_ask).await?;
+    let (pay, from) = pay_for(&app, &s, &h, "ask", app.cfg.allowance_ask).await?;
     if !b.background {
         let res = pipeline::ask(&app, &r.data, &b.question, &lang_name, &pay, &|_| {}).await;
         return match res {
-            Ok(v) => Ok(Json(json!({"answer": v, "paidBy": if counted { "allowance" } else { "credit" }}))),
-            Err(e) => Err(ask_failed(&app, &s.sub, counted, e).await),
+            Ok(v) => Ok(Json(json!({"answer": v, "paidBy": from.label()}))),
+            Err(e) => Err(ask_failed(&app, &s.sub, &from, e).await),
         };
     }
     let now = crate::now();
@@ -2319,11 +2406,11 @@ pub(crate) async fn ask(State(app): St, h: HeaderMap, Path(id): Path<String>, Js
         let key = format!("ask:{jid}");
         match res {
             Ok(v) => {
-                let _ = a.db.kv_set(&key, &json!({"answer": v, "paidBy": if counted { "allowance" } else { "credit" }}), crate::now()).await;
+                let _ = a.db.kv_set(&key, &json!({"answer": v, "paidBy": from.label()}), crate::now()).await;
                 let _ = a.db.job_end(&jid, None, None, crate::now()).await;
             }
             Err(e) => {
-                let ApiError(st, body) = ask_failed(&a, &sub, counted, e).await;
+                let ApiError(st, body) = ask_failed(&a, &sub, &from, e).await;
                 let msg = body["message"].as_str().unwrap_or("failed").to_string();
                 let _ = a.db.kv_set(&key, &json!({"status": st.as_u16(), "error": body}), crate::now()).await;
                 let _ = a.db.job_end(&jid, None, Some(&msg), crate::now()).await;
@@ -2335,9 +2422,9 @@ pub(crate) async fn ask(State(app): St, h: HeaderMap, Path(id): Path<String>, Js
 
 /// A question that could not be answered: the allowance it used is given back,
 /// and the error says why in a way the page can show.
-async fn ask_failed(app: &App, sub: &str, counted: bool, e: BuildErr) -> ApiError {
-    if counted {
-        let _ = app.db.refund_allowance(sub, &util::period(crate::now()), "ask").await;
+async fn ask_failed(app: &App, sub: &str, from: &From, e: BuildErr) -> ApiError {
+    from.give_back(app, sub, "ask", crate::now()).await;
+    if from.house() {
         if matches!(e, BuildErr::Llm(LlmErr::Funds)) {
             return err(StatusCode::SERVICE_UNAVAILABLE, "house", "the included allowance is paused right now; try again later");
         }
@@ -2500,14 +2587,13 @@ async fn resume_build(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R
         return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "it was just resumed"));
     }
     // A reader's own story is paid as before; the site's builds by the house key.
-    let (pay, counted) = if b.kind == "discuss" && mine && admin.is_none() {
-        open_daily_cap(&app, &s, &h, "discuss")?;
-        payer(&app, &s, "discuss", app.cfg.allowance_discuss).await?
+    let (pay, from) = if b.kind == "discuss" && mine && admin.is_none() {
+        pay_for(&app, &s, &h, "discuss", app.cfg.allowance_discuss).await?
     } else {
         if !app.llm.house_configured() {
             return Err(err(StatusCode::SERVICE_UNAVAILABLE, "nohouse", "the site has no model to build with"));
         }
-        (Payer::House, false)
+        (Payer::House, From::Credit)
     };
     let now = crate::now();
     app.db.job_restart(&id, now).await.map_err(dbe)?;
@@ -2526,7 +2612,7 @@ async fn resume_build(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R
         let label = format!("job {} · resume {} \"{}\"", b.id, b.kind, util::clip(&b.title, 60));
         let r = crate::polite::why(label, crate::builds::run(&a, &b, &pay, &progress)).await;
         if b.kind == "discuss" {
-            end_build_job(&a, &b.id, &sub, counted, now, r).await;
+            end_build_job(&a, &b.id, &sub, &from, now, r).await;
         } else {
             let _ = match r {
                 Ok(crate::builds::Ended::Story(id)) => a.db.job_end(&b.id, Some(&id), None, crate::now()).await,
@@ -2845,9 +2931,8 @@ pub(crate) async fn discuss(State(app): St, h: HeaderMap, Json(b): Json<DiscussB
     if app.db.running_jobs(&s.sub, now - 900).await.map_err(dbe)? >= 2 {
         return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "two of your stories are still being weighed"));
     }
-    open_daily_cap(&app, &s, &h, "discuss")?;
-    let (pay, counted) = payer(&app, &s, "discuss", app.cfg.allowance_discuss).await?;
-    if !counted
+    let (pay, from) = pay_for(&app, &s, &h, "discuss", app.cfg.allowance_discuss).await?;
+    if !from.house()
         && let Some(b) = &app.billing
     {
         // Paying from credit: refuse early when the wallet is empty.
@@ -2861,6 +2946,7 @@ pub(crate) async fn discuss(State(app): St, h: HeaderMap, Json(b): Json<DiscussB
     let a = app.clone();
     let jid = job.clone();
     let sub = s.sub.clone();
+    let paid_by = from.label();
     tokio::spawn(async move {
         let context = match &url {
             Some(u) => crate::polite::why("discuss: the link given", a.search.page(u, 2_500)).await.map(|p| format!("{} {}", p.description, p.text)).unwrap_or_default(),
@@ -2881,25 +2967,23 @@ pub(crate) async fn discuss(State(app): St, h: HeaderMap, Json(b): Json<DiscussB
         let id = format!("d-{}-{}", util::day(now), &util::hash(&skey)[..8]);
         let row = crate::builds::new_row(&jid, "discuss", Some(&sub), &seed, json!({"id": id, "skey": skey}));
         let r = crate::polite::why(format!("job {jid} · discuss \"{}\"", util::clip(&title, 60)), crate::builds::run(&a, &row, &pay, &progress)).await;
-        end_build_job(&a, &jid, &sub, counted, now, r).await;
+        end_build_job(&a, &jid, &sub, &from, now, r).await;
     });
-    Ok(Json(json!({"job": job, "paidBy": if counted { "allowance" } else { "credit" }})))
+    Ok(Json(json!({"job": job, "paidBy": paid_by})))
 }
 
 /// End a reader's build job: the story, or a code the page explains (and the
 /// allowance back when the build failed).
-async fn end_build_job(a: &App, jid: &str, sub: &str, counted: bool, started: i64, r: Result<crate::builds::Ended, BuildErr>) {
+async fn end_build_job(a: &App, jid: &str, sub: &str, from: &From, started: i64, r: Result<crate::builds::Ended, BuildErr>) {
     let _ = match r {
         Ok(crate::builds::Ended::Story(id)) | Ok(crate::builds::Ended::Kept(id, _)) => a.db.job_end(jid, Some(&id), None, crate::now()).await,
         Err(e) => {
-            if counted {
-                let _ = a.db.refund_allowance(sub, &util::period(started), "discuss").await;
-            }
+            from.give_back(a, sub, "discuss", started).await;
             let code = match &e {
-                BuildErr::Llm(LlmErr::Funds) if counted => "house",
+                BuildErr::Llm(LlmErr::Funds) if from.house() => "house",
                 BuildErr::Llm(LlmErr::Funds) => "funds",
                 // The site's own key was refused, not the member's: say so.
-                BuildErr::Llm(LlmErr::Denied) if counted => "housekey",
+                BuildErr::Llm(LlmErr::Denied) if from.house() => "housekey",
                 BuildErr::Llm(LlmErr::Denied) => "scope",
                 BuildErr::NoSources => "nosources",
                 _ => "failed",

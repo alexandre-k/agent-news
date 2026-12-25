@@ -257,12 +257,12 @@ Agent News is an [Open Agentic Web](https://github.com/cognizant-ai-labs/agentic
   characters and has keys, tokens and the server's own secrets redacted
   (`scrubber`). `tools/list` carries `_meta.digest`, the RFC 8785 digest of the
   tool list, so a client can pin the version it approved.
-- **Agents that say who they are, or pay** (both optional,
-  [docs/agents-identity-and-payment.md](docs/agents-identity-and-payment.md)): an
-  agent may sign its `/mcp` requests (Web Bot Auth, `src/identity.rs`), and may pay
-  when that is switched on: a donation over Bitcoin Lightning through BTCPay
-  (`src/lightning.rs`), or USDC (x402, `src/x402.rs`). Both off by default. An agent that
-  does neither, or fails at either, is answered as before.
+- **Agents that say who they are, or pay** ([docs](docs/agents-identity-and-payment.md)): an
+  agent may sign its `/mcp` requests (Web Bot Auth, `src/identity.rs`). With payment
+  switched on (off by default), an agent past the free 10 questions or 5 stories a day
+  pays over Bitcoin Lightning through BTCPay (`src/lightning.rs`) and goes on; reading is
+  always free. [Set up your own agent to pay](docs/an-agent-that-pays.md) with Hermes or a
+  local Llama.
 - **Plain text:** `/md/{id}?lang=en` gives a story as Markdown, and `/llms.txt`
   describes the site.
 - **Bots:** the website, its JSON API and `/md` are for people in a browser.
@@ -385,10 +385,11 @@ Settings come from the environment. The main ones:
 | `ALLOWANCE_DISCUSS`, `ALLOWANCE_ASK`, `ALLOWANCE_AGENT` | House-paid uses per member per month, then their own credit. |
 | `AGENT_FREE_CALLS`, `AGENT_FREE_DAILY_CAP` | Assistant calls a day per visitor without an account, on the house key, and a daily limit for all of them together. `0` (the default) turns each off. |
 | `OWNER_KEY` | A secret of at least 24 characters that signs in as the site's owner: an administrator and a member, paid by the house key, with no billing account. |
-| `OPEN_DISCUSS_PER_DAY`, `OPEN_ASK_PER_DAY` | Without a sign-in (open MCP and `VISITOR_AGENTS`): how many new stories (default 5) and questions (default 50) one address may ask for a day as the shared member, so one caller can't use up its monthly allowance for everyone. `0` turns the daily cap off. |
+| `OPEN_DISCUSS_PER_DAY`, `OPEN_ASK_PER_DAY` | Without a sign-in (open MCP and `VISITOR_AGENTS`): how many new stories (default 5) and questions (default 10 where agents can pay over Lightning, 50 where they can't) one address may ask for a day as the shared member, so one caller can't use up its monthly allowance for everyone. `0` turns the daily cap off. |
 | `VISITOR_AGENTS` | On by default. Visitors who are not signed in may send their assistant's answer as a review note from the page (the reviewing agent still merges or declines it; ten an hour per address), and find and add a story when the page's assistant runs on their own AI provider. Added stories use the site's model as one shared member, `visitor-agent`, within its monthly `ALLOWANCE_DISCUSS` and `OPEN_DISCUSS_PER_DAY` per address, counted together with open MCP. `false` turns it off. |
 | `WEB_BOT_AUTH` | On by default. Reads the signature of agents that sign their `/mcp` requests and names the agent in the log and the reply. It grants nothing and refuses nobody. `off` stops reading them. |
-| `BTCPAY_URL`, `BTCPAY_STORE_ID`, `BTCPAY_API_KEY` | Donations by agents over Bitcoin Lightning, through your BTCPay Server: a `donate` tool, and a request for agents that say they can pay. Off until all three are set, and never required. The key is a secret and needs only "Create an invoice" and "View invoices" on that one store. |
+| `BTCPAY_URL`, `BTCPAY_STORE_ID`, `BTCPAY_API_KEY` | Payment by agents over Bitcoin Lightning, through your BTCPay Server: past the daily limits above an agent without an account pays to go on, and a `donate` tool. Off until all three are set. If BTCPay doesn't answer, nobody is asked. The key is a secret and needs only "Create an invoice" and "View invoices" on that one store. |
+| `PAID_SATS`, `PAID_ASKS`, `PAID_STORIES` | The price of one payment in satoshis (default 500; `0` = not for sale), and what it buys: questions (default 10) or stories (default 1), to use within 30 days. |
 | `DONATION_SATS` | The donation suggested, in satoshis (default 100). An agent may give another amount. |
 | `X402_PAY_TO`, `X402_PRICES` | USDC, for agents that can't pay over Lightning. What agents may pay for a tool call, and the public wallet address that receives it. Payment is off until both are set, and is never required. Prices are US dollars per call: `ask_story=0.01,discuss_story=0.05`, and `*=0.001` for every other tool. Never put a private key here. |
 | `X402_NETWORK`, `X402_FACILITATOR` | Where payments are made: `eip155:84532` (Base Sepolia, a test network, the default) or `eip155:8453` (Base, real USDC), and the service that checks and settles them. The facilitator must be named for Base. |
@@ -402,7 +403,7 @@ Settings come from the environment. The main ones:
 | `INDEX_ENABLED`, `INDEX_INTERVAL_MIN`, `INDEX_KEEP_DAYS` | The local index of outlets' feeds: on, read every 30 minutes, items kept 7 days. |
 | `INDEX_CONNECTS_PER_SEC`, `INDEX_CONCURRENCY` | How many new connections a second the feed reader may open (default `1`, from 0.1 to 50) and how many outlets it reads at once (default `8`, at most 32). See *Sparing the internet line*. |
 | `CCNEWS_FILES_PER_DAY` | CC-NEWS files imported into the local index each day (about 1 GB each). `0` (the default) turns it off. |
-| `RELATIONS_FILE`, `OUTLETS_FILE` | Your own copy of the country rivalries or the outlet list, in place of the built-in ones. |
+| `RELATIONS_FILE`, `OUTLETS_FILE` | Your own copy of the country rivalries or the outlet list, in place of the built-in ones: an edited `country_tensions.tsv` or `outlets.tsv` from [outlet-origins](https://github.com/alexandre-k/outlet-origins). Files that name countries in words still work. |
 | `LOG_FORMAT` | `text` (the default) or `json`: one JSON object per line with every field (level, module, the span it ran in), for Loki or any log shipper. |
 | `LOG_LEVEL` | Which lines: `info` (the default), `debug`, or a full filter such as `info,agent_news::search=debug`. `RUST_LOG` works too. At `info`, requests answered quickly and well are not logged; set `debug` to see every request. |
 | `LOG_QUERIES` | Each request sent to another service: `on` (the default) logs one line per request, with the address (keys masked), status, time and what it was for, and one line per search with its words, country, language and span. `full` adds the request and answer bodies, such as model prompts and replies. `off` logs none. |
@@ -422,7 +423,7 @@ Settings come from the environment. The main ones:
 | `currents` | yes | currentsapi.services: keyword search over recent news in many languages. Each article's country comes from its site. |
 | `gdeltcloud` | yes | gdeltcloud.com: GDELT's coded events, matched by keyword, each with its top articles. The default first option. |
 | `gdelt` | none | GDELT's index of world news, all languages. |
-| `local` | none | Agent News's own index: the feeds of about 1,500 outlets in 175 countries and 50 languages (`data/outlets.tsv`), read every 30 minutes and searched in Postgres. Headlines and the outlets' own summaries only. |
+| `local` | none | Agent News's own index: the feeds of about 1,500 outlets in 175 countries and 50 languages (the [outlet-origins](https://github.com/alexandre-k/outlet-origins) list), read every 30 minutes and searched in Postgres. Headlines and the outlets' own summaries only. |
 | `googlenews` | none | Google News RSS, in the country's or language's edition. |
 | `newsmcp` | none | NewsMCP's free event clusters. It has no keyword search, so recent events are fetched and matched here. |
 | `eventregistry` | yes | Event Registry (NewsAPI.ai). |
@@ -449,12 +450,14 @@ lists those that fail.
 
 ## Country rivalries
 
-`data/relations.tsv` scores each pair of countries from 0 to 3 for geopolitics,
-economy, society and culture, with the date it was last reviewed and why. The
+The [outlet-origins](https://github.com/alexandre-k/outlet-origins) dataset
+scores pairs of countries from 0 to 3 for geopolitics, economy, society and
+culture, with the date each was last reviewed and why. The
 story's topic decides which dimension counts most, so a French politics story
 is checked against Russian media and a Chinese economy story against American
-media. Relations change, so edit the file (or the copy in `RELATIONS_FILE`) and
-update the date; a running server picks it up within a minute. `agent-news
+media. Relations change, so edit your copy in `RELATIONS_FILE` and update the
+date; a running server picks it up within a minute. A fix that everyone should
+have goes to outlet-origins, as does an outlet's country. `agent-news
 relations` lists pairs not reviewed for a year.
 
 ## The front page

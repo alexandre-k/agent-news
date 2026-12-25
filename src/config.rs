@@ -163,7 +163,8 @@ pub struct Config {
     /// (OPEN_ASK_PER_DAY) one address may ask for a day as the shared demo member, so
     /// one caller can't use up its monthly allowance alone. 0: no daily cap.
     pub open_discuss_per_day: u32,
-    pub open_ask_per_day: u32,
+    /// Unset: 10 where an agent can pay to go on (src/lightning.rs), 50 where it can't.
+    pub open_ask_per_day: Option<u32>,
 
     // ── sign-ins without billing (src/access.rs) ──
     /// Signs in as the site's owner: always an admin and a member, paid by the house key.
@@ -276,6 +277,9 @@ impl Config {
                 store: opt("BTCPAY_STORE_ID"),
                 key: opt("BTCPAY_API_KEY"),
                 sats: n("DONATION_SATS", crate::lightning::SUGGESTED),
+                price: n("PAID_SATS", crate::lightning::PRICE),
+                asks: n("PAID_ASKS", 10),
+                stories: n("PAID_STORIES", 1),
             },
             signals: match s("SIGNALS", "full").to_ascii_lowercase().as_str() {
                 m @ ("measure" | "off") => m.to_string(),
@@ -298,7 +302,7 @@ impl Config {
             agent_free_calls: n("AGENT_FREE_CALLS", 0),
             agent_free_daily_cap: n("AGENT_FREE_DAILY_CAP", 0),
             open_discuss_per_day: n("OPEN_DISCUSS_PER_DAY", 5),
-            open_ask_per_day: n("OPEN_ASK_PER_DAY", 50),
+            open_ask_per_day: opt("OPEN_ASK_PER_DAY").and_then(|v| v.trim().parse().ok()),
             owner_key: opt("OWNER_KEY"),
             visitor_agents: b("VISITOR_AGENTS", true),
             retention_days: n("RETENTION_DAYS", 365),
