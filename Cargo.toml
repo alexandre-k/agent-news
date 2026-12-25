@@ -6,7 +6,7 @@ description = "Balanced news: every story weighed against outlets from rival and
 license = "Apache-2.0"
 
 [dependencies]
-gentle-crawl = { version = "0.2.0", path = "crates/gentle-crawl" }
+gentle-crawl = { version = "0.2.0", "gentle-crawl" }
 # Which country each outlet is from, and how tense pairs of countries are (src/index.rs, src/rivals.rs).
 outlet-origins = "0.1.0"
 flate2 = "1"
@@ -27,7 +27,7 @@ serde_json = "1"
 sha2 = "0.10"
 # Agents that sign their requests (src/identity.rs), the security checks on MCP calls
 # (src/guard.rs), and paying past the free limits (src/lightning.rs).
-mcp-open-access = { version = "0.3.0", path = "crates/mcp-open-access", default-features = false, features = ["identity", "guard", "btcpay", "x402", "oauth", "bots"] }
+mcp-open-access = { version = "0.3.0", default-features = false, features = ["identity", "guard", "btcpay", "x402", "oauth", "bots"] }
 tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "macros", "net", "time", "sync", "signal"] }
 # The HTTP client's connection hook (src/line.rs); reqwest already brings both.
 tower-layer = "0.3"

@@ -121,11 +121,11 @@ which attempt, under which job label from `polite::why`), the last ones finished
   (`read_page`), Google Fact Check Tools (`fact_checks`), OpenAlex (`find_papers`), Wayback Machine
   (`archived_copy`), Google Safe Browsing (`check_links`), and Semantic Scholar (`scholar_papers`).
 
-## The feed reader and the internet line (index.rs, crates/gentle-crawl)
+## The feed reader and the internet line (index.rs, gentle-crawl)
 
 `index.rs` reads the outlets that are due (`outlet_feeds.next_at`) in a mixed order, `INDEX_CONCURRENCY` at a
 time, under a Postgres advisory lock. Polite fetching, home-line protection, SSRF-safe public URL/DNS resolution,
-HTML-to-text/Markdown extraction, and RSS/Atom feed parsing live in the local crate `crates/gentle-crawl`
+HTML-to-text/Markdown extraction, and RSS/Atom feed parsing live in the local crate `gentle-crawl`
 (`0.2.0`, re-exported through `src/crawl/polite.rs`, `src/crawl/line.rs`, `src/crawl/search.rs`, and `src/crawl/feeds.rs`), backed by its
 pluggable `Store` trait (`MemoryStore`, `FileStore`, and `src/crawl/polite.rs`'s PostgreSQL `DbStore`). Requests go through
 `polite.rs` (pace per site), and `line.rs` guards the line as a whole: a connector layer on the shared HTTP
@@ -204,5 +204,5 @@ first), `get_sources` about 9,000.
 Members through the billing service (inside the cluster); locally, `OWNER_KEY` signs in as owner and admin,
 and guest passes (`agent-news pass new DAYS LABEL`) sign in as members. AI assistants use OAuth 2.1 with
 dynamic client registration on `/mcp/member` (`/oauth/register`, `/oauth/authorize`, `/oauth/token`,
-`/oauth/revoke`, `/api/oauth/apps`), backed by `crates/mcp-open-access` (`0.3.0`: `identity`, `guard`, `btcpay`,
+`/oauth/revoke`, `/api/oauth/apps`), backed by `mcp-open-access` (`0.3.0`: `identity`, `guard`, `btcpay`,
 `x402`, `oauth`, and `bots`).

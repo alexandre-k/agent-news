@@ -18,7 +18,7 @@ Track 1 (extracting reusable code into `gentle-crawl` `0.2.0` and `mcp-open-acce
 ### Low / Defense-in-depth
 
 - [ ] **Redact secrets in `Config::Debug`** (`src/config.rs`): Replace `#[derive(Debug)]` on `Config` with a custom `Debug` impl that masks `session_key`, `owner_key`, `house_key`, `billing_token`, and API keys.
-- [ ] **Share single-use replay caches across pods** (`src/auth/oauth.rs`, `src/mcp/x402.rs`, `crates/mcp-open-access`): Move OAuth auth-code replay protection and x402 payment reservations from process-local `HashMap`s to shared PostgreSQL storage for multi-pod deployments.
+- [ ] **Share single-use replay caches across pods** (`src/auth/oauth.rs`, `src/mcp/x402.rs`, `mcp-open-access`): Move OAuth auth-code replay protection and x402 payment reservations from process-local `HashMap`s to shared PostgreSQL storage for multi-pod deployments.
 - [ ] **Prevent API key leakage in `reqwest::Error` logs** (`src/mcp/partners.rs`): Use `e.without_url()` or `crate::crawl::search::error_chain` when logging errors on `?key=...` requests (Google Fact Check / Safe Browsing).
 - [ ] **Tighten path segment validation in Semantic Scholar lookup** (`src/mcp/partners.rs`): Reject `..` and leading/trailing `/` in `paper` to prevent path traversal with the server's `x-api-key`.
 - [ ] **Harden `POST /api/agent/log` against log flooding/injection** (`src/http/agent.rs`): Bound/sanitize multi-line user text written to `INFO`/`ERROR` logs and avoid trusting `Origin` matching `Host` as a browser-only proof.
@@ -42,7 +42,7 @@ Track 1 (extracting reusable code into `gentle-crawl` `0.2.0` and `mcp-open-acce
 - [ ] **Make Tokio worker thread count configurable** (`src/main.rs`): Replace hardcoded `.worker_threads(2)` with configurable workers (default `available_parallelism().clamp(2, 8)`) and offload large HTML/gzip CPU work (e.g., `src/crawl/index.rs` CC-NEWS decompression) to `spawn_blocking`.
 - [ ] **Share a single `Arc<Line>` across `App` and `Search`** (`src/http/mod.rs`, `src/crawl/search.rs`): Pass the same `Arc<Line>` so `agent_keys` fetches are counted on the main `Search` line limiter.
 - [ ] **Reuse `reqwest::Client` in external newsroom calls** (`src/editorial/newsroom.rs`): Avoid calling `reqwest::Client::new()` on every external agent turn in `newsroom::ask`.
-- [x] *(Done in Track 1)* Cache `has_ipv6()` in `OnceLock<bool>` inside `crates/gentle-crawl/src/public.rs`.
+- [x] *(Done in Track 1)* Cache `has_ipv6()` in `OnceLock<bool>` inside `gentle-crawl/src/public.rs`.
 
 ### Reliability & maintainability polish
 
