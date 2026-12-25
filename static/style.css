@@ -1294,7 +1294,10 @@ a:hover .pill{border-color:var(--outline)}
 .mn[aria-current=page]{color:var(--ink);font-weight:700;box-shadow:inset 0 -2px 0 var(--ink)}
 .mn.off{opacity:.45;cursor:default}
 .mn-s{display:none}
+/* The language flags, the account and Ask the Agent sit on the right, in that order. */
+.langtop{flex:none;margin-left:auto;display:flex;align-items:center}
 .acct{flex:none}
+.acct:empty{display:none}
 .acct a{min-height:30px;padding:4px 12px;background:var(--s1);border-color:var(--line);font:600 13px/16px var(--sans)}
 .acct .acct-long,.acct .acct-short{font:600 13px/16px var(--sans)}
 .contrib{flex:none;min-height:34px;padding:6px 16px;background:var(--paper);color:var(--onPaper);border-color:var(--paper);display:inline-flex;align-items:center;gap:8px}
@@ -1302,10 +1305,11 @@ a:hover .pill{border-color:var(--outline)}
 .contrib .ico{width:16px;height:16px}
 @media(max-width:900px){
  .wrap{padding:0 16px}
- .mast-row{display:grid;grid-template-columns:1fr auto auto;gap:6px 10px;padding-block:8px 0}
+ .mast-row{display:grid;grid-template-columns:1fr auto auto auto;gap:6px 10px;padding-block:8px 0}
  .logo{grid-column:1;grid-row:1}
- .acct{grid-column:2;grid-row:1}
- .contrib{grid-column:3;grid-row:1;padding:4px 12px;min-height:30px;font-size:12px}
+ .langtop{grid-column:2;grid-row:1;margin-left:0}
+ .acct{grid-column:3;grid-row:1}
+ .contrib{grid-column:4;grid-row:1;padding:4px 12px;min-height:30px;font-size:12px}
  .mainnav{grid-column:1/-1;grid-row:2;justify-content:space-between;gap:8px;border-top:1px solid var(--line);margin:0 -16px;padding:0 16px}
  .mn{font-size:13px;padding:8px 0}
  .mn-l{display:none}.mn-s{display:inline}
