@@ -188,14 +188,8 @@ mod tests {
     /// The real router: bots get 429 and the MCP address; browsers and /mcp do not.
     #[tokio::test]
     async fn the_router_sends_bots_to_mcp() {
-        // Only this test reads the environment.
-        unsafe {
-            std::env::set_var("SESSION_KEY", "11".repeat(32));
-            std::env::set_var("DATABASE_URL", "postgres://x:x@127.0.0.1:9/x");
-            std::env::set_var("PUBLIC_URL", "https://news.example");
-            std::env::set_var("BOT_RATE", "40");
-        }
-        let cfg = crate::config::Config::from_env().expect("config");
+        let mut cfg = crate::config::for_tests();
+        cfg.bot_rate = 40;
         let db = crate::db::Db::connect(&cfg.database_url, 1).await.expect("lazy pool");
         let open_cfg = cfg.clone();
         let open_db = db.clone();

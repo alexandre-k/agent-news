@@ -73,12 +73,26 @@ pub struct App {
     used: Arc<Mutex<HashMap<String, i64>>>,
     translating: Arc<tokio::sync::Semaphore>,
     pub lookups: crate::lookup::Cache,
+    /// Signing agents' published keys (src/identity.rs).
+    pub agent_keys: Arc<crate::identity::Directories>,
+    /// What agents may pay for a call, when payment is on (src/x402.rs).
+    pub x402: Option<Arc<crate::x402::Terms>>,
 }
 
 impl App {
     pub fn new(cfg: Config, db: Db) -> Result<Self, String> {
         let billing = Billing::new(&cfg)?;
+        let x402 = crate::x402::Terms::new(&cfg.x402, &crate::mcp::tool_names()).unwrap_or_else(|e| {
+            tracing::error!("x402: payment by agents stays off: {e}");
+            None
+        });
+        if let Some(t) = &x402 {
+            tracing::warn!("x402: agents may pay for tool calls on {}", t.summary());
+        }
+        let line = Arc::new(crate::line::Line::new(cfg.index_connects_per_sec));
         Ok(App {
+            agent_keys: Arc::new(crate::identity::Directories::new(crate::search::client(&line))?),
+            x402: x402.map(Arc::new),
             llm: Llm::new(&cfg),
             search: Search::new(&cfg).with_db(db.clone()),
             billing,

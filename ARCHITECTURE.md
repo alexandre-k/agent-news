@@ -13,6 +13,7 @@ browser ── static/app.js (page) ── /api/* ──┐
         └─ <page-side-agent> 0.3.0 + connect-llm-provider 0.5.1 + static/agent/
            └─ /agent/llm/v1/chat/completions (proxy) ──────────────────────────┤
 AI agents ── /mcp, /mcp/member (src/mcp.rs, src/oauth.rs) ─────────────────────┤
+             optional: request signatures (identity.rs), payment (x402.rs)     │
                                                                                ▼
                                          src/app.rs (routes) ── src/db.rs (PostgreSQL)
                                              │

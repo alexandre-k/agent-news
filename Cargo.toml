@@ -29,6 +29,10 @@ zero-width-strip = "=0.1.0"
 symbi-invis-strip = "=0.3.0"
 scrubber = { version = "=1.0.0", default-features = false }
 assay-canonical = "=9.1.0"
+# Agents that sign their requests (src/identity.rs): structured header fields
+# (RFC 9651) and Ed25519; ring is already here through rustls.
+sfv = "0.17"
+ring = "0.17"
 tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "macros", "net", "time", "sync", "signal"] }
 # The HTTP client's connection hook (src/line.rs); reqwest already brings both.
 tower-layer = "0.3"
