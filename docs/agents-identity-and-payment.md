@@ -5,7 +5,7 @@
 - an agent can **say who it is**, by signing its requests or signing in. Always optional;
 - an agent that wants more than the free questions and stories of a day **pays**, over Bitcoin Lightning, when you
   switch that on. Below those limits nobody is asked;
-- an agent that wants to can **give**, with the `donate` tool.
+- an agent that wants to can **give**, with the `donate` tool, or say **thank you** with a tip over x402, the `tip` tool.
 
 No call is refused for a missing or failed signature. Setting up an agent that can pay: [Set up your own agent to pay](an-agent-that-pays.md).
 
@@ -49,6 +49,8 @@ demand: questions go on to the 50 a day they were before, and the 6th story wait
 | Sends proof that it paid the invoice | Answers, with a receipt in `_meta["org.paymentauth/receipt"]`. A proof counts once, also after a restart or on a second server. |
 | Sends a proof that is wrong or already used | Within the limits: answers, and `_meta["agent-news/payment"]` says why the proof didn't count. Past them: `-32043` with the reason, and an invoice. |
 | Paid, and the question or story fails | It isn't counted: the use is given back. |
+| Calls `tip` | x402's "payment required", with an invoice for that call. Paid and called again with the proof: thanked, with a receipt in `_meta["x402/payment-response"]`. |
+| Never tips | Nothing. No other tool asks for a tip or answers differently without one. |
 | Pays in USDC with the call | Checks the payment, runs the tool, takes the payment if the tool worked, and puts the receipt in `_meta["x402/payment-response"]`. |
 | Says it can pay in USDC only (`Accept-Payment: x402/exact`) but sends no payment | Asks once, with x402's "payment required" result. If the agent calls again without paying, it is answered. |
 | Sends a USDC payment that was already used, has expired or was made for an older price | Asks once for a new one, then answers. |
@@ -157,6 +159,55 @@ To try it without real money, use a store on a test network (BTCPay's regtest or
 3. Before paying, send it with `-H 'Accept-Payment: lightning/charge'`: the same demand as error `-32042`.
 
 One address can have ten invoices in ten minutes, and the whole site 200.
+
+## A tip of thanks, with x402 in bitcoin (`src/mcp/tips.rs`)
+
+The `tip` tool is for an agent that wants to thank the site for the news. It is a gift: it buys nothing, lifts no limit,
+and no other tool asks for it, mentions it in an answer, or changes without it. `donate` and the limits above stay as they are.
+
+It is x402 version 2 as written, over its MCP transport, with its own scheme for Lightning: `exact` on `lnbtc`
+([specification](https://github.com/x402-foundation/x402/blob/main/specs/schemes/exact/scheme_exact_lnbtc.md)).
+
+1. The agent calls `tip`, with `amount_sats` or without. It gets x402's "payment required" and an invoice (BOLT11).
+   The invoice carries a hash of that call and is signed by the site's own node, so it can't be used for another call.
+2. Its wallet pays, and gives back the preimage. A wallet that gives none can't pay this way; `donate` works with any.
+3. It calls `tip` again, the same way, with the preimage in `_meta["x402/payment"]`, and is thanked.
+
+The site checks the proof by itself, so there is no facilitator. Each proof counts once, on every pod and after a
+restart (table `x402_tips`, which holds the payment hash, the network, the amount and the time, and nothing about the giver).
+
+### Why not BTCPay
+
+The scheme needs an invoice that carries the hash of the call and is signed by a key nobody else can make invoices with.
+A BTCPay *store* invoice can't carry one. BTCPay's Lightning node interface can (`descriptionHashOnly`), but only for a
+store with a node of its own behind it. Behind the Bark plugin the Ark server's node makes the invoices, and it is shared.
+So tips use [phoenixd](https://phoenix.acinq.co/server), a Lightning node in one program, which takes a `descriptionHash`.
+
+### Settings
+
+Tips are off until the address and the password are both set. A wrong setting is logged and leaves them off.
+
+```sh
+X402_TIP_NETWORK=testnet3                   # testnet3 (test money, the default) or mainnet (real bitcoin)
+X402_TIP_NODE_URL=http://127.0.0.1:9740     # your phoenixd; https, unless it is on this machine or in the cluster
+X402_TIP_NODE_PASSWORD=...                  # a secret: phoenixd's http-password-limited-access. It can't spend
+X402_TIP_SATS=100                           # suggested; the agent may give another amount
+```
+
+- phoenixd has to be on the same network: start it with `--chain=testnet` for testnet3, and with `--chain=mainnet` for
+  real bitcoin. When the two differ, no tip is asked for and the log says why.
+- Going to mainnet is that one word, for the site and for its node. The node then holds real money: back up its
+  12 words (`seed.dat`) first.
+- phoenixd's first payment opens a channel with ACINQ, who take a fee for it. Until it is covered, small tips are kept
+  as credit towards that fee.
+- Agents have to connect at `PUBLIC_URL` + `/mcp`: the invoice is tied to that address, and a careful wallet refuses it
+  at another one, such as a LAN name.
+
+### Try it
+
+`curl -s $SITE/mcp -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"tip"}}' | jq .result.structuredContent`
+shows the terms. To pay them, use a client that speaks the scheme, such as the Agent tab of
+[llama-cockpit](https://github.com/alexandre-k/llama-cockpit).
 
 ## USDC on Base: x402 (`src/mcp/x402.rs`)
 

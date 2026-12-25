@@ -27,7 +27,8 @@ serde_json = "1"
 sha2 = "0.10"
 # Agents that sign their requests (src/identity.rs), the security checks on MCP calls
 # (src/guard.rs), and paying past the free limits (src/lightning.rs).
-mcp-open-access = { version = "0.3.0", default-features = false, features = ["identity", "guard", "btcpay", "x402", "oauth", "bots"] }
+# Tips (src/mcp/tips.rs) need 0.4.0: a commit of its branch until that is published.
+mcp-open-access = { git = "https://github.com/alexandre-k/mcp-open-access", rev = "b4151a545f4e383e58c3498e5f3288478001a0ca", default-features = false, features = ["identity", "guard", "btcpay", "x402", "phoenixd", "oauth", "bots"] }
 tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "macros", "net", "time", "sync", "signal"] }
 # The HTTP client's connection hook (src/line.rs); reqwest already brings both.
 tower-layer = "0.3"
@@ -42,8 +43,13 @@ tracing-opentelemetry = { version = "0.34", default-features = false }
 opentelemetry-appender-tracing = { version = "0.33", default-features = false }
 
 [dev-dependencies]
+# Reads what src/mcp/tips.rs sends to a Lightning node, in its tests.
+axum = { version = "0.8", default-features = false, features = ["form"] }
 # Verifies wire compatibility between mcp-open-access sealed tokens and legacy aes-gcm cookies.
 aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc", "getrandom"] }
+# Make and sign invoices as a Lightning node does, to test src/mcp/tips.rs.
+bitcoin = { version = "0.32", default-features = false, features = ["secp-recovery"] }
+lightning-invoice = "0.34"
 # Signs as an agent does, to test src/identity.rs.
 ring = "0.17"
 

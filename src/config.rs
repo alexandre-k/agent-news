@@ -115,6 +115,8 @@ pub struct Config {
     pub x402: crate::mcp::x402::Settings,
     /// Donations over Lightning through BTCPay (BTCPAY_*, DONATION_SATS); off until set.
     pub lightning: crate::mcp::lightning::Settings,
+    /// Tips of thanks with x402 over Lightning (X402_TIP_*); off until set.
+    pub tips: crate::mcp::tips::Settings,
     /// Story signals: "full" (measure, look up, and one model reading),
     /// "measure" (no model call), or "off".
     pub signals: String,
@@ -280,6 +282,12 @@ impl Config {
                 price: n("PAID_SATS", crate::mcp::lightning::PRICE),
                 asks: n("PAID_ASKS", 10),
                 stories: n("PAID_STORIES", 1),
+            },
+            tips: crate::mcp::tips::Settings {
+                network: s("X402_TIP_NETWORK", "testnet3"),
+                node: opt("X402_TIP_NODE_URL"),
+                password: opt("X402_TIP_NODE_PASSWORD"),
+                sats: n("X402_TIP_SATS", crate::mcp::tips::SUGGESTED),
             },
             signals: match s("SIGNALS", "full").to_ascii_lowercase().as_str() {
                 m @ ("measure" | "off") => m.to_string(),

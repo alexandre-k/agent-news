@@ -96,6 +96,16 @@ pub mod tests {
             let db = crate::storage::Db::connect(&cfg.database_url, 1).await.unwrap();
             Self::of(cfg, db).await
         }
+        /// With tips, and a database when there is one.
+        pub async fn tips(tips: crate::mcp::tips::Settings, db: Option<crate::storage::Db>) -> Self {
+            let mut cfg = crate::config::for_tests();
+            cfg.tips = tips;
+            let db = match db {
+                Some(d) => d,
+                None => crate::storage::Db::connect(&cfg.database_url, 1).await.unwrap(),
+            };
+            Self::of(cfg, db).await
+        }
         pub async fn of(cfg: crate::config::Config, db: crate::storage::Db) -> Self {
             let app = App::new(cfg, db).unwrap();
             let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

@@ -90,6 +90,8 @@ pub struct App {
     pub x402: Option<Arc<crate::mcp::x402::Terms>>,
     /// Paying past the free limits, and donations, when they are on (src/mcp/lightning.rs).
     pub lightning: Option<Arc<crate::mcp::lightning::Lightning>>,
+    /// Tips of thanks with x402 over Lightning, when they are on (src/mcp/tips.rs).
+    pub tips: Option<Arc<crate::mcp::tips::Tips>>,
 }
 
 impl App {
@@ -109,12 +111,20 @@ impl App {
         if let Some(l) = &lightning {
             tracing::warn!("lightning: agents pay through BTCPay: {}", l.summary());
         }
+        let tips = crate::mcp::tips::Tips::new(&cfg.tips, &cfg.public_url, db.clone()).unwrap_or_else(|e| {
+            tracing::error!("x402: tips stay off: {e}");
+            None
+        });
+        if let Some(t) = &tips {
+            tracing::warn!("x402: agents may leave a tip: {}", t.summary());
+        }
         let oauth = Arc::new(crate::auth::oauth::new_server(&cfg.public_url, &cfg.session_key, db.clone()));
         let line = Arc::new(crate::crawl::line::Line::new(cfg.index_connects_per_sec));
         Ok(App {
             agent_keys: Arc::new(crate::mcp::identity::verifier(crate::crawl::search::client(&line))?),
             x402: x402.map(Arc::new),
             lightning: lightning.map(Arc::new),
+            tips: tips.map(Arc::new),
             llm: Llm::new(&cfg),
             search: Search::new(&cfg).with_db(db.clone()),
             billing,
