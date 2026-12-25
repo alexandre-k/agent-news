@@ -48,7 +48,6 @@ name = "agent-news"
 version = "0.2.0"
 dependencies = [
  "aes-gcm",
- "assay-canonical",
  "axum",
  "base64 0.22.1",
  "deadpool-postgres",
@@ -60,6 +59,7 @@ dependencies = [
  "hex",
  "image",
  "kamadak-exif",
+ "mcp-open-access",
  "opentelemetry",
  "opentelemetry-appender-tracing",
  "opentelemetry-otlp",
@@ -67,12 +67,9 @@ dependencies = [
  "outlet-origins",
  "reqwest 0.12.28",
  "ring",
- "scrubber",
  "serde",
  "serde_json",
- "sfv",
  "sha2 0.10.9",
- "symbi-invis-strip",
  "tokio",
  "tokio-postgres",
  "tower-layer",
@@ -80,7 +77,6 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
- "zero-width-strip",
 ]
 
 [[package]]
@@ -1077,6 +1073,28 @@ name = "matchit"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
+
+[[package]]
+name = "mcp-open-access"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "704e406ed5369d1bbd8f84fdc4e71bdb16e389203a3688cb71effa146e590b5d"
+dependencies = [
+ "assay-canonical",
+ "base64 0.22.1",
+ "hex",
+ "http",
+ "reqwest 0.12.28",
+ "ring",
+ "scrubber",
+ "serde_json",
+ "sfv",
+ "sha2 0.10.9",
+ "symbi-invis-strip",
+ "tracing",
+ "url",
+ "zero-width-strip",
+]
 
 [[package]]
 name = "md-5"

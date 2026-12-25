@@ -26,16 +26,9 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-# Security checks on MCP calls (src/guard.rs): invisible characters, keys and
-# secrets in what goes in and out, strict JSON and a digest of the tool list.
-zero-width-strip = "=0.1.0"
-symbi-invis-strip = "=0.3.0"
-scrubber = { version = "=1.0.0", default-features = false }
-assay-canonical = "=9.1.0"
-# Agents that sign their requests (src/identity.rs): structured header fields
-# (RFC 9651) and Ed25519; ring is already here through rustls.
-sfv = "0.17"
-ring = "0.17"
+# Agents that sign their requests (src/identity.rs), the security checks on MCP calls
+# (src/guard.rs), and paying past the free limits (src/lightning.rs).
+mcp-open-access = { version = "0.2.0", default-features = false, features = ["identity", "guard", "btcpay"] }
 tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "macros", "net", "time", "sync", "signal"] }
 # The HTTP client's connection hook (src/line.rs); reqwest already brings both.
 tower-layer = "0.3"
@@ -48,6 +41,10 @@ opentelemetry_sdk = { version = "0.33", default-features = false, features = ["t
 opentelemetry-otlp = { version = "0.33", default-features = false, features = ["trace", "logs", "http-proto", "reqwest-blocking-client"] }
 tracing-opentelemetry = { version = "0.34", default-features = false }
 opentelemetry-appender-tracing = { version = "0.33", default-features = false }
+
+[dev-dependencies]
+# Signs as an agent does, to test src/identity.rs.
+ring = "0.17"
 
 [profile.release]
 opt-level = "s"

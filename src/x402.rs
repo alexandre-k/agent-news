@@ -25,6 +25,7 @@
 
 use crate::app::App;
 use axum::http::HeaderMap;
+use mcp_open_access::payment::accepts;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -236,7 +237,7 @@ impl Terms {
 }
 
 /// True the first time `key` is seen, and again only after `until`.
-pub fn once(m: &Mutex<HashMap<String, i64>>, key: &str, until: i64) -> bool {
+fn once(m: &Mutex<HashMap<String, i64>>, key: &str, until: i64) -> bool {
     let now = crate::now();
     let mut m = m.lock().unwrap_or_else(|e| e.into_inner());
     if m.len() > 10_000 {
@@ -253,18 +254,6 @@ enum Mismatch {
     /// A sound payment that can't be taken any more: worth asking for a new one.
     Stale(&'static str),
     Unreadable,
-}
-
-/// Whether the caller's `Accept-Payment` names this method and intent (`x402/exact`,
-/// `lightning/charge`): the header of draft-httpauth-payment, with q=0 for "no". A bare
-/// `*/*` doesn't count, since it says nothing about this method.
-pub fn accepts(h: &HeaderMap, method: &str, intent: &str) -> bool {
-    h.get_all("accept-payment").iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(',')).any(|r| {
-        let mut p = r.split(';').map(str::trim);
-        let name = p.next().unwrap_or("").to_ascii_lowercase();
-        let q = p.find_map(|x| x.strip_prefix("q=").or_else(|| x.strip_prefix("Q="))).map_or(Some(1.0), |q| q.parse::<f32>().ok());
-        name.split_once('/').is_some_and(|(m, i)| m == method && (i == intent || i == "*")) && q.is_some_and(|q| q > 0.0)
-    })
 }
 
 /// How one tool call is paid.

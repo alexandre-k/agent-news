@@ -73,8 +73,8 @@ pub struct App {
     used: Arc<Mutex<HashMap<String, i64>>>,
     translating: Arc<tokio::sync::Semaphore>,
     pub lookups: crate::lookup::Cache,
-    /// Signing agents' published keys (src/identity.rs).
-    pub agent_keys: Arc<crate::identity::Directories>,
+    /// Checks agents' signatures and keeps their published keys (src/identity.rs).
+    pub agent_keys: Arc<crate::identity::Verifier>,
     /// What agents may pay for a call, when payment is on (src/x402.rs).
     pub x402: Option<Arc<crate::x402::Terms>>,
     /// Paying past the free limits, and donations, when they are on (src/lightning.rs).
@@ -91,7 +91,7 @@ impl App {
         if let Some(t) = &x402 {
             tracing::warn!("x402: agents may pay for tool calls on {}", t.summary());
         }
-        let lightning = crate::lightning::Lightning::new(&cfg.lightning, &cfg.public_url, &cfg.session_key).unwrap_or_else(|e| {
+        let lightning = crate::lightning::Lightning::new(&cfg.lightning, &cfg.public_url, &cfg.session_key, db.clone()).unwrap_or_else(|e| {
             tracing::error!("lightning: payment stays off: {e}");
             None
         });
@@ -100,7 +100,7 @@ impl App {
         }
         let line = Arc::new(crate::line::Line::new(cfg.index_connects_per_sec));
         Ok(App {
-            agent_keys: Arc::new(crate::identity::Directories::new(crate::search::client(&line))?),
+            agent_keys: Arc::new(crate::identity::verifier(crate::search::client(&line))?),
             x402: x402.map(Arc::new),
             lightning: lightning.map(Arc::new),
             llm: Llm::new(&cfg),
@@ -475,7 +475,7 @@ async fn pay_for(app: &App, s: &Session, h: &HeaderMap, kind: &str, limit: i32) 
         (format!("You have had the {max} free {what} that one address gets a day."), now + app.wait_for(&key, 86_400))
     };
     let named = h.get(crate::lightning::NAMED).and_then(|v| v.to_str().ok());
-    match l.past_limit(app, &address, kind, named, &free, resets).await {
+    match l.past_limit(&address, kind, named, &free, resets).await {
         Some(Ok(hash)) => Ok((Payer::House, From::Lightning(hash))),
         Some(Err(ask)) => Err(ApiError(StatusCode::PAYMENT_REQUIRED, ask)),
         // No way to pay just now: questions go on up to the limit without payment.
