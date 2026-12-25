@@ -1204,11 +1204,13 @@ checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 
 [[package]]
 name = "mcp-open-access"
-version = "0.4.0"
-source = "git+https://github.com/alexandre-k/mcp-open-access?rev=b4151a545f4e383e58c3498e5f3288478001a0ca#b4151a545f4e383e58c3498e5f3288478001a0ca"
+version = "0.5.0"
+source = "git+https://github.com/alexandre-k/mcp-open-access?rev=6af1bb774d3f44c88930f5373da67f1466d712f0#6af1bb774d3f44c88930f5373da67f1466d712f0"
 dependencies = [
  "assay-canonical",
+ "axum",
  "base64 0.22.1",
+ "bech32",
  "hex",
  "http",
  "lightning-invoice",
@@ -1220,7 +1222,9 @@ dependencies = [
  "serde_json_canonicalizer",
  "sfv",
  "sha2 0.10.9",
+ "subtle",
  "symbi-invis-strip",
+ "thiserror",
  "tokio",
  "tracing",
  "url",

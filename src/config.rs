@@ -117,6 +117,8 @@ pub struct Config {
     pub lightning: crate::mcp::lightning::Settings,
     /// Tips of thanks with x402 over Lightning (X402_TIP_*); off until set.
     pub tips: crate::mcp::tips::Settings,
+    /// Multi-protocol HTTP 402 settings (L402_*, MPP_*, CASHU_*).
+    pub payment402: crate::http::payment::Settings,
     /// Story signals: "full" (measure, look up, and one model reading),
     /// "measure" (no model call), or "off".
     pub signals: String,
@@ -288,6 +290,13 @@ impl Config {
                 node: opt("X402_TIP_NODE_URL"),
                 password: opt("X402_TIP_NODE_PASSWORD"),
                 sats: n("X402_TIP_SATS", crate::mcp::tips::SUGGESTED),
+            },
+            payment402: crate::http::payment::Settings {
+                l402_root_key: opt("L402_ROOT_KEY").and_then(|v| hex::decode(v.trim()).ok()).filter(|b| !b.is_empty()),
+                mpp_hmac_key: opt("MPP_HMAC_KEY").and_then(|v| hex::decode(v.trim()).ok()).filter(|b| !b.is_empty()),
+                l402_accept_legacy_lsat: b("L402_ACCEPT_LEGACY_LSAT", false),
+                cashu_mints: list("CASHU_MINTS", ""),
+                cashu_nut26: b("CASHU_NUT26", false),
             },
             signals: match s("SIGNALS", "full").to_ascii_lowercase().as_str() {
                 m @ ("measure" | "off") => m.to_string(),

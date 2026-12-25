@@ -320,4 +320,12 @@ CREATE TABLE IF NOT EXISTS x402_tips (
     paid_at  BIGINT NOT NULL,
     PRIMARY KEY (network, hash)
 );
+"#, r#"
+-- Cross-protocol HTTP 402 replay protection (x402, L402, MPP, Cashu).
+CREATE TABLE IF NOT EXISTS payment_replays (
+    proof_key  TEXT PRIMARY KEY,
+    receipt    JSONB NOT NULL,
+    expires_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS payment_replays_expires ON payment_replays (expires_at);
 "#];

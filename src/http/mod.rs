@@ -48,6 +48,7 @@ pub mod lookup;
 pub mod membership;
 pub mod notes;
 pub mod page;
+pub mod payment;
 pub mod static_files;
 pub mod stories;
 
@@ -92,6 +93,8 @@ pub struct App {
     pub lightning: Option<Arc<crate::mcp::lightning::Lightning>>,
     /// Tips of thanks with x402 over Lightning, when they are on (src/mcp/tips.rs).
     pub tips: Option<Arc<crate::mcp::tips::Tips>>,
+    /// Multi-protocol HTTP 402 server (x402, L402, MPP, Cashu) (src/http/payment.rs).
+    pub payment_server: Arc<mcp_open_access::server::PaymentServer>,
 }
 
 impl App {
@@ -118,6 +121,7 @@ impl App {
         if let Some(t) = &tips {
             tracing::warn!("x402: agents may leave a tip: {}", t.summary());
         }
+        let payment_server = Arc::new(crate::http::payment::build_payment_server(&cfg, db.clone())?);
         let oauth = Arc::new(crate::auth::oauth::new_server(&cfg.public_url, &cfg.session_key, db.clone()));
         let line = Arc::new(crate::crawl::line::Line::new(cfg.index_connects_per_sec));
         Ok(App {
@@ -125,6 +129,7 @@ impl App {
             x402: x402.map(Arc::new),
             lightning: lightning.map(Arc::new),
             tips: tips.map(Arc::new),
+            payment_server,
             llm: Llm::new(&cfg),
             search: Search::new(&cfg).with_db(db.clone()),
             billing,

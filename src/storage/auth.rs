@@ -356,6 +356,35 @@ impl Db {
         Ok(n == 1)
     }
 
+    /// Atomically claim a payment proof key for `ttl_secs`; false when already claimed and unexpired.
+    pub async fn replay_claim(&self, proof_key: &str, ttl_secs: i64, receipt: &serde_json::Value, now: i64) -> Result<bool> {
+        let c = self.pool.get().await.map_err(e)?;
+        let expires_at = now.saturating_add(ttl_secs.max(1));
+        let n = c
+            .execute(
+                "INSERT INTO payment_replays (proof_key, receipt, expires_at) VALUES ($1, $2, $3) \
+                 ON CONFLICT (proof_key) DO UPDATE SET receipt = EXCLUDED.receipt, expires_at = EXCLUDED.expires_at \
+                 WHERE payment_replays.expires_at <= $4",
+                &[&proof_key, receipt, &expires_at, &now],
+            )
+            .await
+            .map_err(e)?;
+        Ok(n == 1)
+    }
+
+    /// Retrieve a previously stored unexpired payment receipt for `proof_key`.
+    pub async fn replay_get(&self, proof_key: &str, now: i64) -> Result<Option<serde_json::Value>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_opt(
+                "SELECT receipt FROM payment_replays WHERE proof_key = $1 AND expires_at > $2",
+                &[&proof_key, &now],
+            )
+            .await
+            .map_err(e)?;
+        Ok(r.map(|row| row.get(0)))
+    }
+
     /// How many tips came on a network, and their sum in satoshis.
     #[cfg(test)]
     pub async fn tips_total(&self, network: &str) -> Result<(i64, i64)> {

@@ -263,7 +263,7 @@ fn cors(mut r: Response) -> Response {
     h.insert(header::ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static("POST, GET, OPTIONS"));
     h.insert(
         header::ACCESS_CONTROL_ALLOW_HEADERS,
-        HeaderValue::from_static("authorization, content-type, accept, mcp-protocol-version, mcp-session-id, signature, signature-input, signature-agent, content-digest, accept-payment"),
+        HeaderValue::from_static("authorization, content-type, accept, mcp-protocol-version, mcp-session-id, signature, signature-input, signature-agent, content-digest, accept-payment, payment-signature, payment-authorization, x-cashu, idempotency-key"),
     );
     h.insert(header::ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("600"));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -333,6 +333,32 @@ struct Caller {
 }
 
 async fn serve(app: App, uri: Uri, h: HeaderMap, body: axum::body::Bytes) -> Response {
+    // If an HTTP 402 credential is present, verify & settle it via PaymentServer
+    // (after `needs_sign_in` authz checks have already passed).
+    let oas_headers = mcp_open_access::core::HeaderMap::from_http_headers(&h);
+    let mut payment_resp_headers: Option<mcp_open_access::core::HeaderMap> = None;
+    if app.payment_server.extract_credential(&oas_headers).is_some() {
+        let snapshot = crate::http::payment::build_snapshot(
+            &axum::http::Method::POST,
+            &app.cfg.public_url,
+            &uri,
+            &h,
+            &body,
+        );
+        let sats = u64::try_from(app.cfg.tips.sats).unwrap_or(100).max(1);
+        let terms = mcp_open_access::core::PaymentTerms::one_shot_sats(sats, 300);
+        match app.payment_server.verify_and_settle(&snapshot, &oas_headers, &terms).await {
+            Ok(outcome) => match mcp_open_access::server::axum::outcome_into_result(outcome) {
+                Ok((_receipt, resp_hdrs)) => payment_resp_headers = Some(resp_hdrs),
+                Err(resp) => return cors(resp),
+            },
+            Err(e) => {
+                tracing::error!("mcp 402 verification error: {e}");
+                return cors((StatusCode::BAD_GATEWAY, "payment verification failed").into_response());
+            }
+        }
+    }
+
     // Strict: a duplicate key is a parse error (src/guard.rs).
     let msg: Value = match crate::mcp::guard::parse(&body) {
         Ok(v) => v,
@@ -383,10 +409,14 @@ async fn serve(app: App, uri: Uri, h: HeaderMap, body: axum::body::Bytes) -> Res
         }
         m => one(&app, &hh, &caller, m).await,
     };
-    cors(match out {
+    let mut resp = cors(match out {
         Some(v) => Json(v).into_response(),
         None => StatusCode::ACCEPTED.into_response(),
-    })
+    });
+    if let Some(ref hdrs) = payment_resp_headers {
+        crate::http::payment::attach_response_headers(&mut resp, hdrs);
+    }
+    resp
 }
 
 fn rpc_err(id: Value, code: i64, msg: &str) -> Value {
