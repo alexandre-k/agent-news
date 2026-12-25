@@ -1,0 +1,305 @@
+//! Administrator endpoints: settings, search/fetch/newsdata controls, model routing, activity, codes.
+
+use super::{App, R, St, client_ip, dbe, err, session_of};
+use crate::auth::session::Session;
+use crate::editorial::translate::LANGS;
+use crate::util;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+/// The models the site's calls go to: the one an admin chose for everything, or
+/// those configured (MODEL_ANALYSIS, MODEL_FAST, MODEL_TRANSLATE).
+pub(super) fn models_shown(app: &App) -> Value {
+    let site = app.llm.site_model();
+    let c = &app.cfg;
+    if site.is_empty() {
+        json!({"analysis": c.model_analysis, "plan": c.model_fast, "translate": c.model_translate, "site": null, "follow": false})
+    } else {
+        // A site model the gateway refused as unusable: calls go to the configured
+        // models meanwhile, and the admin is told why.
+        if let Some(bad) = app.llm.site_refused() {
+            return json!({"analysis": c.model_analysis, "plan": c.model_fast, "translate": c.model_translate, "site": site,
+                          "follow": app.llm.follows(), "refused": bad,
+                          "configured": {"analysis": c.model_analysis, "plan": c.model_fast, "translate": c.model_translate}});
+        }
+        json!({"analysis": site, "plan": site, "translate": site, "site": site, "follow": app.llm.follows(),
+               "configured": {"analysis": c.model_analysis, "plan": c.model_fast, "translate": c.model_translate}})
+    }
+}
+
+#[derive(Deserialize)]
+pub(super) struct ModelB {
+    model: String,
+    /// Keep the site on whatever model the admin picks in the Research assistant.
+    #[serde(default)]
+    follow: bool,
+}
+
+/// Admins: send every model call of the site (analysis, plan, translation,
+/// rewrites) to one model, such as the one chosen in the Research assistant.
+/// It goes through the site's own gateway (LLM_URL) and house key; every
+/// server follows within a minute.
+pub(super) async fn admin_model(State(app): St, h: HeaderMap, Json(b): Json<ModelB>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    let m = b.model.trim();
+    if m.is_empty() || m.len() > 120 || !m.chars().all(|c| c.is_ascii_alphanumeric() || "/._:-@".contains(c)) {
+        return Err(err(StatusCode::BAD_REQUEST, "length", "a model name such as openrouter/free or provider/model-name"));
+    }
+    app.db.kv_set("site_model", &json!({"model": m, "follow": b.follow, "by": util::handle(&s.sub)}), crate::now()).await.map_err(dbe)?;
+    app.llm.set_site_model(m);
+    app.llm.set_follow(b.follow);
+    tracing::info!("admin {}: every model call of the site goes to {m}", util::handle(&s.sub));
+    Ok(Json(json!({"models": models_shown(&app)})))
+}
+
+pub(super) async fn admin_model_reset(State(app): St, h: HeaderMap) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    app.db.kv_del("site_model").await.map_err(dbe)?;
+    app.llm.set_site_model("");
+    app.llm.set_follow(false);
+    tracing::info!("admin {}: back to the configured models", util::handle(&s.sub));
+    Ok(Json(json!({"models": models_shown(&app)})))
+}
+
+/// For admins: what this server is doing right now and what went wrong lately.
+/// Model calls in flight (waiting for a slot or running, which attempt, for
+/// which job), jobs and builds running or stuck, the last calls and errors.
+pub(super) async fn admin_activity(State(app): St, h: HeaderMap) -> R<Response> {
+    admin_of(&app, &h).await?;
+    let (slots, free) = app.llm.slots();
+    let jobs = app.db.running_jobs_list().await.map_err(dbe)?;
+    let builds: Vec<Value> = app.db.open_builds(None, 30).await.map_err(dbe)?.iter().map(crate::editorial::builds::view).collect();
+    let mut v = crate::llm::activity::snapshot();
+    v["now"] = json!(crate::now());
+    v["llm"] = json!({"slots": slots, "free": free, "timeoutSecs": app.cfg.llm_timeout_secs, "models": models_shown(&app)});
+    v["jobs"] = json!(jobs);
+    v["builds"] = json!(builds);
+    let mut r = Json(v).into_response();
+    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(r)
+}
+
+
+// ── administrators ─────────────────────────────────────────────────────────────
+//
+// An admin changes what applies to everyone: which news sources are asked, in
+// which order, how their results combine, and the search languages. The first
+// admin claims a code made with `agent-news admin code` on the server; admins
+// then make codes for others. Settings live in kv "search_settings" and every
+// pod reloads them each minute.
+
+pub(super) async fn admin_of(app: &App, h: &HeaderMap) -> R<Session> {
+    let s = session_of(app, h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
+    if app.db.is_admin(&s.sub).await.map_err(dbe)? {
+        Ok(s)
+    } else {
+        Err(err(StatusCode::FORBIDDEN, "admin", "for administrators only"))
+    }
+}
+
+pub(super) async fn admin_get(State(app): St, h: HeaderMap) -> R<Json<Value>> {
+    let Some(s) = session_of(&app, &h).await else {
+        return Ok(Json(json!({"admin": false, "signedIn": false})));
+    };
+    if !app.db.is_admin(&s.sub).await.map_err(dbe)? {
+        return Ok(Json(json!({"admin": false, "signedIn": true})));
+    }
+    let saved = app.db.kv_get("search_settings").await.map_err(dbe)?;
+    let fetch_saved = app.db.kv_get("fetch_settings").await.map_err(dbe)?.filter(|(v, _)| !v["settings"].is_null());
+    let admins: Vec<Value> = app
+        .db
+        .admins()
+        .await
+        .map_err(dbe)?
+        .into_iter()
+        .map(|(sub, added, by)| json!({"handle": util::handle(&sub), "added": added, "by": if by == "cli" { "command".to_string() } else { util::handle(&by) }, "you": sub == s.sub}))
+        .collect();
+    Ok(Json(json!({
+        "admin": true,
+        "settings": app.search.settings(),
+        "defaults": app.search.defaults(),
+        "saved": saved.map(|(v, at)| json!({"by": v["by"], "at": at})),
+        "known": crate::crawl::search::KNOWN,
+        "suggested": crate::crawl::search::SUGGESTED,
+        "stats": app.search.stats(),
+        "index": app.db.index_stats(crate::now()).await.ok(),
+        "relations": crate::crawl::rivals::summary(),
+        "languages": LANGS.iter().map(|(c, n)| json!({"code": c, "name": n})).collect::<Vec<_>>(),
+        "admins": admins,
+        "newsdata": newsdata_state(&app).await.ok(),
+        "fetch": {
+            "settings": app.search.polite.settings(),
+            "defaults": crate::crawl::polite::FetchSettings::default(),
+            "saved": fetch_saved.map(|(v, at)| json!({"by": v["by"], "at": at})),
+            "stats": app.search.polite.stats(),
+            "stored": app.db.fetch_cache_stats().await.ok().map(|(n, size, disk, oldest)| json!({"answers": n, "kb": size / 1024, "storedKb": disk / 1024, "oldest": oldest})),
+            "userAgent": app.search.polite.user_agent(),
+            "lanes": crate::crawl::polite::LANES,
+        },
+    })))
+}
+
+/// How politely news is read: pace, jitter, how many at once, keeping answers,
+/// "too many requests" handling and robots.txt, per lane (kv "fetch_settings").
+pub(super) async fn admin_fetch(State(app): St, h: HeaderMap, Json(b): Json<crate::crawl::polite::FetchSettings>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    let clean = b.clean();
+    app.db
+        .kv_set("fetch_settings", &json!({"settings": clean, "by": util::handle(&s.sub)}), crate::now())
+        .await
+        .map_err(dbe)?;
+    tracing::info!("admin {}: fetch {}", util::handle(&s.sub), crate::crawl::polite::Polite::describe(&clean));
+    app.search.polite.set_settings(clean.clone());
+    Ok(Json(json!({"settings": clean})))
+}
+
+pub(super) async fn admin_fetch_reset(State(app): St, h: HeaderMap) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    app.db.kv_set("fetch_settings", &json!({"settings": null, "by": util::handle(&s.sub)}), crate::now()).await.map_err(dbe)?;
+    let d = crate::crawl::polite::FetchSettings::default();
+    tracing::info!("admin {}: fetch back to defaults: {}", util::handle(&s.sub), crate::crawl::polite::Polite::describe(&d));
+    app.search.polite.set_settings(d.clone());
+    Ok(Json(json!({"settings": d})))
+}
+
+pub(super) async fn admin_search(State(app): St, h: HeaderMap, Json(b): Json<crate::crawl::search::Settings>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    let clean = b.clean().map_err(|e| err(StatusCode::BAD_REQUEST, "settings", &e))?;
+    let now = crate::now();
+    app.db
+        .kv_set("search_settings", &json!({"settings": clean, "by": util::handle(&s.sub)}), now)
+        .await
+        .map_err(dbe)?;
+    tracing::info!("admin {}: search {} ({}), languages {}", util::handle(&s.sub), clean.backends.join(","), clean.mode, clean.langs.join(","));
+    app.search.set_settings(clean.clone());
+    Ok(Json(json!({"settings": clean})))
+}
+
+/// Back to the server's own settings (the configmap).
+pub(super) async fn admin_search_reset(State(app): St, h: HeaderMap) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    app.db.kv_set("search_settings", &json!({"settings": null, "by": util::handle(&s.sub)}), crate::now()).await.map_err(dbe)?;
+    app.search.set_settings(app.search.defaults());
+    Ok(Json(json!({"settings": app.search.defaults()})))
+}
+
+// newsdata.io: what to read into the index, and when (newsdata.rs). Saving new
+// settings reads them once; "Fetch now" reads again.
+
+async fn newsdata_state(app: &App) -> Result<Value, String> {
+    let saved = app.db.kv_get("newsdata_settings").await?.filter(|(v, _)| !v["settings"].is_null());
+    let asked = app.db.kv_get("newsdata_now").await?.and_then(|(v, _)| v["at"].as_i64()).unwrap_or(0);
+    let s = crate::crawl::newsdata::settings(app).await;
+    let last = crate::crawl::newsdata::last_run(app).await;
+    let pending = app.cfg.newsdata_key.is_some() && crate::crawl::newsdata::due(&s, last.as_ref(), asked, crate::now());
+    Ok(json!({
+        "configured": app.cfg.newsdata_key.is_some(),
+        "settings": s,
+        "defaults": crate::crawl::newsdata::Settings::default(),
+        "categories": crate::crawl::newsdata::CATEGORIES,
+        "saved": saved.map(|(v, at)| json!({"by": v["by"], "at": at})),
+        "last": last,
+        "pending": pending,
+    }))
+}
+
+pub(super) async fn admin_newsdata(State(app): St, h: HeaderMap, Json(b): Json<crate::crawl::newsdata::Settings>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    let clean = b.clean().map_err(|e| err(StatusCode::BAD_REQUEST, "settings", &e))?;
+    app.db
+        .kv_set("newsdata_settings", &json!({"settings": clean, "by": util::handle(&s.sub)}), crate::now())
+        .await
+        .map_err(dbe)?;
+    tracing::info!("admin {}: newsdata {}", util::handle(&s.sub), json!(clean));
+    Ok(Json(newsdata_state(&app).await.map_err(dbe)?))
+}
+
+pub(super) async fn admin_newsdata_reset(State(app): St, h: HeaderMap) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    app.db.kv_set("newsdata_settings", &json!({"settings": null, "by": util::handle(&s.sub)}), crate::now()).await.map_err(dbe)?;
+    tracing::info!("admin {}: newsdata back to defaults", util::handle(&s.sub));
+    Ok(Json(newsdata_state(&app).await.map_err(dbe)?))
+}
+
+/// Read once more with the current settings, within a minute.
+pub(super) async fn admin_newsdata_run(State(app): St, h: HeaderMap) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    if app.cfg.newsdata_key.is_none() {
+        return Err(err(StatusCode::BAD_REQUEST, "newsdata", "NEWSDATA_API_KEY is not set on the server"));
+    }
+    if !app.allow(&format!("newsdata:{}", s.sub), 6, 3600) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "slow", "six fetches an hour; wait a little"));
+    }
+    app.db.kv_set("newsdata_now", &json!({"at": crate::now(), "by": util::handle(&s.sub)}), crate::now()).await.map_err(dbe)?;
+    tracing::info!("admin {}: newsdata fetch now", util::handle(&s.sub));
+    Ok(Json(newsdata_state(&app).await.map_err(dbe)?))
+}
+
+#[derive(Deserialize)]
+pub(super) struct CompareB {
+    q: String,
+    #[serde(default)]
+    country: Option<String>,
+}
+
+pub(super) async fn admin_compare(State(app): St, h: HeaderMap, Json(b): Json<CompareB>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    if b.q.trim().chars().count() < 3 || b.q.chars().count() > 200 {
+        return Err(err(StatusCode::BAD_REQUEST, "query", "type 3 to 200 characters"));
+    }
+    if !app.allow(&format!("admincmp:{}", s.sub), 6, 600) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "slow", "six comparisons per ten minutes; wait a little"));
+    }
+    let v = crate::tools::compare_run(&app, &b.q, b.country.as_deref()).await.map_err(|e| err(StatusCode::BAD_REQUEST, "compare", &e))?;
+    Ok(Json(v))
+}
+
+/// An admin makes a one-time code that turns whoever enters it into an admin.
+pub(super) async fn admin_code(State(app): St, h: HeaderMap) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    let now = crate::now();
+    let code = util::new_code();
+    app.db.add_admin_code(&util::hash(&util::code_norm(&code)), now + 86_400, &s.sub, now).await.map_err(dbe)?;
+    Ok(Json(json!({"code": code, "expires": now + 86_400})))
+}
+
+#[derive(Deserialize)]
+pub(super) struct ClaimB {
+    code: String,
+}
+
+pub(super) async fn admin_claim(State(app): St, h: HeaderMap, Json(b): Json<ClaimB>) -> R<Json<Value>> {
+    let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
+    if !app.allow(&format!("adminclaim:{}", client_ip(&app, &h)), 10, 3_600) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "slow", "too many tries; wait an hour"));
+    }
+    let code = util::code_norm(&b.code);
+    if code.len() != 12 {
+        return Err(err(StatusCode::BAD_REQUEST, "code", "that code isn't valid or has expired"));
+    }
+    let now = crate::now();
+    let Some(by) = app.db.claim_admin_code(&util::hash(&code), now).await.map_err(dbe)? else {
+        return Err(err(StatusCode::BAD_REQUEST, "code", "that code isn't valid or has expired"));
+    };
+    app.db.add_admin(&s.sub, &by, now).await.map_err(dbe)?;
+    tracing::info!("admin: {} is now an administrator", util::handle(&s.sub));
+    Ok(Json(json!({"admin": true, "handle": util::handle(&s.sub)})))
+}
+
+pub(super) async fn admin_remove(State(app): St, h: HeaderMap, Path(handle): Path<String>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    let list = app.db.admins().await.map_err(dbe)?;
+    let Some((sub, _, _)) = list.iter().find(|(x, _, _)| util::handle(x).eq_ignore_ascii_case(handle.trim())) else {
+        return Err(err(StatusCode::NOT_FOUND, "admin", "no such administrator"));
+    };
+    if !app.db.remove_admin(sub).await.map_err(dbe)? {
+        return Err(err(StatusCode::CONFLICT, "last", "the last administrator can't be removed"));
+    }
+    tracing::info!("admin {}: removed {}", util::handle(&s.sub), util::handle(sub));
+    Ok(Json(json!({"removed": util::handle(sub)})))
+}
+

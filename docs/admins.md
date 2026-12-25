@@ -12,7 +12,7 @@ export OWNER_KEY=$(openssl rand -hex 24)
 
 If you use `deploy/local/run.sh`, it generates `OWNER_KEY` and writes it to `deploy/local/.env` on the first run.
 
-1. Start Agent News with `OWNER_KEY` set. On startup, the server ensures the `owner` account is both an admin and a member (`src/access.rs`).
+1. Start Agent News with `OWNER_KEY` set. On startup, the server ensures the `owner` account is both an admin and a member (`src/auth/access.rs`).
 2. Open `/settings` and paste `OWNER_KEY` into the sign-in box.
 3. You are signed in immediately as an administrator and a member. Your model calls are paid by `NEWS_HOUSE_KEY` with no billing account required.
 

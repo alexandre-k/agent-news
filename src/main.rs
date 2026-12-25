@@ -20,50 +20,18 @@
 //!                          guest passes: sign-ins without a billing account
 //!   agent-news version
 
-mod access;
-mod activity;
-mod agent;
-mod app;
-mod builds;
-mod citations;
-mod claims;
-mod backends;
-mod billing;
-mod bots;
-mod newsroom;
-mod review;
-mod rhetoric;
+mod auth;
 mod config;
-mod db;
-mod edition;
-mod feeds;
-mod guard;
-mod identity;
-mod inbound;
-mod index;
-mod lightning;
-mod line;
+mod crawl;
+mod editorial;
+mod http;
 mod llm;
-mod lookup;
 mod mcp;
-mod newsdata;
-mod oauth;
-mod page;
-mod partners;
-mod pipeline;
-mod polite;
 mod qlog;
-mod rivals;
-mod search;
-mod signals;
-mod session;
+mod storage;
 mod telemetry;
 mod tools;
-mod synth;
-mod translate;
-mod trends;
 mod util;
-mod x402;
 
 pub fn now() -> i64 {
     std::time::SystemTime::now()
@@ -96,23 +64,23 @@ async fn run(args: Vec<String>) -> Result<(), String> {
         return Ok(());
     }
     let cfg = config::Config::from_env()?;
-    let db = db::Db::connect(&cfg.database_url, cfg.db_pool_size).await?;
+    let db = storage::Db::connect(&cfg.database_url, cfg.db_pool_size).await?;
     db.migrate().await?;
-    let app = app::App::new(cfg, db)?;
+    let app = http::App::new(cfg, db)?;
     app.search.load_settings(&app.db).await;
     app.llm.load_site_model(&app.db).await;
     match cmd {
         "migrate" => Ok(()),
         "edition" => {
-            let v = match edition::run_once(&app).await {
-                Err(e) if e == "another edition is running" => edition::follow(&app).await?,
+            let v = match editorial::edition::run_once(&app).await {
+                Err(e) if e == "another edition is running" => editorial::edition::follow(&app).await?,
                 r => r?,
             };
             println!("{v}");
             Ok(())
         }
         "trends" => {
-            let v = trends::refresh(&app).await?;
+            let v = crawl::trends::refresh(&app).await?;
             println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
             Ok(())
         }
@@ -124,33 +92,33 @@ async fn run(args: Vec<String>) -> Result<(), String> {
         "refresh" => tools::refresh(&app, &args[1..]).await,
         "compare" => tools::compare(&app, &args[1..]).await,
         "admin" => tools::admin(&app, &args[1..]).await,
-        "pass" => access::cli(&app, &args[1..]).await,
+        "pass" => auth::access::cli(&app, &args[1..]).await,
         "serve" => serve(app).await,
         other => Err(format!("unknown command {other}")),
     }
 }
 
-async fn serve(app: app::App) -> Result<(), String> {
+async fn serve(app: http::App) -> Result<(), String> {
     if app.cfg.edition_enabled {
-        tokio::spawn(edition::run_loop(app.clone()));
+        tokio::spawn(editorial::edition::run_loop(app.clone()));
     }
-    tokio::spawn(edition::retention_loop(app.clone()));
+    tokio::spawn(editorial::edition::retention_loop(app.clone()));
     if app.cfg.index_enabled {
-        tokio::spawn(index::run_loop(app.clone()));
+        tokio::spawn(crawl::index::run_loop(app.clone()));
     }
     if app.cfg.ccnews_files > 0 {
-        tokio::spawn(index::ccnews_loop(app.clone()));
+        tokio::spawn(crawl::index::ccnews_loop(app.clone()));
     }
     if app.cfg.newsdata_key.is_some() {
-        tokio::spawn(newsdata::run_loop(app.clone()));
+        tokio::spawn(crawl::newsdata::run_loop(app.clone()));
     }
-    crate::newsroom::start(&app);
+    editorial::newsroom::start(&app);
     if !app.cfg.metrics_addr.is_empty() {
         let addr = app.cfg.metrics_addr.clone();
         tokio::spawn(async move {
             // Prometheus metrics on a port of their own, never the public one.
             let r = axum::Router::new().route("/metrics", axum::routing::get(|| async {
-                ([(axum::http::header::CONTENT_TYPE, "text/plain; version=0.0.4")], crate::newsroom::metrics() + &crate::identity::metrics())
+                ([(axum::http::header::CONTENT_TYPE, "text/plain; version=0.0.4")], editorial::newsroom::metrics() + &mcp::identity::metrics())
             }));
             match tokio::net::TcpListener::bind(&addr).await {
                 Ok(l) => {
@@ -176,10 +144,10 @@ async fn serve(app: app::App) -> Result<(), String> {
     if !app.llm.house_configured() {
         tracing::warn!("warning: NEWS_HOUSE_KEY is not set: no automatic edition, no translations, members pay all inference from their own credit");
     }
-    access::ensure_owner(&app).await?;
-    access::ensure_open(&app).await?;
-    access::ensure_visitors(&app).await?;
-    tracing::info!("open MCP: anyone's agent can use the MCP write tools as {} without a key, within the daily and monthly limits", util::handle(access::OPEN));
+    auth::access::ensure_owner(&app).await?;
+    auth::access::ensure_open(&app).await?;
+    auth::access::ensure_visitors(&app).await?;
+    tracing::info!("open MCP: anyone's agent can use the MCP write tools as {} without a key, within the daily and monthly limits", util::handle(auth::access::OPEN));
     if app.cfg.owner_key.is_some() {
         eprintln!("OWNER_KEY is set: paste it under Settings to sign in as the site's owner and admin");
     }
@@ -191,7 +159,7 @@ async fn serve(app: app::App) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", app.cfg.listen))?;
     tracing::info!("agent-news {} listening on {}", util::version(), app.cfg.listen);
     // The peer address, for the log and for clients that come without a proxy.
-    axum::serve(listener, app::router(app).into_make_service_with_connect_info::<std::net::SocketAddr>())
+    axum::serve(listener, http::router(app).into_make_service_with_connect_info::<std::net::SocketAddr>())
         .with_graceful_shutdown(async {
             let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM handler");
             tokio::select! {

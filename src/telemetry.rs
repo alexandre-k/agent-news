@@ -6,7 +6,7 @@
 //! * LOG_FORMAT: `text` (the default, for a terminal) or `json`, one JSON object
 //!   per line with every field, for Loki or any log shipper reading stdout.
 //! * LOG_LEVEL (or RUST_LOG): which lines, such as `info` (the default),
-//!   `debug`, or `info,altera_news::search=debug`.
+//!   `debug`, or `info,altera_news::crawl::search=debug`.
 //!   Levels: ERROR when something failed: any request answered or received
 //!   with a 4xx or 5xx (with who asked, their User-Agent and why), a model
 //!   call, a job, a build, storage; WARN when the work goes on degraded (a

@@ -3,18 +3,24 @@
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-/// (year, month, day) of a unix time (UTC), Howard Hinnant's civil_from_days.
-pub fn ymd(t: i64) -> (i64, u32, u32) {
-    let z = t.div_euclid(86_400) + 719_468;
+/// (year, month, day) from days since 1970-01-01 (UTC), Howard Hinnant's algorithm.
+pub fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let z = z + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
     let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
     let y = yoe + era * 400;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
     (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+/// (year, month, day) of a unix time (UTC), Howard Hinnant's civil_from_days.
+pub fn ymd(t: i64) -> (i64, u32, u32) {
+    let (y, m, d) = civil_from_days(t.div_euclid(86_400));
+    (y, m as u32, d as u32)
 }
 
 pub fn day(t: i64) -> String {
@@ -32,15 +38,15 @@ pub fn period(t: i64) -> String {
 pub fn next_month(t: i64) -> i64 {
     let (y, m, _) = ymd(t);
     let (y, m) = if m == 12 { (y + 1, 1) } else { (y, m + 1) };
-    days_from_civil(y, m, 1) * 86_400
+    days_from_civil(y, m as i64, 1) * 86_400
 }
 
-fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+/// Days since 1970-01-01 (UTC) from (year, month, day), Howard Hinnant's algorithm.
+pub fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
-    let m = m as i64;
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d as i64 - 1;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146_097 + doe - 719_468
 }
@@ -92,10 +98,10 @@ pub fn handle(subject: &str) -> String {
         return name.to_string();
     }
     // The open MCP member signs as "open-demo": never a hex handle.
-    if subject == crate::access::OPEN {
+    if subject == crate::auth::access::OPEN {
         return "open-demo".to_string();
     }
-    if subject == crate::access::VISITORS {
+    if subject == crate::auth::access::VISITORS {
         return "visitor-agent".to_string();
     }
     hash(&format!("handle:{subject}"))[..6].to_string()
@@ -207,11 +213,13 @@ mod tests {
     #[test]
     fn dates() {
         assert_eq!(day(0), "1970-01-01");
+        assert_eq!(day(1_798_070_400), "2026-12-24");
         assert_eq!(day(1_797_292_800), "2026-12-15");
         assert_eq!(period(1_797_292_800), "2026-12");
         assert_eq!(day(next_month(1_797_292_800)), "2027-01-01");
         assert_eq!(day(next_month(951_782_400)), "2000-03-01"); // 2000-02-29
         assert_eq!(day(951_782_400), "2000-02-29");
+        assert_eq!(civil_from_days(days_from_civil(2026, 12, 24)), (2026, 12, 24));
     }
 
     #[test]

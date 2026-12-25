@@ -112,9 +112,9 @@ pub struct Config {
     /// Read agents' request signatures (WEB_BOT_AUTH). They grant nothing.
     pub web_bot_auth: bool,
     /// The price agents may pay for a tool call (X402_*); off until it is set.
-    pub x402: crate::x402::Settings,
+    pub x402: crate::mcp::x402::Settings,
     /// Donations over Lightning through BTCPay (BTCPAY_*, DONATION_SATS); off until set.
-    pub lightning: crate::lightning::Settings,
+    pub lightning: crate::mcp::lightning::Settings,
     /// Story signals: "full" (measure, look up, and one model reading),
     /// "measure" (no model call), or "off".
     pub signals: String,
@@ -260,24 +260,24 @@ impl Config {
             max_sources: n("MAX_SOURCES", 16),
             site_lang: {
                 let l = s("SITE_LANG", "en").to_ascii_lowercase();
-                if crate::translate::lang_name(&l).is_some() { l } else { "en".into() }
+                if crate::editorial::translate::lang_name(&l).is_some() { l } else { "en".into() }
             },
             bot_gate: b("BOT_GATE", true),
             bot_allow: s("BOT_ALLOW", "").split(',').map(|w| w.trim().to_ascii_lowercase()).filter(|w| !w.is_empty()).collect(),
             bot_rate: n("BOT_RATE", 600) as u32,
             web_bot_auth: b("WEB_BOT_AUTH", true),
-            x402: crate::x402::Settings {
+            x402: crate::mcp::x402::Settings {
                 pay_to: opt("X402_PAY_TO"),
                 prices: opt("X402_PRICES"),
-                network: s("X402_NETWORK", crate::x402::TESTNET),
+                network: s("X402_NETWORK", crate::mcp::x402::TESTNET),
                 facilitator: opt("X402_FACILITATOR"),
             },
-            lightning: crate::lightning::Settings {
+            lightning: crate::mcp::lightning::Settings {
                 url: opt("BTCPAY_URL"),
                 store: opt("BTCPAY_STORE_ID"),
                 key: opt("BTCPAY_API_KEY"),
-                sats: n("DONATION_SATS", crate::lightning::SUGGESTED),
-                price: n("PAID_SATS", crate::lightning::PRICE),
+                sats: n("DONATION_SATS", crate::mcp::lightning::SUGGESTED),
+                price: n("PAID_SATS", crate::mcp::lightning::PRICE),
                 asks: n("PAID_ASKS", 10),
                 stories: n("PAID_STORIES", 1),
             },

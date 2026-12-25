@@ -1,14 +1,14 @@
 //! Operator commands: `index`, `ccnews`, `relations`, `compare` and `admin`.
 
-use crate::app::App;
+use crate::http::App;
 use crate::llm::Payer;
-use crate::search::{Query, domain};
+use crate::crawl::search::{Query, domain};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
 
 pub async fn index(app: &App) -> Result<(), String> {
-    let v = crate::index::run_pass(app).await?;
+    let v = crate::crawl::index::run_pass(app).await?;
     println!("pass: {v}");
     println!("index: {}", app.db.index_stats(crate::now()).await?);
     let failing = app.db.failing_outlets(40).await?;
@@ -22,7 +22,7 @@ pub async fn index(app: &App) -> Result<(), String> {
 }
 
 pub async fn ccnews(app: &App, files: usize) -> Result<(), String> {
-    let v = crate::index::ccnews_pass(app, files.max(1)).await?;
+    let v = crate::crawl::index::ccnews_pass(app, files.max(1)).await?;
     println!("{v}");
     Ok(())
 }
@@ -39,8 +39,8 @@ pub async fn check_notes(app: &App, args: &[String]) -> Result<(), String> {
             for n in app.db.analyses(&row.id, None).await? {
                 let body = n["body"].as_str().unwrap_or("");
                 let merged = n["mergedText"].as_str().unwrap_or("");
-                let mut urls = crate::citations::note_urls(&n["links"], body);
-                for u in crate::citations::urls_in(merged) {
+                let mut urls = crate::editorial::citations::note_urls(&n["links"], body);
+                for u in crate::editorial::citations::urls_in(merged) {
                     if !urls.contains(&u) {
                         urls.push(u);
                     }
@@ -49,8 +49,8 @@ pub async fn check_notes(app: &App, args: &[String]) -> Result<(), String> {
                     continue;
                 }
                 notes += 1;
-                let verdict = crate::citations::check(app, &row.data, &urls).await;
-                let bad = crate::citations::failed(&verdict);
+                let verdict = crate::editorial::citations::check(app, &row.data, &urls).await;
+                let bad = crate::editorial::citations::failed(&verdict);
                 if bad.is_empty() {
                     continue;
                 }
@@ -90,7 +90,7 @@ pub async fn relabel(app: &App, args: &[String]) -> Result<(), String> {
     for chunk in ids.chunks(50) {
         for mut row in app.db.stories_by_ids(chunk).await? {
             let before = row.data["refs"].as_array().map(|a| a.iter().filter(|r| r["rival"] == true).count()).unwrap_or(0);
-            let changes = crate::pipeline::relabel_refs(&mut row.data);
+            let changes = crate::editorial::pipeline::relabel_refs(&mut row.data);
             if changes.is_empty() {
                 continue;
             }
@@ -140,25 +140,25 @@ pub async fn refresh(app: &App, ids: &[String]) -> Result<(), String> {
         };
         let (n0, rv0) = count(&r.data);
         let d = &r.data;
-        let seed = crate::pipeline::Seed {
+        let seed = crate::editorial::pipeline::Seed {
             title: d["seed"]["title"].as_str().filter(|t| !t.is_empty()).or(d["title"].as_str()).unwrap_or("").to_string(),
             url: d["seed"]["url"].as_str().filter(|u| !u.is_empty()).map(str::to_string),
             query: String::new(),
             topic: r.topic.clone(),
             trend: r.trend.clone(),
             context: d["dek"].as_str().unwrap_or("").to_string(),
-            lang: crate::app::story_lang(d),
+            lang: crate::http::stories::story_lang(d),
         };
         let job = format!("j-{}", &crate::util::hash(&format!("refresh{id}{}", crate::now()))[..16]);
-        let row = crate::builds::new_row(&job, "refresh", None, &seed, json!({"story": id, "by": "command line"}));
+        let row = crate::editorial::builds::new_row(&job, "refresh", None, &seed, json!({"story": id, "by": "command line"}));
         let progress = |_: &str| {};
         println!("{id}: {n0} sources, {rv0} from rival countries; searching again…");
-        match crate::builds::run(app, &row, &Payer::House, &progress).await {
-            Ok(crate::builds::Ended::Story(new)) => {
+        match crate::editorial::builds::run(app, &row, &Payer::House, &progress).await {
+            Ok(crate::editorial::builds::Ended::Story(new)) => {
                 let after = app.db.story(&new).await?.map(|r| count(&r.data)).unwrap_or((0, 0));
                 println!("{id}: rebuilt, {} sources, {} from rival countries", after.0, after.1);
             }
-            Ok(crate::builds::Ended::Kept(_, msg)) => println!("{id}: kept as it was: {msg}"),
+            Ok(crate::editorial::builds::Ended::Kept(_, msg)) => println!("{id}: kept as it was: {msg}"),
             Err(e) => println!("{id}: failed: {e}"),
         }
     }
@@ -166,9 +166,9 @@ pub async fn refresh(app: &App, ids: &[String]) -> Result<(), String> {
 }
 
 pub fn relations() -> Result<(), String> {
-    println!("{}", serde_json::to_string_pretty(&crate::rivals::summary()).unwrap_or_default());
-    let (rel, _) = crate::rivals::current();
-    let (y, m, d) = crate::index::civil_from_days(crate::now().div_euclid(86_400) - 365);
+    println!("{}", serde_json::to_string_pretty(&crate::crawl::rivals::summary()).unwrap_or_default());
+    let (rel, _) = crate::crawl::rivals::current();
+    let (y, m, d) = crate::util::civil_from_days(crate::now().div_euclid(86_400) - 365);
     let old = rel.stale(&format!("{y:04}-{m:02}-{d:02}"));
     if !old.is_empty() {
         println!("\npairs reviewed over a year ago:");
@@ -272,7 +272,7 @@ pub async fn compare_run(app: &App, q: &str, country: Option<&str>) -> Result<Va
         }
         cols.push((l.clone(), Query { q: q.clone(), country: country.clone(), span: "1w".into(), lang: Some(l.clone()), native: n }));
     }
-    let runs = crate::search::KNOWN.iter().map(|b| {
+    let runs = crate::crawl::search::KNOWN.iter().map(|b| {
         let cols = &cols;
         async move {
             let mut cells = vec![];

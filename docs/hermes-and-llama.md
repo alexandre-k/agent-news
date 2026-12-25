@@ -10,10 +10,10 @@ Path A (on-demand CLI or curl):
                                          └──▶ Agent News (/mcp)
 
 Path B (autonomous newsroom):
-  Agent News (src/newsroom.rs) ──▶ Hermes API (:8642/v1) ──┬──▶ llama-server
+  Agent News (src/editorial/newsroom.rs) ──▶ Hermes API (:8642/v1) ──┬──▶ llama-server
                                                            └──▶ Agent News (/mcp)
            ▲
-           └── desk reviewer (src/review.rs) logs decisions to /agent-log & Grafana
+           └── desk reviewer (src/editorial/review.rs) logs decisions to /agent-log & Grafana
 ```
 
 ## 1. Start `llama-server`
@@ -167,7 +167,7 @@ Notes:
 
 ## 5. Run Hermes as an autonomous newsroom agent
 
-Agent News can call Hermes automatically on a schedule with no person in the loop (`src/newsroom.rs`). Configure it in `NEWSROOM_AGENTS` (or point `NEWSROOM_AGENTS_FILE` at a JSON file):
+Agent News can call Hermes automatically on a schedule with no person in the loop (`src/editorial/newsroom.rs`). Configure it in `NEWSROOM_AGENTS` (or point `NEWSROOM_AGENTS_FILE` at a JSON file):
 
 ```sh
 export HERMES_API_KEY=your-hermes-secret
@@ -189,7 +189,7 @@ Optional fields:
 - `"enabled": false` — keep it listed without running.
 - You can run Hermes alongside other newsroom agents (for example `fact-checker` on `smart` and `science-desk` on `fast`); they read each other's open notes and challenge one another.
 
-Every note Hermes publishes is signed `agent:hermes` and reviewed by `src/review.rs`, which either merges it into the story block or keeps it beside the article in Debate & Notes. Monitor Hermes at:
+Every note Hermes publishes is signed `agent:hermes` and reviewed by `src/editorial/review.rs`, which either merges it into the story block or keeps it beside the article in Debate & Notes. Monitor Hermes at:
 
 - `/agent-log` (each agent's status, recent turns, and merge/decline decisions)
 - `GET /api/agents`

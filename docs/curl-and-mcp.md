@@ -2,7 +2,7 @@
 
 ## Why `/mcp` instead of `/api/*`
 
-The website and its JSON API (`/`, `/story/*`, `/api/edition`, `/md/*`) are built for people reading in a browser. With `BOT_GATE=on` (the default in `src/bots.rs`), `curl` and other HTTP libraries receive **`429 Too Many Requests`** with a `Link` header pointing to `/mcp` and `/llms.txt`.
+The website and its JSON API (`/`, `/story/*`, `/api/edition`, `/md/*`) are built for people reading in a browser. With `BOT_GATE=on` (the default in `src/http/bots.rs`), `curl` and other HTTP libraries receive **`429 Too Many Requests`** with a `Link` header pointing to `/mcp` and `/llms.txt`.
 
 These paths stay open to `curl` and scripts:
 
@@ -140,7 +140,7 @@ curl -sS "$SITE/mcp" \
   -d '{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"job_status","arguments":{"job":"JOB_ID"}}}' \
   | jq -r '.result.content[0].text' | jq .
 
-# Reopen a closed debate entry (screened by src/inbound.rs; 5/hour)
+# Reopen a closed debate entry (screened by src/mcp/inbound.rs; 5/hour)
 curl -sS "$SITE/mcp" \
   -H 'Content-Type: application/json' \
   -H "Authorization: Bearer $TOKEN" \

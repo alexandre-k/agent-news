@@ -1,0 +1,654 @@
+//! The automatic front page. Every EDITION_INTERVAL_MIN one pod (Postgres advisory
+//! lock) reads the FEEDS it starts from, refreshes the trends, collects the day's
+//! top coverage for each built-in topic (skipped with FEED_MODE=only), lets an
+//! editor model pick EDITION_SIZE distinct stories, and builds each one with the
+//! house key: weighed against independent and rival-country reporting, claim by
+//! claim. Older editions stay readable until retention removes them.
+
+use crate::http::App;
+use crate::llm::Payer;
+use crate::editorial::pipeline::{Seed, TOPICS};
+use crate::crawl::search::Query;
+use crate::util;
+use serde_json::{Value, json};
+use std::time::Duration;
+
+const LOCK: i64 = 724_118_102;
+
+/// One OR group per topic: any of the words, within the last day. A plain AND of
+/// four or five words over one day often matches nothing in GDELT.
+fn topic_query(t: &str) -> &'static str {
+    match t {
+        "world" => "(summit OR ceasefire OR diplomacy OR minister)",
+        "politics" => "(election OR parliament OR government OR president)",
+        "economy" => "(inflation OR tariffs OR economy OR \"central bank\")",
+        "security" => "(military OR defense OR attack OR sanctions)",
+        "tech" => "(technology OR semiconductor OR software OR \"artificial intelligence\")",
+        "science" => "(scientists OR study OR research OR discovery)",
+        "climate" => "(climate OR emissions OR heatwave OR wildfire)",
+        "health" => "(health OR outbreak OR vaccine OR hospital)",
+        "society" => "(protest OR court OR rights OR migration)",
+        "crypto" => "(bitcoin OR crypto OR stablecoin OR blockchain)",
+        _ => "news",
+    }
+}
+
+/// The words of a topic's OR group: `"central bank"` stays one phrase.
+fn topic_terms(t: &str) -> Vec<&'static str> {
+    topic_query(t).trim_matches(|c| c == '(' || c == ')').split(" OR ").map(str::trim).filter(|w| !w.is_empty()).collect()
+}
+
+/// One OR group with the words of several topics.
+fn combined_query(topics: &[&str]) -> String {
+    if topics.len() == 1 {
+        return topic_query(topics[0]).to_string();
+    }
+    let words: Vec<&str> = topics.iter().flat_map(|t| topic_terms(t)).collect();
+    format!("({})", words.join(" OR "))
+}
+
+/// The first topic of `group` whose words the title holds, else none.
+fn topic_of(title: &str, group: &[&str]) -> &'static str {
+    let t = title.to_lowercase();
+    for topic in group {
+        for w in topic_terms(topic) {
+            let w = w.trim_matches('"').to_lowercase();
+            if t.split(|c: char| !c.is_alphanumeric()).any(|x| x == w) || (w.contains(' ') && t.contains(&w)) {
+                return topic_query_name(topic);
+            }
+        }
+    }
+    if group.len() == 1 { topic_query_name(group[0]) } else { "" }
+}
+
+fn topic_query_name(t: &str) -> &'static str {
+    TOPICS.iter().find(|x| **x == t).copied().unwrap_or("")
+}
+
+/// How long the editor model may take to pick stories before they are picked without it.
+const EDITOR_WAIT: Duration = Duration::from_secs(90);
+
+const EDITOR_SYS: &str = "You are the editor of a balanced international front page. From the candidate items, pick the most \
+newsworthy distinct stories of the day: spread across topics and world regions, no duplicates, no gossip, sport results or adverts, \
+favouring stories where countries or camps disagree. Return JSON only: {\"picks\": [{\"title\": \"neutral English headline\", \
+\"query\": \"3 to 6 English keywords\", \"topic\": \"world|politics|economy|security|tech|science|climate|health|society|crypto\", \
+\"trend\": \"the trend slug it belongs to, or empty\", \"item\": candidate number it is based on}]}";
+
+pub async fn run_once(app: &App) -> Result<Value, String> {
+    let Some(lock) = app.db.try_lock(LOCK).await? else {
+        return Err("another edition is running".into());
+    };
+    let run = Run::new();
+    run.set(app, "start", json!({})).await;
+    let r = run_locked(app, &run).await;
+    if let Err(e) = &r {
+        run.set(app, "failed", json!({"error": util::clip(e, 300)})).await;
+    }
+    crate::storage::Db::unlock(lock, LOCK).await;
+    r
+}
+
+/// The build's progress, kept in kv "edition_status" for the site and printed
+/// to the log (so `agent-news edition` and `kubectl logs` show each step).
+#[derive(Clone)]
+struct Run(std::sync::Arc<std::sync::Mutex<Value>>);
+
+impl Run {
+    fn new() -> Self {
+        let now = crate::now();
+        Run(std::sync::Arc::new(std::sync::Mutex::new(json!({
+            "step": "start", "started": now, "at": now, "detail": {}, "built": 0, "reused": 0, "failed": [], "problems": [],
+        }))))
+    }
+
+    fn update(&self, f: impl FnOnce(&mut Value)) -> Value {
+        let mut g = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        f(&mut g);
+        g["at"] = json!(crate::now());
+        g.clone()
+    }
+
+    async fn save(app: &App, v: &Value) {
+        let _ = app.db.kv_set("edition_status", v, crate::now()).await;
+    }
+
+    async fn set(&self, app: &App, step: &str, detail: Value) {
+        let v = self.update(|v| {
+            v["step"] = json!(step);
+            v["detail"] = detail.clone();
+            v["phase"] = Value::Null;
+        });
+        let d = match &detail {
+            Value::Object(m) if !m.is_empty() => format!(" {detail}"),
+            _ => String::new(),
+        };
+        tracing::info!("edition: {step}{d}");
+        Self::save(app, &v).await;
+    }
+
+    /// Something that went wrong but didn't stop the build, such as a source
+    /// that failed. Kept to the last 12.
+    fn problem(&self, what: String) {
+        tracing::info!("edition: {what}");
+        self.update(|v| {
+            if let Some(a) = v["problems"].as_array_mut() {
+                a.push(json!(util::clip(&what, 240)));
+                let n = a.len();
+                if n > 12 {
+                    a.drain(..n - 12);
+                }
+            }
+        });
+    }
+}
+
+async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
+    if !app.llm.house_configured() {
+        return Err("NEWS_HOUSE_KEY is not set: the automatic edition needs a funded house key".into());
+    }
+    // Candidates: the chosen feeds first, then (unless FEED_MODE=only) trends
+    // and the day's coverage per built-in topic.
+    let mut cands: Vec<Value> = vec![];
+    if !app.cfg.feeds.is_empty() {
+        run.set(app, "feeds", json!({"feeds": app.cfg.feeds.len()})).await;
+        cands.extend(feed_candidates(app).await);
+    }
+    let only = app.cfg.feed_mode == "only" && !app.cfg.feeds.is_empty();
+    run.set(app, "trends", json!({})).await;
+    let trends = if app.cfg.trends_enabled {
+        match crate::crawl::polite::why("edition", crate::crawl::trends::refresh(app)).await {
+            Ok(v) => v,
+            Err(e) => {
+                run.problem(format!("trends: {e}"));
+                app.db.kv_get("trends").await?.map(|(v, _)| v).unwrap_or(json!({"trends": []}))
+            }
+        }
+    } else {
+        json!({"trends": []})
+    };
+    let from_feeds = cands.len();
+    if !only {
+        run.set(app, "candidates", json!({})).await;
+        for t in trends["trends"].as_array().into_iter().flatten() {
+            cands.push(json!({"title": t["name"], "about": t["summary"], "query": t["query"], "topic": t["topic"], "trend": t["slug"],
+                              "url": t["signals"][0]["url"]}));
+        }
+        // Topics are searched a few at a time (the admin page's "topics per
+        // search"), their words joined with OR, so Google News is asked twice
+        // instead of ten times. Each result goes to the topic whose words its
+        // title holds.
+        let per = app.search.polite.settings().topics_per_search.max(1) as usize;
+        for group in TOPICS.chunks(per) {
+            let q = combined_query(group);
+            let label = format!("edition: topics {}", group.join(", "));
+            let (hits, errors) = crate::crawl::polite::why(label, app.search.news(&Query { q, country: None, span: "1d".into(), ..Default::default() }, 6 * group.len())).await;
+            if hits.is_empty() {
+                run.problem(format!("no coverage for {}: {}", group.join(", "), if errors.is_empty() { "nothing found".into() } else { errors.join("; ") }));
+            }
+            for h in hits {
+                let topic = topic_of(&h.title, group);
+                cands.push(json!({"title": h.title, "about": format!("{} ({})", h.domain(), h.country), "query": "", "topic": topic, "trend": "", "url": h.url}));
+            }
+        }
+        // What the press in each search language leads with today, and the events
+        // the most outlets cover: so the front page is not only English news.
+        run.set(app, "languages", json!({"found": cands.len()})).await;
+        let langs: Vec<String> = app.search.langs();
+        let tops = langs.iter().map(|l| async move {
+            let ed = crate::crawl::index::edition_for_lang(l).unwrap_or_else(|| "US:en".into());
+            (l, crate::crawl::polite::why(format!("edition: top stories in {l}"), app.search.googlenews_top(&ed, 4)).await)
+        });
+        for (l, r) in futures_util::future::join_all(tops).await {
+            match r {
+                Ok(hits) => {
+                    for h in hits {
+                        cands.push(json!({"title": h.title, "about": format!("{} ({}, top story in {l})", h.domain(), h.country), "query": "", "topic": "", "trend": "", "url": h.url}));
+                    }
+                }
+                Err(e) => run.problem(format!("Google News {l}: {e}")),
+            }
+        }
+        match crate::crawl::polite::why("edition: widely covered events", app.search.newsmcp_top(10)).await {
+            Ok(hits) => {
+                for h in hits {
+                    cands.push(json!({"title": h.title, "about": format!("{} ({}), widely covered: {}", h.domain(), h.country, crate::util::clip(&h.snippet, 160)), "query": "", "topic": "", "trend": "", "url": h.url}));
+                }
+            }
+            Err(e) => run.problem(format!("NewsMCP: {e}")),
+        }
+    }
+    if cands.is_empty() {
+        return Err("no candidates: search and trend sources all failed".into());
+    }
+    run.set(app, "picking", json!({"candidates": cands.len()})).await;
+    let listing: String = cands
+        .iter()
+        .enumerate()
+        .map(|(i, c)| format!("[{}] ({}) {}{} — {} {}\n", i + 1, c["topic"].as_str().unwrap_or(""),
+                              if c["feed"].is_string() { "[feed] " } else { "" }, c["title"].as_str().unwrap_or(""),
+                              c["about"].as_str().unwrap_or(""), c["trend"].as_str().filter(|t| !t.is_empty()).map(|t| format!("[trend {t}]")).unwrap_or_default()))
+        .collect();
+    let picked = tokio::time::timeout(EDITOR_WAIT, app
+        .llm
+        .json(
+            &Payer::House,
+            &app.cfg.model_fast,
+            EDITOR_SYS,
+            &format!(
+                "Pick {} stories.{}\n{listing}",
+                app.cfg.edition_size,
+                if from_feeds == 0 || only {
+                    String::new()
+                } else {
+                    format!(" Items marked [feed] come from the feeds this edition starts from: base about {} picks on them.", app.cfg.edition_size.div_ceil(2))
+                }
+            ),
+            2_500,
+        ))
+        .await
+        .unwrap_or_else(|_| Err(crate::llm::LlmErr::Failed(format!("no answer in {} s", EDITOR_WAIT.as_secs()))));
+    // If the editor model fails, pick by hand: feed items first, then one
+    // candidate per topic in turns, so the front page still gets built.
+    let picks = match picked {
+        Ok(v) if v["picks"].as_array().is_some_and(|a| !a.is_empty()) => v,
+        other => {
+            let why = match other {
+                Ok(_) => "no picks".to_string(),
+                Err(e) => e.to_string(),
+            };
+            run.problem(format!("editor model failed ({why}); picking stories without it"));
+            json!({"picks": fallback_picks(&cands, app.cfg.edition_size)})
+        }
+    };
+
+    let now = crate::now();
+    let mut ids: Vec<String> = vec![];
+    // Each story goes on the front page as soon as it is ready, ahead of the
+    // previous edition's, which fill the rest until this build ends.
+    let label = util::day(now);
+    let previous: Vec<String> = app.db.latest_edition().await?.map(|(_, _, ids)| ids).unwrap_or_default();
+    let mut edition_id: Option<i64> = None;
+    let size = app.cfg.edition_size;
+    let publish = |ids: Vec<String>, edition_id: Option<i64>| {
+        let previous = &previous;
+        let label = &label;
+        async move {
+            let mut shown = ids.clone();
+            for p in previous {
+                if shown.len() >= size.max(ids.len()) {
+                    break;
+                }
+                if !shown.contains(p) {
+                    shown.push(p.clone());
+                }
+            }
+            match edition_id {
+                Some(id) => app.db.set_edition_ids(id, &shown).await.map(|_| id),
+                None => app.db.add_edition(label, &shown, crate::now()).await,
+            }
+        }
+    };
+    let picks: Vec<Value> = picks["picks"].as_array().cloned().unwrap_or_default().into_iter().take(app.cfg.edition_size).collect();
+    for (i, p) in picks.iter().enumerate() {
+        let item = p["item"].as_u64().and_then(|n| cands.get((n as usize).checked_sub(1)?)).cloned().unwrap_or(Value::Null);
+        let title = p["title"].as_str().or(item["title"].as_str()).unwrap_or("").to_string();
+        if title.is_empty() {
+            continue;
+        }
+        let seed = Seed {
+            title: title.clone(),
+            url: item["url"].as_str().filter(|u| u.starts_with("http") && !u.contains("trends.google.")).map(String::from),
+            query: p["query"].as_str().or(item["query"].as_str()).unwrap_or("").to_string(),
+            topic: p["topic"].as_str().unwrap_or("world").to_string(),
+            trend: p["trend"].as_str().or(item["trend"].as_str()).unwrap_or("").to_string(),
+            context: item["about"].as_str().unwrap_or("").to_string(),
+            lang: app.cfg.site_lang.clone(),
+        };
+        // A feed article is keyed by its address, like a reader's link, so the
+        // feed page can show that it has been weighed.
+        let skey = match item["feed"].is_string() {
+            true => util::story_key(item["url"].as_str(), ""),
+            false => util::story_key(None, &title),
+        };
+        // Same story built in the last 18 hours: reuse it rather than pay again.
+        if let Some(old) = app.db.story_by_skey(&skey, now - 18 * 3_600).await? {
+            if !ids.contains(&old.id) {
+                ids.push(old.id);
+                edition_id = Some(publish(ids.clone(), edition_id).await?);
+            }
+            run.update(|v| v["reused"] = json!(v["reused"].as_u64().unwrap_or(0) + 1));
+            continue;
+        }
+        run.set(app, "building", json!({"n": i + 1, "of": picks.len(), "title": title})).await;
+        let progress = |phase: &str| {
+            tracing::info!("edition:   {phase}");
+            let v = run.update(|v| v["phase"] = json!(phase));
+            let app = app.clone();
+            tokio::spawn(async move { Run::save(&app, &v).await });
+        };
+        let bid = format!("b-{}", &util::hash(&format!("edition{skey}{now}"))[..16]);
+        let row = crate::editorial::builds::new_row(&bid, "edition", None, &seed, json!({"skey": skey, "trend": seed.trend}));
+        match crate::crawl::polite::why(format!("edition: story {} of {} \"{}\"", i + 1, picks.len(), util::clip(&title, 60)), crate::editorial::builds::run(app, &row, &Payer::House, &progress)).await {
+            Ok(crate::editorial::builds::Ended::Story(id)) | Ok(crate::editorial::builds::Ended::Kept(id, _)) => {
+                ids.push(id);
+                edition_id = Some(publish(ids.clone(), edition_id).await?);
+                let v = run.update(|v| v["built"] = json!(v["built"].as_u64().unwrap_or(0) + 1));
+                Run::save(app, &v).await;
+            }
+            Err(e) => {
+                tracing::error!("edition: '{title}' failed: {e}");
+                run.update(|v| {
+                    if let Some(a) = v["failed"].as_array_mut() {
+                        a.push(json!({"title": title, "error": util::clip(&e.to_string(), 240)}));
+                    }
+                });
+            }
+        }
+    }
+    if ids.is_empty() {
+        return Err("no story could be built".into());
+    }
+    // Done: only this build's stories.
+    match edition_id {
+        Some(id) => app.db.set_edition_ids(id, &ids).await?,
+        None => {
+            app.db.add_edition(&label, &ids, now).await?;
+        }
+    }
+    run.set(app, "done", json!({"stories": ids.len()})).await;
+    Ok(json!({"label": label, "stories": ids}))
+}
+
+/// Picks without the editor model: feed items first, then the candidates taken
+/// one topic at a time in turns, skipping repeated headlines.
+fn fallback_picks(cands: &[Value], n: usize) -> Vec<Value> {
+    let mut order: Vec<usize> = (0..cands.len()).filter(|i| cands[*i]["feed"].is_string()).collect();
+    let mut groups: Vec<(String, Vec<usize>)> = vec![];
+    for (i, c) in cands.iter().enumerate() {
+        if c["feed"].is_string() {
+            continue;
+        }
+        let topic = c["topic"].as_str().filter(|t| !t.is_empty()).unwrap_or("world").to_string();
+        match groups.iter_mut().find(|(t, _)| *t == topic) {
+            Some((_, g)) => g.push(i),
+            None => groups.push((topic, vec![i])),
+        }
+    }
+    let longest = groups.iter().map(|(_, g)| g.len()).max().unwrap_or(0);
+    for k in 0..longest {
+        for (_, g) in &groups {
+            if let Some(i) = g.get(k) {
+                order.push(*i);
+            }
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut out = vec![];
+    for i in order {
+        let c = &cands[i];
+        let title = c["title"].as_str().unwrap_or("").trim().to_string();
+        // Google News adds " - Outlet" to each headline.
+        let head = title.rsplit_once(" - ").map(|(h, _)| h).unwrap_or(&title);
+        let key: String = head.to_lowercase().split_whitespace().take(6).collect::<Vec<_>>().join(" ");
+        if title.is_empty() || !seen.insert(key) {
+            continue;
+        }
+        let topic = c["topic"].as_str().filter(|t| TOPICS.contains(t)).unwrap_or("world");
+        out.push(json!({"title": title, "query": c["query"], "topic": topic, "trend": c["trend"], "item": i + 1}));
+        if out.len() >= n {
+            break;
+        }
+    }
+    out
+}
+
+/// Newest items of every FEEDS entry not weighed in the last 30 days.
+async fn feed_candidates(app: &App) -> Vec<Value> {
+    let per = (40 / app.cfg.feeds.len().max(1)).clamp(3, 12);
+    let since = crate::now() - 30 * 86_400;
+    let mut out = vec![];
+    for f in app.cfg.feeds.iter().take(12) {
+        let v = match crate::crawl::polite::why(format!("edition: feed {f}"), crate::crawl::feeds::fetch(app, f)).await {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::warn!("feed {f}: {e}");
+                continue;
+            }
+        };
+        let site = v["title"].as_str().unwrap_or("").to_string();
+        for it in v["items"].as_array().into_iter().flatten().take(per) {
+            let url = it["url"].as_str().unwrap_or("");
+            if let Ok(Some(_)) = app.db.story_by_skey(&util::story_key(Some(url), ""), since).await {
+                continue;
+            }
+            out.push(json!({
+                "title": it["title"], "url": url, "query": "", "topic": "", "trend": "", "feed": site,
+                "about": format!("{site} {}: {}", it["published"].as_str().unwrap_or(""), util::clip(it["summary"].as_str().unwrap_or(""), 240)),
+            }));
+        }
+    }
+    out
+}
+
+/// One line for a person following the build: the step, the story and its phase.
+/// Fetch today's news for one section (an admin asked, the section being empty
+/// or stale): search the last day's coverage of `topic` (the last three days if
+/// the day has none), let the editor model pick up to `n` distinct stories, and
+/// build each with the house key by the site's method. A story built from the
+/// same headline in the last 18 hours is reused, not paid for again. `step`
+/// reports progress as "search", "picking", or "{i}/{n} {phase}".
+pub async fn fetch_topic(app: &App, topic: &str, n: usize, step: &(dyn Fn(&str) + Send + Sync)) -> Result<Vec<String>, String> {
+    let Some(topic) = TOPICS.iter().find(|t| **t == topic).copied() else {
+        return Err(format!("no section {topic}"));
+    };
+    if !app.llm.house_configured() {
+        return Err("NEWS_HOUSE_KEY is not set: fetching needs the site's model".into());
+    }
+    step("search");
+    let mut hits = vec![];
+    for span in ["1d", "3d"] {
+        let (h, errors) = crate::crawl::polite::why(format!("section {topic}: news of the last {span}"), app.search.news(&Query { q: topic_query(topic).into(), country: None, span: span.into(), ..Default::default() }, 30)).await;
+        if !errors.is_empty() {
+            tracing::info!("section {topic}: {}", errors.join("; "));
+        }
+        hits = h;
+        if !hits.is_empty() {
+            break;
+        }
+    }
+    if hits.is_empty() {
+        return Err("no coverage found for this section in the last three days".into());
+    }
+    let cands: Vec<Value> = hits.iter().take(30).map(|h| json!({"title": h.title, "about": format!("{} ({})", h.domain(), h.country), "query": "", "topic": topic, "trend": "", "url": h.url})).collect();
+    step("picking");
+    let listing: String = cands.iter().enumerate().map(|(i, c)| format!("[{}] {} — {}\n", i + 1, c["title"].as_str().unwrap_or(""), c["about"].as_str().unwrap_or(""))).collect();
+    // The editor model gets 90 seconds; after that, stories are picked without it.
+    let asked = tokio::time::timeout(EDITOR_WAIT, app.llm.json(&Payer::House, &app.cfg.model_fast, EDITOR_SYS, &format!("Pick {n} stories, all in the {topic} section.\n{listing}"), 2_000)).await;
+    let picks = match asked {
+        Ok(Ok(v)) if v["picks"].as_array().is_some_and(|a| !a.is_empty()) => v["picks"].as_array().cloned().unwrap_or_default(),
+        other => {
+            let why = match other {
+                Err(_) => format!("no answer in {} s", EDITOR_WAIT.as_secs()),
+                Ok(Err(e)) => e.to_string(),
+                Ok(Ok(_)) => "no picks".into(),
+            };
+            crate::llm::activity::error(&format!("section {topic}: editor model"), &format!("{why}; picked without it"));
+            tracing::warn!("section {topic}: editor model failed ({why}); picking without it");
+            step("picked");
+            fallback_picks(&cands, n)
+        }
+    };
+    let now = crate::now();
+    let picks: Vec<Value> = picks.into_iter().take(n).collect();
+    let total = picks.len();
+    let mut ids = vec![];
+    let mut failed = vec![];
+    for (i, p) in picks.iter().enumerate() {
+        let item = p["item"].as_u64().and_then(|k| cands.get((k as usize).checked_sub(1)?)).cloned().unwrap_or(Value::Null);
+        let title = p["title"].as_str().or(item["title"].as_str()).unwrap_or("").to_string();
+        if title.is_empty() {
+            continue;
+        }
+        let skey = util::story_key(None, &title);
+        if let Some(old) = app.db.story_by_skey(&skey, now - 18 * 3_600).await? {
+            ids.push(old.id);
+            continue;
+        }
+        let seed = Seed {
+            title: title.clone(),
+            url: item["url"].as_str().filter(|u| u.starts_with("http")).map(String::from),
+            query: p["query"].as_str().unwrap_or("").to_string(),
+            topic: topic.to_string(),
+            trend: String::new(),
+            context: item["about"].as_str().unwrap_or("").to_string(),
+            lang: app.cfg.site_lang.clone(),
+        };
+        let progress = |phase: &str| step(&format!("{}/{total} {phase}", i + 1));
+        progress("start");
+        let bid = format!("b-{}", &util::hash(&format!("topic{skey}{now}"))[..16]);
+        let row = crate::editorial::builds::new_row(&bid, "topic", None, &seed, json!({"skey": skey, "topic": topic}));
+        match crate::crawl::polite::why(format!("section {topic}: story {} of {total} \"{}\"", i + 1, util::clip(&title, 60)), crate::editorial::builds::run(app, &row, &Payer::House, &progress)).await {
+            Ok(crate::editorial::builds::Ended::Story(id)) | Ok(crate::editorial::builds::Ended::Kept(id, _)) => ids.push(id),
+            Err(e) => {
+                tracing::error!("section {topic}: '{title}' failed: {e}");
+                failed.push(util::clip(&e.to_string(), 120));
+            }
+        }
+    }
+    if ids.is_empty() {
+        return Err(format!("no story could be built: {}", failed.join("; ")));
+    }
+    Ok(ids)
+}
+
+pub fn describe(v: &Value) -> String {
+    let d = &v["detail"];
+    let mut line = match v["step"].as_str().unwrap_or("") {
+        "start" => "starting".to_string(),
+        "feeds" => "reading the chosen feeds".into(),
+        "trends" => "refreshing the trends".into(),
+        "candidates" => "searching the day's coverage for each topic".into(),
+        "languages" => format!("collecting top stories in each language ({} candidates so far)", d["found"]),
+        "picking" => format!("the editor is picking stories from {} candidates", d["candidates"]),
+        "building" => format!("story {} of {}: {}", d["n"], d["of"], d["title"].as_str().unwrap_or("")),
+        "done" => format!("done: {} stories", d["stories"]),
+        "failed" => format!("failed: {}", d["error"].as_str().unwrap_or("")),
+        other => other.to_string(),
+    };
+    if let Some(p) = v["phase"].as_str() {
+        line.push_str(&format!(" ({p})"));
+    }
+    line
+}
+
+/// `agent-news edition` while another pod or the loop is building one:
+/// print its progress until it ends.
+pub async fn follow(app: &App) -> Result<Value, String> {
+    tracing::info!("an edition is already being built; following it (Ctrl-C stops watching, not the build)");
+    let mut last = String::new();
+    let mut quiet = 0;
+    loop {
+        let v = app.db.kv_get("edition_status").await?.map(|(v, _)| v).unwrap_or(json!({}));
+        let line = describe(&v);
+        if line != last {
+            tracing::info!("edition: {line}");
+            last = line;
+            quiet = 0;
+        } else {
+            quiet += 1;
+        }
+        match v["step"].as_str() {
+            Some("done") => return Ok(v),
+            Some("failed") => return Err(v["detail"]["error"].as_str().unwrap_or("failed").to_string()),
+            _ if quiet > 300 => return Err("no progress for 15 minutes".into()),
+            _ => tokio::time::sleep(Duration::from_secs(3)).await,
+        }
+    }
+}
+
+/// Background loop: wait until the last edition is EDITION_INTERVAL_MIN old.
+pub async fn run_loop(app: App) {
+    let every = app.cfg.edition_interval_min.max(30) as i64 * 60;
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    loop {
+        let last = app.db.latest_edition().await.ok().flatten().map(|(t, _, _)| t).unwrap_or(0);
+        let due = last + every - crate::now();
+        if due > 0 {
+            tokio::time::sleep(Duration::from_secs(due.min(600) as u64)).await;
+            continue;
+        }
+        match run_once(&app).await {
+            Ok(v) => tracing::info!("edition: {v}"),
+            Err(e) => {
+                tracing::error!("edition: {e}");
+                if let Ok(Some((mut v, _))) = app.db.kv_get("edition_status").await
+                    && v["step"] == "failed"
+                {
+                    v["retry"] = json!(crate::now() + 1_800);
+                    let _ = app.db.kv_set("edition_status", &v, crate::now()).await;
+                }
+                tokio::time::sleep(Duration::from_secs(1_800)).await;
+            }
+        }
+    }
+}
+
+/// Hourly retention job (see db.rs).
+pub async fn retention_loop(app: App) {
+    loop {
+        let now = crate::now();
+        match app
+            .db
+            .retention(now, app.cfg.archive_grace_days * 86_400, app.cfg.retention_days * 86_400)
+            .await
+        {
+            Ok((a, d)) if a + d > 0 => tracing::info!("retention: archived {a}, deleted {d}"),
+            Ok(_) => {}
+            Err(e) => tracing::error!("retention: {e}"),
+        }
+        app.search.polite.prune().await;
+        tokio::time::sleep(Duration::from_secs(3_600)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{describe, fallback_picks};
+    use serde_json::json;
+
+    #[test]
+    fn topics_combined_with_or() {
+        use super::{combined_query, topic_of};
+        assert_eq!(combined_query(&["economy"]), "(inflation OR tariffs OR economy OR \"central bank\")");
+        let q = combined_query(&["world", "economy"]);
+        assert!(q.starts_with("(summit OR ceasefire") && q.contains("OR \"central bank\")"));
+        assert_eq!(topic_of("The Central Bank holds rates", &["world", "economy"]), "economy");
+        assert_eq!(topic_of("Ceasefire talks resume", &["world", "economy"]), "world");
+        assert_eq!(topic_of("Something else", &["world", "economy"]), "");
+        assert_eq!(topic_of("Something else", &["crypto"]), "crypto");
+    }
+
+    #[test]
+    fn picks_without_the_editor() {
+        let c = |t: &str, topic: &str| json!({"title": t, "topic": topic, "query": "", "trend": ""});
+        let cands = vec![
+            c("Election called in Spain", "politics"),
+            c("Election called in Spain - El País", "politics"),
+            c("Parliament votes on budget", "politics"),
+            c("Central bank holds rates", "economy"),
+            json!({"title": "From my feed", "topic": "", "feed": "Site", "query": "", "trend": ""}),
+        ];
+        let p = fallback_picks(&cands, 3);
+        let titles: Vec<&str> = p.iter().map(|x| x["title"].as_str().unwrap()).collect();
+        assert_eq!(titles, ["From my feed", "Election called in Spain", "Central bank holds rates"]);
+        assert_eq!(p[0]["topic"], "world");
+        assert_eq!(p[2]["item"], 4);
+        assert_eq!(fallback_picks(&cands, 9).len(), 4, "the same headline from another outlet is skipped");
+    }
+
+    #[test]
+    fn progress_line() {
+        let v = json!({"step": "building", "phase": "weigh", "detail": {"n": 2, "of": 8, "title": "Rates"}});
+        assert_eq!(describe(&v), "story 2 of 8: Rates (weigh)");
+    }
+}

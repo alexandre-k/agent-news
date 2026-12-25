@@ -1,0 +1,204 @@
+//! A story's build as a record (table builds): who started it and how the
+//! finished story is saved, so that a build that failed or was cut off (a model
+//! that would not answer, a restart) resumes from the first stage it had not
+//! finished (pipeline::build_staged), by the same rules, and ends the same way.
+
+use crate::http::App;
+use crate::storage::{BuildRow, NewStory};
+use crate::llm::Payer;
+use crate::editorial::pipeline::{self, BuildErr, Seed};
+use crate::util;
+use serde_json::{Value, json};
+
+/// A build that has not been touched for this long is not running any more
+/// (its server stopped): it can be resumed. Running builds beat every 20 s.
+pub const STALE_SECS: i64 = 90;
+
+/// How a build ended.
+pub enum Ended {
+    /// The story was saved under this id.
+    Story(String),
+    /// A refresh that found nothing better: the story stays as it was.
+    Kept(String, String),
+}
+
+pub fn new_row(id: &str, kind: &str, subject: Option<&str>, seed: &Seed, finish: Value) -> BuildRow {
+    BuildRow {
+        id: id.to_string(),
+        kind: kind.to_string(),
+        subject: subject.map(str::to_string),
+        title: util::clip(&seed.title, 220),
+        seed: serde_json::to_value(seed).unwrap_or_default(),
+        finish,
+        status: "running".into(),
+        created: crate::now(),
+        updated: crate::now(),
+        ..Default::default()
+    }
+}
+
+/// A new build for a finished story's countries that failed: it starts from the
+/// story's last build (its sources, plan and countries), searches only those
+/// countries again, and asks the models again only if they gave new coverage.
+/// Saved like a refresh: kept only with more sources, and it can be undone.
+pub fn retry_row(id: &str, last: &BuildRow, story: &str, by: &str, subject: &str) -> BuildRow {
+    let mut state = last.state.clone();
+    state["retry"] = json!(true);
+    if let Some(o) = state.as_object_mut() {
+        for k in ["partial", "a", "measured", "b", "read"] {
+            o.remove(k);
+        }
+    }
+    BuildRow {
+        id: id.to_string(),
+        kind: "refresh".into(),
+        subject: Some(subject.to_string()),
+        title: last.title.clone(),
+        seed: last.seed.clone(),
+        finish: json!({"story": story, "by": by, "retry": true}),
+        stage: "plan".into(),
+        state,
+        status: "running".into(),
+        created: crate::now(),
+        updated: crate::now(),
+        ..Default::default()
+    }
+}
+
+/// How the countries of a build's last search went: (country, status, hits, error).
+pub fn countries(b: &BuildRow) -> Vec<Value> {
+    let mut v: Vec<Value> = b.state["countries"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(c, o)| json!({"country": c, "status": o["status"], "hits": o["hits"], "error": o["error"]}))
+        .collect();
+    v.sort_by(|a, b| a["country"].as_str().cmp(&b["country"].as_str()));
+    v
+}
+
+/// Record the build, run it (or resume it), and save the story by its kind.
+pub async fn run(app: &App, row: &BuildRow, payer: &Payer, progress: pipeline::Progress<'_>) -> Result<Ended, BuildErr> {
+    app.db.build_start(row).await.map_err(BuildErr::Save)?;
+    let seed: Seed = serde_json::from_value(row.seed.clone()).unwrap_or_default();
+    let r = match pipeline::build_staged(app, &seed, payer, progress, Some(&row.id)).await {
+        Ok(story) => save(app, row, story).await,
+        // A retry of the failed countries that found nothing: the story stays.
+        Err(BuildErr::NothingNew(msg)) if row.finish["story"].is_string() => Ok(Ended::Kept(row.finish["story"].as_str().unwrap_or("").to_string(), msg)),
+        Err(e) => Err(e),
+    };
+    let now = crate::now();
+    let _ = match &r {
+        Ok(Ended::Story(id)) | Ok(Ended::Kept(id, _)) => app.db.build_end(&row.id, Some(id), None, now).await,
+        Err(e) => {
+            crate::llm::activity::error(&format!("build {} \"{}\"", row.id, util::clip(&row.title, 60)), &e.to_string());
+            app.db.build_end(&row.id, None, Some(&e.to_string()), now).await
+        }
+    };
+    r
+}
+
+async fn save(app: &App, row: &BuildRow, mut story: Value) -> Result<Ended, BuildErr> {
+    let f = &row.finish;
+    let now = crate::now();
+    let keep = app.cfg.retention_days * 86_400;
+    let title = story["title"].as_str().unwrap_or(&row.title).to_string();
+    let s = |k: &str| f[k].as_str().unwrap_or("").to_string();
+    match row.kind.as_str() {
+        "discuss" => {
+            let id = s("id");
+            story["id"] = json!(id);
+            story["kind"] = json!("discussed");
+            let topic = story["topic"].as_str().unwrap_or("world").to_string();
+            let trend = story["trend"].as_str().unwrap_or("").to_string();
+            let skey = s("skey");
+            app.db
+                .insert_story(NewStory { id: &id, kind: "discussed", topic: &topic, trend: &trend, skey: &skey, title: &title, data: &story, by: row.subject.as_deref() }, now, keep)
+                .await
+                .map_err(BuildErr::Save)?;
+            Ok(Ended::Story(id))
+        }
+        "edition" | "topic" => {
+            let id = format!("{}-{}", util::day(now), util::slug(&title));
+            story["id"] = json!(id);
+            story["kind"] = json!("edition");
+            // A section fetch files it in the section asked for.
+            if row.kind == "topic" {
+                story["topic"] = json!(s("topic"));
+            }
+            let topic = story["topic"].as_str().unwrap_or("world").to_string();
+            let trend = s("trend");
+            let skey = s("skey");
+            app.db
+                .insert_story(NewStory { id: &id, kind: "edition", topic: &topic, trend: &trend, skey: &skey, title: &title, data: &story, by: None }, now, keep)
+                .await
+                .map_err(BuildErr::Save)?;
+            Ok(Ended::Story(id))
+        }
+        "refresh" => {
+            let id = s("story");
+            let old = app.db.story(&id).await.map_err(BuildErr::Save)?.ok_or_else(|| BuildErr::Save(format!("story {id} is gone")))?;
+            let d = &old.data;
+            let count = |v: &Value| (v["refs"].as_array().map(Vec::len).unwrap_or(0), v["refs"].as_array().map(|x| x.iter().filter(|r| r["rival"] == true).count()).unwrap_or(0));
+            let (n0, rv0) = count(d);
+            let (n1, rv1) = count(&story);
+            if n1 <= n0 && rv1 <= rv0 {
+                let msg = format!("nothing new: {n1} sources, {rv1} from rival countries (it had {n0} and {rv0})");
+                tracing::info!(story = %id, "refresh of {id}: {msg}; kept as it was");
+                return Ok(Ended::Kept(id, msg));
+            }
+            story["id"] = json!(id);
+            story["kind"] = d["kind"].clone();
+            story["refreshed"] = json!({"at": now, "by": s("by"), "before": {"sources": n0, "rivals": rv0}});
+            let topic = story["topic"].as_str().unwrap_or(&old.topic).to_string();
+            app.db.kv_set(&format!("story_prev:{id}"), d, now).await.map_err(BuildErr::Save)?;
+            app.db.replace_story_data(&id, &title, &topic, &story).await.map_err(BuildErr::Save)?;
+            tracing::info!(story = %id, "refresh of {id}: {n1} sources ({rv1} from rival countries), was {n0} ({rv0})");
+            Ok(Ended::Story(id))
+        }
+        k => Err(BuildErr::Save(format!("unknown build kind {k}"))),
+    }
+}
+
+/// A build as the page shows it: its stages (done, current, to do), what it is
+/// doing now, whether it can be resumed.
+pub fn view(b: &BuildRow) -> Value {
+    let now = crate::now();
+    let stale = b.status == "running" && now - b.updated > STALE_SECS;
+    let status = if stale { "stopped" } else { b.status.as_str() };
+    let done = pipeline::STAGES.iter().position(|s| *s == b.stage).map(|i| i + 1).unwrap_or(0);
+    let srcs = b.state["srcs"].as_array();
+    let stages: Vec<Value> = pipeline::STAGES
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let st = if b.status == "done" || i < done {
+                "done"
+            } else if i == done && status == "running" {
+                "now"
+            } else if i == done {
+                "next"
+            } else {
+                "todo"
+            };
+            json!({"key": s, "state": st})
+        })
+        .collect();
+    json!({
+        "id": b.id,
+        "kind": b.kind,
+        "title": b.title,
+        "status": status,
+        "stage": b.stage,
+        "stages": stages,
+        "doing": b.doing,
+        "error": b.error,
+        "story": b.story_id,
+        "sources": srcs.map(|a| a.len()).unwrap_or(0),
+        "rivalSources": srcs.map(|a| a.iter().filter(|s| s["rival"] == true).count()).unwrap_or(0),
+        "created": b.created,
+        "updated": b.updated,
+        "resumable": status == "failed" || status == "stopped",
+        "countries": countries(b),
+    })
+}

@@ -61,7 +61,7 @@ demand: questions go on to the 50 a day they were before, and the 6th story wait
 
 People reading on the site are not asked for anything: calls from the site's own page skip the payment step.
 
-## Who it is: signatures (`src/identity.rs`)
+## Who it is: signatures (`src/mcp/identity.rs`)
 
 The checking is done by the [mcp-open-access](https://github.com/alexandre-k/mcp-open-access) crate, which any MCP
 server can use.
@@ -88,7 +88,7 @@ The site reads the agent's public keys from `https://agent.example/.well-known/h
 Only Ed25519 is checked; another algorithm reads as `unverified`. Directories are fetched over https from public
 addresses only, without following redirects, up to 64 KB, at most 10 per caller in ten minutes, and kept an hour.
 
-## Paying over Lightning (`src/lightning.rs`)
+## Paying over Lightning (`src/mcp/lightning.rs`)
 
 The invoices, the proofs and the BTCPay client are the
 [mcp-open-access](https://github.com/alexandre-k/mcp-open-access) crate's, which any MCP server can use. This site
@@ -158,7 +158,7 @@ To try it without real money, use a store on a test network (BTCPay's regtest or
 
 One address can have ten invoices in ten minutes, and the whole site 200.
 
-## USDC on Base: x402 (`src/x402.rs`)
+## USDC on Base: x402 (`src/mcp/x402.rs`)
 
 The optional x402 v2 payment flow is the [mcp-open-access](https://github.com/alexandre-k/mcp-open-access) crate's (`x402` feature), which any MCP server can use. This site gives it its name, `_meta` key and request logging.
 

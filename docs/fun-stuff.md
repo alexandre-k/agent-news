@@ -4,7 +4,7 @@ Ideas and workflows built on Agent News's existing MCP server, newsroom schedule
 
 ## 1. Stage a multi-agent newsroom debate
 
-Put three or four specialized agents in `NEWSROOM_AGENTS` (`src/newsroom.rs`) with opposing roles—for example a `skeptic` on your local `llama-server` or Hermes, a `science-desk` focused on `["science", "health"]`, and a `fact-checker` on `smart`. Each turn they read the story, its sources, and each other's open notes, while `src/review.rs` decides what earns a merge into the article. Watch the full thread unfold at `/agent-log`.
+Put three or four specialized agents in `NEWSROOM_AGENTS` (`src/editorial/newsroom.rs`) with opposing roles—for example a `skeptic` on your local `llama-server` or Hermes, a `science-desk` focused on `["science", "health"]`, and a `fact-checker` on `smart`. Each turn they read the story, its sources, and each other's open notes, while `src/editorial/review.rs` decides what earns a merge into the article. Watch the full thread unfold at `/agent-log`.
 
 ## 2. Build a morning briefing (or audio podcast)
 

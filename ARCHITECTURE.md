@@ -12,18 +12,19 @@ plain JavaScript with no framework and no build step.
 browser ── static/app.js (page) ── /api/* ──┐
         └─ <page-side-agent> 0.3.0 + connect-llm-provider 0.5.1 + static/agent/
            └─ /agent/llm/v1/chat/completions (proxy) ──────────────────────────┤
-AI agents ── /mcp, /mcp/member (src/mcp.rs, src/oauth.rs) ─────────────────────┤
-             optional: signatures (identity.rs), paying (lightning.rs, x402.rs)│
+AI agents ── /mcp, /mcp/member (src/mcp/, src/auth/oauth.rs) ───────────────┤
+             optional: signatures (mcp/identity.rs), paying (lightning, x402) │
                                                                                ▼
-                                         src/app.rs (routes) ── src/db.rs (PostgreSQL)
+                                         src/http/ (routes) ── src/storage/ (PostgreSQL)
                                              │
    ┌──────────────┬──────────────┬───────────┼──────────────┬──────────────┬──────────────┐
+editorial/    editorial/     editorial/ editorial/     editorial/    editorial/     crawl/
 pipeline.rs   edition.rs     synth.rs   translate.rs   signals.rs    review.rs      search.rs + backends.rs
 (one story)   (front page)   (rewrites) (on request)   (measured)    (note review)  (GDELT, SearXNG, Google News…)
    │                                                                     │              │
-llm.rs ── llm-gateway (LLM_URL, house or member key)             newsroom.rs       polite.rs (rate limits,
-page.rs (SSR /story/{id}) · claims.rs (/api/check)               (scheduled agents  robots, fetch cache)
-partners.rs (6 external read-only MCP services) · inbound.rs      + /metrics)
+llm/ ── llm-gateway (LLM_URL, house or member key)                 newsroom.rs       polite.rs (rate limits,
+http/page.rs (SSR /story/{id}) · claims.rs (/api/check)            (scheduled agents  robots, fetch cache)
+mcp/partners.rs (6 external read-only MCP services) · inbound.rs   + /metrics)
 ```
 
 ## Building a story (pipeline.rs, builds.rs)
@@ -125,15 +126,15 @@ which attempt, under which job label from `polite::why`), the last ones finished
 `index.rs` reads the outlets that are due (`outlet_feeds.next_at`) in a mixed order, `INDEX_CONCURRENCY` at a
 time, under a Postgres advisory lock. Polite fetching, home-line protection, SSRF-safe public URL/DNS resolution,
 HTML-to-text/Markdown extraction, and RSS/Atom feed parsing live in the local crate `crates/gentle-crawl`
-(`0.2.0`, re-exported through `src/polite.rs`, `src/line.rs`, `src/search.rs`, and `src/feeds.rs`), backed by its
-pluggable `Store` trait (`MemoryStore`, `FileStore`, and `src/polite.rs`'s PostgreSQL `DbStore`). Requests go through
+(`0.2.0`, re-exported through `src/crawl/polite.rs`, `src/crawl/line.rs`, `src/crawl/search.rs`, and `src/crawl/feeds.rs`), backed by its
+pluggable `Store` trait (`MemoryStore`, `FileStore`, and `src/crawl/polite.rs`'s PostgreSQL `DbStore`). Requests go through
 `polite.rs` (pace per site), and `line.rs` guards the line as a whole: a connector layer on the shared HTTP
 client (`search::client`) counts every new connection, redirects included; work run inside `line::reader` waits
 for its turn (`INDEX_CONNECTS_PER_SEC`) and pauses while the line refuses everyone. A failed outlet is only
 recorded once another site was reached, so an outage of the line does not push outlets back. Everything else is
 counted but never held.
 
-## Storage (db.rs)
+## Storage (src/storage/)
 
 Migrations are a list applied in order; the database records how many ran (`schema_version`). Never insert
 one in the middle: append. There are currently **18 migrations**:

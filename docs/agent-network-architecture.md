@@ -24,7 +24,7 @@ Agent News uses two distinct tool surfaces, kept intentionally disjoint:
    - Member/reader writes that require a browser confirmation dialog and CSRF token (`discuss_story`, `ask_story`, `add_analysis`, `improve_story`).
    - Public API reads shared with other agent sites via [`static/agent/bridge/bridge-actions.js`](../static/agent/bridge/bridge-actions.js).
 
-2. **Backend MCP server (`mcp_*` from `/mcp` in [`src/mcp.rs`](../src/mcp.rs)):**
+2. **Backend MCP server (`mcp_*` from `/mcp` in [`src/mcp/mod.rs`](../src/mcp/mod.rs)):**
    Discovered dynamically from `/mcp` and restricted in `agent_news.hocon` via an explicit `"only"` allowlist:
    - Server-side data and external research services (`get_sources`, `read_page`, `fact_checks`, `find_papers`, `archived_copy`, `check_links`, `scholar_papers`, `get_story_log`, `get_agent_log`, `list_agents`, `get_comments`, `analysis_method`, `rewrite_story`, and translation tools).
    - `reopen_debate` and `post_comment` stay excluded from the browser assistant's `"only"` list so the page assistant cannot invoke them on a signed-in visitor's behalf.
@@ -51,7 +51,7 @@ This keeps browser actions, MCP tools, internal sub-agents, partner networks, an
 - **MCP confirmation gating (`runner.js`):**
   Any MCP tool without `readOnlyHint: true` requires visitor confirmation before running.
 - **Input and prompt-injection defenses:**
-  `checked()` and `plainLinks()` in `site-actions.js` validate IDs, URLs, and job IDs and strip opaque encoded links; [`src/inbound.rs`](../src/inbound.rs) and [`src/review.rs`](../src/review.rs) screen reader submissions and treat user notes as untrusted data.
+  `checked()` and `plainLinks()` in `site-actions.js` validate IDs, URLs, and job IDs and strip opaque encoded links; [`src/mcp/inbound.rs`](../src/mcp/inbound.rs) and [`src/editorial/review.rs`](../src/editorial/review.rs) screen reader submissions and treat user notes as untrusted data.
 
 ## 3. Conformity to the WWAW spec and Agent Atlas
 

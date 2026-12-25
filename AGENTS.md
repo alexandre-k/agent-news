@@ -7,12 +7,12 @@ Read ARCHITECTURE.md for how the parts fit and STATUS.md for what is done and wh
 - Do not commit, push, deploy, reconcile Flux or touch secrets unless the owner asks for that change.
 - Keys are secrets: send them only in headers to their own service, mask them in logs, never print them.
   `key.txt` holds a gateway key: never print or commit it.
-- No automatic fact-checking. Every analysis follows the one method in `src/rhetoric.rs` (evidence weight,
+- No automatic fact-checking. Every analysis follows the one method in `src/editorial/rhetoric.rs` (evidence weight,
   sentiment, rhetoric); readers refine it, the code enforces it.
 - Sources are shown as published, in their own language. Translation is optional and done on the reader's
   side (their model or the browser); a translation someone published is kept once per language.
 - User-facing text is plain English, then translated into all 8 languages in `static/i18n/`.
-- Migrations: append to `MIGRATIONS` in `src/db.rs`, never insert in the middle; make them safe to rerun
+- Migrations: append to `MIGRATIONS` in `src/storage/migrations.rs`, never insert in the middle; make them safe to rerun
   where you can (`IF NOT EXISTS`). The owner runs them (`cargo run -- migrate`, or at server start).
 
 ## Build and test

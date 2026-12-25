@@ -140,7 +140,7 @@ async fn go(service: &str, detail: &str, rb: reqwest::RequestBuilder, peek: bool
         }
     }
     let shown = if detail.is_empty() { String::new() } else { format!(" ({detail})") };
-    let why = crate::polite::current_why();
+    let why = crate::crawl::polite::current_why();
     if lvl == Level::Full
         && let Some(b) = req.body().and_then(|b| b.as_bytes())
     {
@@ -154,7 +154,7 @@ async fn go(service: &str, detail: &str, rb: reqwest::RequestBuilder, peek: bool
     let _e = span.enter();
     match r {
         Err(e) => {
-            let err = crate::search::error_chain(&e);
+            let err = crate::crawl::search::error_chain(&e);
             if lvl > Level::Off {
                 tracing::error!(target: "query", service, method = %method, url = %url, detail, why = %why, ms, error = %err,
                     "{service}: {method} {url}{shown} → failed after {ms} ms: {err} [for {why}]");

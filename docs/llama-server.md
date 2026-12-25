@@ -38,7 +38,7 @@ curl -sS http://127.0.0.1:9931/v1/chat/completions \
 - **Context size**: aim for `--ctx-size 16384` to `32768`. Full stories, source snippets, and MCP tool definitions take significant space. In the browser assistant, `context-fit.js` starts with a 16,000-token budget and automatically shrinks if `llama-server` returns `Context size has been exceeded`.
 - **Tool calling**: always pass `--jinja` and choose an instruction-tuned model whose chat template supports tools (for example Qwen 3, Llama 3.3, or Gemma/Mistral tool-calling builds).
 - **Concurrency & timeouts**: match `LLM_CONCURRENCY` to your `llama-server`'s `--parallel` slots (often `1` on a single GPU). Raise `LLM_TIMEOUT_SECS` (default `300`) if running large models on CPU or slower hardware.
-- **JSON mode**: `src/llm.rs` sends `response_format: {"type": "json_object"}` by default (`LLM_JSON_MODE=true`) and automatically retries once without it on HTTP 400. If your model rejects it or stalls, set `LLM_JSON_MODE=false`.
+- **JSON mode**: `src/llm/mod.rs` sends `response_format: {"type": "json_object"}` by default (`LLM_JSON_MODE=true`) and automatically retries once without it on HTTP 400. If your model rejects it or stalls, set `LLM_JSON_MODE=false`.
 
 ## 2. Point the Agent News backend directly at `llama-server`
 
@@ -53,7 +53,7 @@ export LLM_CONCURRENCY=1
 export LLM_TIMEOUT_SECS=300
 ```
 
-> **Important:** Omit `/v1` from `LLM_URL`. `src/llm.rs` appends `/v1/chat/completions` itself, so `http://127.0.0.1:9931/v1` would become `.../v1/v1/chat/completions`.
+> **Important:** Omit `/v1` from `LLM_URL`. `src/llm/mod.rs` appends `/v1/chat/completions` itself, so `http://127.0.0.1:9931/v1` would become `.../v1/v1/chat/completions`.
 
 `NEWS_HOUSE_KEY` must be set to a non-empty string even if your `llama-server` does not check `--api-key`, because Agent News treats an empty `NEWS_HOUSE_KEY` as "read-only / no house key configured."
 
@@ -107,4 +107,4 @@ export NEWSROOM_AGENTS='[
 ]'
 ```
 
-Each turn publishes a note reviewed by `src/review.rs`. Watch it at `/agent-log` and `GET /api/agents`.
+Each turn publishes a note reviewed by `src/editorial/review.rs`. Watch it at `/agent-log` and `GET /api/agents`.

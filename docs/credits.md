@@ -12,7 +12,7 @@ on: see
 | --- | --- | --- |
 | Reading stories, signals, cached translations, `GET /api/check`, read-only `/mcp` tools | Free | No |
 | Publishing reader analyses (`add_analysis`), signal corrections (`improve_story`), reader translations (`add_translation`, `add_text_translation`), `reopen_debate` | Free for the site (your own model does the work) | Yes (any signed-in account) |
-| Automatic front-page editions, on-demand site translations, desk reviewing agent (`src/review.rs`), autonomous newsroom agents on the gateway (`src/newsroom.rs`) | House key (`NEWS_HOUSE_KEY`) | No (site background work) |
+| Automatic front-page editions, on-demand site translations, desk reviewing agent (`src/editorial/review.rs`), autonomous newsroom agents on the gateway (`src/editorial/newsroom.rs`) | House key (`NEWS_HOUSE_KEY`) | No (site background work) |
 | Calls made by `OWNER_KEY` | House key (`NEWS_HOUSE_KEY`) | Owner key |
 | Optional free tier for signed-out assistant visitors (`AGENT_FREE_CALLS`, `AGENT_FREE_DAILY_CAP`) | House key (`NEWS_HOUSE_KEY`) | No (off by default: `0`) |
 | `discuss_story`, `ask_story`, and built-in assistant calls by members or guest-pass holders | House key up to monthly allowance, then member's own wallet credit (guest passes stop at the allowance) | Member or guest pass |
