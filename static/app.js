@@ -168,6 +168,14 @@ async function setLang(lang, rerender) {
   S.dict = lang === "en" ? S.en : await loadDict(lang);
   document.documentElement.lang = lang === "zh" ? "zh-Hans" : lang;
   for (const s of document.querySelectorAll("select.lang")) s.value = lang;
+  // The top bar's flag follows the chosen language (it is drawn once, at boot).
+  for (const box of document.querySelectorAll(".lang-flag")) {
+    const face = box.querySelector(".lang-face");
+    const pic = flagPic(lang);
+    if (face) { face.className = "lang-face" + (pic ? "" : " code"); face.replaceChildren(pic || lang.toUpperCase()); }
+    const sel = box.querySelector("select");
+    if (sel) sel.title = nativeName(lang);
+  }
   staticText();
   if (rerender) { await loadTrends(); renderAccount(); route(); }
 }
