@@ -606,9 +606,9 @@ dependencies = [
 
 [[package]]
 name = "gentle-crawl"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b244686b33643f9762cc14b665290f58b5eb69fca621e185ca55e7508cf5f8da"
+checksum = "29abe0939e34c56b774e22d194a42826069c706146bc4a3da79c3817f7d1ad51"
 dependencies = [
  "encoding_rs",
  "flate2",
