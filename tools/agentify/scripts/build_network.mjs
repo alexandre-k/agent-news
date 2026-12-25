@@ -1,5 +1,5 @@
 // Vendored from the agentify-website skill of cognizant-ai-labs/agentic-web (Apache-2.0).
-// Changed by Agent News: toolbox agents get their action's description (loadActionDescriptions).
+// Changed by Agent News: toolbox agents get their action's description, inputSchema, and tools: [].
 // Convert an agent-network HOCON file into the published <network>.network.json and check it.
 //
 // Usage:
@@ -618,13 +618,13 @@ class NetworkBuilder {
   }
 
   /**
-   * The description of each website action, by action name, from the module the
-   * manifest's actions.module names (Agent News: added). The module is imported and
-   * its registerActions is given a registry that only records each definition. A site
-   * whose module cannot load in Node gets no descriptions, and a warning.
+   * The description and inputSchema of each website action, by action name, from the
+   * module the manifest's actions.module names (Agent News: added). The module is
+   * imported and its registerActions is given a registry that only records each
+   * definition. A site whose module cannot load in Node gets no metadata, and a warning.
    *
    * :param manifest: The parsed agent-manifest.json, or null.
-   * :return: A Map of action name to its description's first sentence.
+   * :return: A Map of action name to { description, parameters }.
    */
   async loadActionDescriptions(manifest) {
     const out = new Map();
@@ -636,8 +636,15 @@ class NetworkBuilder {
       const register = mod.registerActions || (mod.default && mod.default.registerActions);
       if (typeof register !== "function") return out;
       register({ register: (def) => {
-        const text = String((def && def.description) || "").trim();
-        if (def && def.name && text) out.set(def.name, NetworkBuilder.firstSentence(text));
+        if (!def || !def.name) return;
+        const text = String(def.description || "").trim();
+        const parameters = def.inputSchema && typeof def.inputSchema === "object" ? def.inputSchema : null;
+        if (text || parameters) {
+          out.set(def.name, {
+            ...(text ? { description: NetworkBuilder.firstSentence(text) } : {}),
+            ...(parameters ? { parameters } : {}),
+          });
+        }
       } });
     } catch (error) {
       this.warnings.push(`actions.module ${rel} could not be read for descriptions: ${error.message}`);
@@ -764,12 +771,17 @@ class NetworkBuilder {
     // The new toolbox agents go at the end, so the front agent stays first.
     const result = structuredClone(config);
     for (const name of added) {
-      const entry = { name: name, toolbox: name };
-      // Agent News: the action's own description, so callers and checkers know when
-      // to use the tool (spec 2.1). The runtime still takes the tool's schema from the
-      // action registry.
-      const description = descriptions.get(name.slice("website_".length));
-      if (description) entry.function = { description };
+      const entry = { name: name, toolbox: name, tools: [] };
+      // Agent News: the action's own description and parameters schema, so callers and
+      // checkers know when and how to use the tool. The runtime still takes the tool's
+      // schema from the action registry.
+      const meta = descriptions.get(name.slice("website_".length));
+      if (meta && (meta.description || meta.parameters)) {
+        entry.function = {
+          ...(meta.description ? { description: meta.description } : {}),
+          ...(meta.parameters ? { parameters: meta.parameters } : {}),
+        };
+      }
       result.tools.push(entry);
     }
     this.addedAgents = added;
