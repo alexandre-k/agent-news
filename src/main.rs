@@ -176,9 +176,7 @@ async fn serve(app: app::App) -> Result<(), String> {
     access::ensure_owner(&app).await?;
     access::ensure_open(&app).await?;
     access::ensure_visitors(&app).await?;
-    if let Some(until) = app.cfg.mcp_open_until.filter(|_| access::open_now(&app)) {
-        tracing::warn!("MCP_OPEN_UNTIL: {}, anyone's agent can use the MCP write tools as {} without a key", access::open_until_text(until), util::handle(access::OPEN));
-    }
+    tracing::info!("open MCP: anyone's agent can use the MCP write tools as {} without a key, within the daily and monthly limits", util::handle(access::OPEN));
     if app.cfg.owner_key.is_some() {
         eprintln!("OWNER_KEY is set: paste it under Settings to sign in as the site's owner and admin");
     }

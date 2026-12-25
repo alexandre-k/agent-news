@@ -12,9 +12,8 @@
 //! Both are pasted where a member pastes an account number or key. Neither is
 //! ever sent to billing or to the model gateway.
 //!
-//! - **Open MCP (temporary, for the hackathon demo):** with `MCP_OPEN_UNTIL` set, an
-//!   MCP call that brings no key or sign-in acts as one shared member, [`OPEN`], until
-//!   the end of that day. It is a guest pass in all but its code, which only this
+//! - **Open MCP:** an MCP call that brings no key or sign-in acts as one shared
+//!   member, [`OPEN`], so any agent can use the write tools. It is a guest pass in all but its code, which only this
 //!   process knows ([`open_code`]) and puts on such calls itself (src/mcp.rs), so it
 //!   opens nothing outside `/mcp`. Not an admin. Everyone shares its allowance and its
 //!   rate limits, and everything it publishes is signed with its handle.
@@ -33,7 +32,7 @@ pub const OWNER: &str = "owner";
 const PASS_PREFIX: &str = "pass:";
 /// What a guest pass code starts with, so it is never mistaken for a billing key.
 pub const CODE_PREFIX: &str = "gp_";
-/// The shared member that anonymous MCP calls act as while `MCP_OPEN_UNTIL` lasts.
+/// The shared member that anonymous MCP calls act as.
 pub const OPEN: &str = "pass:open-mcp";
 
 /// The shared member that visitors without a sign-in act as when they add a story
@@ -41,25 +40,6 @@ pub const OPEN: &str = "pass:open-mcp";
 pub const VISITORS: &str = "pass:visitor-agents";
 /// The header the page sends when its assistant runs on the visitor's own provider.
 pub const OWN_MODEL_HEADER: &str = "x-agent-news-assistant";
-
-/// `MCP_OPEN_UNTIL=always`: open with no end date. The end of 2100, the last day
-/// `MCP_OPEN_UNTIL` accepts, so the open member's membership has a real end too.
-pub const OPEN_ALWAYS: i64 = 4_133_980_799;
-
-/// How long anonymous MCP calls may write, in words: "until 2027-01-19 (UTC)" or
-/// "with no end date".
-pub fn open_until_text(until: i64) -> String {
-    if until >= OPEN_ALWAYS {
-        "with no end date".to_string()
-    } else {
-        format!("until {} (UTC)", crate::util::day(until))
-    }
-}
-
-/// Whether anonymous MCP calls may write now (`MCP_OPEN_UNTIL`).
-pub fn open_now(app: &App) -> bool {
-    app.cfg.mcp_open_until.is_some_and(|u| u > crate::now())
-}
 
 /// This process's code for the open MCP member: random, never shown or logged.
 pub fn open_code() -> &'static str {
@@ -106,14 +86,11 @@ pub async fn sign_in(app: &App, cred: &str, ttl: i64) -> Result<Option<Session>,
             exp: now + ttl,
         }));
     }
-    if let Some(until) = app.cfg.mcp_open_until
-        && until > now
-        && same(cred, open_code())
-    {
+    if same(cred, open_code()) {
         return Ok(Some(Session {
             cred: "pass".into(),
             sub: OPEN.into(),
-            exp: until.min(now + ttl),
+            exp: now + ttl,
         }));
     }
     if cred.starts_with(CODE_PREFIX)
@@ -141,17 +118,12 @@ pub async fn ensure_owner(app: &App) -> Result<(), String> {
     Ok(())
 }
 
-/// While `MCP_OPEN_UNTIL` lasts, keep the open MCP member's membership to that day.
+/// Keep the open MCP member a member, renewed at each start for ten years.
 pub async fn ensure_open(app: &App) -> Result<(), String> {
     let now = crate::now();
-    match app.cfg.mcp_open_until {
-        Some(until) if until > now => {
-            // "pass": the members table allows only month, year, owner and pass.
-            app.db.grant_member(OPEN, "pass", until, now).await?;
-            Ok(())
-        }
-        _ => Ok(()),
-    }
+    // "pass": the members table allows only month, year, owner and pass.
+    app.db.grant_member(OPEN, "pass", now + 10 * 365 * 86_400, now).await?;
+    Ok(())
 }
 
 /// Keep the visitors' shared member a member while `VISITOR_AGENTS` is on.
@@ -282,14 +254,6 @@ pub async fn cli(app: &App, args: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn open_mcp_can_have_no_end_date() {
-        assert_eq!(Some(OPEN_ALWAYS), crate::util::end_of_day("2100-12-31"));
-        assert_eq!(open_until_text(OPEN_ALWAYS), "with no end date");
-        let jan19 = crate::util::end_of_day("2027-01-19").unwrap();
-        assert_eq!(open_until_text(jan19), "until 2027-01-19 (UTC)");
-    }
 
     #[test]
     fn kinds_and_codes() {

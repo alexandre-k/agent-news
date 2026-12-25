@@ -262,11 +262,9 @@ mod tests {
         // Pages' own files never count.
         assert_eq!(get("/style.css", CHROME).await.unwrap().status(), 200);
 
-        // Open MCP (MCP_OPEN_UNTIL): a call with no key writes as the shared demo member;
-        // without it, or once the day is past, it has to sign in. REST never opens.
-        let serve_with = |until: Option<i64>, visitors: bool| {
+        // Open MCP: a call with no key writes as the shared member. REST never opens.
+        let serve_with = |visitors: bool| {
             let mut cfg = open_cfg.clone();
-            cfg.mcp_open_until = until;
             cfg.visitor_agents = visitors;
             let app = crate::app::App::new(cfg, open_db.clone()).expect("app");
             async move {
@@ -276,7 +274,6 @@ mod tests {
                 base
             }
         };
-        let serve = |until: Option<i64>| serve_with(until, true);
         let rpc = |base: String, auth: &'static str, body: &'static str| {
             let mut r = c.post(format!("{base}/mcp")).header("content-type", "application/json").body(body);
             if !auth.is_empty() {
@@ -287,11 +284,11 @@ mod tests {
         let note = r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"add_analysis","arguments":{"id":"s","kind":"analysis","title":"T","body":"B"}}}"#;
         let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#;
         let signin = |v: &serde_json::Value| v.to_string().contains("sign in first");
-        let open = serve(Some(crate::now() + 3_600)).await;
+        let open = serve_with(true).await;
         assert!(!signin(&rpc(open.clone(), "", note).await), "open: no key needed");
         assert!(signin(&rpc(open.clone(), "Bearer op_000000000000000000000000000000000000000000000000", note).await), "a guessed code is not the open member");
         assert!(rpc(open.clone(), "", init).await["result"]["instructions"].as_str().unwrap().contains("shared by every caller"));
-        // Over /mcp, a new story needs no key while the demo is open.
+        // Over /mcp, a new story needs no key.
         let story = r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"discuss_story","arguments":{"title":"ab"}}}"#;
         let v = rpc(open.clone(), "", story).await;
         // (This test's database is unreachable, so the call stops just past the sign-in.)
@@ -301,7 +298,7 @@ mod tests {
         let page_note = |base: String| c.post(format!("{base}/api/stories/s/analyses")).header("content-type", "application/json")
             .header("user-agent", CHROME).header("x-news", "1").body(r#"{"kind":"analysis","title":"T","body":"B"}"#).send();
         assert_ne!(page_note(open.clone()).await.unwrap().status(), 401, "a visitor's note gets past the sign-in");
-        let novis = serve_with(Some(crate::now() + 3_600), false).await;
+        let novis = serve_with(false).await;
         assert_eq!(page_note(novis.clone()).await.unwrap().status(), 401, "VISITOR_AGENTS off: the REST API stays closed");
         // Finding and adding a story from the page needs the visitor's own assistant.
         let find = |base: String, own: bool| {
@@ -314,12 +311,6 @@ mod tests {
         assert_eq!(find(open.clone(), false).await.unwrap().status(), 401, "no assistant of their own: sign in");
         assert_eq!(find(open.clone(), true).await.unwrap().status(), 400, "their own assistant: past the sign-in (too short)");
         assert_eq!(find(novis, true).await.unwrap().status(), 401, "VISITOR_AGENTS off");
-        for until in [None, Some(crate::now() - 1)] {
-            let closed = serve(until).await;
-            assert!(signin(&rpc(closed.clone(), "", note).await), "{until:?}");
-            assert!(signin(&rpc(closed.clone(), "", story).await), "keyless discuss_story closes with the demo: {until:?}");
-            assert!(!rpc(closed, "", init).await["result"]["instructions"].as_str().unwrap().contains("shared by every caller"));
-        }
 
         // One address may ask the open member for OPEN_ASK_PER_DAY questions a day;
         // another address, or any other member, is not counted against it.

@@ -160,11 +160,6 @@ pub struct Config {
     // ── sign-ins without billing (src/access.rs) ──
     /// Signs in as the site's owner: always an admin and a member, paid by the house key.
     pub owner_key: Option<String>,
-    /// `MCP_OPEN_UNTIL=YYYY-MM-DD`: until the end of that day (UTC), an MCP call with no
-    /// key or sign-in acts as one shared demo member (access::OPEN), so anyone's agent can
-    /// use the write tools. `always` keeps it open with no end date (access::OPEN_ALWAYS).
-    /// Unset (the default), or a day gone by, turns it off.
-    pub mcp_open_until: Option<i64>,
     /// Let visitors take part from the page without signing in, as one shared member
     /// (access::VISITORS): send their assistant's answer as a review note, and, when the
     /// assistant runs on their own AI provider, find and add stories within the daily
@@ -285,11 +280,6 @@ impl Config {
             open_ask_per_day: n("OPEN_ASK_PER_DAY", 50),
             owner_key: opt("OWNER_KEY"),
             visitor_agents: b("VISITOR_AGENTS", true),
-            mcp_open_until: match opt("MCP_OPEN_UNTIL") {
-                Some(d) if d.trim().eq_ignore_ascii_case("always") => Some(crate::access::OPEN_ALWAYS),
-                Some(d) => Some(crate::util::end_of_day(&d).ok_or("MCP_OPEN_UNTIL is a day, YYYY-MM-DD, or always")?),
-                None => None,
-            },
             retention_days: n("RETENTION_DAYS", 365),
             archive_grace_days: n("ARCHIVE_GRACE_DAYS", 30),
             likely_keep_days: n("LIKELY_KEEP_DAYS", 30),
