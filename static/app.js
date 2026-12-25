@@ -352,20 +352,23 @@ function ownModel() {
 function canDiscuss() { return isMember() || (!!S.cfg.visitorDiscuss && ownModel()); }
 
 // The masthead's "Sign in or join" is off while the site is for AI agents, not readers.
-// Signed in, the handle still shows; /settings stays open from the footer and by address.
+// Signed in, the handle still shows, as text.
 const SHOW_SIGN_IN = false;
 function renderAccount() {
   const a = clear($("acct"));
-  if (!S.me.signedIn && !SHOW_SIGN_IN) return;
   // A green dot while the membership runs; the handle alone on a phone.
-  a.append(nav("/settings", S.me.signedIn
-    ? [el("span", { class: "dot" + (isMember() ? " on" : ""), "aria-hidden": "true" }),
-       el("span", { class: "acct-long", text: t("acct.you", { handle: S.me.handle }) }),
-       el("span", { class: "acct-short", text: S.me.handle })]
-    : t("acct.signin")));
+  // The handle, with no link: settings are for agents, and the administrator
+  // opens /admin by its address.
+  if (!S.me.signedIn) return;
+  a.append(el("span", { class: "acct-id" }, el("span", { class: "dot" + (isMember() ? " on" : ""), "aria-hidden": "true" }),
+    el("span", { class: "acct-long", text: t("acct.you", { handle: S.me.handle }) }),
+    el("span", { class: "acct-short", text: S.me.handle })));
 }
 
 // ── shared pieces ──────────────────────────────────────────────────────────────
+
+// Where a person was once sent to Settings to join: an agent joins for them now.
+function byAgent() { return el("span", { text: t("member.byAgent", { url: location.origin + "/mcp/member" }) }); }
 
 // Links for a list of source numbers: every point leads to the reporting it rests on.
 // In the article body the sources are cited as numbers, [1], as in print; the
@@ -1879,7 +1882,7 @@ function analysesBlock(id, archived) {
     const beside = list.filter((a) => !a.incorporated);
     if (!beside.length && !failed) box.append(el("p", { class: "note", text: t(list.length ? "an.allIn" : "an.none") }));
     for (const a of beside) box.append(analysis(a, load, id));
-    if (!archived) box.append(S.me.signedIn || S.cfg.visitorNotes ? analysisForm(id, load) : el("p", {}, el("span", { class: "note" }, t("an.signin"), " ", nav("/settings", t("member.how")))));
+    if (!archived) box.append(S.me.signedIn || S.cfg.visitorNotes ? analysisForm(id, load) : el("p", {}, el("span", { class: "note" }, t("an.signin"), " ", byAgent())));
   };
   load();
   return sec;
@@ -2507,7 +2510,7 @@ function fundsLink(e) {
 function memberPrompt() {
   // With sign-in off (SHOW_SIGN_IN) and no billing to join with, a sign-in line leads nowhere.
   if (!S.me.signedIn && !SHOW_SIGN_IN && !(S.cfg.billing && S.cfg.billing.enabled)) return el("span", { class: "note", text: t("member.closed") });
-  return el("span", { class: "note" }, S.me.signedIn ? t("member.need") : t("member.signin"), " ", nav("/settings", t("member.how")));
+  return el("span", { class: "note" }, S.me.signedIn ? t("member.need") : t("member.signin"), " ", byAgent());
 }
 
 // Why a visitor can't add a story yet, with the step that lets them.
@@ -2516,7 +2519,7 @@ function discussPrompt() {
   const join = S.cfg.billing && S.cfg.billing.enabled && !S.me.signedIn;
   return el("span", { class: "note" }, t("disc.connect"), " ",
     el("button", { type: "button", class: "linkish", text: t("disc.connectBtn"), onclick: () => openModelSettings() }),
-    join ? [" ", t("disc.orJoin"), " ", nav("/settings", t("member.how"))] : "");
+    join ? [" ", t("disc.orJoin"), " ", byAgent()] : "");
 }
 
 // Open the assistant on its AI model settings, where a visitor connects their own provider.
@@ -2905,84 +2908,30 @@ async function feedPage() {
 
 // ── settings: language, membership and credit, models and engines ─────────────
 
+// /settings: settings are for agents now (my_account, set_auto_renew and
+// become_member over /mcp/member), so no menu leads here. The page is kept, by
+// its address, for one thing a person must be able to do without their agent:
+// see the AI assistants connected to their account and disconnect them. The
+// OAuth sign-in page names this address. The administrator signs in on /admin.
 async function settingsPage() {
   renderTopics("");
   await loadMe();
-  const c = S.cfg, me = S.me;
+  const me = S.me;
   const status = el("p", { class: "note", "aria-live": "polite" });
-  const out = me.signedIn ? el("button", { type: "button", class: "ghost", "data-icon": "back", text: t("set.signout"), onclick: async () => { await api("POST", "/api/logout"); await settingsPage(); } }) : null;
+  const out = me.signedIn ? el("button", { type: "button", class: "ghost", "data-icon": "back", text: t("set.signout"), onclick: () => signOut(settingsPage) }) : null;
   const head = el("section", { class: "set-head" },
     el("p", { class: "back" }, nav("/", ico("back"), t("nav.front"))),
-    el("div", { class: "set-title" }, el("h1", { text: t("set.pageTitle") }), out));
-
-  // Only an admin sees this card; becoming one is on /admin, with a code.
-  const admin = me.signedIn && me.admin ? el("section", { class: "set-card set-admin" },
-    el("div", { class: "set-admin-id" }, el("span", { class: "set-badge", "aria-hidden": "true" }, ico("key")),
-      el("div", {}, el("h2", {}, t("set.adminTitle"), " ", el("span", { class: "set-chip", text: t("set.adminTag") })),
-        el("p", { class: "note", text: t("set.adminIntro") }))),
-    nav("/admin", el("span", { class: "set-go" }, t("adm.open"), ico("next")))) : null;
-
-  const member = el("section", { class: "set-card" },
-    el("div", { class: "set-card-h" }, el("h2", { text: t("set.member") }),
-      me.member && me.member.active ? el("span", { class: "note", text: t("set.untilShort", { when: date(me.member.paidUntil) }) }) : null),
-    el("div", { class: "set-split" }, memberLeft(status), memberRight(status)),
-    status);
-
-  const chips = (xs) => el("div", { class: "set-chips" }, (xs || []).map((x) => el("span", { class: "set-chip", text: x })));
-  const cell = (k, v, on) => el("div", { class: "set-cell" }, el("span", { class: "set-k", text: t(k) }),
-    el("span", { class: "set-v" + (on ? " on" : "") }, on ? el("i", { class: "set-dot", "aria-hidden": "true" }) : null, v));
-  const site = el("section", { class: "set-card" },
-    el("div", { class: "set-card-h" }, el("h2", { text: t("set.site") }),
-      c.stats ? el("span", { class: "mono note", text: t("set.stats", { stories: c.stats.stories ?? 0, comments: c.stats.comments ?? 0, members: c.stats.members ?? 0 }) }) : null),
-    el("div", { class: "set-cells" },
-      cell("set.m.house", c.house ? t("set.on") : t("set.off"), c.house),
-      cell("set.m.edition", c.edition.enabled ? t("set.every", { n: Math.max(1, Math.round(c.edition.everyMinutes / 60)) }) : t("set.off"), c.edition.enabled),
-      cell("set.m.retention", t("set.keep", { days: c.retention.days, grace: c.retention.graceDays }))),
-    el("div", { class: "set-rows" },
-      el("div", { class: "set-row" }, el("span", { class: "set-k", text: t("set.m.search") }), chips(c.search)),
-      el("div", { class: "set-row" }, el("span", { class: "set-k", text: t("set.m.trends") }), chips(c.trendSources))),
-    el("p", { class: "note", text: t("set.modelsIntro") }));
-
-  const foot = el("footer", { class: "set-foot" }, el("p", { class: "note", text: t("set.method") }), el("span", { class: "mono note" }, ...versionLine()));
-  setMain(el("div", { class: "set-page pg" }, el("div", { class: "prof-grid" }, profileCard(out), el("div", { class: "prof-right" }, modelCard(), prefsCard())),
-    admin, member, me.signedIn ? connectedApps() : null, site, foot));
+    el("div", { class: "set-title" }, el("h1", { text: t("set.apps") }), out));
+  const body = me.signedIn ? connectedApps()
+    : el("section", { class: "set-card" }, el("p", { class: "note", text: t("apps.signin") }), signIn(status, settingsPage, ""), status);
+  setMain(el("div", { class: "set-page pg" }, head, body));
 }
 
-// The design's profile: who you are here, the assistant's model and your
-// contributor handle, and how your contributions are handled.
-function profileCard(out) {
-  const me = S.me;
-  const h = me.signedIn ? me.handle : "";
-  return el("section", { class: "set-card prof" },
-    el("div", { class: "prof-id" }, el("span", { class: "prof-av", "aria-hidden": "true", text: (h || "?").slice(0, 1).toUpperCase() }),
-      el("div", {}, el("h2", { text: me.signedIn ? t("prof.member", { handle: h }) : t("prof.guest") }),
-        el("p", { class: "note", text: me.signedIn ? (isMember() ? t("prof.memberOn") : t("prof.reader")) : t("prof.signinWhy") }))),
-    el("p", { class: "note", text: t("prof.note") }),
-    out);
-}
-function modelCard() {
-  const me = S.me;
-  const lang = langSelect(false);
-  return el("section", { class: "set-card" },
-    el("h2", { text: t("prof.modelTitle") }),
-    el("p", { class: "note", text: t("prof.modelIntro") }),
-    el("div", { class: "prof-fields" },
-      el("label", { class: "ct-l" }, el("span", { text: t("prof.model") }),
-        el("button", { type: "button", class: "ghost", "data-icon": "gear", text: t("prof.modelPick"), onclick: async () => {
-          await openAssistant("");
-          const pa = $("pageAgent");
-          if (pa && pa.panel) pa.panel.settings(true);
-        } })),
-      el("label", { class: "ct-l" }, el("span", { text: t("prof.handle") }),
-        el("input", { type: "text", readonly: true, value: me.signedIn ? me.handle : "", placeholder: t("prof.noHandle") })),
-      el("label", { class: "ct-l" }, el("span", { text: t("prof.lang") }), lang)));
-}
-function prefsCard() {
-  const on = localStorage.getItem("autoDistill") !== "off";
-  const box = el("input", { type: "checkbox", checked: on || null, onchange: (ev) => localStorage.setItem("autoDistill", ev.target.checked ? "on" : "off") });
-  return el("section", { class: "set-card" },
-    el("h2", { text: t("prof.prefsTitle") }),
-    el("label", { class: "pref" }, el("span", {}, el("b", { text: t("prof.distill") }), el("span", { class: "note", text: t("prof.distillNote") })), box));
+async function signOut(after) {
+  await api("POST", "/api/logout");
+  await loadMe();
+  renderAccount();
+  await after();
 }
 
 // Settings: the AI assistants this account let in through OAuth, each with Disconnect.
@@ -3006,82 +2955,6 @@ function connectedApps() {
   };
   load();
   return card;
-}
-
-// Membership, left: who you are, your credit, this month's use, renewal; or sign in.
-function memberLeft(status) {
-  const me = S.me, m = me.member, c = S.cfg;
-  if (!me.signedIn) {
-    if ((c.billing && c.billing.enabled) || c.signIn) return el("div", { class: "set-col" }, signIn(status));
-    return el("div", { class: "set-col" }, el("p", { class: "warn", text: t("set.billingOff") }));
-  }
-  const local = me.kind === "owner" || me.kind === "pass";
-  const plan = local ? t("set.plan." + me.kind) : m ? t("set.plan." + m.plan) : "";
-  const state = !m && !local ? el("span", { class: "set-pill", text: t("set.notMember") })
-    : local || m.active ? el("span", { class: "set-pill on" }, el("i", { class: "set-dot", "aria-hidden": "true" }), t("set.activePlan", { plan }))
-    : el("span", { class: "set-pill", text: t("set.ended", { when: date(m.paidUntil) }) });
-  const bar = (label, n, of) => el("div", { class: "set-use" },
-    el("div", { class: "set-use-h" }, el("span", { text: label }), el("span", { class: "mono note", text: t("set.usedOf", { n, of }) })),
-    (() => { const i = el("i"); i.style.width = Math.min(100, of ? (100 * n) / of : 0) + "%";
-      return el("div", { class: "set-bar", role: "progressbar", "aria-label": label, "aria-valuenow": String(n), "aria-valuemin": "0", "aria-valuemax": String(of) }, i); })());
-  const col = el("div", { class: "set-col" },
-    el("div", { class: "set-who" }, el("div", { class: "set-id" }, memberPic(me.handle, 40),
-      el("div", {}, el("b", { class: "mono", text: me.handle }), el("div", { class: "note", text: t("set.handle") }))), state),
-    local ? el("p", { class: "note", text: t("set.local." + me.kind) }) : el("div", { class: "set-credit" },
-      el("div", {}, el("span", { class: "set-k", text: t("set.balance") }), el("b", { class: "set-money", text: money(me.balanceMicros) })),
-      ext(me.topup, t("acct.topup"))),
-    (m && m.active) || local ? el("div", { class: "set-uses" },
-      bar(t("set.u.discuss"), (me.usage || {}).discuss || 0, (me.allowance || {}).discuss || 0),
-      bar(t("set.u.ask"), (me.usage || {}).ask || 0, (me.allowance || {}).ask || 0),
-      me.usage ? el("p", { class: "note", text: t("set.resets", { when: date(me.usage.resets) }) }) : null) : null);
-  if (m && !local) {
-    const cb = el("input", { type: "checkbox", id: "auto", checked: m.autoRenew ? true : null, onchange: async (ev) => {
-      try {
-        await api("POST", "/api/subscribe/auto", { on: ev.target.checked });
-        status.textContent = ev.target.checked ? t("set.autoOn") : t("set.autoOff");
-      } catch (e) { status.textContent = why(e); ev.target.checked = !ev.target.checked; }
-    } });
-    col.append(el("div", { class: "set-auto" }, cb, el("label", { for: "auto" }, el("b", { text: t("set.auto") }), el("span", { class: "note", text: t("set.creditHow") }))));
-  }
-  return col;
-}
-
-// Membership, right: add time (one month or one year) and what membership includes.
-function memberRight(status) {
-  const me = S.me, c = S.cfg, m = me.member;
-  const local = me.kind === "owner" || me.kind === "pass";
-  const al = c.allowance || me.allowance || {};
-  const inc = el("div", { class: "set-inc" }, el("h3", { class: "set-k", text: t("set.included") }),
-    el("ul", {}, [t("set.inc.read"), t("set.inc.comment"), t("set.inc.discuss", { n: al.discuss ?? "–" }), t("set.inc.ask", { n: al.ask ?? "–" }), t("set.inc.keep"), t("set.inc.credit")]
-      .map((x) => el("li", {}, ico("check"), el("span", { text: x })))));
-  if (local || !(c.billing && c.billing.enabled) || !c.plans) return el("div", { class: "set-col" }, inc);
-  let pick = "month";
-  const month = c.plans.month.micros, year = c.plans.year.micros;
-  const save = month ? Math.round(100 - (100 * year) / (12 * month)) : 0;
-  const go = el("button", { type: "button", class: "go set-wide" });
-  const label = () => { go.textContent = t(m && m.active ? "set.extendBy" : "set.joinBy", { plan: t("set.plan." + pick), price: money(c.plans[pick].micros) }); };
-  const opts = ["month", "year"].map((p) => el("button", { type: "button", role: "radio", class: "set-plan", "data-noicon": "", "aria-checked": String(p === pick), onclick: () => {
-    pick = p;
-    for (const o of opts) o.setAttribute("aria-checked", String(o === opts[p === "month" ? 0 : 1]));
-    label();
-  } }, el("span", { class: "set-plan-h" }, el("span", { text: t("set.one." + p) }), p === "year" && save > 0 ? el("span", { class: "set-save", text: t("set.save", { n: save }) }) : null),
-    el("b", { class: "set-money", text: money(c.plans[p].micros) })));
-  label();
-  go.onclick = async () => {
-    if (!me.signedIn) { status.textContent = t("member.signin"); return; }
-    const price = money(c.plans[pick].micros);
-    if (!confirm(t("set.confirmBuy", { price, plan: t("set.plan." + pick) }))) return;
-    go.disabled = true;
-    try {
-      const r = await api("POST", "/api/subscribe", { plan: pick });
-      await settingsPage();
-      $("main").prepend(el("p", { class: "ok", text: t("set.bought", { when: date(r.paidUntil) }) }));
-    } catch (e) { status.replaceChildren(why(e), " ", fundsLink(e) || ""); go.disabled = false; }
-  };
-  return el("div", { class: "set-col" },
-    el("div", { class: "set-ext" }, el("h3", { class: "set-k", text: t(m && m.active ? "set.extend" : "set.join") }),
-      el("div", { class: "set-plans", role: "radiogroup", "aria-label": t("set.extend") }, opts), go),
-    inc);
 }
 
 // Settings: a link to the admin page, or the box to enter an admin code.
@@ -3112,10 +2985,16 @@ async function adminPage() {
   let d;
   try { d = await api("GET", "/api/admin"); }
   catch (e) { return setMain(el("p", { class: "warn", text: why(e) })); }
+  // Only for administrators: anyone else sees the sign-in, or, signed in,
+  // that the account isn't one, the box for a code an administrator gave, and
+  // Sign out. Nothing of the console is sent to them (the server checks too).
   if (!d.admin) {
+    const status = el("p", { class: "note", "aria-live": "polite" });
     return setMain(el("div", { class: "secthd" }, el("h2", { text: t("adm.title") })),
-      el("p", { class: "note" }, t(d.signedIn ? "adm.notAdmin" : "member.signin"), " ", nav("/settings", t("adm.toSettings"))),
-      d.signedIn ? adminBox() : null);
+      d.signedIn
+        ? el("div", {}, el("p", { class: "note" }, t("adm.notAdmin"), " ",
+            el("button", { type: "button", class: "ghost", text: t("set.signout"), onclick: () => signOut(adminPage) })), adminBox())
+        : el("div", { class: "adm-signin" }, el("p", { class: "note", text: t("adm.signin") }), signIn(status, adminPage, ""), status));
   }
   // Live: the activity refreshes every 3 seconds unless paused here.
   const ago = el("span", { text: "" });
@@ -3544,27 +3423,30 @@ function adminsBox(d) {
   return section(t("adm.admins"), el("p", { class: "note", text: t("adm.adminsIntro") }), list, invite, code, status);
 }
 
-function signIn(status) {
+// The sign-in box: on /admin for the administrator, on /settings to manage
+// connected apps. `after` redraws the page once signed in.
+function signIn(status, after, intro) {
   const input = el("input", { type: "password", autocomplete: "off", maxlength: "200",
     placeholder: t("set.keyPlaceholder"), "aria-label": t("set.keyPlaceholder") });
   const form = el("form", { class: "row", onsubmit: async (ev) => {
     ev.preventDefault();
     const v = input.value.trim();
     input.value = "";
-    await login(v, status);
+    await login(v, status, after);
   } }, input, el("button", { text: t("set.signinGo") }));
   // Without billing, only the owner key or a guest pass signs in, so the
   // field is shown open and the connect button is left out.
-  if (!S.cfg.billing.enabled) return el("div", {}, el("p", { text: t("set.signinLocal") }), form);
+  const say = (k) => intro === "" ? null : el("p", { text: intro || t(k) });
+  if (!S.cfg.billing.enabled) return el("div", {}, say("set.signinLocal"), form);
   return el("div", {},
-    el("p", { text: t("set.signinIntro") }),
-    el("button", { class: "go", text: t("set.connect"), onclick: () => connect(status) }),
+    say("set.signinIntro"),
+    el("button", { class: "go", text: t("set.connect"), onclick: () => connect(status, after) }),
     el("details", {}, el("summary", { text: t("set.paste") }), form));
 }
 
 // The billing site opens in a popup, makes a key for news and llm, and hands
 // it back with postMessage; only a message from that exact origin is taken.
-function connect(status) {
+function connect(status, after) {
   const c = S.cfg.billing;
   const w = window.open(c.connect, "billing", "popup,width=480,height=760");
   if (!w) { status.textContent = t("set.popupBlocked"); return; }
@@ -3574,15 +3456,15 @@ function connect(status) {
     const d = ev.data || {};
     if (d.type !== "billing:connected" || d.app !== "news" || typeof d.api_key !== "string") return;
     window.removeEventListener("message", onMsg);
-    await login(d.api_key, status);
+    await login(d.api_key, status, after);
   };
   window.addEventListener("message", onMsg);
 }
 
-async function login(cred, status) {
+async function login(cred, status, after) {
   if (!cred) return;
   status.textContent = t("set.checking");
-  try { await api("POST", "/api/login", { credential: cred }); await settingsPage(); }
+  try { await api("POST", "/api/login", { credential: cred }); await loadMe(); renderAccount(); await after(); }
   catch (e) { status.textContent = why(e); }
 }
 
@@ -5073,7 +4955,7 @@ async function sendAsNote(text, row, storyId) {
   const status = row.querySelector(".note");
   const btn = row.querySelector("button");
   if (!id) { status.textContent = t("an.sendNoStory"); return; }
-  if (!S.me.signedIn && !S.cfg.visitorNotes) { status.replaceChildren(t("an.signin"), " ", nav("/settings", t("member.how"))); return; }
+  if (!S.me.signedIn && !S.cfg.visitorNotes) { status.replaceChildren(t("an.signin"), " ", byAgent()); return; }
   const n = noteFromReply(text);
   btn.disabled = true;
   status.textContent = t("an.sending");

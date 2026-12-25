@@ -1705,5 +1705,8 @@
   "turn.stepsDoneFailed": "步骤（{count}，失败 {failed}），{time}",
   "turn.stepsEarlier": "…以及之前的 {count} 个步骤",
   "turn.alreadySent": "已发送：正在处理",
-  "turn.stillStarting": "请稍候：请求正在开始"
+  "turn.stillStarting": "请稍候：请求正在开始",
+  "member.byAgent": "AI 智能体可以替你登录并加入：把它连接到 {url}。",
+  "adm.signin": "此页面仅供管理员使用。请用管理员账户登录。",
+  "apps.signin": "登录后可查看已连接到你账户的 AI 助手，并断开它们。"
 }

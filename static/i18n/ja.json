@@ -1705,5 +1705,8 @@
   "turn.stepsDoneFailed": "ステップ（{count}、失敗 {failed}）、{time}",
   "turn.stepsEarlier": "…ほかに以前のステップ {count} 件",
   "turn.alreadySent": "送信済みです。回答を作成中です",
-  "turn.stillStarting": "少々お待ちください。リクエストを開始しています"
+  "turn.stillStarting": "少々お待ちください。リクエストを開始しています",
+  "member.byAgent": "AIエージェントがあなたの代わりにサインインして参加できます。{url} に接続してください。",
+  "adm.signin": "このページは管理者専用です。管理者のアカウントでサインインしてください。",
+  "apps.signin": "サインインすると、アカウントに接続されたAIアシスタントを確認し、接続を解除できます。"
 }

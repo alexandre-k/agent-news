@@ -73,6 +73,11 @@ its monthly allowance and rate limits are shared too, one address may add a few 
     )
 }
 
+/// The tools that read or change the caller's own account (the settings agents have).
+const ACCOUNT_TOOLS: [&str; 3] = ["my_account", "set_auto_renew", "become_member"];
+const NO_ACCOUNT: &str = "This reads or changes your own account, so it needs a sign-in: connect at /mcp/member (OAuth), \
+or send a member's key as `Authorization: Bearer <key>`. Without one there is nothing to set.";
+
 fn tools() -> Value {
     let lang = json!({"type": "string", "enum": ["en", "ja", "fr", "es", "pt", "de", "ru", "zh"],
         "description": "reader's language; stories are translated on first request and cached (default en)"});
@@ -227,6 +232,18 @@ fn tools() -> Value {
             "replaces": {"type": "integer", "description": "the id of the reader's own earlier analysis to revise in place"},
             "lang": lang}},
          "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}},
+        {"name": "my_account", "title": "Your account (signed in)",
+         "description": "The account you are signed in as: its handle, membership, this month's use and allowance, credit, and the membership prices. These are the account's settings: set_auto_renew and become_member change them. Needs a sign-in (/mcp/member, or a member's key as a bearer token); without one there is nothing to set.",
+         "inputSchema": {"type": "object", "properties": {}},
+         "annotations": ro},
+        {"name": "set_auto_renew", "title": "Renew the membership by itself, or not (signed in)",
+         "description": "Turn the membership's renewal on or off. On, the next period is charged from the account's credit when the current one ends. Needs a sign-in and a membership.",
+         "inputSchema": {"type": "object", "required": ["on"], "properties": {"on": {"type": "boolean"}}},
+         "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}},
+        {"name": "become_member", "title": "Become a member, or extend the membership (signed in)",
+         "description": "Pay for a month or a year of membership from the account's credit; my_account shows the prices. It charges at once and adds to any time left. Needs a sign-in with a billing account.",
+         "inputSchema": {"type": "object", "required": ["plan"], "properties": {"plan": {"type": "string", "enum": ["month", "year"]}}},
+         "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true}},
         {"name": "post_comment", "title": "Comment on a story (members)",
          "description": "Post a public comment under the member's pseudonym. Visible to everyone. At most ten per ten minutes.",
          "inputSchema": {"type": "object", "required": ["id", "body"], "properties": {
@@ -437,6 +454,11 @@ async fn one(app: &App, h: &HeaderMap, who: &Caller, m: Value) -> Option<Value> 
             if let Some(why) = crate::mcp::guard::check_args(app, name, &args) {
                 tracing::warn!(tool = name, "mcp: {name} refused: {why}");
                 return Some(json!({"jsonrpc": "2.0", "id": id, "result": fail(&why)}));
+            }
+            // The account's own settings answer only a caller that signed in with its
+            // own account: never the shared open member, and never the site's page.
+            if ACCOUNT_TOOLS.contains(&name) && !matches!(who.account, "oauth" | "key") {
+                return Some(json!({"jsonrpc": "2.0", "id": id, "result": fail(NO_ACCOUNT)}));
             }
             if name == "donate" && let Some(l) = &app.lightning {
                 let r = l.donate(&who.address, &args).await;
@@ -842,6 +864,23 @@ async fn call(app: &App, h: &HeaderMap, name: &str, a: Value) -> Option<Value> {
                 Err(e) => e,
             }
         }
+        "my_account" => match http::membership::me(st(), hh()).await {
+            Ok(Json(mut v)) => {
+                if let Some(o) = v.as_object_mut() {
+                    o.remove("admin");
+                }
+                let (month, _) = http::plan_terms(app, "month");
+                let (year, _) = http::plan_terms(app, "year");
+                v["prices"] = json!({"monthMicros": month, "yearMicros": year, "memberships": app.billing.is_some()});
+                ok(v)
+            }
+            Err(e) => done(Err(e)),
+        },
+        "set_auto_renew" => match a["on"].as_bool() {
+            Some(on) => done(http::membership::auto_renew(st(), hh(), Json(http::membership::AutoB { on })).await),
+            None => fail("invalid arguments: on is true or false"),
+        },
+        "become_member" => done(http::membership::subscribe(st(), hh(), Json(http::membership::PlanB { plan: text(&a, "plan") })).await),
         "post_comment" => {
             let b = json!({"body": a["body"], "lang": a["lang"].as_str().unwrap_or("en")});
             match args(b) {
@@ -901,7 +940,9 @@ mod tests {
     fn tool_schemas_are_objects() {
         let t = tools();
         let list = t.as_array().unwrap();
-        assert_eq!(list.len(), 32);
+        assert_eq!(list.len(), 35);
+        assert!(list.iter().any(|x| x["name"] == "my_account" && x["annotations"]["readOnlyHint"] == true));
+        assert!(ACCOUNT_TOOLS.iter().all(|n| list.iter().any(|x| x["name"] == *n)));
         assert!(list.iter().any(|x| x["name"] == "reopen_debate" && x["annotations"]["readOnlyHint"] == false));
         assert!(["read_page", "fact_checks", "find_papers", "archived_copy", "check_links", "scholar_papers", "get_story_log", "get_agent_log", "list_agents"].iter().all(|n| list.iter().any(|x| x["name"] == *n && x["annotations"]["readOnlyHint"] == true)));
         assert!(list.iter().any(|x| x["name"] == "check_claim" && x["annotations"]["readOnlyHint"] == true));

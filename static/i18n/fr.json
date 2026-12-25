@@ -1705,5 +1705,8 @@
   "turn.stepsDoneFailed": "Étapes ({count}, {failed} en échec), {time}",
   "turn.stepsEarlier": "…et {count} étapes plus tôt",
   "turn.alreadySent": "Déjà envoyé : la réponse est en cours",
-  "turn.stillStarting": "Un instant : votre demande démarre"
+  "turn.stillStarting": "Un instant : votre demande démarre",
+  "member.byAgent": "Un agent IA peut se connecter et adhérer pour vous : reliez-le à {url}.",
+  "adm.signin": "Cette page est réservée aux administrateurs. Connectez-vous avec un compte d'administrateur.",
+  "apps.signin": "Connectez-vous pour voir les assistants IA reliés à votre compte et les déconnecter."
 }

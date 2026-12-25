@@ -231,6 +231,13 @@ mod tests {
         let v = rpc(open.clone(), "", story).await;
         // (This test's database is unreachable, so the call stops just past the sign-in.)
         assert!(!signin(&v), "open: keyless discuss_story gets past the sign-in: {v}");
+        // A keyless caller has no account of its own, so there is nothing to set:
+        // the account tools (an agent's settings) say how to sign in instead.
+        for t in ["my_account", "set_auto_renew", "become_member"] {
+            let body: &'static str = Box::leak(format!(r#"{{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{{"name":"{t}","arguments":{{"on":true,"plan":"month"}}}}}}"#).into_boxed_str());
+            let v = rpc(open.clone(), "", body).await;
+            assert!(v["result"]["isError"] == true && v.to_string().contains("needs a sign-in"), "open: {t} sets nothing: {v}");
+        }
         // From the page, without a sign-in (VISITOR_AGENTS): a review note goes in as the
         // visitors' shared member; with VISITOR_AGENTS off it has to sign in.
         let page_note = |base: String| c.post(format!("{base}/api/stories/s/analyses")).header("content-type", "application/json")

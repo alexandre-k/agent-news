@@ -344,7 +344,7 @@ pub(super) fn lang_of(l: Option<&String>) -> String {
     if LANGS.iter().any(|(c, _)| *c == l) { l } else { "en".into() }
 }
 
-pub(super) fn plan_terms(app: &App, plan: &str) -> (i64, i64) {
+pub(crate) fn plan_terms(app: &App, plan: &str) -> (i64, i64) {
     match plan {
         "year" => (app.cfg.price_year_micros, 365 * 86_400),
         _ => (app.cfg.price_month_micros, 31 * 86_400),

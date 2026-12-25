@@ -76,11 +76,11 @@ pub(crate) async fn me(State(app): St, h: HeaderMap) -> R<Json<Value>> {
 }
 
 #[derive(Deserialize)]
-pub(super) struct PlanB {
-    plan: String,
+pub(crate) struct PlanB {
+    pub(crate) plan: String,
 }
 
-pub(super) async fn subscribe(State(app): St, h: HeaderMap, Json(b): Json<PlanB>) -> R<Json<Value>> {
+pub(crate) async fn subscribe(State(app): St, h: HeaderMap, Json(b): Json<PlanB>) -> R<Json<Value>> {
     let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
     if crate::auth::access::local(&s).is_some() {
         return Err(err(StatusCode::BAD_REQUEST, "local", "the owner and guest passes are members already"));
@@ -99,11 +99,11 @@ pub(super) async fn subscribe(State(app): St, h: HeaderMap, Json(b): Json<PlanB>
 }
 
 #[derive(Deserialize)]
-pub(super) struct AutoB {
-    on: bool,
+pub(crate) struct AutoB {
+    pub(crate) on: bool,
 }
 
-pub(super) async fn auto_renew(State(app): St, h: HeaderMap, Json(b): Json<AutoB>) -> R<Json<Value>> {
+pub(crate) async fn auto_renew(State(app): St, h: HeaderMap, Json(b): Json<AutoB>) -> R<Json<Value>> {
     let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
     if crate::auth::access::local(&s).is_some() {
         return Err(err(StatusCode::BAD_REQUEST, "local", "the owner and guest passes are members already"));
