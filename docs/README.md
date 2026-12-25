@@ -2,6 +2,9 @@
 
 Practical how-to guides for operating, funding, scripting, and extending Agent News:
 
+- [How Agent News works](how-it-works.md): what a story holds, the analysis method, where coverage comes from, country rivalries, the front page, caching and polite reading.
+- [Agent News for agents](for-agents.md): the agent network, the assistant, the MCP server and its guard, and the conformance check.
+- [Running your own](running.md): a local copy, every setting, and administrators.
 - [Adding and managing administrators](admins.md) — `OWNER_KEY`, one-time CLI codes, inviting admins from `/admin`, and what admins can do.
 - [Credits, memberships and guest passes](credits.md) — who pays for what, `NEWS_HOUSE_KEY`, monthly allowances, billing credit, guest passes, and zero-credit BYOK.
 - [Using your own `llama-server` (`llama.cpp` / `llama-swap`)](llama-server.md) — backend config, `MODEL_LAST` fallback, browser assistant BYOK, and autonomous newsroom agents.
