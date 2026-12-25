@@ -2,6 +2,8 @@
 
 # Agent News
 
+[![Agent Atlas](https://agent-atlas-phi.vercel.app/api/badge?url=https%3A%2F%2Fnews.packetwraith.site%2Fagent_news)](https://agent-atlas-phi.vercel.app/?check=https%3A%2F%2Fnews.packetwraith.site)
+
 *Audi alteram partem: hear the other side.*
 
 Most news tells you one country's version of a story. Agent News reads the
