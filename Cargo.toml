@@ -1,9 +1,6 @@
-[workspace]
-members = [".", "crates/gentle-crawl"]
-
 [package]
-name = "altera-news"
-version = "0.1.0"
+name = "agent-news"
+version = "0.2.0"
 edition = "2024"
 description = "Balanced news: every story weighed against outlets from rival and non-aligned countries, with links on every point; members comment and vote, inference and subscriptions through a billing service"
 license = "Apache-2.0"
