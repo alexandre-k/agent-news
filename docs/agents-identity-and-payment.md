@@ -32,6 +32,9 @@ People reading on the site are not asked for anything: calls from the site's own
 
 ## Who it is: signatures (`src/identity.rs`)
 
+The checking is done by the [mcp-open-access](https://github.com/alexandre-k/mcp-open-access) crate, which any MCP
+server can use.
+
 Web Bot Auth, the IETF working group's draft
 ([draft-ietf-webbotauth-httpsig-protocol](https://datatracker.ietf.org/doc/draft-ietf-webbotauth-httpsig-protocol/)),
 on HTTP Message Signatures (RFC 9421). The agent sends:

@@ -73,8 +73,8 @@ pub struct App {
     used: Arc<Mutex<HashMap<String, i64>>>,
     translating: Arc<tokio::sync::Semaphore>,
     pub lookups: crate::lookup::Cache,
-    /// Signing agents' published keys (src/identity.rs).
-    pub agent_keys: Arc<crate::identity::Directories>,
+    /// Checks agents' signatures and keeps their published keys (src/identity.rs).
+    pub agent_keys: Arc<crate::identity::Verifier>,
     /// What agents may pay for a call, when payment is on (src/x402.rs).
     pub x402: Option<Arc<crate::x402::Terms>>,
     /// Donations over Lightning, when they are on (src/lightning.rs).
@@ -100,7 +100,7 @@ impl App {
         }
         let line = Arc::new(crate::line::Line::new(cfg.index_connects_per_sec));
         Ok(App {
-            agent_keys: Arc::new(crate::identity::Directories::new(crate::search::client(&line))?),
+            agent_keys: Arc::new(crate::identity::verifier(crate::search::client(&line))?),
             x402: x402.map(Arc::new),
             lightning: lightning.map(Arc::new),
             llm: Llm::new(&cfg),
