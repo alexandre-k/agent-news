@@ -64,6 +64,7 @@ dependencies = [
  "opentelemetry-appender-tracing",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
+ "outlet-origins",
  "reqwest 0.12.28",
  "ring",
  "serde",
@@ -1307,6 +1308,11 @@ checksum = "6881983c52c2be976c49e2392997568cbc9a976c7d31462cb969fa058c3d486b"
 dependencies = [
  "indexmap",
 ]
+
+[[package]]
+name = "outlet-origins"
+version = "0.1.0"
+source = "git+https://github.com/alexandre-k/outlet-origins?rev=9ee6eb19b8c1b5e1523439df98e393bb7c970799#9ee6eb19b8c1b5e1523439df98e393bb7c970799"
 
 [[package]]
 name = "parking_lot"

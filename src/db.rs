@@ -313,10 +313,46 @@ ALTER TABLE analyses ADD COLUMN IF NOT EXISTS merged_text TEXT NOT NULL DEFAULT 
 -- A deep check sent from the chat, claim by claim with its links, runs past 16,000.
 ALTER TABLE analyses DROP CONSTRAINT IF EXISTS analyses_body_check;
 ALTER TABLE analyses ADD CONSTRAINT analyses_body_check CHECK (char_length(body) BETWEEN 1 AND 24000);
+"#, r#"
+-- What an agent is asked to pay to go past the free daily limits, over Lightning
+-- (src/lightning.rs), and what it still has of it. `caller` is a keyed hash of its
+-- address. The payment proof itself is never kept.
+CREATE TABLE IF NOT EXISTS agent_charges (
+    hash      TEXT PRIMARY KEY,
+    caller    TEXT NOT NULL,
+    kind      TEXT NOT NULL CHECK (kind IN ('discuss', 'ask')),
+    invoice   TEXT NOT NULL,
+    challenge JSONB NOT NULL,
+    created   BIGINT NOT NULL,
+    ends      BIGINT NOT NULL,
+    paid_at   BIGINT,
+    until     BIGINT NOT NULL DEFAULT 0,
+    uses      INT NOT NULL CHECK (uses >= 0)
+);
+CREATE INDEX IF NOT EXISTS agent_charges_caller ON agent_charges (caller, kind);
 "#];
 
 /// One kept answer in fetch_cache; `body` is gzipped.
 pub use gentle_crawl::StoredFetch as CachedFetch;
+
+/// One amount an agent was asked to pay (agent_charges, src/lightning.rs).
+#[derive(Clone, Debug)]
+pub struct Charge {
+    /// The Lightning payment hash, in hex.
+    pub hash: String,
+    /// BTCPay's id of the invoice.
+    pub invoice: String,
+    pub challenge: Value,
+    /// When the invoice can't be paid any more.
+    pub ends: i64,
+    pub paid: bool,
+}
+
+impl Charge {
+    fn of(r: &tokio_postgres::Row) -> Self {
+        Charge { hash: r.get(0), invoice: r.get(1), challenge: r.get(2), ends: r.get(3), paid: r.get(4) }
+    }
+}
 
 /// One change to a story, for `story_log` (see Db::log_change).
 #[derive(Debug, Default)]
@@ -1212,6 +1248,68 @@ impl Db {
         Ok(())
     }
 
+    /// Keep what an agent was asked to pay, and forget what is long over.
+    pub async fn charge_add(&self, ch: &Charge, caller: &str, kind: &str, uses: i32, now: i64) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute("DELETE FROM agent_charges WHERE (paid_at IS NULL AND created < $1::bigint - 7 * 86400) OR (paid_at IS NOT NULL AND until < $1::bigint - 90 * 86400)", &[&now])
+            .await
+            .map_err(e)?;
+        c.execute(
+            "INSERT INTO agent_charges (hash, caller, kind, invoice, challenge, created, ends, uses) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+            &[&ch.hash, &caller, &kind, &ch.invoice, &ch.challenge, &now, &ch.ends, &uses],
+        )
+        .await
+        .map_err(e)?;
+        Ok(())
+    }
+
+    pub async fn charge(&self, hash: &str) -> Result<Option<Charge>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c.query_opt("SELECT hash, invoice, challenge, ends, paid_at IS NOT NULL FROM agent_charges WHERE hash = $1", &[&hash]).await.map_err(e)?;
+        Ok(r.map(|r| Charge::of(&r)))
+    }
+
+    /// A caller's unpaid charges of the last seven days, newest first.
+    pub async fn charges_open(&self, caller: &str, kind: &str) -> Result<Vec<Charge>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let rows = c
+            .query("SELECT hash, invoice, challenge, ends, false FROM agent_charges WHERE caller = $1 AND kind = $2 AND paid_at IS NULL ORDER BY created DESC LIMIT 3", &[&caller, &kind])
+            .await
+            .map_err(e)?;
+        Ok(rows.iter().map(Charge::of).collect())
+    }
+
+    /// Mark a charge paid; false when it already was, so one payment counts once.
+    pub async fn charge_paid(&self, hash: &str, now: i64, until: i64) -> Result<bool> {
+        let c = self.pool.get().await.map_err(e)?;
+        let n = c.execute("UPDATE agent_charges SET paid_at = $2, until = $3 WHERE hash = $1 AND paid_at IS NULL", &[&hash, &now, &until]).await.map_err(e)?;
+        Ok(n == 1)
+    }
+
+    /// Use up one call of what a caller paid for, or of the payment it names: the
+    /// payment's hash and how many calls are left on it.
+    pub async fn charge_use(&self, caller: &str, kind: &str, named: Option<&str>, now: i64) -> Result<Option<(String, i32)>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_opt(
+                "UPDATE agent_charges SET uses = uses - 1 WHERE uses > 0 AND hash =
+                   (SELECT hash FROM agent_charges WHERE kind = $2 AND paid_at IS NOT NULL AND until > $4 AND uses > 0 AND (caller = $1 OR hash = $3)
+                    ORDER BY (hash = $3) DESC NULLS LAST, until LIMIT 1 FOR UPDATE)
+                 RETURNING hash, uses",
+                &[&caller, &kind, &named, &now],
+            )
+            .await
+            .map_err(e)?;
+        Ok(r.map(|r| (r.get(0), r.get(1))))
+    }
+
+    /// Give back a call that failed.
+    pub async fn charge_give_back(&self, hash: &str) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute("UPDATE agent_charges SET uses = uses + 1 WHERE hash = $1", &[&hash]).await.map_err(e)?;
+        Ok(())
+    }
+
     pub async fn usage(&self, subject: &str, period: &str) -> Result<Value> {
         let c = self.pool.get().await.map_err(e)?;
         let rows = c
@@ -1916,7 +2014,7 @@ impl Db {
         }))
     }
 
-    /// Outlets whose feed fails, most failures first: what to fix in data/outlets.tsv.
+    /// Outlets whose feed fails, most failures first: what to fix in the outlet-origins list.
     pub async fn failing_outlets(&self, limit: i64) -> Result<Vec<(String, i32, String)>> {
         let c = self.pool.get().await.map_err(e)?;
         let rows = c
@@ -1960,7 +2058,7 @@ pub(crate) mod pg_tests {
         let db = Db::connect(&url, 4).await.expect("connect");
         let c = db.pool.get().await.unwrap();
         c.batch_execute(
-            "DROP TABLE IF EXISTS story_log, oauth_grants, oauth_clients, passes, builds, analyses, fetch_cache, admin_codes, admins, news_items, outlet_feeds, claim_votes, votes, comments, usage, members, kv, translations, editions, jobs, stories, schema_version CASCADE",
+            "DROP TABLE IF EXISTS agent_charges, story_log, oauth_grants, oauth_clients, passes, builds, analyses, fetch_cache, admin_codes, admins, news_items, outlet_feeds, claim_votes, votes, comments, usage, members, kv, translations, editions, jobs, stories, schema_version CASCADE",
         )
         .await
         .unwrap();

@@ -490,6 +490,9 @@ pub mod tests {
             cfg.x402 = x402;
             cfg.lightning = lightning;
             let db = crate::db::Db::connect(&cfg.database_url, 1).await.unwrap();
+            Self::of(cfg, db).await
+        }
+        pub async fn of(cfg: crate::config::Config, db: crate::db::Db) -> Self {
             let app = App::new(cfg, db).unwrap();
             let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let url = format!("http://{}/mcp", l.local_addr().unwrap());

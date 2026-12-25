@@ -25,3 +25,9 @@ test("Ask the Agent comes last in the top bar, after the language selector", () 
   assert.ok(order.every((i) => i > 0) && order[0] < order[1] && order[1] < order[2], String(order));
   assert.match(css, /\.langtop\{[^}]*margin-left:auto/, "the right-hand group starts at the selector");
 });
+
+test("the flag in the top bar follows the language chosen, not only the first one", () => {
+  const setLang = js.slice(js.indexOf("async function setLang("), js.indexOf("function initialLang("));
+  assert.match(setLang, /querySelectorAll\(".lang-flag"\)/, "setLang redraws the top bar's flag");
+  assert.match(setLang, /flagPic\(lang\)/, "with the new language's flag");
+});

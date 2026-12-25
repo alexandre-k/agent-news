@@ -1,5 +1,5 @@
 //! The local news index: headlines and publisher summaries from about 1,500
-//! outlets in 175 countries (data/outlets.tsv), read from their RSS or Atom feeds
+//! outlets in 175 countries (the outlet-origins crate), read from their RSS or Atom feeds
 //! every INDEX_INTERVAL_MIN minutes and kept INDEX_KEEP_DAYS days in Postgres,
 //! searched with Postgres text search. It answers when GDELT or the paid APIs do
 //! not, and it is where most non-English coverage comes from.
@@ -21,9 +21,7 @@ use std::time::Duration;
 
 const LOCK: i64 = 724_118_103;
 const CC_LOCK: i64 = 724_118_104;
-const OUTLETS: &str = include_str!("../data/outlets.tsv");
 const COUNTRIES: &str = include_str!("../data/countries.tsv");
-const SOURCE_COUNTRIES: &str = include_str!("../data/source_countries.tsv");
 /// Where feeds usually live when the home page names none.
 const COMMON_FEEDS: &[&str] = &["/feed", "/rss", "/rss.xml", "/feed.xml", "/index.xml", "/atom.xml", "/feeds/all.rss", "/rss/index.xml"];
 
@@ -49,8 +47,38 @@ pub struct Outlet {
     pub feed: Option<String>,
 }
 
-/// Read an outlets list. Returns the outlets and the lines that could not be read.
+impl Outlet {
+    /// An outlet of the outlet-origins list; None for a site that is only known by
+    /// its domain, which has no home page to read a feed from.
+    fn from_origins(o: &outlet_origins::Outlet) -> Option<Outlet> {
+        Some(Outlet {
+            country: o.country.as_deref().map(name_of_code).or_else(|| o.scope.clone()).unwrap_or_default(),
+            lang: o.language.clone().unwrap_or_default(),
+            name: o.name.clone(),
+            home: o.home.clone()?,
+            feed: None,
+        })
+    }
+}
+
+/// The name the site uses for a country code of the outlet-origins lists.
+pub fn name_of_code(code: &str) -> String {
+    if code == "EU" {
+        return crate::rivals::canon(code);
+    }
+    countries().iter().find(|c| c.iso2 == code).map(|c| c.name.clone()).unwrap_or_default()
+}
+
+/// Read an outlets list: a copy of outlet-origins' data/outlets.tsv, or lines of
+/// country name, language, name, home page and, when the home page names none, the
+/// feed address. Returns the outlets and the lines that could not be read.
 pub fn parse_outlets(text: &str) -> (Vec<Outlet>, Vec<String>) {
+    if text.starts_with("domain\t") {
+        return match outlet_origins::Origins::parse(text) {
+            Ok(o) => (o.outlets().iter().filter_map(Outlet::from_origins).collect(), vec![]),
+            Err(problems) => (vec![], problems),
+        };
+    }
     let mut out = vec![];
     let mut problems = vec![];
     let mut seen = std::collections::HashSet::new();
@@ -81,6 +109,11 @@ pub fn parse_outlets(text: &str) -> (Vec<Outlet>, Vec<String>) {
 
 /// The outlets list: OUTLETS_FILE when set and readable, else the built-in one.
 pub fn outlets() -> Vec<Outlet> {
+    own_outlets().unwrap_or_else(|| outlet_origins::outlets().iter().filter_map(Outlet::from_origins).collect())
+}
+
+/// The outlets in OUTLETS_FILE, when it is set and has any.
+fn own_outlets() -> Option<Vec<Outlet>> {
     if let Some(p) = std::env::var("OUTLETS_FILE").ok().filter(|p| !p.trim().is_empty()) {
         match std::fs::read_to_string(&p) {
             Ok(t) => {
@@ -89,13 +122,37 @@ pub fn outlets() -> Vec<Outlet> {
                     tracing::warn!("index: {p}: {e}");
                 }
                 if !o.is_empty() {
-                    return o;
+                    return Some(o);
                 }
             }
             Err(e) => tracing::warn!("index: {p}: {e}, using the built-in list"),
         }
     }
-    parse_outlets(OUTLETS).0
+    None
+}
+
+/// The lookup by host: the built-in one, or one over OUTLETS_FILE and the sites
+/// outlet-origins knows by their domain alone.
+fn origins() -> &'static outlet_origins::Origins {
+    static OWN: OnceLock<Option<outlet_origins::Origins>> = OnceLock::new();
+    OWN.get_or_init(|| {
+        let own = own_outlets()?.into_iter().map(|o| {
+            let code = country(&o.country).map(|c| c.iso2.clone());
+            outlet_origins::Outlet {
+                domain: crate::search::domain(&o.home),
+                name: o.name,
+                scope: code.is_none().then_some(o.country),
+                country: code,
+                language: Some(o.lang),
+                home: Some(o.home),
+                notes: None,
+            }
+        });
+        let known = outlet_origins::outlets().iter().filter(|o| o.home.is_none()).cloned();
+        Some(outlet_origins::Origins::new(known.chain(own)))
+    })
+    .as_ref()
+    .unwrap_or_else(|| outlet_origins::origins())
 }
 
 // ── countries ───────────────────────────────────────────────────────────────
@@ -190,110 +247,13 @@ pub fn edition_params(ceid: &str) -> (String, String, String) {
     (hl, gl.to_string(), ceid.to_string())
 }
 
-/// Country of a site from its top-level domain (".jp" → japan), when it has one.
+/// Country of a site: the one the outlet list gives, else the one its ending names
+/// (".jp" → japan). A region ("africa") for an outlet listed under one.
 pub fn country_of_host(host: &str) -> String {
-    let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
-    let host = host.trim_start_matches("www.");
-    if host.is_empty() {
-        return String::new();
-    }
-    if let Some(c) = listed_source_country(host).or_else(|| outlet_country(host)) {
-        return c;
-    }
-    let tld = host.rsplit('.').next().unwrap_or("").to_ascii_uppercase();
-    // Two-letter endings that sites anywhere buy (.io, .tv, .ai...) say nothing of a country.
-    let labels: Vec<&str> = host.split('.').collect();
-    let second = if labels.len() >= 3 { labels[labels.len() - 2] } else { "" };
-    let under_generic = matches!(second, "com" | "org" | "net" | "gov" | "edu" | "co" | "ac" | "gob" | "go" | "or" | "ne" | "info" | "news");
-    if GENERIC_CCTLDS.contains(&tld.to_ascii_lowercase().as_str()) && !under_generic {
-        return String::new();
-    }
-    let code = if tld == "UK" { "GB".to_string() } else { tld };
-    if code.len() != 2 {
-        return String::new();
-    }
-    countries().iter().find(|c| c.iso2 == code).map(|c| c.name.clone()).unwrap_or_default()
-}
-
-/// Country-code endings sites anywhere buy as generic ones (example.io), so a name
-/// right under one says nothing of where the outlet is; under com, org or the like
-/// (example.com.co) it still names the country.
-const GENERIC_CCTLDS: &[&str] = &["io", "ai", "co", "tv", "me", "fm", "ly", "gg", "cc", "ws", "to", "sh", "la", "nu", "tk", "ac", "so", "cx", "im", "gd", "vc"];
-
-/// The country data/source_countries.tsv gives for a host or one of its parent domains
-/// (m.sohu.com finds sohu.com): sites that are sources but not in the feed list, and
-/// fixes for sites the feed list files under the wrong country.
-pub fn listed_source_country(host: &str) -> Option<String> {
-    static M: OnceLock<std::collections::HashMap<String, String>> = OnceLock::new();
-    let m = M.get_or_init(|| {
-        SOURCE_COUNTRIES
-            .lines()
-            .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
-            .filter_map(|l| {
-                let mut p = l.split('\t');
-                let h = p.next()?.trim().to_ascii_lowercase();
-                let c = p.next()?.trim().to_ascii_lowercase();
-                (!h.is_empty() && !c.is_empty()).then_some((h, c))
-            })
-            .collect()
-    });
-    let mut h = host.trim_start_matches("www.");
-    loop {
-        if let Some(c) = m.get(h) {
-            return Some(c.clone());
-        }
-        match h.split_once('.') {
-            Some((_, rest)) if rest.contains('.') => h = rest,
-            _ => return None,
-        }
-    }
-}
-
-/// The country data/outlets.tsv gives for a host or one of its parent domains
-/// (news.bbc.co.uk finds bbc.co.uk). A host whose outlets disagree, with none at its
-/// root and no country for most of them, gives none.
-pub fn outlet_country(host: &str) -> Option<String> {
-    static M: OnceLock<std::collections::HashMap<String, Option<String>>> = OnceLock::new();
-    let m = M.get_or_init(|| {
-        // A host's outlet at its root (infobae.com/) names it over those under a path
-        // (infobae.com/mexico/). Otherwise the country most of its outlets give, when
-        // that is more than half of them (bbc.com: six British services of ten).
-        let mut votes: std::collections::HashMap<String, (Option<String>, Vec<String>)> = std::collections::HashMap::new();
-        for o in outlets() {
-            let h = crate::search::domain(&o.home);
-            if h.is_empty() || o.country.is_empty() || o.country == "global" {
-                continue;
-            }
-            let root = reqwest::Url::parse(&o.home).map(|u| u.path() == "/" || u.path().is_empty()).unwrap_or(false);
-            let e = votes.entry(h).or_default();
-            if root && e.0.is_none() {
-                e.0 = Some(o.country.clone());
-            }
-            e.1.push(o.country);
-        }
-        votes
-            .into_iter()
-            .map(|(h, (root, all))| {
-                let c = root.or_else(|| {
-                    let mut n: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-                    for c in &all {
-                        *n.entry(c.as_str()).or_default() += 1;
-                    }
-                    n.into_iter().find(|(_, k)| k * 2 > all.len()).map(|(c, _)| c.to_string())
-                });
-                (h, c)
-            })
-            .collect::<std::collections::HashMap<_, _>>()
-    });
-    let mut h = host.trim_start_matches("www.");
-    loop {
-        if let Some(c) = m.get(h) {
-            return c.clone();
-        }
-        match h.split_once('.') {
-            Some((_, rest)) if rest.contains('.') => h = rest,
-            _ => return None,
-        }
+    let o = origins();
+    match o.country_of(host) {
+        Some(c) => name_of_code(c),
+        None => o.scope_of(host).filter(|s| *s != "global").unwrap_or_default().to_string(),
     }
 }
 
@@ -1041,16 +1001,19 @@ mod tests {
         assert_eq!(country_of_host("reuters.com"), "united kingdom");
         assert_eq!(country_of_host("8world.com"), "singapore");
         assert_eq!(country_of_host("t.co"), "");
-        for l in SOURCE_COUNTRIES.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')) {
-            let c = l.split('\t').nth(1).unwrap_or("");
-            assert!(countries().iter().any(|k| k.name == c), "{l}: {c} is not in countries.tsv");
+        // An outlet listed under a region, and one listed as global.
+        assert_eq!(country_of_host("techcabal.com"), "africa");
+        assert_eq!(country_of_host("globalvoices.org"), "");
+        for c in outlet_origins::outlets().iter().filter_map(|o| o.country.as_deref()) {
+            assert!(!name_of_code(c).is_empty(), "{c} is not in countries.tsv");
         }
     }
 
     #[test]
     fn builtin_outlets_read_cleanly() {
-        let (o, problems) = parse_outlets(OUTLETS);
+        let (o, problems) = parse_outlets(outlet_origins::OUTLETS_TSV);
         assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(o, outlets());
         assert!(o.len() >= 1_000, "{}", o.len());
         let langs: std::collections::HashSet<&str> = o.iter().map(|x| x.lang.as_str()).collect();
         for l in ["en", "fr", "ja", "zh", "pt", "ar", "hi", "es", "ta", "bn"] {
@@ -1060,6 +1023,14 @@ mod tests {
         for x in &o {
             assert!(country(&x.country).is_some() || matches!(x.country.as_str(), "global" | "africa" | "latin america" | "pacific"), "{}", x.country);
         }
+    }
+
+    /// OUTLETS_FILE may still name countries in words, one outlet a line.
+    #[test]
+    fn own_list_with_country_names() {
+        let (o, problems) = parse_outlets("# mine\nUSA\tEN\tMine\thttps://a.example/\thttps://a.example/feed\nchina\tzh\tNo home\n");
+        assert_eq!(problems, ["line 3: needs country, language, name and home page"]);
+        assert_eq!((o[0].country.as_str(), o[0].lang.as_str(), o[0].feed.as_deref()), ("united states", "en", Some("https://a.example/feed")));
     }
 
     #[test]
@@ -1103,7 +1074,7 @@ mod tests {
         assert_eq!(edition_params("JP:ja").0, "ja-JP");
         assert_eq!(country_of_host("www.asahi.co.jp"), "japan");
         assert_eq!(country_of_host("bbc.co.uk"), "united kingdom");
-        // Known outlets by their own entry in data/outlets.tsv, whatever their ending.
+        // Known outlets by their own entry in the outlet list, whatever their ending.
         assert_eq!(country_of_host("www.pbs.org"), "united states");
         assert_eq!(country_of_host("thehill.com"), "united states");
         assert_eq!(country_of_host("bbc.com"), "united kingdom");
