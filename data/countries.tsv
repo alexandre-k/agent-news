@@ -1,6 +1,6 @@
 # Countries the index and the search backends know (src/index.rs).
 #   country  ISO 3166 code  languages (main one first)  Google News editions
-# The languages come from the outlets list; the editions are Google News's own
+# The languages come from the outlet-origins list; the editions are Google News's own
 # country:language codes, empty where Google News has no edition.
 united states	US	en,es	US:en,US:es-419
 united kingdom	GB	en,ar,fa,ru,zh,es	GB:en

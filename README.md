@@ -402,7 +402,7 @@ Settings come from the environment. The main ones:
 | `INDEX_ENABLED`, `INDEX_INTERVAL_MIN`, `INDEX_KEEP_DAYS` | The local index of outlets' feeds: on, read every 30 minutes, items kept 7 days. |
 | `INDEX_CONNECTS_PER_SEC`, `INDEX_CONCURRENCY` | How many new connections a second the feed reader may open (default `1`, from 0.1 to 50) and how many outlets it reads at once (default `8`, at most 32). See *Sparing the internet line*. |
 | `CCNEWS_FILES_PER_DAY` | CC-NEWS files imported into the local index each day (about 1 GB each). `0` (the default) turns it off. |
-| `RELATIONS_FILE`, `OUTLETS_FILE` | Your own copy of the country rivalries or the outlet list, in place of the built-in ones. |
+| `RELATIONS_FILE`, `OUTLETS_FILE` | Your own copy of the country rivalries or the outlet list, in place of the built-in ones: an edited `country_tensions.tsv` or `outlets.tsv` from [outlet-origins](https://github.com/alexandre-k/outlet-origins). Files that name countries in words still work. |
 | `LOG_FORMAT` | `text` (the default) or `json`: one JSON object per line with every field (level, module, the span it ran in), for Loki or any log shipper. |
 | `LOG_LEVEL` | Which lines: `info` (the default), `debug`, or a full filter such as `info,agent_news::search=debug`. `RUST_LOG` works too. At `info`, requests answered quickly and well are not logged; set `debug` to see every request. |
 | `LOG_QUERIES` | Each request sent to another service: `on` (the default) logs one line per request, with the address (keys masked), status, time and what it was for, and one line per search with its words, country, language and span. `full` adds the request and answer bodies, such as model prompts and replies. `off` logs none. |
@@ -422,7 +422,7 @@ Settings come from the environment. The main ones:
 | `currents` | yes | currentsapi.services: keyword search over recent news in many languages. Each article's country comes from its site. |
 | `gdeltcloud` | yes | gdeltcloud.com: GDELT's coded events, matched by keyword, each with its top articles. The default first option. |
 | `gdelt` | none | GDELT's index of world news, all languages. |
-| `local` | none | Agent News's own index: the feeds of about 1,500 outlets in 175 countries and 50 languages (`data/outlets.tsv`), read every 30 minutes and searched in Postgres. Headlines and the outlets' own summaries only. |
+| `local` | none | Agent News's own index: the feeds of about 1,500 outlets in 175 countries and 50 languages (the [outlet-origins](https://github.com/alexandre-k/outlet-origins) list), read every 30 minutes and searched in Postgres. Headlines and the outlets' own summaries only. |
 | `googlenews` | none | Google News RSS, in the country's or language's edition. |
 | `newsmcp` | none | NewsMCP's free event clusters. It has no keyword search, so recent events are fetched and matched here. |
 | `eventregistry` | yes | Event Registry (NewsAPI.ai). |
@@ -449,12 +449,14 @@ lists those that fail.
 
 ## Country rivalries
 
-`data/relations.tsv` scores each pair of countries from 0 to 3 for geopolitics,
-economy, society and culture, with the date it was last reviewed and why. The
+The [outlet-origins](https://github.com/alexandre-k/outlet-origins) dataset
+scores pairs of countries from 0 to 3 for geopolitics, economy, society and
+culture, with the date each was last reviewed and why. The
 story's topic decides which dimension counts most, so a French politics story
 is checked against Russian media and a Chinese economy story against American
-media. Relations change, so edit the file (or the copy in `RELATIONS_FILE`) and
-update the date; a running server picks it up within a minute. `agent-news
+media. Relations change, so edit your copy in `RELATIONS_FILE` and update the
+date; a running server picks it up within a minute. A fix that everyone should
+have goes to outlet-origins, as does an outlet's country. `agent-news
 relations` lists pairs not reviewed for a year.
 
 ## The front page
