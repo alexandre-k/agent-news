@@ -278,7 +278,7 @@ async fn needs_sign_in(app: &App, h: &HeaderMap, member: bool) -> Option<Respons
     let path = if member { "/mcp/member" } else { "/mcp" };
     match crate::oauth::bearer(h) {
         None if member => Some(crate::oauth::challenge(app, path, false)),
-        Some(b) if crate::oauth::is_ours(&b) => match crate::oauth::access(app, &b).await {
+        Some(b) if crate::oauth::is_ours(app, &b) => match crate::oauth::access(app, &b).await {
             Some(Ok(_)) => None,
             _ => Some(crate::oauth::challenge(app, path, true)),
         },
@@ -328,7 +328,7 @@ async fn serve(app: App, uri: Uri, h: HeaderMap, body: axum::body::Bytes) -> Res
             headers: &h, body: &body, method: "POST", path: uri.path(), query: uri.query(), public_url: &app.cfg.public_url,
         }).await,
         account: match crate::oauth::bearer(&h) {
-            Some(b) if crate::oauth::is_ours(&b) => "oauth",
+            Some(b) if crate::oauth::is_ours(&app, &b) => "oauth",
             Some(_) => "key",
             None if page => "page",
             None => "none",
@@ -452,7 +452,7 @@ async fn one(app: &App, h: &HeaderMap, who: &Caller, m: Value) -> Option<Value> 
                 hh.insert(crate::lightning::NAMED, v);
             }
             // USDC is optional: this stops only a caller that can pay, once (src/x402.rs).
-            let turn = match crate::x402::Turn::open(app, &who.sent, &who.who, who.account != "none", name, &p["_meta"]).await {
+            let turn = match crate::x402::open(app, &who.sent, &who.who, who.account != "none", name, &p["_meta"]).await {
                 Ok(t) => t,
                 Err(asked) => {
                     crate::identity::count(who.identity.label(), who.account, "asked");
@@ -473,7 +473,7 @@ async fn one(app: &App, h: &HeaderMap, who: &Caller, m: Value) -> Option<Value> 
                 }
                 Some(mut r) => {
                     crate::guard::clean_reply(app, &mut r);
-                    let usdc = turn.close(app, name, &mut r).await;
+                    let usdc = crate::x402::close(turn, app, name, &mut r).await;
                     let paid = matches!(redeemed, Ok(Some(_))) || r["structuredContent"]["paidBy"] == "lightning";
                     crate::identity::count(who.identity.label(), who.account, if paid { "paid" } else { usdc });
                     crate::lightning::note(&mut r, redeemed);

@@ -2,10 +2,7 @@
 //! server keeps no session table and never stores a member's credential; the
 //! cookie is HttpOnly, Secure, SameSite=Lax and only the server can read it.
 
-use aes_gcm::aead::{Aead, KeyInit, OsRng};
-use aes_gcm::{AeadCore, Aes256Gcm, Key, Nonce};
-use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
+pub use mcp_open_access::oauth::{open_json, seal_json};
 use serde::{Deserialize, Serialize};
 
 pub const COOKIE: &str = "ns";
@@ -28,31 +25,11 @@ pub fn open(key: &[u8], token: &str, now: i64) -> Option<Session> {
     (s.exp > now).then_some(s)
 }
 
-/// Any value sealed the same way (used for the OAuth codes and tokens, under their own key).
-pub fn seal_json<T: Serialize>(key: &[u8], v: &T) -> String {
-    let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(key));
-    let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
-    let pt = serde_json::to_vec(v).expect("sealed json");
-    let ct = cipher.encrypt(&nonce, pt.as_ref()).expect("aes-gcm");
-    let mut out = nonce.to_vec();
-    out.extend(ct);
-    B64.encode(out)
-}
-
-pub fn open_json<T: serde::de::DeserializeOwned>(key: &[u8], token: &str) -> Option<T> {
-    let raw = B64.decode(token.trim()).ok()?;
-    if raw.len() < 13 {
-        return None;
-    }
-    let (nonce, ct) = raw.split_at(12);
-    let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(key));
-    let pt = cipher.decrypt(Nonce::from_slice(nonce), ct).ok()?;
-    serde_json::from_slice(&pt).ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::Engine;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 
     #[test]
     fn roundtrip_and_tamper() {
@@ -67,5 +44,29 @@ mod tests {
         raw[last] ^= 1;
         assert_eq!(open(&k, &B64.encode(raw), 50), None, "tampered");
         assert_ne!(seal(&k, &s), t, "fresh nonce each time");
+    }
+
+    #[test]
+    fn wire_compatible_with_aes_gcm_crate() {
+        use aes_gcm::aead::{Aead, KeyInit, OsRng};
+        use aes_gcm::{AeadCore, Aes256Gcm, Key, Nonce};
+
+        let k = [42u8; 32];
+        let s = Session { cred: "bk_legacy".into(), sub: "sub_legacy".into(), exp: 999 };
+        let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&k));
+
+        // Legacy aes-gcm → mcp-open-access::oauth::open_json
+        let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
+        let pt = serde_json::to_vec(&s).unwrap();
+        let mut legacy = nonce.to_vec();
+        legacy.extend(cipher.encrypt(&nonce, pt.as_ref()).unwrap());
+        assert_eq!(open(&k, &B64.encode(legacy), 500), Some(s.clone()));
+
+        // mcp-open-access::oauth::seal_json → legacy aes-gcm
+        let tok = seal(&k, &s);
+        let raw = B64.decode(tok).unwrap();
+        let (n, ct) = raw.split_at(12);
+        let opened: Session = serde_json::from_slice(&cipher.decrypt(Nonce::from_slice(n), ct).unwrap()).unwrap();
+        assert_eq!(opened, s);
     }
 }

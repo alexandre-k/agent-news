@@ -19,40 +19,9 @@ use axum::{
     middleware::Next,
     response::{IntoResponse, Response},
 };
-use serde_json::json;
 
 use crate::app::App;
-
-/// Words in a User-Agent that mark a crawler, scraper, AI fetcher or HTTP library.
-const BOT_WORDS: &[&str] = &[
-    "bot", "crawl", "spider", "slurp", "scrape", "scrapy", "fetcher", "archiver", "headless", "phantomjs",
-    "puppeteer", "playwright", "selenium", "curl/", "wget", "httpie", "python-requests", "python-urllib",
-    "aiohttp", "httpx", "go-http-client", "java/", "okhttp", "apache-httpclient", "libwww", "lwp::",
-    "node-fetch", "undici", "axios", "got (", "ruby", "php/", "guzzle", "dart:io", "reqwest", "postman",
-    "insomnia", "gptbot", "chatgpt-user", "oai-searchbot", "claudebot", "claude-web", "anthropic-ai",
-    "ccbot", "bytespider", "perplexity", "cohere-ai", "diffbot", "amazonbot", "applebot", "facebookexternalhit",
-    "meta-externalagent", "youbot", "imagesiftbot", "omgili", "dataforseo", "semrush", "ahrefs", "mj12",
-    "petalbot", "yandex", "baiduspider", "sogou", "google-extended", "googleother", "feedfetcher",
-];
-
-/// The User-Agent word that marks this client as a bot, if any. No User-Agent at all counts.
-pub fn bot_word(ua: &str, allow: &[String]) -> Option<&'static str> {
-    let ua = ua.trim().to_ascii_lowercase();
-    if ua.is_empty() {
-        return Some("no user agent");
-    }
-    if allow.iter().any(|a| !a.is_empty() && ua.contains(a.as_str())) {
-        return None;
-    }
-    // Browsers all send "Mozilla/5.0 (...)"; anything else is a program.
-    if let Some(w) = BOT_WORDS.iter().find(|w| ua.contains(**w)) {
-        return Some(w);
-    }
-    if !ua.starts_with("mozilla/") && !ua.starts_with("opera/") {
-        return Some("not a browser");
-    }
-    None
-}
+pub use mcp_open_access::bots::bot_word;
 
 /// Paths open to every client: the MCP server, what describes it, health probes,
 /// and the static agent package (fetched by deploy tools).
@@ -71,36 +40,20 @@ fn asset(path: &str) -> bool {
 }
 
 pub fn message(public: &str, why: &str) -> String {
-    format!(
-        "429 Too Many Requests: please use our MCP server instead.\n\n\
-This website is made for people reading in a browser. {why}\n\n\
-To lower the load, connect your own agent to Agent News over the Model Context Protocol (MCP). \
-It gives every story, its sources, sentiment and signals in one compact call, needs no account to read, \
-and your agent can also add analyses, corrections and translations for every reader.\n\n\
-  MCP server (streamable HTTP): {public}/mcp\n\
-  How to connect, and what it offers: {public}/llms.txt\n\
-  Claude Code: claude mcp add --transport http agent-news {public}/mcp\n\n\
-Thank you for helping keep the site fast and free for everyone.\n"
-    )
+    mcp_open_access::bots::message("Agent News", public, why)
 }
 
 fn refuse(public: &str, path: &str, why: &str, retry: u32) -> Response {
-    let text = message(public, why);
     let mut r = if path.starts_with("/api/") || path.starts_with("/md/") {
-        let body = json!({
-            "error": "bot",
-            "message": text,
-            "mcp": format!("{public}/mcp"),
-            "docs": format!("{public}/llms.txt"),
-        });
+        let body = mcp_open_access::bots::refusal_json("Agent News", public, why);
         (StatusCode::TOO_MANY_REQUESTS, axum::Json(body)).into_response()
     } else {
-        (StatusCode::TOO_MANY_REQUESTS, [(header::CONTENT_TYPE, "text/plain; charset=utf-8")], text).into_response()
+        (StatusCode::TOO_MANY_REQUESTS, [(header::CONTENT_TYPE, "text/plain; charset=utf-8")], message(public, why)).into_response()
     };
     let h = r.headers_mut();
     h.insert(header::RETRY_AFTER, HeaderValue::from(retry));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    if let Ok(v) = HeaderValue::from_str(&format!("<{public}/mcp>; rel=\"service\", <{public}/llms.txt>; rel=\"describedby\"")) {
+    if let Ok(v) = HeaderValue::from_str(&mcp_open_access::bots::link_header(public)) {
         h.insert(header::LINK, v);
     }
     r
@@ -137,16 +90,7 @@ pub async fn gate(State(app): State<App>, req: Request<Body>, next: Next) -> Res
 
 /// robots.txt: crawl nothing but the MCP server and what describes it.
 pub async fn robots(State(app): State<App>) -> Response {
-    let u = &app.cfg.public_url;
-    let mut body = format!(
-        "# Agent News is made for people in a browser. Automated clients get 429 here.\n\
-# Please use our MCP server with your own agent instead: {u}/mcp\n\
-# How to connect: {u}/llms.txt\n\n"
-    );
-    for a in app.cfg.bot_allow.iter().filter(|a| !a.is_empty()) {
-        body += &format!("User-agent: {a}\nAllow: /\n\n");
-    }
-    body += "User-agent: *\nAllow: /llms.txt\nAllow: /mcp\nAllow: /.well-known/\nAllow: /agent-manifest.json\nDisallow: /\n";
+    let body = mcp_open_access::bots::robots_txt("Agent News", &app.cfg.public_url, &app.cfg.bot_allow);
     ([(header::CONTENT_TYPE, "text/plain; charset=utf-8"), (header::CACHE_CONTROL, "public, max-age=3600")], body)
         .into_response()
 }

@@ -606,9 +606,7 @@ dependencies = [
 
 [[package]]
 name = "gentle-crawl"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d3670aa5b94485faef540f0324b08ab8c4ec7a832aaaf6746103523ea437b488"
+version = "0.2.0"
 dependencies = [
  "encoding_rs",
  "flate2",
@@ -1076,9 +1074,7 @@ checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 
 [[package]]
 name = "mcp-open-access"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "704e406ed5369d1bbd8f84fdc4e71bdb16e389203a3688cb71effa146e590b5d"
+version = "0.3.0"
 dependencies = [
  "assay-canonical",
  "base64 0.22.1",
@@ -1087,10 +1083,12 @@ dependencies = [
  "reqwest 0.12.28",
  "ring",
  "scrubber",
+ "serde",
  "serde_json",
  "sfv",
  "sha2 0.10.9",
  "symbi-invis-strip",
+ "tokio",
  "tracing",
  "url",
  "zero-width-strip",

@@ -1,103 +1,91 @@
 //! OAuth 2.1 sign-in for AI assistants (ChatGPT, Claude, Grok custom connectors).
 //!
-//! The site is its own authorization server for `/mcp`: an assistant registers
-//! itself (RFC 7591), sends the reader here to sign in with the same account
-//! number or key as on the site, and gets a short-lived access token and a
-//! refresh token (PKCE S256 only, authorization code grant only).
-//!
-//! Codes and tokens are sealed like the site's cookie, under their own key: the
-//! credential travels inside them, encrypted, and is never stored. The database
-//! keeps only the registered clients and one row per grant (who, which app, which
-//! refresh token is current), so a member can see and disconnect their apps, and
-//! a refresh token used twice ends its grant.
-//!
-//! Endpoints:
-//!   GET  /.well-known/oauth-protected-resource[/mcp[/member]]   RFC 9728
-//!   GET  /.well-known/oauth-authorization-server               RFC 8414
-//!   POST /oauth/register                                        RFC 7591
-//!   GET  /oauth/authorize  (the sign-in page), POST /oauth/authorize
-//!   POST /oauth/token, POST /oauth/revoke                       RFC 7009
-//!   GET  /api/oauth/apps, DELETE /api/oauth/apps/{id}           the member's connected apps
+//! The protocol core and sealed tokens live in `mcp-open-access::oauth`; this
+//! file wires them to PostgreSQL (`OAuthDb`), Agent News' HTML consent page,
+//! rate limits, and credential verification.
 
 use crate::app::App;
-use crate::session::{self, Session};
+use crate::db::Db;
+use crate::session::Session;
 use crate::util;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
-use serde::{Deserialize, Serialize};
+use mcp_open_access::BoxFuture;
+pub use mcp_open_access::oauth::{AuthorizeError, Client, Grant, GrantInfo, OAuthError, Prefixes, REFRESH_TTL, Server, Store, bearer, form};
+use mcp_open_access::oauth::{append_query, derive_key, host_of};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
 pub const SCOPE: &str = "news";
-const CODE_TTL: i64 = 300;
-const REQUEST_TTL: i64 = 900;
-pub const ACCESS_TTL: i64 = 3_600;
-const REFRESH_TTL: i64 = 30 * 86_400;
 
-const P_CODE: &str = "anc_";
-const P_ACCESS: &str = "ana_";
-const P_REFRESH: &str = "anr_";
-const P_REQUEST: &str = "anq_";
+/// PostgreSQL-backed OAuth [`Store`] over `oauth_clients` and `oauth_grants`.
+struct OAuthDb(Db);
 
-/// What a code or token carries. `k`: c code, a access, r refresh, q a pending sign-in page.
-#[derive(Serialize, Deserialize, Default, Debug, Clone)]
-struct Claims {
-    k: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    cred: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    sub: String,
-    /// client id
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    cl: String,
-    /// redirect uri
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    ru: String,
-    /// PKCE code challenge (S256)
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    ch: String,
-    /// the client's state
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    st: String,
-    /// grant id
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    g: String,
-    /// refresh generation
-    #[serde(default)]
-    n: i32,
-    exp: i64,
+impl Store for OAuthDb {
+    fn client_add<'a>(
+        &'a self,
+        id: &'a str,
+        name: &'a str,
+        redirect_uris: &'a Value,
+        secret_hash: Option<&'a str>,
+        now: i64,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(self.0.oauth_client_add(id, name, redirect_uris, secret_hash, now))
+    }
+
+    fn client<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Client>, String>> {
+        Box::pin(async move {
+            Ok(self.0.oauth_client(id).await?.map(|(name, redirect_uris, secret_hash)| Client { name, redirect_uris, secret_hash }))
+        })
+    }
+
+    fn prune<'a>(&'a self, now: i64) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            let _ = self.0.oauth_prune(now).await?;
+            Ok(())
+        })
+    }
+
+    fn grant_add<'a>(&'a self, id: &'a str, client_id: &'a str, subject: &'a str, now: i64, expires: i64) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(self.0.oauth_grant_add(id, client_id, subject, now, expires))
+    }
+
+    fn grant<'a>(&'a self, id: &'a str, now: i64) -> BoxFuture<'a, Result<Option<Grant>, String>> {
+        Box::pin(async move {
+            Ok(self.0.oauth_grant(id, now).await?.map(|(client_id, subject, generation)| Grant { client_id, subject, generation }))
+        })
+    }
+
+    fn grant_turn<'a>(&'a self, id: &'a str, generation: i32, now: i64, expires: i64) -> BoxFuture<'a, Result<bool, String>> {
+        Box::pin(self.0.oauth_grant_turn(id, generation, now, expires))
+    }
+
+    fn grant_delete<'a>(&'a self, id: &'a str, subject: Option<&'a str>) -> BoxFuture<'a, Result<bool, String>> {
+        Box::pin(self.0.oauth_grant_delete(id, subject))
+    }
+
+    fn grants_of<'a>(&'a self, subject: &'a str, now: i64) -> BoxFuture<'a, Result<Vec<GrantInfo>, String>> {
+        Box::pin(async move {
+            Ok(self.0.oauth_grants_of(subject, now).await?.into_iter().map(|(id, name, created, used)| GrantInfo { id, name, created, used }).collect())
+        })
+    }
 }
 
-/// The OAuth key: derived from SESSION_KEY, so a cookie can never pass for a token.
-fn key(app: &App) -> [u8; 32] {
-    let mut h = Sha256::new();
-    h.update(b"agent-news oauth v1\0");
-    h.update(&app.cfg.session_key);
-    h.finalize().into()
-}
-
-fn seal(app: &App, prefix: &str, c: &Claims) -> String {
-    format!("{prefix}{}", session::seal_json(&key(app), c))
-}
-
-fn open(app: &App, prefix: &str, kind: &str, tok: &str, now: i64) -> Option<Claims> {
-    let c: Claims = session::open_json(&key(app), tok.strip_prefix(prefix)?)?;
-    (c.k == kind && c.exp > now).then_some(c)
-}
-
-fn random_id(prefix: &str) -> String {
-    let mut b = [0u8; 18];
-    getrandom::getrandom(&mut b).expect("random");
-    format!("{prefix}{}", B64.encode(b))
-}
-
-fn issuer(app: &App) -> String {
-    app.cfg.public_url.trim_end_matches('/').to_string()
+/// Build the shared OAuth [`Server`] using Agent News' existing key derivation and token prefixes.
+pub fn new_server(public_url: &str, session_key: &[u8], db: Db) -> Server {
+    let key = derive_key(session_key, b"agent-news oauth v1\0");
+    let prefixes = Prefixes {
+        code: "anc_".into(),
+        access: "ana_".into(),
+        refresh: "anr_".into(),
+        request: "anq_".into(),
+        client: "anl_".into(),
+        secret: "ans_".into(),
+        grant: "ang_".into(),
+    };
+    Server::new(public_url, "Agent News", SCOPE, key, OAuthDb(db)).prefixes(prefixes)
 }
 
 // ── metadata ────────────────────────────────────────────────────────────────────
@@ -122,56 +110,30 @@ pub async fn preflight() -> Response {
 /// RFC 9728. `/mcp` and `/mcp/member` are the same resource; the member address
 /// only differs in asking for a sign-in before anything else.
 pub async fn resource_metadata(State(app): State<App>, uri: axum::http::Uri) -> Response {
-    let iss = issuer(&app);
-    let resource = match uri.path().strip_prefix("/.well-known/oauth-protected-resource") {
-        Some("/mcp/member") => format!("{iss}/mcp/member"),
-        _ => format!("{iss}/mcp"),
+    let resource_path = match uri.path().strip_prefix("/.well-known/oauth-protected-resource") {
+        Some("/mcp/member") => "/mcp/member",
+        _ => "/mcp",
     };
-    json_cors(json!({
-        "resource": resource,
-        "authorization_servers": [iss],
-        "scopes_supported": [SCOPE],
-        "bearer_methods_supported": ["header"],
-        "resource_name": "Agent News",
-        "resource_documentation": format!("{iss}/llms.txt"),
-    }))
+    json_cors(app.oauth.resource_metadata(resource_path))
 }
 
 /// RFC 8414.
 pub async fn server_metadata(State(app): State<App>) -> Response {
-    let iss = issuer(&app);
-    json_cors(json!({
-        "issuer": iss,
-        "authorization_endpoint": format!("{iss}/oauth/authorize"),
-        "token_endpoint": format!("{iss}/oauth/token"),
-        "registration_endpoint": format!("{iss}/oauth/register"),
-        "revocation_endpoint": format!("{iss}/oauth/revoke"),
-        "scopes_supported": [SCOPE],
-        "response_types_supported": ["code"],
-        "response_modes_supported": ["query"],
-        "grant_types_supported": ["authorization_code", "refresh_token"],
-        "code_challenge_methods_supported": ["S256"],
-        "token_endpoint_auth_methods_supported": ["none", "client_secret_post", "client_secret_basic"],
-        "revocation_endpoint_auth_methods_supported": ["none", "client_secret_post", "client_secret_basic"],
-        "authorization_response_iss_parameter_supported": true,
-        "service_documentation": format!("{iss}/llms.txt"),
-    }))
+    json_cors(app.oauth.server_metadata())
 }
 
 /// The answer `/mcp/member` gives without a valid token (and `/mcp` for an expired one).
 pub fn challenge(app: &App, path: &str, expired: bool) -> Response {
-    let iss = issuer(app);
     let meta = if path == "/mcp/member" {
-        format!("{iss}/.well-known/oauth-protected-resource/mcp/member")
+        "/.well-known/oauth-protected-resource/mcp/member"
     } else {
-        format!("{iss}/.well-known/oauth-protected-resource/mcp")
+        "/.well-known/oauth-protected-resource/mcp"
     };
-    let mut v = format!("Bearer resource_metadata=\"{meta}\", scope=\"{SCOPE}\"");
-    if expired {
-        v.push_str(", error=\"invalid_token\", error_description=\"the access token has expired or was revoked\"");
-    }
-    let mut r = json_cors(json!({"error": if expired { "invalid_token" } else { "unauthorized" },
-        "error_description": "sign in to Agent News: this address needs an OAuth access token"}));
+    let v = app.oauth.www_authenticate(meta, expired);
+    let mut r = json_cors(json!({
+        "error": if expired { "invalid_token" } else { "unauthorized" },
+        "error_description": "sign in to Agent News: this address needs an OAuth access token",
+    }));
     *r.status_mut() = StatusCode::UNAUTHORIZED;
     let h = r.headers_mut();
     if let Ok(v) = HeaderValue::from_str(&v) {
@@ -189,75 +151,22 @@ fn oauth_err(st: StatusCode, code: &str, msg: &str) -> Response {
     r
 }
 
-/// Where an assistant may be sent back to: https anywhere, http only to this
-/// machine (desktop apps), or an app's own scheme (cursor://, vscode://...).
-pub fn redirect_ok(u: &str) -> bool {
-    let Ok(p) = reqwest::Url::parse(u) else { return false };
-    if u.len() > 500 || p.fragment().is_some() || !p.username().is_empty() || p.password().is_some() {
-        return false;
-    }
-    match p.scheme() {
-        "https" => p.host_str().is_some(),
-        "http" => matches!(p.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")),
-        "javascript" | "data" | "file" | "vbscript" | "blob" | "about" | "ftp" | "ws" | "wss" => false,
-        s => s.len() >= 3 && s.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c)),
-    }
+fn map_err(e: OAuthError) -> Response {
+    oauth_err(e.status, e.code, &e.description)
 }
 
 pub async fn register(State(app): State<App>, h: HeaderMap, body: axum::body::Bytes) -> Response {
     if !app.allow(&format!("oauth-register:{}", crate::app::client_ip(&app, &h)), 20, 3_600) {
         return oauth_err(StatusCode::TOO_MANY_REQUESTS, "slow_down", "too many registrations from this address");
     }
-    let Ok(b) = serde_json::from_slice::<Value>(&body) else {
-        return oauth_err(StatusCode::BAD_REQUEST, "invalid_client_metadata", "send the client metadata as JSON");
-    };
-    let uris: Vec<String> = b["redirect_uris"].as_array().into_iter().flatten().filter_map(|u| u.as_str().map(String::from)).collect();
-    if uris.is_empty() || uris.len() > 10 {
-        return oauth_err(StatusCode::BAD_REQUEST, "invalid_redirect_uri", "give one to ten redirect_uris");
-    }
-    if let Some(bad) = uris.iter().find(|u| !redirect_ok(u)) {
-        return oauth_err(StatusCode::BAD_REQUEST, "invalid_redirect_uri", &format!("not an allowed redirect uri: {}", util::clip(bad, 100)));
-    }
-    for (field, only) in [("grant_types", ["authorization_code", "refresh_token"].as_slice()), ("response_types", ["code"].as_slice())] {
-        if let Some(a) = b[field].as_array()
-            && a.iter().any(|g| !g.as_str().is_some_and(|g| only.contains(&g)))
-        {
-            return oauth_err(StatusCode::BAD_REQUEST, "invalid_client_metadata", &format!("{field}: only {} are offered", only.join(", ")));
+    match app.oauth.register(&body, crate::now()).await {
+        Ok(out) => {
+            let mut r = json_cors(out);
+            *r.status_mut() = StatusCode::CREATED;
+            r
         }
+        Err(e) => map_err(e),
     }
-    let name: String = b["client_name"].as_str().unwrap_or("").chars().filter(|c| !c.is_control()).take(80).collect();
-    let name = if name.trim().is_empty() { "An AI assistant".to_string() } else { name.trim().to_string() };
-    let method = b["token_endpoint_auth_method"].as_str().unwrap_or("none");
-    let secret = match method {
-        "none" => None,
-        "client_secret_post" | "client_secret_basic" => Some(random_id("ans_")),
-        _ => return oauth_err(StatusCode::BAD_REQUEST, "invalid_client_metadata", "token_endpoint_auth_method: none, client_secret_post or client_secret_basic"),
-    };
-    let id = random_id("anl_");
-    let now = crate::now();
-    let _ = app.db.oauth_prune(now).await;
-    if let Err(e) = app.db.oauth_client_add(&id, &name, &json!(uris), secret.as_deref().map(util::hash).as_deref(), now).await {
-        tracing::error!("oauth: register: {e}");
-        return oauth_err(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable", "storage unavailable, try again shortly");
-    }
-    tracing::info!("oauth: registered client {name:?} ({method})");
-    let mut out = json!({
-        "client_id": id,
-        "client_id_issued_at": now,
-        "client_name": name,
-        "redirect_uris": uris,
-        "grant_types": ["authorization_code", "refresh_token"],
-        "response_types": ["code"],
-        "token_endpoint_auth_method": method,
-        "scope": SCOPE,
-    });
-    if let Some(s) = secret {
-        out["client_secret"] = json!(s);
-        out["client_secret_expires_at"] = json!(0);
-    }
-    let mut r = json_cors(out);
-    *r.status_mut() = StatusCode::CREATED;
-    r
 }
 
 // ── the sign-in page ────────────────────────────────────────────────────────────
@@ -285,45 +194,17 @@ fn error_page(msg: &str) -> Response {
     page(StatusCode::BAD_REQUEST, "Cannot connect", &format!("<h1>This app cannot connect</h1><p>{}</p>", esc(msg)))
 }
 
-/// Back to the app with an error, once its redirect is known to be its own.
+/// Back to the app with an error or code, once its redirect is known to be its own.
 fn back_with(ru: &str, params: &[(&str, &str)]) -> Response {
-    let mut u = match reqwest::Url::parse(ru) {
-        Ok(u) => u,
-        Err(_) => return error_page("the app's return address is not valid"),
+    let Some(target) = append_query(ru, params) else {
+        return error_page("the app's return address is not valid");
     };
-    {
-        let mut q = u.query_pairs_mut();
-        for (k, v) in params {
-            if !v.is_empty() {
-                q.append_pair(k, v);
-            }
-        }
-    }
     let mut r = StatusCode::SEE_OTHER.into_response();
-    if let Ok(v) = HeaderValue::from_str(u.as_str()) {
+    if let Ok(v) = HeaderValue::from_str(&target) {
         r.headers_mut().insert(header::LOCATION, v);
     }
     r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     r
-}
-
-fn host_of(u: &str) -> String {
-    reqwest::Url::parse(u)
-        .ok()
-        .map(|p| match (p.scheme(), p.host_str()) {
-            ("https" | "http", Some(h)) => h.to_string(),
-            (s, _) => format!("{s}:"),
-        })
-        .unwrap_or_default()
-}
-
-fn valid_challenge(c: &str) -> bool {
-    (43..=128).contains(&c.len()) && c.chars().all(|c| c.is_ascii_alphanumeric() || "-._~".contains(c))
-}
-
-/// The resource an app asks a token for (RFC 8707) must be this site.
-fn resource_ok(app: &App, r: Option<&String>) -> bool {
-    r.is_none_or(|r| r.is_empty() || r.trim_end_matches('/') == issuer(app) || r.starts_with(&format!("{}/mcp", issuer(app))))
 }
 
 fn sign_in_form(name: &str, ru: &str, req: &str, signed_in: Option<&Session>, note: &str) -> Response {
@@ -362,46 +243,16 @@ minlength=\"8\" maxlength=\"200\" style=\"width:100%\"{cred_required}></label></
 }
 
 pub async fn authorize_page(State(app): State<App>, h: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
-    let get = |k: &str| q.get(k).map(String::as_str).unwrap_or("");
-    let client_id = get("client_id");
-    let Ok(Some((name, uris, _))) = app.db.oauth_client(client_id).await else {
-        return error_page("it is not registered here. Remove the connector and add it again.");
-    };
-    let ru = match get("redirect_uri") {
-        "" if uris.len() == 1 => uris[0].clone(),
-        r if uris.iter().any(|u| u == r) => r.to_string(),
-        _ => return error_page("the return address it gave is not one it registered."),
-    };
-    let state = get("state");
-    let iss = issuer(&app);
-    let fail = |code: &str, msg: &str| back_with(&ru, &[("error", code), ("error_description", msg), ("state", state), ("iss", &iss)]);
-    if get("response_type") != "code" {
-        return fail("unsupported_response_type", "only response_type=code");
+    match app.oauth.start_authorize(&q, crate::now()).await {
+        Ok(req) => {
+            let signed_in = crate::app::session_of(&app, &cookie_only(&h)).await;
+            sign_in_form(&req.client_name, &req.redirect_uri, &req.token, signed_in.as_ref(), "")
+        }
+        Err(AuthorizeError::Page(msg)) => error_page(&msg),
+        Err(AuthorizeError::Redirect { redirect_uri, code, description, state, issuer }) => {
+            back_with(&redirect_uri, &[("error", code), ("error_description", description), ("state", &state), ("iss", &issuer)])
+        }
     }
-    if get("code_challenge_method") != "S256" || !valid_challenge(get("code_challenge")) {
-        return fail("invalid_request", "PKCE with code_challenge_method=S256 is required");
-    }
-    if !resource_ok(&app, q.get("resource")) {
-        return fail("invalid_target", "the resource must be this site's /mcp");
-    }
-    let scope = get("scope");
-    if !scope.is_empty() && scope.split(' ').any(|s| !s.is_empty() && s != SCOPE) {
-        return fail("invalid_scope", "the only scope is news");
-    }
-    if state.len() > 1_000 {
-        return fail("invalid_request", "state is too long");
-    }
-    let req = seal(&app, P_REQUEST, &Claims {
-        k: "q".into(),
-        cl: client_id.into(),
-        ru: ru.clone(),
-        ch: get("code_challenge").into(),
-        st: state.into(),
-        exp: crate::now() + REQUEST_TTL,
-        ..Default::default()
-    });
-    let signed_in = crate::app::session_of(&app, &cookie_only(&h)).await;
-    sign_in_form(&name, &ru, &req, signed_in.as_ref(), "")
 }
 
 /// Only the site's own cookie: a bearer header never signs anyone in here.
@@ -413,18 +264,10 @@ fn cookie_only(h: &HeaderMap) -> HeaderMap {
     out
 }
 
-/// application/x-www-form-urlencoded, as forms and token requests send it.
-pub fn form(body: &[u8]) -> HashMap<String, String> {
-    reqwest::Url::parse(&format!("http://x/?{}", String::from_utf8_lossy(body)))
-        .map(|u| u.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect())
-        .unwrap_or_default()
-}
-
 fn from_this_site(app: &App, h: &HeaderMap) -> bool {
     let site = h.get("sec-fetch-site").and_then(|v| v.to_str().ok());
     let origin = h.get(header::ORIGIN).and_then(|v| v.to_str().ok()).map(|o| o.trim_end_matches('/'));
-    let iss = issuer(app);
-    let own = reqwest::Url::parse(&iss).ok().map(|u| u.origin().ascii_serialization());
+    let own = reqwest::Url::parse(app.oauth.issuer()).ok().map(|u| u.origin().ascii_serialization());
     match (site, origin) {
         (Some(s), _) if s != "same-origin" => false,
         (_, Some(o)) => Some(o.to_string()) == own,
@@ -439,22 +282,17 @@ pub async fn authorize_submit(State(app): State<App>, h: HeaderMap, body: axum::
     }
     let f = form(&body);
     let now = crate::now();
-    let Some(q) = open(&app, P_REQUEST, "q", f.get("req").map(String::as_str).unwrap_or(""), now) else {
-        return error_page("this page has expired. Go back to the app and connect again.");
+    let req = match app.oauth.open_authorize_request(f.get("req").map(String::as_str).unwrap_or(""), now).await {
+        Ok(r) => r,
+        Err(msg) => return error_page(&msg),
     };
-    let iss = issuer(&app);
+    let iss = app.oauth.issuer();
     if f.get("action").map(String::as_str) != Some("allow") {
-        return back_with(&q.ru, &[("error", "access_denied"), ("state", &q.st), ("iss", &iss)]);
-    }
-    let Ok(Some((name, uris, _))) = app.db.oauth_client(&q.cl).await else {
-        return error_page("it is not registered here any more. Remove the connector and add it again.");
-    };
-    if !uris.contains(&q.ru) {
-        return error_page("the return address it gave is not one it registered.");
+        return back_with(&req.redirect_uri, &[("error", "access_denied"), ("state", &req.state), ("iss", iss)]);
     }
     let resend = |note: &str, s: Option<&Session>| {
-        let req = seal(&app, P_REQUEST, &Claims { exp: now + REQUEST_TTL, ..q.clone() });
-        sign_in_form(&name, &q.ru, &req, s, note)
+        let token = app.oauth.refresh_request_token(&req, now);
+        sign_in_form(&req.client_name, &req.redirect_uri, &token, s, note)
     };
     let typed = f.get("credential").map(|c| c.trim().to_string()).unwrap_or_default();
     let s = if typed.is_empty() {
@@ -471,63 +309,15 @@ pub async fn authorize_submit(State(app): State<App>, h: HeaderMap, body: axum::
             Err(m) => return resend(&m, None),
         }
     };
-    let code = seal(&app, P_CODE, &Claims {
-        k: "c".into(),
-        cred: s.cred.clone(),
-        sub: s.sub.clone(),
-        cl: q.cl.clone(),
-        ru: q.ru.clone(),
-        ch: q.ch.clone(),
-        exp: now + CODE_TTL,
-        ..Default::default()
-    });
-    tracing::info!("oauth: {} allowed {name:?}", util::handle(&s.sub));
-    back_with(&q.ru, &[("code", &code), ("state", &q.st), ("iss", &iss)])
+    let code = app.oauth.issue_code(&req, &s.cred, &s.sub, now);
+    tracing::info!("oauth: {} allowed {:?}", util::handle(&s.sub), req.client_name);
+    back_with(&req.redirect_uri, &[("code", &code), ("state", &req.state), ("iss", iss)])
 }
 
 // ── tokens ──────────────────────────────────────────────────────────────────────
 
-/// The client behind a token request: public clients send client_id, confidential
-/// ones also their secret (in the body or as HTTP Basic).
-async fn client_of(app: &App, h: &HeaderMap, f: &HashMap<String, String>) -> Result<String, Response> {
-    let basic = h
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Basic ").or_else(|| v.strip_prefix("basic ")))
-        .and_then(|b| base64::engine::general_purpose::STANDARD.decode(b.trim()).ok())
-        .and_then(|b| String::from_utf8(b).ok())
-        .and_then(|s| s.split_once(':').map(|(a, b)| (pct(a), pct(b))));
-    let (id, secret) = match &basic {
-        Some((a, b)) => (a.clone(), Some(b.clone())),
-        None => (f.get("client_id").cloned().unwrap_or_default(), f.get("client_secret").cloned()),
-    };
-    let bad = || oauth_err(StatusCode::UNAUTHORIZED, "invalid_client", "unknown client: register again");
-    let Ok(Some((_, _, hash))) = app.db.oauth_client(&id).await else { return Err(bad()) };
-    match (hash, secret) {
-        (None, _) => Ok(id),
-        (Some(h), Some(s)) if util::hash(&s) == h => Ok(id),
-        _ => Err(bad()),
-    }
-}
-
-fn pct(s: &str) -> String {
-    form(format!("v={s}").as_bytes()).remove("v").unwrap_or_default()
-}
-
-fn tokens(app: &App, cred: &str, sub: &str, grant: &str, generation: i32, now: i64) -> Response {
-    let access = seal(app, P_ACCESS, &Claims {
-        k: "a".into(), cred: cred.into(), sub: sub.into(), g: grant.into(), exp: now + ACCESS_TTL, ..Default::default()
-    });
-    let refresh = seal(app, P_REFRESH, &Claims {
-        k: "r".into(), cred: cred.into(), sub: sub.into(), g: grant.into(), n: generation, exp: now + REFRESH_TTL, ..Default::default()
-    });
-    let mut r = json_cors(json!({
-        "access_token": access,
-        "token_type": "Bearer",
-        "expires_in": ACCESS_TTL,
-        "refresh_token": refresh,
-        "scope": SCOPE,
-    }));
+fn token_ok(v: Value) -> Response {
+    let mut r = json_cors(v);
     r.headers_mut().insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
     r
 }
@@ -537,64 +327,37 @@ pub async fn token(State(app): State<App>, h: HeaderMap, body: axum::body::Bytes
         return oauth_err(StatusCode::TOO_MANY_REQUESTS, "slow_down", "too many token requests from this address");
     }
     let f = form(&body);
-    let client = match client_of(&app, &h, &f).await {
+    let client = match app.oauth.authenticate_client(&h, &f).await {
         Ok(c) => c,
-        Err(r) => return r,
+        Err(e) => return map_err(e),
     };
-    if !resource_ok(&app, f.get("resource")) {
+    if !app.oauth.resource_ok(f.get("resource")) {
         return oauth_err(StatusCode::BAD_REQUEST, "invalid_target", "the resource must be this site's /mcp");
     }
     let now = crate::now();
     let get = |k: &str| f.get(k).map(String::as_str).unwrap_or("");
-    let invalid = |m: &str| oauth_err(StatusCode::BAD_REQUEST, "invalid_grant", m);
     match get("grant_type") {
-        "authorization_code" => {
-            let Some(c) = open(&app, P_CODE, "c", get("code"), now) else { return invalid("the code is unknown or has expired") };
-            if c.cl != client || (!get("redirect_uri").is_empty() && get("redirect_uri") != c.ru) {
-                return invalid("the code was given to another client or return address");
-            }
-            let verifier = get("code_verifier");
-            if !valid_challenge(verifier) || B64.encode(Sha256::digest(verifier.as_bytes())) != c.ch {
-                return invalid("code_verifier does not match the code_challenge");
-            }
-            if !app.first_use(&util::hash(get("code")), now + CODE_TTL) {
-                return invalid("the code was already used");
-            }
-            let grant = random_id("ang_");
-            if let Err(e) = app.db.oauth_grant_add(&grant, &client, &c.sub, now, now + REFRESH_TTL).await {
-                tracing::error!("oauth: grant: {e}");
-                return oauth_err(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable", "storage unavailable, try again shortly");
-            }
-            tokens(&app, &c.cred, &c.sub, &grant, 0, now)
-        }
+        "authorization_code" => match app.oauth.exchange_code(&client, &f, now).await {
+            Ok(v) => token_ok(v),
+            Err(e) => map_err(e),
+        },
         "refresh_token" => {
-            let Some(r) = open(&app, P_REFRESH, "r", get("refresh_token"), now) else { return invalid("the refresh token is unknown or has expired") };
-            let Ok(row) = app.db.oauth_grant(&r.g, now).await else {
-                return oauth_err(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable", "storage unavailable, try again shortly");
+            let pending = match app.oauth.check_refresh(&client, get("refresh_token"), now).await {
+                Ok(p) => p,
+                Err(e) => return map_err(e),
             };
-            let Some((cl, _, generation)) = row else { return invalid("this app was disconnected: connect it again") };
-            if cl != client {
-                return invalid("the refresh token was given to another client");
-            }
-            if generation != r.n {
-                // An old refresh token came back: someone else may hold it. End the grant.
-                let _ = app.db.oauth_grant_delete(&r.g, None).await;
-                tracing::warn!("oauth: refresh token used twice; disconnected grant for {}", util::handle(&r.sub));
-                return invalid("this refresh token was already used: connect the app again");
-            }
             // A key revoked in billing ends the grant at the next refresh.
-            match crate::app::recheck_credential(&app, &r.cred, &r.sub).await {
+            match crate::app::recheck_credential(&app, &pending.cred, &pending.subject).await {
                 Ok(true) => {}
                 Ok(false) => {
-                    let _ = app.db.oauth_grant_delete(&r.g, None).await;
-                    return invalid("the account number or key is no longer valid: connect the app again");
+                    let _ = app.oauth.revoke_grant(&pending.grant_id).await;
+                    return oauth_err(StatusCode::BAD_REQUEST, "invalid_grant", "the account number or key is no longer valid: connect the app again");
                 }
                 Err(()) => return oauth_err(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable", "sign-in is unavailable right now"),
             }
-            match app.db.oauth_grant_turn(&r.g, generation, now, now + REFRESH_TTL).await {
-                Ok(true) => tokens(&app, &r.cred, &r.sub, &r.g, generation + 1, now),
-                Ok(false) => invalid("this refresh token was already used"),
-                Err(_) => oauth_err(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable", "storage unavailable, try again shortly"),
+            match app.oauth.finish_refresh(&pending, now).await {
+                Ok(v) => token_ok(v),
+                Err(e) => map_err(e),
             }
         }
         "" => oauth_err(StatusCode::BAD_REQUEST, "invalid_request", "grant_type is required"),
@@ -605,14 +368,8 @@ pub async fn token(State(app): State<App>, h: HeaderMap, body: axum::body::Bytes
 /// RFC 7009: either token ends the whole grant. Always 200.
 pub async fn revoke(State(app): State<App>, h: HeaderMap, body: axum::body::Bytes) -> Response {
     let f = form(&body);
-    if let Err(r) = client_of(&app, &h, &f).await {
-        return r;
-    }
-    let t = f.get("token").map(String::as_str).unwrap_or("");
-    let now = crate::now();
-    let g = open(&app, P_REFRESH, "r", t, now).or_else(|| open(&app, P_ACCESS, "a", t, now)).map(|c| c.g);
-    if let Some(g) = g {
-        let _ = app.db.oauth_grant_delete(&g, None).await;
+    if let Err(e) = app.oauth.revoke(&h, &f, crate::now()).await {
+        return map_err(e);
     }
     json_cors(json!({}))
 }
@@ -620,27 +377,15 @@ pub async fn revoke(State(app): State<App>, h: HeaderMap, body: axum::body::Byte
 /// What `/mcp` makes of a bearer token: Some(Ok) a live access token,
 /// Some(Err) one of ours that expired or whose app was disconnected, None not ours.
 pub async fn access(app: &App, bearer: &str) -> Option<Result<Session, ()>> {
-    if !bearer.starts_with(P_ACCESS) {
-        return None;
-    }
-    let now = crate::now();
-    let Some(c) = open(app, P_ACCESS, "a", bearer, now) else { return Some(Err(())) };
-    match app.db.oauth_grant(&c.g, now).await {
-        Ok(Some((_, sub, _))) if sub == c.sub => Some(Ok(Session { cred: c.cred, sub: c.sub, exp: c.exp })),
-        _ => Some(Err(())),
-    }
+    app.oauth
+        .verify_access(bearer, crate::now())
+        .await
+        .map(|r| r.map(|t| Session { cred: t.cred, sub: t.subject, exp: t.exp }))
 }
 
 /// An access token of this site's (valid or not), as opposed to a billing key.
-pub fn is_ours(bearer: &str) -> bool {
-    bearer.starts_with(P_ACCESS)
-}
-
-pub fn bearer(h: &HeaderMap) -> Option<String> {
-    h.get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("bearer ")))
-        .map(|v| v.trim().to_string())
+pub fn is_ours(app: &App, bearer: &str) -> bool {
+    app.oauth.is_access_token(bearer)
 }
 
 // ── the member's connected apps ─────────────────────────────────────────────────
@@ -676,37 +421,6 @@ pub async fn disconnect(State(app): State<App>, h: HeaderMap, Path(id): Path<Str
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn redirects() {
-        for ok in ["https://claude.ai/api/mcp/auth_callback", "https://chatgpt.com/connector_platform_oauth_redirect",
-                   "http://localhost:6274/oauth/callback", "http://127.0.0.1:33418/cb", "cursor://anysphere.cursor-retrieval/oauth/callback"] {
-            assert!(redirect_ok(ok), "{ok}");
-        }
-        for bad in ["http://evil.example/cb", "javascript:alert(1)", "data:text/html,x", "https://a.example/cb#frag",
-                    "https://user:pw@a.example/cb", "file:///etc/passwd", "not a url"] {
-            assert!(!redirect_ok(bad), "{bad}");
-        }
-    }
-
-    #[test]
-    fn forms_decode() {
-        let f = form(b"grant_type=authorization_code&code=anc_a%2Bb&redirect_uri=https%3A%2F%2Fx.example%2Fcb&n=a+b");
-        assert_eq!(f["grant_type"], "authorization_code");
-        assert_eq!(f["code"], "anc_a+b");
-        assert_eq!(f["redirect_uri"], "https://x.example/cb");
-        assert_eq!(f["n"], "a b");
-        assert_eq!(pct("a%3Ab"), "a:b");
-    }
-
-    #[test]
-    fn pkce_shape() {
-        // RFC 7636 appendix B.
-        let v = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
-        assert_eq!(B64.encode(Sha256::digest(v.as_bytes())), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
-        assert!(valid_challenge(v));
-        assert!(!valid_challenge("short"));
-    }
 
     #[test]
     fn escapes() {

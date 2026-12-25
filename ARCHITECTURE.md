@@ -123,9 +123,10 @@ which attempt, under which job label from `polite::why`), the last ones finished
 ## The feed reader and the internet line (index.rs, crates/gentle-crawl)
 
 `index.rs` reads the outlets that are due (`outlet_feeds.next_at`) in a mixed order, `INDEX_CONCURRENCY` at a
-time, under a Postgres advisory lock. Polite fetching and home-line protection live in the standalone workspace
-crate `crates/gentle-crawl` (re-exported through `src/polite.rs` and `src/line.rs`), backed by its pluggable
-`Store` trait (`MemoryStore`, `FileStore`, and `src/polite.rs`'s PostgreSQL `DbStore`). Requests go through
+time, under a Postgres advisory lock. Polite fetching, home-line protection, SSRF-safe public URL/DNS resolution,
+HTML-to-text/Markdown extraction, and RSS/Atom feed parsing live in the local crate `crates/gentle-crawl`
+(`0.2.0`, re-exported through `src/polite.rs`, `src/line.rs`, `src/search.rs`, and `src/feeds.rs`), backed by its
+pluggable `Store` trait (`MemoryStore`, `FileStore`, and `src/polite.rs`'s PostgreSQL `DbStore`). Requests go through
 `polite.rs` (pace per site), and `line.rs` guards the line as a whole: a connector layer on the shared HTTP
 client (`search::client`) counts every new connection, redirects included; work run inside `line::reader` waits
 for its turn (`INDEX_CONNECTS_PER_SEC`) and pauses while the line refuses everyone. A failed outlet is only
@@ -135,7 +136,7 @@ counted but never held.
 ## Storage (db.rs)
 
 Migrations are a list applied in order; the database records how many ran (`schema_version`). Never insert
-one in the middle: append. There are currently **17 migrations**:
+one in the middle: append. There are currently **18 migrations**:
 
 1 stories, editions, translations, kv, members, usage, comments, votes · 2 claim_votes · 3 outlet_feeds,
 news_items (local index) · 4 admins, admin_codes · 5 fetch_cache · 6 analyses · 7–10 analyses columns and
@@ -143,7 +144,7 @@ kinds (sections, incorporation, length, `method`) · 11 builds · 12 passes (gue
 13 translations may be `partial` (`data.trDone` lists the texts done; the rest is sent later and merged) ·
 14 `oauth_clients`, `oauth_grants` (`/mcp/member` OAuth) · 15 `analyses.anchor`, `analyses.distilled`, kinds
 `challenge`/`evidence`/`edit`, and `story_log` · 16 `analyses.merged_text` · 17 `analyses.body` limit raised
-to 24,000 characters.
+to 24,000 characters · 18 `agent_charges` (Lightning payments past the free daily limits).
 
 The high-likelihood summary is kv `likely:{id}:{lang}` (falling back to legacy `likely:{id}` for older
 stories): written in the reader's browser by their own Research model from the points weighed "high"; the
@@ -202,4 +203,5 @@ first), `get_sources` about 9,000.
 Members through the billing service (inside the cluster); locally, `OWNER_KEY` signs in as owner and admin,
 and guest passes (`agent-news pass new DAYS LABEL`) sign in as members. AI assistants use OAuth 2.1 with
 dynamic client registration on `/mcp/member` (`/oauth/register`, `/oauth/authorize`, `/oauth/token`,
-`/oauth/revoke`, `/api/oauth/apps`).
+`/oauth/revoke`, `/api/oauth/apps`), backed by `crates/mcp-open-access` (`0.3.0`: `identity`, `guard`, `btcpay`,
+`x402`, `oauth`, and `bots`).

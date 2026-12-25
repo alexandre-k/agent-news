@@ -160,6 +160,8 @@ One address can have ten invoices in ten minutes, and the whole site 200.
 
 ## USDC on Base: x402 (`src/x402.rs`)
 
+The optional x402 v2 payment flow is the [mcp-open-access](https://github.com/alexandre-k/mcp-open-access) crate's (`x402` feature), which any MCP server can use. This site gives it its name, `_meta` key and request logging.
+
 Off, and not part of the limits above: a payment in USDC is for one call and doesn't go past a daily limit. This way
 doesn't go through BTCPay: on 25 December 2026 its published plugins take USDC on Ethereum, or turn a payment made in a
 browser wallet on Base into Bitcoin, and an agent can use neither on Base. The money goes straight to an address of yours.

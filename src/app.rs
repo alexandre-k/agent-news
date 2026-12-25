@@ -69,8 +69,8 @@ pub struct App {
     limiter: Arc<Mutex<HashMap<String, (i64, u32)>>>,
     /// sha256(bearer key) → (subject, valid until): keys checked with billing recently.
     keys: Arc<Mutex<HashMap<String, (String, i64)>>>,
-    /// One-time things already used (OAuth codes) → when they would have expired anyway.
-    used: Arc<Mutex<HashMap<String, i64>>>,
+    /// OAuth 2.1 authorization server for `/mcp/member` (src/oauth.rs).
+    pub oauth: Arc<mcp_open_access::oauth::Server>,
     translating: Arc<tokio::sync::Semaphore>,
     pub lookups: crate::lookup::Cache,
     /// Checks agents' signatures and keeps their published keys (src/identity.rs).
@@ -84,7 +84,7 @@ pub struct App {
 impl App {
     pub fn new(cfg: Config, db: Db) -> Result<Self, String> {
         let billing = Billing::new(&cfg)?;
-        let x402 = crate::x402::Terms::new(&cfg.x402, &crate::mcp::tool_names()).unwrap_or_else(|e| {
+        let x402 = crate::x402::new_terms(&cfg.x402, &crate::mcp::tool_names()).unwrap_or_else(|e| {
             tracing::error!("x402: payment by agents stays off: {e}");
             None
         });
@@ -98,6 +98,7 @@ impl App {
         if let Some(l) = &lightning {
             tracing::warn!("lightning: agents pay through BTCPay: {}", l.summary());
         }
+        let oauth = Arc::new(crate::oauth::new_server(&cfg.public_url, &cfg.session_key, db.clone()));
         let line = Arc::new(crate::line::Line::new(cfg.index_connects_per_sec));
         Ok(App {
             agent_keys: Arc::new(crate::identity::verifier(crate::search::client(&line))?),
@@ -110,26 +111,10 @@ impl App {
             cfg: Arc::new(cfg),
             limiter: Arc::new(Mutex::new(HashMap::new())),
             keys: Arc::new(Mutex::new(HashMap::new())),
-            used: Arc::new(Mutex::new(HashMap::new())),
+            oauth,
             translating: Arc::new(tokio::sync::Semaphore::new(2)),
             lookups: crate::lookup::Cache::default(),
         })
-    }
-
-    /// True the first time `key` is seen (until `until`), false every time after.
-    pub(crate) fn first_use(&self, key: &str, until: i64) -> bool {
-        let now = crate::now();
-        let mut m = self.used.lock().unwrap();
-        if m.len() > 10_000 {
-            m.retain(|_, t| *t > now);
-        }
-        match m.get(key) {
-            Some(t) if *t > now => false,
-            _ => {
-                m.insert(key.to_string(), until);
-                true
-            }
-        }
     }
 
     /// Fixed-window limiter: at most `max` hits per `window` seconds per key.
