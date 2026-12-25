@@ -311,7 +311,6 @@
   "adm.b.gdelt": "GDELT：65言語の世界のニュース、無料、遅いことが多い",
   "adm.b.local": "このサイト独自のメディアフィード索引",
   "adm.b.googlenews": "Google News RSS：無料、言語と国ごと",
-  "adm.b.newsmcp": "NewsMCP：無料の出来事のまとまり、キーワード検索なし",
   "adm.b.eventregistry": "Event Registry（NewsAPI.ai）：有料、キーが必要",
   "adm.b.newscatcher": "NewsCatcher：有料、キーが必要",
   "adm.b.perigon": "Perigon：有料、キーが必要",

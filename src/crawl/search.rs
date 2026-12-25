@@ -12,8 +12,8 @@
 //! * searxng: a self-hosted SearXNG (JSON format on) for blogs, official pages,
 //!   forums and social posts that news indexes miss.
 //! * brave: the Brave Search API (needs BRAVE_API_KEY).
-//! * local, googlenews, newsmcp, eventregistry, newscatcher, perigon: see
-//!   backends.rs. The first three need no key.
+//! * local, googlenews, eventregistry, newscatcher, perigon: see
+//!   backends.rs. The first two need no key.
 //! * bluesky, mastodon: public posts, for what people on the ground, officials,
 //!   reporters and outlets say first (backends.rs). No key; Mastodon searches
 //!   hashtags unless MASTODON_TOKEN allows full-text search.
@@ -151,7 +151,7 @@ pub struct Stat {
 }
 
 /// Every search option this build knows.
-pub const KNOWN: &[&str] = &["gdeltcloud", "currents", "gdelt", "local", "googlenews", "newsmcp", "eventregistry", "newscatcher", "perigon", "searxng", "brave", "bluesky", "mastodon"];
+pub const KNOWN: &[&str] = &["gdeltcloud", "currents", "gdelt", "local", "googlenews", "eventregistry", "newscatcher", "perigon", "searxng", "brave", "bluesky", "mastodon"];
 
 /// Sources that need nothing set up, which the admin page suggests adding.
 pub const SUGGESTED: &[&str] = &["bluesky", "mastodon"];
@@ -221,7 +221,6 @@ pub struct Search {
     /// Backend → (resting until, why).
     rest: Arc<std::sync::Mutex<std::collections::HashMap<String, (Instant, String)>>>,
     stats: Arc<std::sync::Mutex<std::collections::HashMap<String, Stat>>>,
-    pub(crate) mcp_cache: Arc<Mutex<std::collections::HashMap<String, (Instant, Value)>>>,
 }
 
 /// Minutes a backend rests after its nth "too many requests" in a row.
@@ -253,7 +252,6 @@ impl Search {
             strikes: Arc::default(),
             rest: Default::default(),
             stats: Default::default(),
-            mcp_cache: Default::default(),
         }
     }
 
@@ -301,7 +299,7 @@ impl Search {
 
     pub fn available(&self, b: &str) -> bool {
         match b {
-            "gdelt" | "googlenews" | "newsmcp" | "bluesky" | "mastodon" => true,
+            "gdelt" | "googlenews" | "bluesky" | "mastodon" => true,
             "local" => self.db.is_some(),
             "searxng" => self.searxng.is_some(),
             "brave" => self.brave_key.is_some(),
@@ -443,7 +441,6 @@ impl Search {
             "mastodon" => self.mastodon(q, n).await,
             "local" => self.local(q, n).await,
             "googlenews" => self.googlenews(q, n).await,
-            "newsmcp" => self.newsmcp(q, n).await,
             "eventregistry" => self.eventregistry(q, n).await,
             "newscatcher" => self.newscatcher(q, n).await,
             "perigon" => self.perigon(q, n).await,
@@ -890,6 +887,17 @@ pub(crate) fn clip(s: &str, n: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// NewsMCP shut down (it answers HTTP 410): a SEARCH_BACKENDS or a saved
+    /// choice that still names it keeps working, without it.
+    #[test]
+    fn a_closed_source_is_dropped_from_old_settings() {
+        let s = super::Settings { backends: vec!["newsmcp".into(), "googlenews".into()], mode: "first".into(), langs: vec!["en".into()] };
+        assert_eq!(s.clean().unwrap().backends, vec!["googlenews".to_string()]);
+        let only = super::Settings { backends: vec!["newsmcp".into()], mode: "first".into(), langs: vec![] };
+        assert!(only.clean().is_err());
+        assert!(!super::KNOWN.contains(&"newsmcp"));
+    }
+
     #[test]
     fn sites_are_bare_hosts() {
         use super::{clean_site, is_shortener};

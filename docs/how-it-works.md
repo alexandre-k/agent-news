@@ -202,7 +202,6 @@ commenters, people and outlets each get a picture drawn from their name.
 | `gdelt` | none | GDELT's index of world news, all languages. |
 | `local` | none | Agent News's own index: the feeds of about 1,500 outlets in 175 countries and 50 languages (the [outlet-origins](https://github.com/alexandre-k/outlet-origins) list), read every 30 minutes and searched in Postgres. Headlines and the outlets' own summaries only. |
 | `googlenews` | none | Google News RSS, in the country's or language's edition. |
-| `newsmcp` | none | NewsMCP's free event clusters. It has no keyword search, so recent events are fetched and matched here. |
 | `eventregistry` | yes | Event Registry (NewsAPI.ai). |
 | `newscatcher` | yes | NewsCatcher. |
 | `perigon` | yes | Perigon. |
@@ -251,7 +250,7 @@ agent-news edition         # prints each step; if a build is already running, fo
 
 If the editor model's answer can't be read, the stories are picked from the
 feeds and the candidates' topics instead, and the problem is listed on the
-admin page. A source that keeps failing there (for example `NewsMCP: HTTP 410`)
+admin page. A source that keeps failing there (for example `Google News en: HTTP 503`)
 can be switched off for everyone on `/admin`.
 
 ## Version and caching

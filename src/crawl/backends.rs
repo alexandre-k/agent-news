@@ -4,8 +4,6 @@
 //! * googlenews: Google News RSS search, per country and language edition.
 //!   No key; Google links go through news.google.com, so the outlet's own site
 //!   comes from the item's `<source url>`.
-//! * newsmcp: NewsMCP's free event feed (newsmcp.io). No key and no keyword
-//!   search: recent events are fetched by region and matched here.
 //! * eventregistry: Event Registry / NewsAPI.ai (EVENTREGISTRY_API_KEY).
 //! * newscatcher: NewsCatcher v3 (NEWSCATCHER_API_KEY).
 //! * perigon: Perigon (PERIGON_API_KEY).
@@ -25,7 +23,6 @@
 use crate::crawl::index;
 use crate::crawl::search::{Hit, Query, Search, clip, domain};
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
 
 /// Groups back to query text: `a (b OR "c d")`.
 pub fn groups_to_query(groups: &[Vec<String>]) -> String {
@@ -220,108 +217,6 @@ impl Search {
         let u = reqwest::Url::parse(url).map_err(|e| e.to_string())?;
         let f = self.polite.get(&self.http, u, 3_000_000, crate::crawl::polite::ACCEPT_RSS, crate::crawl::polite::Kind::Feed).await?;
         Ok((*f.body).clone())
-    }
-
-    /// NewsMCP: events of the last hours (by region when a country is asked for),
-    /// kept when their summary or headlines match the keywords. Cached 10 minutes.
-    pub(crate) async fn newsmcp(&self, q: &Query, n: usize) -> Result<Vec<Hit>, String> {
-        let hours = (index::span_secs(if q.span.is_empty() { "1w" } else { &q.span }) / 3_600).clamp(1, 168);
-        let geo = q.country.as_deref().map(|c| crate::crawl::rivals::canon(c).replace(' ', "-")).unwrap_or_default();
-        let events = match self.newsmcp_events(hours, &geo, "-last_seen_at").await {
-            Ok(v) => v,
-            // An unknown region name: all regions, filtered by the outlets' countries below.
-            Err(_) if !geo.is_empty() => self.newsmcp_events(hours, "", "-last_seen_at").await?,
-            Err(e) => return Err(e),
-        };
-        let groups = index::parse_query(&q.q);
-        let native = q.native.as_deref().map(index::parse_query).unwrap_or_default();
-        let want_country = q.country.as_deref().map(crate::crawl::rivals::canon);
-        let mut out = vec![];
-        for ev in events["events"].as_array().into_iter().flatten() {
-            let summary = s(&ev["summary"]);
-            let entries = ev["entries"].as_array().cloned().unwrap_or_default();
-            let all = format!("{summary} {}", entries.iter().map(|e| s(&e["title"])).collect::<Vec<_>>().join(" "));
-            if !(matches_groups(&all, &groups) || (!native.is_empty() && matches_groups(&all, &native))) {
-                continue;
-            }
-            for e in entries {
-                let url = s(&e["url"]);
-                if !url.starts_with("http") {
-                    continue;
-                }
-                let site = if s(&e["domain"]).is_empty() { domain(&url) } else { s(&e["domain"]) };
-                let c = index::country_of_host(&site);
-                if let Some(w) = &want_country
-                    && !c.is_empty()
-                    && &c != w
-                    && geo.is_empty()
-                {
-                    continue;
-                }
-                out.push(Hit {
-                    title: clip(&s(&e["title"]), 220),
-                    url,
-                    snippet: clip(&summary, 500),
-                    backend: "newsmcp".into(),
-                    country: if c.is_empty() { String::new() } else { index::title_case(&c) },
-                    lang: String::new(),
-                    seen: s(&e["published_at"]),
-                    site,
-                });
-                if out.len() >= n {
-                    return Ok(out);
-                }
-            }
-        }
-        Ok(out)
-    }
-
-    /// The day's most widely covered events: edition candidates. The title is the
-    /// first outlet's headline; the snippet is NewsMCP's summary.
-    pub async fn newsmcp_top(&self, n: usize) -> Result<Vec<Hit>, String> {
-        let v = self.newsmcp_events(24, "", "-sources_count").await?;
-        Ok(v["events"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|ev| {
-                let e = ev["entries"].as_array()?.iter().find(|e| s(&e["url"]).starts_with("http"))?;
-                let site = s(&e["domain"]);
-                Some(Hit {
-                    title: clip(&s(&e["title"]), 220),
-                    url: s(&e["url"]),
-                    snippet: clip(&s(&ev["summary"]), 300),
-                    backend: "newsmcp".into(),
-                    country: host_country(&site),
-                    seen: s(&e["published_at"]),
-                    site,
-                    ..Default::default()
-                })
-            })
-            .take(n)
-            .collect())
-    }
-
-    pub async fn newsmcp_events(&self, hours: i64, geo: &str, order: &str) -> Result<Value, String> {
-        let key = format!("{hours}:{geo}:{order}");
-        if let Some((at, v)) = self.mcp_cache.lock().await.get(&key)
-            && at.elapsed() < Duration::from_secs(600)
-        {
-            return Ok(v.clone());
-        }
-        let h = hours.to_string();
-        let mut params = vec![("hours", h.as_str()), ("per_page", "50"), ("order_by", order)];
-        if !geo.is_empty() {
-            params.push(("geo", geo));
-        }
-        let r = crate::qlog::send("newsmcp", "", self.http.get("https://newsmcp.io/v1/news/").query(&params)).await.map_err(|e| crate::crawl::search::error_chain(&e))?;
-        let st = r.status();
-        if !st.is_success() {
-            return Err(format!("HTTP {}", st.as_u16()));
-        }
-        let v: Value = r.json().await.map_err(|e| e.to_string())?;
-        self.mcp_cache.lock().await.insert(key, (Instant::now(), v.clone()));
-        Ok(v)
     }
 
     pub(crate) async fn eventregistry(&self, q: &Query, n: usize) -> Result<Vec<Hit>, String> {

@@ -64,6 +64,11 @@ pub struct Settings {
 }
 
 /// Never the key.
+/// "1 more story", "10 more questions".
+fn more(n: u32, one: &str, many: &str) -> String {
+    if n == 1 { format!("1 more {one}") } else { format!("{n} more {many}") }
+}
+
 impl std::fmt::Debug for Settings {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "BTCPay {:?}, store {:?}, key {}, {} sats suggested, {} sats for {} questions or {} stories", self.url, self.store, if self.key.is_some() { "set" } else { "unset" }, self.sats, self.price, self.asks, self.stories)
@@ -140,7 +145,6 @@ impl Lightning {
         let count = |n: i32| u32::try_from(n).ok().filter(|n| *n > 0).ok_or("PAID_ASKS and PAID_STORIES are at least 1");
         let (asks, stories) = (count(s.asks)?, count(s.stories)?);
         let realm = reqwest::Url::parse(public_url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_else(|| "agent-news".into());
-        let more = |n: u32, one: &str, many: &str| if n == 1 { format!("1 more {one}") } else { format!("{n} more {many}") };
         // The free ones are counted by the site itself (pay_for in src/app.rs).
         let offer = |uses, buys| Offer { free: Some(0), sats: price, uses, buys };
         let gate = Gate::new("Agent News", &realm, secret, wallet, Charges(db))
@@ -156,13 +160,13 @@ impl Lightning {
 
     /// One line for the log at start.
     pub fn summary(&self) -> String {
-        format!("{} sats for {} more questions or {} more stories (0 sats: not sold), {} sats suggested as a donation", self.price, self.asks, self.stories, self.sats)
+        format!("{} sats for {} or {} (0 sats: not sold), {} sats suggested as a donation", self.price, more(self.asks, "question", "questions"), more(self.stories, "story", "stories"), self.sats)
     }
 
     /// Added to the server's instructions.
     pub fn hint(&self) -> String {
         let past = if self.sells() {
-            format!(" Past the free daily questions and stories, {} sats buy {} more questions or {} more stories; the tool then says how to pay.", self.price, self.asks, self.stories)
+            format!(" Past the free daily questions and stories, {} sats buy {} or {}; the tool then says how to pay.", self.price, more(self.asks, "question", "questions"), more(self.stories, "story", "stories"))
         } else {
             String::new()
         };
@@ -375,6 +379,9 @@ mod tests {
         assert!(new(&Settings::default()).unwrap().is_none());
         let l = new(&good).unwrap().unwrap();
         assert!(format!("{:?}", l.gate).contains("news.example"));
+        // What agents read in llms.txt and the MCP instructions: "1 more story".
+        assert!(l.hint().contains("500 sats buy 10 more questions or 1 more story;"), "{}", l.hint());
+        assert!(l.summary().contains("10 more questions or 1 more story "));
         assert!(new(&Settings { url: Some("http://btcpay.btcpay.svc.cluster.local".into()), ..good.clone() }).is_ok());
         for bad in [
             Settings { key: None, ..good.clone() },

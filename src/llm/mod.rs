@@ -12,6 +12,9 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Semaphore;
 
+/// What makes a model's JSON answer count (`Llm::json_with`).
+pub type Usable<'a> = Option<&'a (dyn Fn(&Value) -> bool + Sync)>;
+
 /// Added to the instructions of every request that wants JSON back.
 const JSON_ONLY: &str = "Reply with the JSON object only: no thinking aloud, no explanation, no Markdown.";
 /// Added to the request after an answer ran out of room before its JSON.
@@ -210,20 +213,28 @@ impl Llm {
     /// One completion, parsed as JSON. Retries once without response_format if the
     /// model rejects it, and once more on unparseable output.
     pub async fn json(&self, payer: &Payer, model: &str, system: &str, user: &str, max_tokens: u32) -> Result<Value, LlmErr> {
+        self.json_with(payer, model, system, user, max_tokens, None).await
+    }
+
+    /// `json`, where an answer only counts when `usable` says it holds something.
+    /// A model that answers with the shape's empty strings, or is cut off before
+    /// the lists and only its first fields can be saved, is asked again with more
+    /// room, and then the fallback models are, as when it fails.
+    pub async fn json_with(&self, payer: &Payer, model: &str, system: &str, user: &str, max_tokens: u32, usable: Usable<'_>) -> Result<Value, LlmErr> {
         let routed = self.route(model);
-        let mut r = self.json_inner(payer, &routed, system, user, max_tokens, None).await;
+        let mut r = self.json_inner(payer, &routed, system, user, max_tokens, None, usable).await;
         // The site's own model failed: the configured group, with its fallbacks, answers.
         if let Err(LlmErr::Failed(e)) = &r
             && routed != model
         {
             self.refuse_site(&routed, &e.clone());
-            r = self.json_inner(payer, model, system, user, max_tokens, None).await;
+            r = self.json_inner(payer, model, system, user, max_tokens, None, usable).await;
         }
         if let Err(LlmErr::Failed(e)) = &r
             && self.last_resort(model, &routed)
         {
             tracing::warn!("llm: {model} failed ({e}); trying the last model, {}", self.last);
-            r = self.json_inner(payer, &self.last, system, user, max_tokens, None).await;
+            r = self.json_inner(payer, &self.last, system, user, max_tokens, None, usable).await;
         }
         r
     }
@@ -267,6 +278,7 @@ impl Llm {
         r
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn json_inner(
         &self,
         payer: &Payer,
@@ -275,6 +287,7 @@ impl Llm {
         user: &str,
         max_tokens: u32,
         progress: Option<&Progress>,
+        usable: Usable<'_>,
     ) -> Result<Value, LlmErr> {
         let key = match payer {
             Payer::House => self.house.clone().ok_or(LlmErr::NoHouseKey)?,
@@ -304,9 +317,23 @@ impl Llm {
             };
             match reply {
                 Ok((text, finish)) => match extract_json(&text).or_else(|| repair_json(&text)) {
-                    Some(v) => {
+                    Some(v) if usable.is_none_or(|ok| ok(&v)) => {
                         act.ok();
                         return Ok(v);
+                    }
+                    Some(_) => {
+                        last = format!(
+                            "model answered with nothing usable ({} characters, finish {})",
+                            text.trim().chars().count(),
+                            if finish.is_empty() { "unknown" } else { &finish }
+                        );
+                        if finish == "length" {
+                            max_tokens = (max_tokens * 3).min(16_000);
+                            if !nudged {
+                                user.push_str(&format!("\n\n{CUT_OFF}"));
+                                nudged = true;
+                            }
+                        }
                     }
                     None => {
                         // Say what came back, so the log shows why: an empty answer
@@ -734,6 +761,60 @@ mod tests {
         let seen = seen.lock().unwrap().clone();
         assert_eq!(seen.last().map(String::as_str), Some("local-small"));
         assert!(seen.contains(&"x/y:free".to_string()) && seen.contains(&"fast".to_string()));
+    }
+
+    /// A model that keeps answering with nothing in it (the shape's empty strings,
+    /// or a headline cut off before the lists): `json` takes it as it is, but
+    /// `json_with` asks again with more room and then the last model.
+    #[tokio::test]
+    async fn an_empty_answer_goes_to_the_next_model() {
+        use axum::{Json, Router, routing::post};
+        use serde_json::{Value, json};
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, u64)>::new()));
+        let s2 = seen.clone();
+        let gw = Router::new().route(
+            "/v1/chat/completions",
+            post(move |Json(b): Json<Value>| {
+                let s2 = s2.clone();
+                async move {
+                    let m = b["model"].as_str().unwrap_or("").to_string();
+                    s2.lock().unwrap().push((m.clone(), b["max_tokens"].as_u64().unwrap_or(0)));
+                    let (content, finish) = if m == "local-small" {
+                        ("{\"title\": \"T\", \"happened\": [{\"text\": \"The vote passed.\"}]}", "stop")
+                    } else {
+                        ("{\"title\": \"T\", \"dek\": \"D\", \"happened\": [{\"text\": \"", "length")
+                    };
+                    Json(json!({"choices": [{"message": {"content": content}, "finish_reason": finish}]}))
+                }
+            }),
+        );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, gw).await.unwrap() });
+        let llm = super::Llm {
+            url,
+            house: Some("bk_test".into()),
+            json_mode: false,
+            http: reqwest::Client::new(),
+            gate: std::sync::Arc::new(tokio::sync::Semaphore::new(2)),
+            slots: 2,
+            site_model: std::sync::Arc::new(std::sync::RwLock::new(String::new())),
+            site_follow: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            site_refused: std::sync::Arc::new(std::sync::RwLock::new(None)),
+            last: "local-small".into(),
+        };
+        // Without a check, the repaired headline is the answer, as before.
+        let v = llm.json(&super::Payer::House, "fast", "s", "u", 100).await.unwrap();
+        assert_eq!(v["title"], "T");
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        seen.lock().unwrap().clear();
+        let has_points = |v: &Value| v["happened"].as_array().is_some_and(|x| x.iter().any(|p| p["text"].as_str().is_some_and(|t| !t.is_empty())));
+        let v = llm.json_with(&super::Payer::House, "fast", "s", "u", 100, Some(&has_points as &(dyn Fn(&Value) -> bool + Sync))).await.expect("answered by the last model");
+        assert_eq!(v["happened"][0]["text"], "The vote passed.");
+        let seen = seen.lock().unwrap().clone();
+        // Three tries on the cut model, each with more room, then the last model.
+        assert_eq!(seen.iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>(), vec!["fast", "fast", "fast", "local-small"]);
+        assert_eq!(seen[1].1, 300);
     }
 
     #[test]

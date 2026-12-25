@@ -311,7 +311,6 @@
   "adm.b.gdelt": "GDELT: мировые новости на 65 языках, бесплатно, часто медленно",
   "adm.b.local": "Собственный индекс лент СМИ этого сайта",
   "adm.b.googlenews": "Google News RSS: бесплатно, по языку и стране",
-  "adm.b.newsmcp": "NewsMCP: бесплатные группы событий, без поиска по словам",
   "adm.b.eventregistry": "Event Registry (NewsAPI.ai): платно, нужен ключ",
   "adm.b.newscatcher": "NewsCatcher: платно, нужен ключ",
   "adm.b.perigon": "Perigon: платно, нужен ключ",
