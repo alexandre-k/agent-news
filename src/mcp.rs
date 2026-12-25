@@ -301,6 +301,8 @@ struct Caller {
     account: &'static str,
     /// Tells one caller from another when asking for a payment.
     who: String,
+    /// The address it calls from.
+    address: String,
     /// The headers as sent; the tools get only a few of them.
     sent: HeaderMap,
 }
@@ -331,6 +333,7 @@ async fn serve(app: App, uri: Uri, h: HeaderMap, body: axum::body::Bytes) -> Res
             None if page => "page",
             None => "none",
         },
+        address: app::client_ip(&app, &h),
         who: format!("{} {:?}", app::client_ip(&app, &h), h.get(header::USER_AGENT)),
         sent: h.clone(),
     };
@@ -377,12 +380,18 @@ async fn one(app: &App, h: &HeaderMap, who: &Caller, m: Value) -> Option<Value> 
         "initialize" => {
             let asked = p["protocolVersion"].as_str().unwrap_or("");
             let v = if VERSIONS.contains(&asked) { asked } else { VERSIONS[0] };
-            json!({
+            let mut r = json!({
                 "protocolVersion": v,
                 "capabilities": {"tools": {"listChanged": false}, "prompts": {"listChanged": false}},
                 "serverInfo": {"name": "altera-news", "title": "Agent News", "version": env!("CARGO_PKG_VERSION")},
                 "instructions": instructions(app) + if app.x402.is_some() { crate::x402::HINT } else { "" },
-            })
+            });
+            if let Some(l) = &app.lightning {
+                l.connected(&who.who, p);
+                r["capabilities"]["experimental"] = crate::lightning::Lightning::capability();
+                r["instructions"] = json!(r["instructions"].as_str().unwrap_or("").to_string() + &l.hint());
+            }
+            r
         }
         "ping" => json!({}),
         "tools/list" => {
@@ -390,6 +399,9 @@ async fn one(app: &App, h: &HeaderMap, who: &Caller, m: Value) -> Option<Value> 
             // A price, where one is set, for callers who may be asked to pay it.
             if who.account == "none" && let Some(x) = &app.x402 {
                 x.list(&mut t);
+            }
+            if let (Some(l), Some(t)) = (&app.lightning, t.as_array_mut()) {
+                t.push(l.tool());
             }
             json!({"_meta": {"digest": crate::guard::digest(&t)}, "tools": t})
         }
@@ -414,8 +426,25 @@ async fn one(app: &App, h: &HeaderMap, who: &Caller, m: Value) -> Option<Value> 
                 tracing::warn!(tool = name, "mcp: {name} refused: {why}");
                 return Some(json!({"jsonrpc": "2.0", "id": id, "result": fail(&why)}));
             }
-            // Payment is optional: this stops only a caller that can pay, once (src/x402.rs).
-            let turn = match crate::x402::Turn::open(app, &who.sent, &who.who, who.account != "none", name, &p["_meta"]).await {
+            if name == "donate" && let Some(l) = &app.lightning {
+                let r = l.donate(&who.address, &args).await;
+                crate::identity::count(who.identity.label(), who.account, if r.is_ok() { "invoice" } else { "off" });
+                return Some(signed(who, json!({"jsonrpc": "2.0", "id": id, "result": r.map_or_else(|e| fail(&e), ok)})));
+            }
+            // Payment is optional: these stop only a caller that can pay, once, Lightning
+            // first (src/lightning.rs), then USDC (src/x402.rs).
+            let ln = match &app.lightning {
+                Some(l) if who.account == "none" => match l.open(&who.sent, &who.who, &who.address, &m).await {
+                    Ok(t) => t,
+                    Err(asked) => {
+                        crate::identity::count(who.identity.label(), who.account, "asked");
+                        return Some(json!({"jsonrpc": "2.0", "id": id, "error": asked}));
+                    }
+                },
+                _ => crate::lightning::Turn::None,
+            };
+            let exempt = who.account != "none" || !matches!(ln, crate::lightning::Turn::None);
+            let turn = match crate::x402::Turn::open(app, &who.sent, &who.who, exempt, name, &p["_meta"]).await {
                 Ok(t) => t,
                 Err(asked) => {
                     crate::identity::count(who.identity.label(), who.account, "asked");
@@ -425,8 +454,8 @@ async fn one(app: &App, h: &HeaderMap, who: &Caller, m: Value) -> Option<Value> 
             match call(app, h, name, args).await {
                 Some(mut r) => {
                     crate::guard::clean_reply(app, &mut r);
-                    let paid = turn.close(app, name, &mut r).await;
-                    crate::identity::count(who.identity.label(), who.account, paid);
+                    let usdc = turn.close(app, name, &mut r).await;
+                    crate::identity::count(who.identity.label(), who.account, ln.close(&mut r).unwrap_or(usdc));
                     r
                 }
                 None => return Some(rpc_err(id, -32602, &format!("unknown tool: {name}"))),

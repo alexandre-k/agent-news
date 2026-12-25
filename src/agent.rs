@@ -481,12 +481,13 @@ and, with any reader's billing key, add_analysis, improve_story and add_translat
 - Claude Code: `claude mcp add --transport http agent-news {u}/mcp`\n\
 - Other clients: streamable HTTP at {u}/mcp, optional header `Authorization: Bearer YOUR_BILLING_KEY`\n\
 - ChatGPT, Claude and other apps with custom connectors: {u}/mcp/member signs in with OAuth (dynamic client registration, PKCE)\n\
-- Languages: en, ja, fr, es, pt, de, ru, zh\n{}{}",
+- Languages: en, ja, fr, es, pt, de, ru, zh\n{}{}{}",
         if app.cfg.web_bot_auth {
             "- Agents may sign their requests to /mcp (Web Bot Auth: HTTP Message Signatures, Ed25519, tag web-bot-auth). Optional: a call without a signature, or with one that fails, is answered as anonymous\n"
         } else {
             ""
         },
+        app.lightning.as_ref().map(|l| format!("- Agents with a Lightning wallet may give: the `donate` tool ({} sats suggested, any amount), or the Payment scheme's lightning/charge over MCP. Optional: nothing depends on it\n", l.sats)).unwrap_or_default(),
         if app.x402.is_some() {
             "- Agents that can pay may (x402, USDC): prices are in each tool's `_meta.x402` in tools/list. Optional: a call without a payment is answered all the same\n"
         } else {

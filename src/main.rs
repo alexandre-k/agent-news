@@ -41,6 +41,7 @@ mod guard;
 mod identity;
 mod inbound;
 mod index;
+mod lightning;
 mod line;
 mod llm;
 mod lookup;

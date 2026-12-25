@@ -107,11 +107,14 @@ pub struct Config {
     pub bot_allow: Vec<String>,
     /// Requests per IP per five minutes before 429 (BOT_RATE; 0 = no limit).
     pub bot_rate: u32,
-    // Agents that identify themselves or pay (src/identity.rs, src/x402.rs):
+    // Agents that identify themselves or pay (src/identity.rs, src/lightning.rs,
+    // src/x402.rs):
     /// Read agents' request signatures (WEB_BOT_AUTH). They grant nothing.
     pub web_bot_auth: bool,
     /// The price agents may pay for a tool call (X402_*); off until it is set.
     pub x402: crate::x402::Settings,
+    /// Donations over Lightning through BTCPay (BTCPAY_*, DONATION_SATS); off until set.
+    pub lightning: crate::lightning::Settings,
     /// Story signals: "full" (measure, look up, and one model reading),
     /// "measure" (no model call), or "off".
     pub signals: String,
@@ -267,6 +270,12 @@ impl Config {
                 prices: opt("X402_PRICES"),
                 network: s("X402_NETWORK", crate::x402::TESTNET),
                 facilitator: opt("X402_FACILITATOR"),
+            },
+            lightning: crate::lightning::Settings {
+                url: opt("BTCPAY_URL"),
+                store: opt("BTCPAY_STORE_ID"),
+                key: opt("BTCPAY_API_KEY"),
+                sats: n("DONATION_SATS", crate::lightning::SUGGESTED),
             },
             signals: match s("SIGNALS", "full").to_ascii_lowercase().as_str() {
                 m @ ("measure" | "off") => m.to_string(),

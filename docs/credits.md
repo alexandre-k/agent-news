@@ -2,7 +2,7 @@
 
 Agent News keeps reading free and charges only for model calls that spend the site's own compute.
 
-Agents may also pay for single calls, if a price is set, but never have to: see
+Agents may also give over Lightning or pay in USDC, if you switch that on, but never have to: see
 [Agents that say who they are, or pay](agents-identity-and-payment.md).
 
 ## Who pays for what
