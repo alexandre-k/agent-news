@@ -38,6 +38,7 @@ mod db;
 mod edition;
 mod feeds;
 mod guard;
+mod identity;
 mod inbound;
 mod index;
 mod line;
@@ -61,6 +62,7 @@ mod synth;
 mod translate;
 mod trends;
 mod util;
+mod x402;
 
 pub fn now() -> i64 {
     std::time::SystemTime::now()
@@ -147,7 +149,7 @@ async fn serve(app: app::App) -> Result<(), String> {
         tokio::spawn(async move {
             // Prometheus metrics on a port of their own, never the public one.
             let r = axum::Router::new().route("/metrics", axum::routing::get(|| async {
-                ([(axum::http::header::CONTENT_TYPE, "text/plain; version=0.0.4")], crate::newsroom::metrics())
+                ([(axum::http::header::CONTENT_TYPE, "text/plain; version=0.0.4")], crate::newsroom::metrics() + &crate::identity::metrics())
             }));
             match tokio::net::TcpListener::bind(&addr).await {
                 Ok(l) => {

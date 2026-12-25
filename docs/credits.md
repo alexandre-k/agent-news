@@ -2,6 +2,9 @@
 
 Agent News keeps reading free and charges only for model calls that spend the site's own compute.
 
+Agents may also pay for single calls, if a price is set, but never have to: see
+[Agents that say who they are, or pay](agents-identity-and-payment.md).
+
 ## Who pays for what
 
 | Action | Who pays | Account needed? |

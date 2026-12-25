@@ -17,7 +17,8 @@
 use crate::app::{self, ApiError, App};
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use crate::identity::Identity;
+use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -227,13 +228,17 @@ fn tools() -> Value {
     ])
 }
 
+pub fn tool_names() -> Vec<String> {
+    tools().as_array().into_iter().flatten().filter_map(|t| t["name"].as_str().map(String::from)).collect()
+}
+
 fn cors(mut r: Response) -> Response {
     let h = r.headers_mut();
     h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
     h.insert(header::ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static("POST, GET, OPTIONS"));
     h.insert(
         header::ACCESS_CONTROL_ALLOW_HEADERS,
-        HeaderValue::from_static("authorization, content-type, accept, mcp-protocol-version, mcp-session-id"),
+        HeaderValue::from_static("authorization, content-type, accept, mcp-protocol-version, mcp-session-id, signature, signature-input, signature-agent, content-digest, accept-payment"),
     );
     h.insert(header::ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("600"));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -252,11 +257,11 @@ pub async fn get() -> Response {
 /// `/mcp/member`: the same server, but it asks for an OAuth sign-in first, which
 /// is how ChatGPT, Claude and Grok connectors know to show their sign-in button.
 /// A member's billing key as a bearer token is accepted here too.
-pub async fn post_member(State(app): State<App>, h: HeaderMap, body: axum::body::Bytes) -> Response {
+pub async fn post_member(State(app): State<App>, uri: Uri, h: HeaderMap, body: axum::body::Bytes) -> Response {
     if let Some(r) = needs_sign_in(&app, &h, true).await {
         return r;
     }
-    serve(app, h, body).await
+    serve(app, uri, h, body).await
 }
 
 pub async fn get_member(State(app): State<App>, h: HeaderMap) -> Response {
@@ -281,14 +286,26 @@ async fn needs_sign_in(app: &App, h: &HeaderMap, member: bool) -> Option<Respons
     }
 }
 
-pub async fn post(State(app): State<App>, h: HeaderMap, body: axum::body::Bytes) -> Response {
+pub async fn post(State(app): State<App>, uri: Uri, h: HeaderMap, body: axum::body::Bytes) -> Response {
     if let Some(r) = needs_sign_in(&app, &h, false).await {
         return r;
     }
-    serve(app, h, body).await
+    serve(app, uri, h, body).await
 }
 
-async fn serve(app: App, h: HeaderMap, body: axum::body::Bytes) -> Response {
+/// What a request says of its sender, for every message in it.
+struct Caller {
+    /// The agent that signed it, if one did (src/identity.rs). Grants nothing.
+    identity: Identity,
+    /// How it signed in: oauth, key, page (this site's own page) or none.
+    account: &'static str,
+    /// Tells one caller from another when asking for a payment.
+    who: String,
+    /// The headers as sent; the tools get only a few of them.
+    sent: HeaderMap,
+}
+
+async fn serve(app: App, uri: Uri, h: HeaderMap, body: axum::body::Bytes) -> Response {
     // Strict: a duplicate key is a parse error (src/guard.rs).
     let msg: Value = match crate::guard::parse(&body) {
         Ok(v) => v,
@@ -303,9 +320,21 @@ async fn serve(app: App, h: HeaderMap, body: axum::body::Bytes) -> Response {
             hh.insert(header::HeaderName::from_bytes(k.as_bytes()).expect("header name"), v.clone());
         }
     }
-    if h.get("sec-fetch-site").and_then(|v| v.to_str().ok()) == Some("same-origin")
-        && let Some(c) = h.get(header::COOKIE)
-    {
+    let page = h.get("sec-fetch-site").and_then(|v| v.to_str().ok()) == Some("same-origin");
+    let caller = Caller {
+        identity: crate::identity::check(&app, &crate::identity::Signed {
+            headers: &h, body: &body, method: "POST", path: uri.path(), query: uri.query(), public_url: &app.cfg.public_url,
+        }).await,
+        account: match crate::oauth::bearer(&h) {
+            Some(b) if crate::oauth::is_ours(&b) => "oauth",
+            Some(_) => "key",
+            None if page => "page",
+            None => "none",
+        },
+        who: format!("{} {:?}", app::client_ip(&app, &h), h.get(header::USER_AGENT)),
+        sent: h.clone(),
+    };
+    if page && let Some(c) = h.get(header::COOKIE) {
         hh.insert(header::COOKIE, c.clone());
     }
     // Open MCP: a call that brings no key and no sign-in acts as the shared member
@@ -318,13 +347,13 @@ async fn serve(app: App, h: HeaderMap, body: axum::body::Bytes) -> Response {
         Value::Array(list) if !list.is_empty() => {
             let mut res = vec![];
             for m in list.into_iter().take(20) {
-                if let Some(r) = one(&app, &hh, m).await {
+                if let Some(r) = one(&app, &hh, &caller, m).await {
                     res.push(r);
                 }
             }
             if res.is_empty() { None } else { Some(Value::Array(res)) }
         }
-        m => one(&app, &hh, m).await,
+        m => one(&app, &hh, &caller, m).await,
     };
     cors(match out {
         Some(v) => Json(v).into_response(),
@@ -337,7 +366,7 @@ fn rpc_err(id: Value, code: i64, msg: &str) -> Value {
 }
 
 /// One JSON-RPC message; None for a notification (or a response we never asked for).
-async fn one(app: &App, h: &HeaderMap, m: Value) -> Option<Value> {
+async fn one(app: &App, h: &HeaderMap, who: &Caller, m: Value) -> Option<Value> {
     let Some(method) = m["method"].as_str() else {
         return m.get("id").filter(|_| m.get("result").is_none() && m.get("error").is_none())
             .map(|id| rpc_err(id.clone(), -32600, "invalid request"));
@@ -352,12 +381,16 @@ async fn one(app: &App, h: &HeaderMap, m: Value) -> Option<Value> {
                 "protocolVersion": v,
                 "capabilities": {"tools": {"listChanged": false}, "prompts": {"listChanged": false}},
                 "serverInfo": {"name": "altera-news", "title": "Agent News", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": instructions(app),
+                "instructions": instructions(app) + if app.x402.is_some() { crate::x402::HINT } else { "" },
             })
         }
         "ping" => json!({}),
         "tools/list" => {
-            let t = tools();
+            let mut t = tools();
+            // A price, where one is set, for callers who may be asked to pay it.
+            if who.account == "none" && let Some(x) = &app.x402 {
+                x.list(&mut t);
+            }
             json!({"_meta": {"digest": crate::guard::digest(&t)}, "tools": t})
         }
         "prompts/list" => json!({"prompts": prompts()}),
@@ -372,16 +405,28 @@ async fn one(app: &App, h: &HeaderMap, m: Value) -> Option<Value> {
             let name = p["name"].as_str().unwrap_or("");
             let args = if p["arguments"].is_object() { p["arguments"].clone() } else { json!({}) };
             // Which tool and on what (a story id), never the texts sent.
-            tracing::info!(tool = name, "mcp: {name} called{}", args["id"].as_str().map(|i| format!(" on {i}")).unwrap_or_default());
+            tracing::info!(tool = name, agent = who.identity.agent().unwrap_or(""), "mcp: {name} called{}{}",
+                args["id"].as_str().map(|i| format!(" on {i}")).unwrap_or_default(),
+                who.identity.agent().map(|a| format!(" by {a} (signed)")).unwrap_or_default());
             // What a write tool would store is screened first, and every reply is
             // cleaned of invisible characters and keys before it goes out (src/guard.rs).
             if let Some(why) = crate::guard::check_args(app, name, &args) {
                 tracing::warn!(tool = name, "mcp: {name} refused: {why}");
                 return Some(json!({"jsonrpc": "2.0", "id": id, "result": fail(&why)}));
             }
+            // Payment is optional: this stops only a caller that can pay, once (src/x402.rs).
+            let turn = match crate::x402::Turn::open(app, &who.sent, &who.who, who.account != "none", name, &p["_meta"]).await {
+                Ok(t) => t,
+                Err(asked) => {
+                    crate::identity::count(who.identity.label(), who.account, "asked");
+                    return Some(signed(who, json!({"jsonrpc": "2.0", "id": id, "result": asked})));
+                }
+            };
             match call(app, h, name, args).await {
                 Some(mut r) => {
                     crate::guard::clean_reply(app, &mut r);
+                    let paid = turn.close(app, name, &mut r).await;
+                    crate::identity::count(who.identity.label(), who.account, paid);
                     r
                 }
                 None => return Some(rpc_err(id, -32602, &format!("unknown tool: {name}"))),
@@ -389,7 +434,15 @@ async fn one(app: &App, h: &HeaderMap, m: Value) -> Option<Value> {
         }
         _ => return Some(rpc_err(id, -32601, "method not found")),
     };
-    Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
+    Some(signed(who, json!({"jsonrpc": "2.0", "id": id, "result": result})))
+}
+
+/// Tell a caller that signed its request how the signature was read.
+fn signed(who: &Caller, mut reply: Value) -> Value {
+    if let Some(m) = who.identity.meta() {
+        reply["result"]["_meta"]["agent-news/identity"] = m;
+    }
+    reply
 }
 
 fn prompts() -> Value {

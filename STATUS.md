@@ -2,6 +2,10 @@
 
 ## Done recently
 
+- **Agents may say who they are, or pay** (`src/identity.rs`, `src/x402.rs`,
+  `docs/agents-identity-and-payment.md`): signed requests (Web Bot Auth) are checked and named on `/mcp`, and an
+  agent with a wallet may pay for a call (x402). Both optional; no call is refused for lacking either, and neither
+  grants anything. Payment is off until `X402_PAY_TO` and `X402_PRICES` are set. Not tried yet with a real wallet.
 - **The feed reader spares the internet line** (`src/line.rs`): at most `INDEX_CONNECTS_PER_SEC` (1) new
   connections a second, and a pause when 8 sites in a row cannot be reached. Also fixed: the result of each
   outlet's read was never saved (a type error in `outlet_result`, ignored), so every pass read all outlets

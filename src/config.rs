@@ -107,6 +107,11 @@ pub struct Config {
     pub bot_allow: Vec<String>,
     /// Requests per IP per five minutes before 429 (BOT_RATE; 0 = no limit).
     pub bot_rate: u32,
+    // Agents that identify themselves or pay (src/identity.rs, src/x402.rs):
+    /// Read agents' request signatures (WEB_BOT_AUTH). They grant nothing.
+    pub web_bot_auth: bool,
+    /// The price agents may pay for a tool call (X402_*); off until it is set.
+    pub x402: crate::x402::Settings,
     /// Story signals: "full" (measure, look up, and one model reading),
     /// "measure" (no model call), or "off".
     pub signals: String,
@@ -256,6 +261,13 @@ impl Config {
             bot_gate: b("BOT_GATE", true),
             bot_allow: s("BOT_ALLOW", "").split(',').map(|w| w.trim().to_ascii_lowercase()).filter(|w| !w.is_empty()).collect(),
             bot_rate: n("BOT_RATE", 600) as u32,
+            web_bot_auth: b("WEB_BOT_AUTH", true),
+            x402: crate::x402::Settings {
+                pay_to: opt("X402_PAY_TO"),
+                prices: opt("X402_PRICES"),
+                network: s("X402_NETWORK", crate::x402::TESTNET),
+                facilitator: opt("X402_FACILITATOR"),
+            },
             signals: match s("SIGNALS", "full").to_ascii_lowercase().as_str() {
                 m @ ("measure" | "off") => m.to_string(),
                 _ => "full".to_string(),
@@ -298,4 +310,17 @@ impl Config {
         }
         Ok(cfg)
     }
+}
+
+/// The defaults, for a site at https://news.example whose database can't be reached.
+#[cfg(test)]
+pub fn for_tests() -> Config {
+    static SET: std::sync::Once = std::sync::Once::new();
+    // The only place tests set the environment, once, before any of them reads it.
+    SET.call_once(|| unsafe {
+        std::env::set_var("SESSION_KEY", "11".repeat(32));
+        std::env::set_var("DATABASE_URL", "postgres://x:x@127.0.0.1:9/x");
+        std::env::set_var("PUBLIC_URL", "https://news.example");
+    });
+    Config::from_env().expect("config")
 }
