@@ -8,7 +8,7 @@
 //! for another year, and is then deleted with its comments and translations.
 
 use deadpool_postgres::{GenericClient, Manager, ManagerConfig, Pool, RecyclingMethod};
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio_postgres::NoTls;
 use tokio_postgres::Row;
 
@@ -213,6 +213,7 @@ impl Db {
 pub(crate) mod pg_tests {
     //! Run against a throwaway database: NEWS_TEST_DATABASE_URL=postgres://… cargo test
     use super::*;
+    use serde_json::json;
 
     // The tests share one database: run them one at a time.
     pub(crate) static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
