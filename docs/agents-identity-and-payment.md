@@ -1,29 +1,60 @@
 # Agents that say who they are, or pay
 
-`/mcp` is open to any agent. Two things are now possible on top, and neither is required:
+`/mcp` is open to any agent, and reading is free. On top of that:
 
-- an agent can **say who it is**, by signing its requests or signing in;
-- an agent that has a wallet can **pay**, when you switch that on: Bitcoin over Lightning first, as a donation,
-  and USDC on Base as the fallback.
+- an agent can **say who it is**, by signing its requests or signing in. Always optional;
+- an agent that wants more than the free questions and stories of a day **pays**, over Bitcoin Lightning, when you
+  switch that on. Below those limits nobody is asked;
+- an agent that wants to can **give**, with the `donate` tool.
 
-The rule behind both: *use it when the agent offers it, carry on when it doesn't.* No call is refused for a
-missing or failed signature or payment. Neither gives an agent anything extra: the limits stay the same for all.
+No call is refused for a missing or failed signature. Setting up an agent that can pay: [Set up your own agent to pay](an-agent-that-pays.md).
+
+## The limits, and what a payment buys
+
+For one address without an account, with Lightning switched on:
+
+| | Free each day | Then, by default |
+| --- | --- | --- |
+| Reading: stories, sources, claims, feeds, notes | No daily limit | Never paid |
+| Questions (`ask_story`) | 10 | 500 sats for 10 more |
+| New stories (`discuss_story`) | 5 | 500 sats for 1 more |
+
+The day is counted over 24 hours, not from midnight. All agents without an account also share a monthly allowance
+(`ALLOWANCE_DISCUSS`, `ALLOWANCE_ASK`); when that is used up, a payment goes past it too.
+
+Who is counted how:
+
+| Caller | Past the limit |
+| --- | --- |
+| An agent on `/mcp` without an account | Asked to pay |
+| An agent signed in with OAuth, a key or a guest pass | As before: its own monthly allowance, then its own credit. Never asked over Lightning |
+| A person on the site's page | As before: told to come back tomorrow, or to sign in |
+
+**Nobody is asked for a payment that can't be made.** If Lightning is off, or BTCPay doesn't answer, there is no
+demand: questions go on to the 50 a day they were before, and the 6th story waits for the next day. When you set
+`OPEN_ASK_PER_DAY` yourself, that number holds in both cases.
 
 ## What happens in each case
 
 | The agent | What the site does |
 | --- | --- |
-| Does neither | Answers, as before. If the tool has a price, the reply's `_meta` mentions it. |
+| Does neither, within the free limits | Answers, as before. |
+| Is past a limit | A tool error in words, with an invoice: which limit, when it starts again, the price, how to pay. No answer until it pays or the day is over. |
+| Is past a limit and says it pays by itself (`Accept-Payment: lightning/charge`) | JSON-RPC error `-32042` with the same invoice, as the scheme asks. |
+| Asks again without paying | The same invoice, not a second one. |
+| Paid, and calls again the same way | Answers. The payment is found by the caller's address; `paidBy` says `lightning`. |
+| Paid, and its address has changed | Answers, when the call names the payment hash in the `payment` argument. |
+| Used up what it paid for | Asked again. |
 | Has any Lightning wallet and wants to give | The `donate` tool gives it an invoice, for the suggested amount or its own. |
-| Says it can pay over Lightning but sends no proof | Asks, with an invoice for the suggested amount, at most once in ten minutes. If the agent calls again without paying, it is answered. |
-| Sends proof that it paid the invoice | Answers, with a receipt in `_meta["org.paymentauth/receipt"]`. A proof counts once. |
-| Sends a proof that is wrong, late or already used | Answers. `_meta["agent-news/payment"]` says why the proof didn't count. |
+| Sends proof that it paid the invoice | Answers, with a receipt in `_meta["org.paymentauth/receipt"]`. A proof counts once, also after a restart or on a second server. |
+| Sends a proof that is wrong or already used | Within the limits: answers, and `_meta["agent-news/payment"]` says why the proof didn't count. Past them: `-32043` with the reason, and an invoice. |
+| Paid, and the question or story fails | It isn't counted: the use is given back. |
 | Pays in USDC with the call | Checks the payment, runs the tool, takes the payment if the tool worked, and puts the receipt in `_meta["x402/payment-response"]`. |
 | Says it can pay in USDC only (`Accept-Payment: x402/exact`) but sends no payment | Asks once, with x402's "payment required" result. If the agent calls again without paying, it is answered. |
 | Sends a USDC payment that was already used, has expired or was made for an older price | Asks once for a new one, then answers. |
 | Sends a USDC payment that fails (no funds, unreadable), or the payment service is down | Answers, with a receipt that says `success: false`. |
 | Pays in USDC, but the tool fails | Nothing is charged. |
-| BTCPay is down | Nobody is asked, and `donate` says to try later. |
+| BTCPay is down | Nobody is asked, the limit for questions is 50 again, and `donate` says to try later. |
 | Signs its request, and the signature is right | Answers, and names the agent in the log and in `_meta["agent-news/identity"]`. |
 | Signs badly, or its keys can't be read | Answers as to anyone. `_meta["agent-news/identity"]` says `invalid` or `unverified` and why. It is never named. |
 | Signs in with OAuth or a key | Acts as that account, as before. It is never asked to pay per call, because the account pays. An expired OAuth token still gets 401, so the app renews it. |
@@ -54,27 +85,28 @@ The site reads the agent's public keys from `https://agent.example/.well-known/h
 Only Ed25519 is checked; another algorithm reads as `unverified`. Directories are fetched over https from public
 addresses only, without following redirects, up to 64 KB, at most 10 per caller in ten minutes, and kept an hour.
 
-## Giving over Lightning (`src/lightning.rs`)
+## Paying over Lightning (`src/lightning.rs`)
 
-Donations go to the site's own [BTCPay Server](https://btcpayserver.org), so no third party holds the money.
+Payments go to the site's own [BTCPay Server](https://btcpayserver.org), so no third party holds the money.
 
-**`donate`**, a tool in `tools/list`, returns a Lightning invoice (BOLT11) for the suggested amount, or for
-`amount_sats` when the agent names one. Every Lightning wallet can pay it, so this needs no payment standard. The
-server's instructions mention it once, and say that nothing depends on it.
+**Any Lightning wallet can pay.** The demand carries an ordinary invoice (BOLT11). The agent pays it and calls again;
+the site asks BTCPay whether that invoice is settled. So an agent with a wallet tool needs no payment standard.
 
-**The "Payment" scheme** ([draft-httpauth-payment](https://datatracker.ietf.org/doc/draft-httpauth-payment/), also called
-MPP), with its [Lightning method](https://paymentauth.org/draft-lightning-charge-00.html) and
-[MCP transport](https://mpp.dev/protocol/transports/mcp), for wallets that pay by themselves within a budget:
+**Wallets that pay by themselves** use the "Payment" scheme ([draft-httpauth-payment](https://datatracker.ietf.org/doc/draft-httpauth-payment/),
+also called MPP), with its [Lightning method](https://paymentauth.org/draft-lightning-charge-00.html) and
+[MCP transport](https://mpp.dev/protocol/transports/mcp):
 
 1. The agent says that it can pay: `Accept-Payment: lightning/charge`, or `capabilities.experimental.payment.methods.lightning`
    in `initialize`.
-2. Its next tool call gets JSON-RPC error `-32042` with a fresh invoice, at most once in ten minutes.
-3. It pays, and calls again with the invoice's preimage in `_meta["org.paymentauth/credential"]`. Or it calls again
-   without paying. It is answered either way.
+2. Past a limit, its call gets JSON-RPC error `-32042` with the invoice in `data.challenges[0]`.
+3. It pays, and calls again with the invoice's preimage in `_meta["org.paymentauth/credential"]`.
 
-The preimage is the proof: Lightning gives it to the payer when the money arrives, and the invoice carries its hash. The
-draft says to refuse a call whose proof fails; this site answers it. A proof is counted once, is never logged, and is
-forgotten when the server restarts (the money is in BTCPay all the same).
+The preimage is the proof: Lightning gives it to the payer when the money arrives, and the invoice carries its hash.
+It is never logged or stored. The challenge is signed by the site, so its amount can't be changed. Payments and what is
+left of them are kept in the database (`agent_charges`), with a hash of the caller's address in place of the address.
+
+**`donate`**, a tool in `tools/list`, returns an invoice for the suggested amount, or for `amount_sats`. A donation buys
+nothing, and nothing depends on it.
 
 Why this standard: it works with the plain invoice a BTCPay store makes, it has an MCP transport, and it takes any
 currency.
@@ -92,31 +124,36 @@ Lightning is off until the first three are set. A wrong setting is logged and le
 BTCPAY_URL=https://btcpay.example   # the server's own address
 BTCPAY_STORE_ID=...                 # from the store's settings
 BTCPAY_API_KEY=...                  # a secret: two permissions, one store
-DONATION_SATS=100                   # suggested, in satoshis; the agent may give another amount with donate
+PAID_SATS=500                       # the price of one payment; 0 = not for sale, and the old limits stay
+PAID_ASKS=10                        # questions that one payment buys
+PAID_STORIES=1                      # or stories
+DONATION_SATS=100                   # suggested to `donate`; the agent may give another amount
 ```
 
 In BTCPay:
 
 1. Make a store for the news site alone, so its key can't see other stores' invoices.
 2. Connect Lightning to that store (its own node, or a plugin such as Bark). No on-chain wallet is needed: invoices are
-   for Lightning only. Set no minimum for Lightning under Checkout, or small donations get no invoice.
+   for Lightning only. Set no minimum for Lightning under Checkout, or small payments get no invoice.
 3. Account → API keys → Generate. Tick **Create an invoice** (`btcpay.store.cancreateinvoice`) and **View invoices**
    (`btcpay.store.canviewinvoices`), each for that one store, and nothing else. Whoever holds the key can make invoices
    that pay you, and read them. It can't move money out.
-4. Put the key in the deployment's secret and restart.
+4. Put the key in the deployment's secret and restart. From then on 10 questions a day are free, not 50.
 
 To try it without real money, use a store on a test network (BTCPay's regtest or signet, or its public testnet demo).
 
 ### Try it
 
 1. `curl -s $SITE/mcp -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"donate","arguments":{"amount_sats":21}}}'` returns an invoice. Pay it with a wallet, and the BTCPay invoice turns to Settled.
-2. Call `list_agents` with `-H 'Accept-Payment: lightning/charge'`: it asks. Once more: it answers.
+2. Start the site with `OPEN_ASK_PER_DAY=1` and call `ask_story` twice: the second answer is the demand. Pay its
+   invoice and send the same call again: it is answered, with `"paidBy": "lightning"`.
+3. Before paying, send it with `-H 'Accept-Payment: lightning/charge'`: the same demand as error `-32042`.
 
 One address can have ten invoices in ten minutes, and the whole site 200.
 
 ## USDC on Base: x402 (`src/x402.rs`)
 
-The fallback, for agents that can't pay over Lightning. An agent that can do both is asked in Lightning. This way
+Off, and not part of the limits above: a payment in USDC is for one call and doesn't go past a daily limit. This way
 doesn't go through BTCPay: on 25 December 2026 its published plugins take USDC on Ethereum, or turn a payment made in a
 browser wallet on Base into Bitcoin, and an agent can use neither on Base. The money goes straight to an address of yours.
 

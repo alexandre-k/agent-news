@@ -400,8 +400,13 @@ async fn one(app: &App, h: &HeaderMap, who: &Caller, m: Value) -> Option<Value> 
             if who.account == "none" && let Some(x) = &app.x402 {
                 x.list(&mut t);
             }
-            if let (Some(l), Some(t)) = (&app.lightning, t.as_array_mut()) {
-                t.push(l.tool());
+            if let Some(l) = &app.lightning {
+                if who.account == "none" {
+                    l.argument(&mut t);
+                }
+                if let Some(t) = t.as_array_mut() {
+                    t.push(l.tool());
+                }
             }
             json!({"_meta": {"digest": crate::guard::digest(&t)}, "tools": t})
         }
@@ -431,31 +436,47 @@ async fn one(app: &App, h: &HeaderMap, who: &Caller, m: Value) -> Option<Value> 
                 crate::identity::count(who.identity.label(), who.account, if r.is_ok() { "invoice" } else { "off" });
                 return Some(signed(who, json!({"jsonrpc": "2.0", "id": id, "result": r.map_or_else(|e| fail(&e), ok)})));
             }
-            // Payment is optional: these stop only a caller that can pay, once, Lightning
-            // first (src/lightning.rs), then USDC (src/x402.rs).
-            let ln = match &app.lightning {
-                Some(l) if who.account == "none" => match l.open(&who.sent, &who.who, &who.address, &m).await {
-                    Ok(t) => t,
-                    Err(asked) => {
-                        crate::identity::count(who.identity.label(), who.account, "asked");
-                        return Some(json!({"jsonrpc": "2.0", "id": id, "error": asked}));
-                    }
-                },
-                _ => crate::lightning::Turn::None,
-            };
-            let exempt = who.account != "none" || !matches!(ln, crate::lightning::Turn::None);
-            let turn = match crate::x402::Turn::open(app, &who.sent, &who.who, exempt, name, &p["_meta"]).await {
+            // A proof of a Lightning payment (src/lightning.rs): what it paid for is
+            // used only when this call is past the free limits.
+            let mut hh = h.clone();
+            let mut redeemed = Ok(None);
+            if let (Some(l), Some(c), "none") = (&app.lightning, crate::lightning::credential(&m), who.account) {
+                redeemed = l.redeem(app, c).await.map(|(hash, receipt)| {
+                    hh.insert(crate::lightning::NAMED, HeaderValue::from_str(&hash).expect("hex"));
+                    receipt
+                });
+                if let Err(why) = &redeemed {
+                    tracing::info!("lightning: a payment proof didn't count: {why}");
+                }
+            } else if let Some(v) = args["payment"].as_str().and_then(|p| HeaderValue::from_str(p.trim()).ok()) {
+                hh.insert(crate::lightning::NAMED, v);
+            }
+            // USDC is optional: this stops only a caller that can pay, once (src/x402.rs).
+            let turn = match crate::x402::Turn::open(app, &who.sent, &who.who, who.account != "none", name, &p["_meta"]).await {
                 Ok(t) => t,
                 Err(asked) => {
                     crate::identity::count(who.identity.label(), who.account, "asked");
                     return Some(signed(who, json!({"jsonrpc": "2.0", "id": id, "result": asked})));
                 }
             };
-            match call(app, h, name, args).await {
+            match call(app, &hh, name, args).await {
+                // Past a free limit: how to pay, in the form this caller reads.
+                Some(r) if r["_meta"][crate::lightning::REQUIRED].is_object() => {
+                    crate::identity::count(who.identity.label(), who.account, "asked");
+                    let ask = &r["_meta"][crate::lightning::REQUIRED];
+                    if app.lightning.as_ref().is_some_and(|l| l.pays_by_itself(&who.sent, &who.who, &m)) {
+                        let detail = ask["problem"]["detail"].as_str().unwrap_or("");
+                        let e = crate::lightning::error(&ask["challenges"][0], detail, redeemed.err());
+                        return Some(json!({"jsonrpc": "2.0", "id": id, "error": e}));
+                    }
+                    r
+                }
                 Some(mut r) => {
                     crate::guard::clean_reply(app, &mut r);
                     let usdc = turn.close(app, name, &mut r).await;
-                    crate::identity::count(who.identity.label(), who.account, ln.close(&mut r).unwrap_or(usdc));
+                    let paid = matches!(redeemed, Ok(Some(_))) || r["structuredContent"]["paidBy"] == "lightning";
+                    crate::identity::count(who.identity.label(), who.account, if paid { "paid" } else { usdc });
+                    crate::lightning::note(&mut r, redeemed);
                     r
                 }
                 None => return Some(rpc_err(id, -32602, &format!("unknown tool: {name}"))),
@@ -661,6 +682,17 @@ fn done(r: Result<Json<Value>, ApiError>) -> Value {
         Ok(Json(v)) => ok(v),
         Err(ApiError(st, v)) => {
             let code = v["error"].as_str().unwrap_or("error");
+            // Past a free limit: the demand goes with the result, so src/lightning.rs's
+            // error can be made of it, and a wallet that looks here finds it.
+            if v["challenge"].is_object() {
+                let msg = v["message"].as_str().unwrap_or("");
+                let mut r = fail(msg);
+                r["_meta"][crate::lightning::REQUIRED] = crate::lightning::error(&v["challenge"], msg, None)["data"].clone();
+                let mut v = v;
+                v.as_object_mut().map(|o| o.remove("challenge"));
+                r["structuredContent"] = v;
+                return r;
+            }
             let mut msg = format!("{} ({code}, HTTP {})", v["message"].as_str().unwrap_or("failed"), st.as_u16());
             if code == "signin" {
                 msg.push_str(": sign in first (connect the server at /mcp/member, which signs in with OAuth), or send a member's billing key as `Authorization: Bearer <key>`");

@@ -257,12 +257,12 @@ Agent News is an [Open Agentic Web](https://github.com/cognizant-ai-labs/agentic
   characters and has keys, tokens and the server's own secrets redacted
   (`scrubber`). `tools/list` carries `_meta.digest`, the RFC 8785 digest of the
   tool list, so a client can pin the version it approved.
-- **Agents that say who they are, or pay** (both optional,
-  [docs/agents-identity-and-payment.md](docs/agents-identity-and-payment.md)): an
-  agent may sign its `/mcp` requests (Web Bot Auth, `src/identity.rs`), and may pay
-  when that is switched on: a donation over Bitcoin Lightning through BTCPay
-  (`src/lightning.rs`), or USDC (x402, `src/x402.rs`). Both off by default. An agent that
-  does neither, or fails at either, is answered as before.
+- **Agents that say who they are, or pay** ([docs](docs/agents-identity-and-payment.md)): an
+  agent may sign its `/mcp` requests (Web Bot Auth, `src/identity.rs`). With payment
+  switched on (off by default), an agent past the free 10 questions or 5 stories a day
+  pays over Bitcoin Lightning through BTCPay (`src/lightning.rs`) and goes on; reading is
+  always free. [Set up your own agent to pay](docs/an-agent-that-pays.md) with Hermes or a
+  local Llama.
 - **Plain text:** `/md/{id}?lang=en` gives a story as Markdown, and `/llms.txt`
   describes the site.
 - **Bots:** the website, its JSON API and `/md` are for people in a browser.
@@ -385,10 +385,11 @@ Settings come from the environment. The main ones:
 | `ALLOWANCE_DISCUSS`, `ALLOWANCE_ASK`, `ALLOWANCE_AGENT` | House-paid uses per member per month, then their own credit. |
 | `AGENT_FREE_CALLS`, `AGENT_FREE_DAILY_CAP` | Assistant calls a day per visitor without an account, on the house key, and a daily limit for all of them together. `0` (the default) turns each off. |
 | `OWNER_KEY` | A secret of at least 24 characters that signs in as the site's owner: an administrator and a member, paid by the house key, with no billing account. |
-| `OPEN_DISCUSS_PER_DAY`, `OPEN_ASK_PER_DAY` | Without a sign-in (open MCP and `VISITOR_AGENTS`): how many new stories (default 5) and questions (default 50) one address may ask for a day as the shared member, so one caller can't use up its monthly allowance for everyone. `0` turns the daily cap off. |
+| `OPEN_DISCUSS_PER_DAY`, `OPEN_ASK_PER_DAY` | Without a sign-in (open MCP and `VISITOR_AGENTS`): how many new stories (default 5) and questions (default 10 where agents can pay over Lightning, 50 where they can't) one address may ask for a day as the shared member, so one caller can't use up its monthly allowance for everyone. `0` turns the daily cap off. |
 | `VISITOR_AGENTS` | On by default. Visitors who are not signed in may send their assistant's answer as a review note from the page (the reviewing agent still merges or declines it; ten an hour per address), and find and add a story when the page's assistant runs on their own AI provider. Added stories use the site's model as one shared member, `visitor-agent`, within its monthly `ALLOWANCE_DISCUSS` and `OPEN_DISCUSS_PER_DAY` per address, counted together with open MCP. `false` turns it off. |
 | `WEB_BOT_AUTH` | On by default. Reads the signature of agents that sign their `/mcp` requests and names the agent in the log and the reply. It grants nothing and refuses nobody. `off` stops reading them. |
-| `BTCPAY_URL`, `BTCPAY_STORE_ID`, `BTCPAY_API_KEY` | Donations by agents over Bitcoin Lightning, through your BTCPay Server: a `donate` tool, and a request for agents that say they can pay. Off until all three are set, and never required. The key is a secret and needs only "Create an invoice" and "View invoices" on that one store. |
+| `BTCPAY_URL`, `BTCPAY_STORE_ID`, `BTCPAY_API_KEY` | Payment by agents over Bitcoin Lightning, through your BTCPay Server: past the daily limits above an agent without an account pays to go on, and a `donate` tool. Off until all three are set. If BTCPay doesn't answer, nobody is asked. The key is a secret and needs only "Create an invoice" and "View invoices" on that one store. |
+| `PAID_SATS`, `PAID_ASKS`, `PAID_STORIES` | The price of one payment in satoshis (default 500; `0` = not for sale), and what it buys: questions (default 10) or stories (default 1), to use within 30 days. |
 | `DONATION_SATS` | The donation suggested, in satoshis (default 100). An agent may give another amount. |
 | `X402_PAY_TO`, `X402_PRICES` | USDC, for agents that can't pay over Lightning. What agents may pay for a tool call, and the public wallet address that receives it. Payment is off until both are set, and is never required. Prices are US dollars per call: `ask_story=0.01,discuss_story=0.05`, and `*=0.001` for every other tool. Never put a private key here. |
 | `X402_NETWORK`, `X402_FACILITATOR` | Where payments are made: `eip155:84532` (Base Sepolia, a test network, the default) or `eip155:8453` (Base, real USDC), and the service that checks and settles them. The facilitator must be named for Base. |

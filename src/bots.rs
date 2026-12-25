@@ -309,7 +309,7 @@ mod tests {
         // One address may ask the open member for OPEN_ASK_PER_DAY questions a day;
         // another address, or any other member, is not counted against it.
         let mut capped = open_cfg.clone();
-        capped.open_ask_per_day = 2;
+        capped.open_ask_per_day = Some(2);
         let capp = crate::app::App::new(capped, open_db.clone()).expect("app");
         let member = |sub: &str| crate::session::Session { cred: "pass".into(), sub: sub.into(), exp: 0 };
         let from = |ip: &str| {
