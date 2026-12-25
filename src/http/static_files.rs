@@ -152,8 +152,6 @@ pub(super) async fn i18n(Path(file): Path<String>, Query(v): Query<V>) -> Respon
     }
 }
 
-/// Strict CSP (no third-party anything), CSRF header on writes, no-store on API.
-
 #[cfg(test)]
 mod tests {
     use super::*;

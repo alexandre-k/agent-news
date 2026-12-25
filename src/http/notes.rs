@@ -456,8 +456,6 @@ pub(crate) async fn reopen_debate(State(app): St, h: HeaderMap, Path(id): Path<S
     Ok(Json(json!({"id": aid, "reopens": b.log_id, "anchor": anchor, "review": app.llm.house_configured(), "link": format!("{}/story/{}#note-{aid}", app.cfg.public_url, id)})))
 }
 
-/// A Unix time as its UTC day, YYYY-MM-DD.
-
 async fn log_incorporation(app: &App, id: i64, by: &str, into: bool) {
     let Ok(Some((story, _, kind, anchor, body))) = app.db.analysis_meta(id).await else { return };
     let Ok(Some(st)) = app.db.story(&story).await else { return };
