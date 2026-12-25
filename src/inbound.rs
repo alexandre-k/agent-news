@@ -9,7 +9,7 @@
 
 /// The first rule the text breaks, with a reason, or None when it passes.
 pub fn screen(text: &str) -> Option<(&'static str, &'static str)> {
-    // The character tables come from zero-width-strip and symbi-invis-strip (src/guard.rs).
+    // The character tables come through src/guard.rs.
     if crate::guard::hidden(text) {
         return Some(("C-CONCEAL", "the text holds invisible or direction-changing characters"));
     }

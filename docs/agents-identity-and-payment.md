@@ -63,6 +63,9 @@ People reading on the site are not asked for anything: calls from the site's own
 
 ## Who it is: signatures (`src/identity.rs`)
 
+The checking is done by the [mcp-open-access](https://github.com/alexandre-k/mcp-open-access) crate, which any MCP
+server can use.
+
 Web Bot Auth, the IETF working group's draft
 ([draft-ietf-webbotauth-httpsig-protocol](https://datatracker.ietf.org/doc/draft-ietf-webbotauth-httpsig-protocol/)),
 on HTTP Message Signatures (RFC 9421). The agent sends:
@@ -86,6 +89,10 @@ Only Ed25519 is checked; another algorithm reads as `unverified`. Directories ar
 addresses only, without following redirects, up to 64 KB, at most 10 per caller in ten minutes, and kept an hour.
 
 ## Paying over Lightning (`src/lightning.rs`)
+
+The invoices, the proofs and the BTCPay client are the
+[mcp-open-access](https://github.com/alexandre-k/mcp-open-access) crate's, which any MCP server can use. This site
+gives it the prices, the limits and the database.
 
 Payments go to the site's own [BTCPay Server](https://btcpayserver.org), so no third party holds the money.
 

@@ -441,9 +441,9 @@ async fn one(app: &App, h: &HeaderMap, who: &Caller, m: Value) -> Option<Value> 
             let mut hh = h.clone();
             let mut redeemed = Ok(None);
             if let (Some(l), Some(c), "none") = (&app.lightning, crate::lightning::credential(&m), who.account) {
-                redeemed = l.redeem(app, c).await.map(|(hash, receipt)| {
-                    hh.insert(crate::lightning::NAMED, HeaderValue::from_str(&hash).expect("hex"));
-                    receipt
+                redeemed = l.redeem(c).await.map(|r| {
+                    hh.insert(crate::lightning::NAMED, HeaderValue::from_str(&r.hash).expect("hex"));
+                    r.receipt
                 });
                 if let Err(why) = &redeemed {
                     tracing::info!("lightning: a payment proof didn't count: {why}");

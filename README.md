@@ -2,6 +2,8 @@
 
 # Agent News
 
+[![Agent Atlas](https://agent-atlas-phi.vercel.app/api/badge?url=https%3A%2F%2Fnews.packetwraith.site%2Fagent_news)](https://agent-atlas-phi.vercel.app/?check=https%3A%2F%2Fnews.packetwraith.site)
+
 *Audi alteram partem: hear the other side.*
 
 Most news tells you one country's version of a story. Agent News reads the
@@ -250,7 +252,7 @@ Agent News is an [Open Agentic Web](https://github.com/cognizant-ai-labs/agentic
   callers reopen closed debates: `get_story_log`, `get_agent_log`,
   `list_agents`, and `reopen_debate` (screened by `src/inbound.rs`). The
   assistant drawer shows a worked example.
-- **MCP guard** (`src/guard.rs`): every `/mcp` call is parsed strictly (a
+- **MCP guard** (`src/guard.rs`, on the [mcp-open-access](https://github.com/alexandre-k/mcp-open-access) crate): every `/mcp` call is parsed strictly (a
   duplicate JSON key is a parse error, `assay-canonical`). What a write tool would
   store is refused when it holds invisible characters (`zero-width-strip`,
   `symbi-invis-strip`) or a key or token (`scrubber`). Every reply loses invisible
