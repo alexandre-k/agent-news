@@ -1916,7 +1916,7 @@ impl Db {
         }))
     }
 
-    /// Outlets whose feed fails, most failures first: what to fix in data/outlets.tsv.
+    /// Outlets whose feed fails, most failures first: what to fix in the outlet-origins list.
     pub async fn failing_outlets(&self, limit: i64) -> Result<Vec<(String, i32, String)>> {
         let c = self.pool.get().await.map_err(e)?;
         let rows = c

@@ -7,6 +7,8 @@ license = "Apache-2.0"
 
 [dependencies]
 gentle-crawl = { version = "0.1.0" }
+# Which country each outlet is from, and how tense pairs of countries are (src/index.rs, src/rivals.rs).
+outlet-origins = { git = "https://github.com/alexandre-k/outlet-origins", rev = "9ee6eb19b8c1b5e1523439df98e393bb7c970799" }
 flate2 = "1"
 encoding_rs = "0.8"
 aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc", "getrandom"] }

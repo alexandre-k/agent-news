@@ -30,7 +30,7 @@ Use a small loop over `/mcp` (`list_stories` → `translation_source` → `llama
 
 ## 5. Fork the geopolitical rivalry map
 
-Override `data/relations.tsv` and `data/outlets.tsv` with `RELATIONS_FILE` and `OUTLETS_FILE`. A running server reloads them within a minute. Model regional rivalries, corporate/regulatory conflicts, or your country's local press ecosystems. Check stale pairs with:
+Copy `country_tensions.tsv` and `outlets.tsv` from [outlet-origins](https://github.com/alexandre-k/outlet-origins), edit them, and point `RELATIONS_FILE` and `OUTLETS_FILE` at your copies. A running server rereads the rivalries within a minute; the outlet list is read again at each pass over the feeds. Model regional rivalries, corporate/regulatory conflicts, or your country's local press ecosystems. Check stale pairs with:
 
 ```sh
 agent-news relations
