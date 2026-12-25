@@ -4603,8 +4603,13 @@ function askLabels() {
     modelErr: t("ask.modelErr"),
     ready: S.current && $("story") ? t("ask.readyStory") : t("ask.ready"),
     placeholder: t("ask.placeholder"),
+    // page-side-agent 0.5 reads the running turn's status and steps from these too.
+    ...Object.fromEntries(TURN_WORD_KEYS.map((k) => [k, t("turn." + k)])),
   };
 }
+// The words of page-side-agent's status line and step list (its TURN_WORDS), in the
+// language files as turn.<key>.
+const TURN_WORD_KEYS = ["turnPreparing", "turnStarted", "steeringReceived", "steeringApplied", "agentWorking", "agentDone", "agentFailed", "toolAsking", "toolContacting", "toolChecking", "toolRunning", "toolStillWorking", "toolDone", "toolFailed", "stepFailedNow", "stepSkippedNow", "stepAgent", "stepAsking", "stepContacting", "stepChecking", "stepRunning", "stepLoadSite", "stepLoadPeer", "stepPeerAnswering", "stepModel", "stepCall", "stepConsent", "stepUnreachable", "stepNotMade", "someAgent", "someService", "somePartner", "someModel", "stateRunning", "stateDone", "stateFailed", "stateSkipped", "stoppedAtEnd", "stepsRunning", "stepsDone", "stepsDoneFailed", "stepsEarlier", "alreadySent", "stillStarting"];
 
 function askStartersList() {
   const onStory = !!(S.current && $("story"));
