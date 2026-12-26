@@ -42,6 +42,7 @@
 pub mod admin;
 pub mod agent;
 pub mod bots;
+pub mod discovery;
 pub mod discuss;
 pub mod editorial;
 pub mod lookup;
@@ -718,6 +719,11 @@ pub fn router(app: App) -> Router {
         .route("/links.json", get(crate::http::agent::root_links))
         .route("/.well-known/nsdeploy.json", get(crate::http::agent::well_known))
         .route("/.well-known/nsdeploy-agent.json", get(crate::http::agent::well_known_agent))
+        .route("/.well-known/agent-card.json", get(crate::http::discovery::agent_card))
+        .route("/.well-known/agent.json", get(crate::http::discovery::agent_card))
+        .route("/.well-known/http-message-signatures-directory", get(crate::http::discovery::signatures_directory))
+        .route("/.well-known/did.json", get(crate::http::discovery::did_document))
+        .route("/.well-known/mcp-registry-auth", get(crate::http::discovery::mcp_registry_auth))
         .route("/llms.txt", get(crate::http::agent::llms_txt))
         .route("/robots.txt", get(crate::http::bots::robots))
         .route("/md/{id}", get(crate::http::agent::md))

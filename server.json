@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.alexandre-k/agent-news",
+  "title": "Agent News",
+  "description": "Agentic news aggregation and analysis MCP server with optional Cashu NUT-24 tipping.",
+  "version": "0.2.0",
+  "websiteUrl": "https://news.packetwraith.site",
+  "repository": {
+    "url": "https://github.com/alexandre-k/agent-news",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://news.packetwraith.site/mcp"
+    }
+  ]
+}

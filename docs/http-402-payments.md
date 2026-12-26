@@ -141,3 +141,23 @@ Key tests in [`src/http/payment.rs`](../src/http/payment.rs) and [`src/mcp/x402.
 - `http::payment::tests::authz_rejection_before_settlement_and_cross_protocol_replay` — verifies `401` authz rejection claims no payment, L402 acceptance, and cross-protocol replay rejection on `x402` (`PAYMENT-RESPONSE`) and `MPP` (`application/problem+json`).
 - `http::payment::tests::build_snapshot_ignores_host_header` — verifies `RequestSnapshot.url` comes from `public_url` rather than `Host`.
 - `mcp::x402::tests::*` — existing x402 MCP JSON-RPC regression tests.
+
+---
+
+## 7. Publishing to the Official MCP Registry
+
+The root [`server.json`](../server.json) describes Agent News for the official Model Context Protocol Registry (`io.github.alexandre-k/agent-news`, Streamable HTTP remote at `https://news.packetwraith.site/mcp`).
+
+```sh
+# 1. Authenticate (GitHub namespace for io.github.alexandre-k/agent-news)
+mcp-publisher login github
+
+# 2. Validate server.json against the registry schema
+mcp-publisher validate
+
+# 3. Publish this version
+mcp-publisher publish
+```
+
+- **Immutable versions:** Published versions in the MCP Registry are immutable. Any update to `server.json` after publishing requires bumping `version` in both [`Cargo.toml`](../Cargo.toml) and [`server.json`](../server.json).
+- **Switching to domain auth:** If you switch from GitHub namespace auth to domain auth, change `name` in `server.json` to `"site.packetwraith.news/agent-news"` and set `MCP_REGISTRY_AUTH_RECORD` (served at `GET /.well-known/mcp-registry-auth`).

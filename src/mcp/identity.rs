@@ -58,6 +58,52 @@ pub async fn check(app: &App, r: &Signed<'_>) -> Identity {
     app.agent_keys.check(r, || app.allow(&format!("agent-keys:{ip}"), 10, 600) && app.allow("agent-keys", 60, 60)).await
 }
 
+/// Parse and normalize one or more public Ed25519 OKP JWKs (either a single JWK object
+/// or a `{"keys": [...]}` set). Rejects any private key material (`"d"`) and computes
+/// each key's `kid` as its RFC 7638 base64url SHA-256 JWK thumbprint.
+pub fn public_ed25519_jwks(raw: &str) -> Result<Vec<serde_json::Value>, String> {
+    use base64::Engine;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
+    use sha2::{Digest, Sha256};
+
+    let v: serde_json::Value = serde_json::from_str(raw).map_err(|e| format!("invalid JWK JSON: {e}"))?;
+    let items: Vec<&serde_json::Value> = if let Some(arr) = v.get("keys").and_then(|k| k.as_array()) {
+        arr.iter().collect()
+    } else {
+        vec![&v]
+    };
+    if items.is_empty() {
+        return Err("JWK set contains no keys".into());
+    }
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        if item.get("d").is_some() {
+            return Err("private JWK field 'd' is not allowed in public identity config".into());
+        }
+        let kty = item.get("kty").and_then(|s| s.as_str()).ok_or("missing kty")?;
+        let crv = item.get("crv").and_then(|s| s.as_str()).ok_or("missing crv")?;
+        let x = item.get("x").and_then(|s| s.as_str()).ok_or("missing x")?;
+        if kty != "OKP" || crv != "Ed25519" {
+            return Err(format!("unsupported JWK kty={kty} crv={crv}; expected OKP/Ed25519"));
+        }
+        let decoded = B64.decode(x).map_err(|e| format!("invalid base64url 'x': {e}"))?;
+        if decoded.len() != 32 {
+            return Err(format!("invalid Ed25519 public key length: {} bytes (expected 32)", decoded.len()));
+        }
+        let canonical = format!(r#"{{"crv":"Ed25519","kty":"OKP","x":"{x}"}}"#);
+        let kid = B64.encode(Sha256::digest(canonical.as_bytes()));
+        out.push(serde_json::json!({
+            "kty": "OKP",
+            "crv": "Ed25519",
+            "x": x,
+            "alg": "EdDSA",
+            "use": "sig",
+            "kid": kid,
+        }));
+    }
+    Ok(out)
+}
+
 // ── counts, for /metrics ────────────────────────────────────────────────────────
 
 static CALLS: Mutex<BTreeMap<[&'static str; 3], u64>> = Mutex::new(BTreeMap::new());

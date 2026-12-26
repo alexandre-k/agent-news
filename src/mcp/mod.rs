@@ -80,7 +80,7 @@ const ACCOUNT_TOOLS: [&str; 3] = ["my_account", "set_auto_renew", "become_member
 const NO_ACCOUNT: &str = "This reads or changes your own account, so it needs a sign-in: connect at /mcp/member (OAuth), \
 or send a member's key as `Authorization: Bearer <key>`. Without one there is nothing to set.";
 
-fn tools() -> Value {
+pub(crate) fn tools() -> Value {
     let lang = json!({"type": "string", "enum": ["en", "ja", "fr", "es", "pt", "de", "ru", "zh"],
         "description": "reader's language; stories are translated on first request and cached (default en)"});
     let topic = json!({"type": "string", "enum": crate::editorial::pipeline::TOPICS});

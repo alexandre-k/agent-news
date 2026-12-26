@@ -111,6 +111,10 @@ pub struct Config {
     // src/x402.rs):
     /// Read agents' request signatures (WEB_BOT_AUTH). They grant nothing.
     pub web_bot_auth: bool,
+    /// Public Ed25519 OKP JWK for `/.well-known/http-message-signatures-directory` and `did.json`.
+    pub agent_identity_public_jwk: Option<String>,
+    /// Optional MCP Registry domain auth record served at `/.well-known/mcp-registry-auth`.
+    pub mcp_registry_auth_record: Option<String>,
     /// The price agents may pay for a tool call (X402_*); off until it is set.
     pub x402: crate::mcp::x402::Settings,
     /// Donations over Lightning through BTCPay (BTCPAY_*, DONATION_SATS); off until set.
@@ -272,6 +276,17 @@ impl Config {
             bot_allow: s("BOT_ALLOW", "").split(',').map(|w| w.trim().to_ascii_lowercase()).filter(|w| !w.is_empty()).collect(),
             bot_rate: n("BOT_RATE", 600) as u32,
             web_bot_auth: b("WEB_BOT_AUTH", true),
+            agent_identity_public_jwk: match opt("AGENT_IDENTITY_PUBLIC_JWK_FILE") {
+                Some(f) => match std::fs::read_to_string(&f) {
+                    Ok(v) => Some(v.trim().to_string()).filter(|v| !v.is_empty()),
+                    Err(e) => {
+                        eprintln!("AGENT_IDENTITY_PUBLIC_JWK_FILE {f}: {e}");
+                        None
+                    }
+                },
+                None => opt("AGENT_IDENTITY_PUBLIC_JWK"),
+            },
+            mcp_registry_auth_record: opt("MCP_REGISTRY_AUTH_RECORD"),
             x402: crate::mcp::x402::Settings {
                 pay_to: opt("X402_PAY_TO"),
                 prices: opt("X402_PRICES"),
