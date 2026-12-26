@@ -93,7 +93,10 @@ pub struct App {
     pub lightning: Option<Arc<crate::mcp::lightning::Lightning>>,
     /// Tips of thanks with x402 over Lightning, when they are on (src/mcp/tips.rs).
     pub tips: Option<Arc<crate::mcp::tips::Tips>>,
+    /// Non-blocking MCP optional tipping for `tools/call` (src/mcp/open_tip.rs).
+    pub mcp_tip: Option<Arc<crate::mcp::open_tip::OpenTip>>,
     /// Multi-protocol HTTP 402 server (x402, L402, MPP, Cashu) (src/http/payment.rs).
+    #[allow(dead_code)]
     pub payment_server: Arc<mcp_open_access::server::PaymentServer>,
 }
 
@@ -121,6 +124,21 @@ impl App {
         if let Some(t) = &tips {
             tracing::warn!("x402: agents may leave a tip: {}", t.summary());
         }
+        let mcp_tip = crate::mcp::open_tip::OpenTip::new(
+            &cfg.mcp_tip,
+            &cfg.payment402,
+            &cfg.x402,
+            &cfg.tips,
+            &cfg.public_url,
+            &cfg.session_key,
+        )
+        .unwrap_or_else(|e| {
+            tracing::error!("mcp_tip: optional tipping stays off: {e}");
+            None
+        });
+        if let Some(t) = &mcp_tip {
+            tracing::info!("mcp_tip: optional tipping active ({})", t.summary());
+        }
         let payment_server = Arc::new(crate::http::payment::build_payment_server(&cfg, db.clone())?);
         let oauth = Arc::new(crate::auth::oauth::new_server(&cfg.public_url, &cfg.session_key, db.clone()));
         let line = Arc::new(crate::crawl::line::Line::new(cfg.index_connects_per_sec));
@@ -129,6 +147,7 @@ impl App {
             x402: x402.map(Arc::new),
             lightning: lightning.map(Arc::new),
             tips: tips.map(Arc::new),
+            mcp_tip: mcp_tip.map(Arc::new),
             payment_server,
             llm: Llm::new(&cfg),
             search: Search::new(&cfg).with_db(db.clone()),

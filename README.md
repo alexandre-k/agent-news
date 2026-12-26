@@ -83,7 +83,7 @@ The parts that others could use are now separate crates:
 | --- | --- |
 | [outlet-origins](https://github.com/alexandre-k/outlet-origins) | Says which country an outlet is from, and which countries disagree |
 | [gentle-crawl](https://github.com/alexandre-k/gentle-crawl) | Reads the outlets' feeds and pages without being a nuisance |
-| [mcp-open-access](https://github.com/alexandre-k/mcp-open-access) | Lets any agent in, and keeps hidden text and leaked keys out |
+| [mcp-open-access](https://github.com/alexandre-k/mcp-open-access) | Lets any agent in, handles optional MCP tipping & HTTP 402 (`0.6.0`), and keeps hidden text and leaked keys out |
 
 [ARCHITECTURE.md](ARCHITECTURE.md) shows how it fits together.
 

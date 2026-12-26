@@ -1204,8 +1204,9 @@ checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 
 [[package]]
 name = "mcp-open-access"
-version = "0.5.0"
-source = "git+https://github.com/alexandre-k/mcp-open-access?rev=6af1bb774d3f44c88930f5373da67f1466d712f0#6af1bb774d3f44c88930f5373da67f1466d712f0"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "89f2508a26cd6ac2103a5721766b6fa75e6805e175c5a589e98bd13c9aec3799"
 dependencies = [
  "assay-canonical",
  "axum",

@@ -18,6 +18,7 @@ pub mod guard;
 pub mod identity;
 pub mod inbound;
 pub mod lightning;
+pub mod open_tip;
 pub mod partners;
 pub mod tips;
 pub mod x402;
@@ -265,6 +266,10 @@ fn cors(mut r: Response) -> Response {
         header::ACCESS_CONTROL_ALLOW_HEADERS,
         HeaderValue::from_static("authorization, content-type, accept, mcp-protocol-version, mcp-session-id, signature, signature-input, signature-agent, content-digest, accept-payment, payment-signature, payment-authorization, x-cashu, idempotency-key"),
     );
+    h.insert(
+        header::ACCESS_CONTROL_EXPOSE_HEADERS,
+        HeaderValue::from_static("x-payment-tip, x-cashu, payment-required, payment-response, payment-receipt"),
+    );
     h.insert(header::ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("600"));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     r
@@ -333,11 +338,15 @@ struct Caller {
 }
 
 async fn serve(app: App, uri: Uri, h: HeaderMap, body: axum::body::Bytes) -> Response {
-    // If an HTTP 402 credential is present, verify & settle it via PaymentServer
-    // (after `needs_sign_in` authz checks have already passed).
-    let oas_headers = mcp_open_access::core::HeaderMap::from_http_headers(&h);
-    let mut payment_resp_headers: Option<mcp_open_access::core::HeaderMap> = None;
-    if app.payment_server.extract_credential(&oas_headers).is_some() {
+    // Strict: a duplicate key is a parse error (src/guard.rs).
+    let msg: Value = match crate::mcp::guard::parse(&body) {
+        Ok(v) => v,
+        Err(_) => return cors(Json(rpc_err(Value::Null, -32700, "parse error")).into_response()),
+    };
+
+    // Non-blocking optional tipping via `mcp-open-access` `McpPaymentGate`
+    // (`initialize` and `tools/list` are bypassed; `tools/call` always proceeds 200 OK).
+    let tip_outcome = if let Some(tip) = &app.mcp_tip {
         let snapshot = crate::http::payment::build_snapshot(
             &axum::http::Method::POST,
             &app.cfg.public_url,
@@ -345,24 +354,9 @@ async fn serve(app: App, uri: Uri, h: HeaderMap, body: axum::body::Bytes) -> Res
             &h,
             &body,
         );
-        let sats = u64::try_from(app.cfg.tips.sats).unwrap_or(100).max(1);
-        let terms = mcp_open_access::core::PaymentTerms::one_shot_sats(sats, 300);
-        match app.payment_server.verify_and_settle(&snapshot, &oas_headers, &terms).await {
-            Ok(outcome) => match mcp_open_access::server::axum::outcome_into_result(outcome) {
-                Ok((_receipt, resp_hdrs)) => payment_resp_headers = Some(resp_hdrs),
-                Err(resp) => return cors(resp),
-            },
-            Err(e) => {
-                tracing::error!("mcp 402 verification error: {e}");
-                return cors((StatusCode::BAD_GATEWAY, "payment verification failed").into_response());
-            }
-        }
-    }
-
-    // Strict: a duplicate key is a parse error (src/guard.rs).
-    let msg: Value = match crate::mcp::guard::parse(&body) {
-        Ok(v) => v,
-        Err(_) => return cors(Json(rpc_err(Value::Null, -32700, "parse error")).into_response()),
+        tip.evaluate(&snapshot, &h).await
+    } else {
+        None
     };
     // Only the bearer key and the client address go to the handlers, and the
     // reader's sign-in cookie when the browser says the call comes from this
@@ -397,7 +391,7 @@ async fn serve(app: App, uri: Uri, h: HeaderMap, body: axum::body::Bytes) -> Res
         let v = HeaderValue::from_str(&format!("Bearer {}", crate::auth::access::open_code())).expect("header value");
         hh.insert(header::AUTHORIZATION, v);
     }
-    let out = match msg {
+    let mut out = match msg {
         Value::Array(list) if !list.is_empty() => {
             let mut res = vec![];
             for m in list.into_iter().take(20) {
@@ -409,12 +403,17 @@ async fn serve(app: App, uri: Uri, h: HeaderMap, body: axum::body::Bytes) -> Res
         }
         m => one(&app, &hh, &caller, m).await,
     };
+    if let (Some(outcome), Some(val)) = (&tip_outcome, &mut out) {
+        crate::mcp::open_tip::OpenTip::apply_tip_meta(outcome, val);
+    }
     let mut resp = cors(match out {
         Some(v) => Json(v).into_response(),
         None => StatusCode::ACCEPTED.into_response(),
     });
-    if let Some(ref hdrs) = payment_resp_headers {
-        crate::http::payment::attach_response_headers(&mut resp, hdrs);
+    if let Some(outcome) = &tip_outcome {
+        for (name, value) in crate::mcp::open_tip::OpenTip::response_headers(outcome) {
+            resp.headers_mut().append(name, value);
+        }
     }
     resp
 }

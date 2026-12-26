@@ -118,7 +118,13 @@ async fn serve(app: http::App) -> Result<(), String> {
         tokio::spawn(async move {
             // Prometheus metrics on a port of their own, never the public one.
             let r = axum::Router::new().route("/metrics", axum::routing::get(|| async {
-                ([(axum::http::header::CONTENT_TYPE, "text/plain; version=0.0.4")], editorial::newsroom::metrics() + &mcp::identity::metrics())
+                let mut body = editorial::newsroom::metrics()
+                    + &mcp::identity::metrics()
+                    + &mcp::open_tip::metrics();
+                if !body.ends_with('\n') {
+                    body.push('\n');
+                }
+                ([(axum::http::header::CONTENT_TYPE, "text/plain; version=0.0.4")], body)
             }));
             match tokio::net::TcpListener::bind(&addr).await {
                 Ok(l) => {

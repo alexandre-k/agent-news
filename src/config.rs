@@ -119,6 +119,8 @@ pub struct Config {
     pub tips: crate::mcp::tips::Settings,
     /// Multi-protocol HTTP 402 settings (L402_*, MPP_*, CASHU_*).
     pub payment402: crate::http::payment::Settings,
+    /// Non-blocking MCP optional tipping (MCP_TIP_*, MCP_WALLET_DATA_DIR, CASHU_*).
+    pub mcp_tip: crate::mcp::open_tip::Settings,
     /// Story signals: "full" (measure, look up, and one model reading),
     /// "measure" (no model call), or "off".
     pub signals: String,
@@ -297,6 +299,20 @@ impl Config {
                 l402_accept_legacy_lsat: b("L402_ACCEPT_LEGACY_LSAT", false),
                 cashu_mints: list("CASHU_MINTS", ""),
                 cashu_nut26: b("CASHU_NUT26", false),
+            },
+            mcp_tip: {
+                let mints = {
+                    let tip_mints = list("MCP_TIP_MINTS", "");
+                    if tip_mints.is_empty() { list("CASHU_MINTS", "") } else { tip_mints }
+                };
+                let default_enabled = !mints.is_empty();
+                crate::mcp::open_tip::Settings {
+                    enabled: b("MCP_TIP_ENABLED", default_enabled),
+                    sats: n("MCP_TIP_SATS", crate::mcp::open_tip::DEFAULT_TIP_SATS),
+                    cashu_mints: mints,
+                    cashu_nut26: b("CASHU_NUT26", false),
+                    wallet_data_dir: std::path::PathBuf::from(s("MCP_WALLET_DATA_DIR", "data/mcp-wallet")),
+                }
             },
             signals: match s("SIGNALS", "full").to_ascii_lowercase().as_str() {
                 m @ ("measure" | "off") => m.to_string(),
