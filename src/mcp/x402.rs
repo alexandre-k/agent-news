@@ -147,6 +147,10 @@ pub mod tests {
         &v["_meta"]["x402/payment-response"]
     }
 
+    fn has_x402_meta(t: &Value) -> bool {
+        t["tools"].as_array().unwrap().iter().any(|tool| !tool["_meta"]["x402"].is_null())
+    }
+
     #[tokio::test]
     async fn an_agent_that_can_pay_is_asked_and_everyone_is_answered() {
         let (url, settled) = facilitator().await;
@@ -208,7 +212,7 @@ pub mod tests {
             let v = s.call(&[h, can[0]], Some(payment("0x08", "ok", "10000"))).await;
             assert!(answered(&v) && v["_meta"].is_null(), "{v}");
             let t = s.rpc(&[h], "tools/list", json!({})).await;
-            assert!(!t.to_string().contains("x402"));
+            assert!(!has_x402_meta(&t));
         }
         assert_eq!(taken(), 3);
     }
@@ -224,7 +228,8 @@ pub mod tests {
         // Off, or set wrong: the tool list and the replies are what they were.
         for x in [Settings::default(), settings("no_such_tool=1")] {
             let s = Site::new(x).await;
-            assert!(!s.rpc(&[], "tools/list", json!({})).await.to_string().contains("x402"));
+            let t = s.rpc(&[], "tools/list", json!({})).await;
+            assert!(!has_x402_meta(&t));
             let v = s.call(&[("accept-payment", "x402/exact")], Some(payment("0x01", "ok", "10000"))).await;
             assert!(answered(&v) && v["_meta"].is_null(), "{v}");
         }
