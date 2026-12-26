@@ -33,7 +33,9 @@ include!(concat!(env!("OUT_DIR"), "/agent_files.rs"));
 
 type St = State<App>;
 
-/// Paths other sites and tools may read from anywhere (spec, "Static hosting").
+/// Paths other sites and tools may read from anywhere (spec, "Static hosting"),
+/// including the bridge and its action/runtime modules so browser-based checkers
+/// can inspect them cross-origin.
 fn public_file(rel: &str) -> bool {
     matches!(
         rel,
@@ -41,9 +43,11 @@ fn public_file(rel: &str) -> bool {
             | "agent_news.network.json"
             | "links.json"
             | "agent-mcp.json"
+            | "site-actions.js"
             | ".well-known/nsdeploy.json"
             | ".well-known/nsdeploy-agent.json"
-    )
+    ) || rel.starts_with("bridge/")
+        || rel.starts_with("page-side-agent/runtime/")
 }
 
 fn content_type(rel: &str) -> &'static str {
@@ -856,6 +860,9 @@ mod tests {
         assert!(file_of("runtime//index.js").is_none());
         assert!(file_of("agent_news.hocon").is_none());
         assert!(public_file("agent-manifest.json") && !public_file("site.js"));
+        assert!(public_file("bridge/action-bridge.html") && public_file("bridge/agent-manifest.json"));
+        assert!(public_file("bridge/bridge-actions.js") && public_file("site-actions.js"));
+        assert!(public_file("page-side-agent/runtime/action-bridge.js"));
     }
 
     #[test]
