@@ -251,6 +251,10 @@ pub(crate) fn tools() -> Value {
          "inputSchema": {"type": "object", "required": ["id", "body"], "properties": {
             "id": {"type": "string"}, "body": {"type": "string", "minLength": 1, "maxLength": 2000}, "lang": lang}},
          "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}},
+        {"name": "tip_me", "title": "Test optional tipping",
+         "description": "A lightweight read-only tool for testing optional MCP tipping (Cashu NUT-24 / L402 / MPP / x402). Returns current tipping status and wallet balance without side effects.",
+         "inputSchema": {"type": "object", "properties": {}},
+         "annotations": ro},
     ])
 }
 
@@ -975,6 +979,22 @@ async fn call(app: &App, h: &HeaderMap, name: &str, a: Value) -> Option<Value> {
                 Err(e) => e,
             }
         }
+        "tip_me" => ok(match &app.mcp_tip {
+            Some(tip) => json!({
+                "ok": true,
+                "tipping": true,
+                "suggestedSats": tip.sats(),
+                "cashuMints": tip.cashu_mints(),
+                "balanceSats": tip.balance_sats(),
+            }),
+            None => json!({
+                "ok": true,
+                "tipping": false,
+                "suggestedSats": 0,
+                "cashuMints": [],
+                "balanceSats": 0,
+            }),
+        }),
         _ => return None,
     })
 }
@@ -987,7 +1007,8 @@ mod tests {
     fn tool_schemas_are_objects() {
         let t = tools();
         let list = t.as_array().unwrap();
-        assert_eq!(list.len(), 35);
+        assert_eq!(list.len(), 36);
+        assert!(list.iter().any(|x| x["name"] == "tip_me" && x["annotations"]["readOnlyHint"] == true));
         assert!(list.iter().any(|x| x["name"] == "my_account" && x["annotations"]["readOnlyHint"] == true));
         assert!(ACCOUNT_TOOLS.iter().all(|n| list.iter().any(|x| x["name"] == *n)));
         assert!(list.iter().any(|x| x["name"] == "reopen_debate" && x["annotations"]["readOnlyHint"] == false));

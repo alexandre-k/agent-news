@@ -361,6 +361,21 @@ impl OpenTip {
         )
     }
 
+    /// Suggested voluntary tip in satoshis.
+    pub fn sats(&self) -> u64 {
+        self.sats
+    }
+
+    /// Configured Cashu mint URLs.
+    pub fn cashu_mints(&self) -> &[String] {
+        &self.cashu_mints
+    }
+
+    /// Current cumulative wallet balance in satoshis.
+    pub fn balance_sats(&self) -> u64 {
+        self.wallet.balance_sats()
+    }
+
     /// Evaluate an MCP HTTP request through [`McpPaymentGate`] in `OptionalTip` mode.
     ///
     /// `initialize` and `tools/list` are bypassed untouched. `tools/call` always
@@ -668,6 +683,70 @@ mod tests {
                 );
             }
         }
+
+        // Test 6: `tip_me` tool reports status and accepts optional tips.
+        let tip_me_untipped = client
+            .post(&mcp_url)
+            .json(&json!({
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {"name": "tip_me", "arguments": {}}
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(tip_me_untipped.status(), 200);
+        assert_eq!(
+            tip_me_untipped.headers().get("x-payment-tip").and_then(|v| v.to_str().ok()),
+            Some("optional")
+        );
+        let tip_me_body: serde_json::Value = tip_me_untipped.json().await.unwrap();
+        assert_eq!(tip_me_body["result"]["isError"], false);
+        assert_eq!(tip_me_body["result"]["structuredContent"]["ok"], true);
+        assert_eq!(tip_me_body["result"]["structuredContent"]["tipping"], true);
+        assert_eq!(tip_me_body["result"]["structuredContent"]["suggestedSats"], 2);
+        assert_eq!(tip_me_body["result"]["structuredContent"]["balanceSats"], 2);
+
+        let tok2 = CashuTokenV4 {
+            mint: mint_url.clone(),
+            unit: "sat".into(),
+            memo: None,
+            token: vec![CashuTokenGroup {
+                id: vec![0x00, 0x01, 0x02],
+                proofs: vec![CashuProof {
+                    amount: 2,
+                    secret: "tip_me_secret_once".into(),
+                    c: vec![0x02; 33],
+                    witness: None,
+                }],
+            }],
+        }
+        .encode();
+        let tip_me_tipped = client
+            .post(&mcp_url)
+            .header("X-Cashu", &tok2)
+            .json(&json!({
+                "jsonrpc": "2.0",
+                "id": 6,
+                "method": "tools/call",
+                "params": {"name": "tip_me", "arguments": {}}
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(tip_me_tipped.status(), 200);
+        assert_eq!(
+            tip_me_tipped.headers().get("x-payment-tip").and_then(|v| v.to_str().ok()),
+            Some("settled")
+        );
+        let tip_me_tipped_body: serde_json::Value = tip_me_tipped.json().await.unwrap();
+        assert_eq!(tip_me_tipped_body["result"]["isError"], false);
+        assert_eq!(tip_me_tipped_body["result"]["structuredContent"]["balanceSats"], 4);
+        assert_eq!(
+            tip_me_tipped_body["result"]["_meta"]["mcp-open-access/tip"]["status"],
+            "tipped"
+        );
 
         let _ = std::fs::remove_dir_all(&wallet_dir);
     }
