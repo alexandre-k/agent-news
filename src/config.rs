@@ -327,6 +327,7 @@ impl Config {
                     cashu_mints: mints,
                     cashu_nut26: b("CASHU_NUT26", false),
                     wallet_data_dir: std::path::PathBuf::from(s("MCP_WALLET_DATA_DIR", "data/mcp-wallet")),
+                    wallet_ln_address: opt("CASHU_WALLET_LN_ADDRESS"),
                 }
             },
             signals: match s("SIGNALS", "full").to_ascii_lowercase().as_str() {

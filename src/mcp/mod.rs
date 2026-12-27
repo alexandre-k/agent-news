@@ -395,6 +395,70 @@ async fn serve(app: App, uri: Uri, h: HeaderMap, body: axum::body::Bytes) -> Res
         let v = HeaderValue::from_str(&format!("Bearer {}", crate::auth::access::open_code())).expect("header value");
         hh.insert(header::AUTHORIZATION, v);
     }
+    if let (Some(tip), Some(outcome)) = (&app.mcp_tip, &tip_outcome)
+        && matches!(
+            outcome,
+            mcp_open_access::server::McpGateOutcome::Proceed {
+                receipt: Some(_),
+                ..
+            }
+        )
+    {
+        let call_obj = match &msg {
+            Value::Array(items) => items
+                .iter()
+                .find(|x| x["method"].as_str() == Some("tools/call")),
+            obj if obj["method"].as_str() == Some("tools/call") => Some(obj),
+            _ => None,
+        };
+        let tool = call_obj
+            .and_then(|c| c["params"]["name"].as_str())
+            .map(String::from);
+        let args = call_obj.map(|c| &c["params"]["arguments"]);
+        let story_id = args
+            .and_then(|a| a["id"].as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from);
+        let mut category = args
+            .and_then(|a| a["topic"].as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("general")
+            .to_string();
+        let mut title = None;
+        if let Some(ref sid) = story_id
+            && let Ok(Some((topic, t))) = app.db.story_brief(sid).await
+        {
+            category = if topic.trim().is_empty() {
+                "uncategorized".to_string()
+            } else {
+                topic
+            };
+            if !t.trim().is_empty() {
+                title = Some(t);
+            }
+        }
+        let tipper = caller
+            .identity
+            .agent()
+            .map(String::from)
+            .unwrap_or_else(|| match caller.account {
+                "oauth" | "key" => "account".to_string(),
+                "page" => "page".to_string(),
+                _ => "anonymous".to_string(),
+            });
+        tip.record_outcome_attribution(
+            outcome,
+            category,
+            story_id,
+            title,
+            tipper,
+            caller.account.to_string(),
+            tool,
+        );
+    }
+
     let mut out = match msg {
         Value::Array(list) if !list.is_empty() => {
             let mut res = vec![];

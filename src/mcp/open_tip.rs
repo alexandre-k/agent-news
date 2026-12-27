@@ -8,7 +8,8 @@
 //! persisted atomically under `MCP_WALLET_DATA_DIR`.
 
 use crate::http::payment::{
-    HttpCashuMintClient, HttpFacilitatorClient, PhoenixdLightningBackend, WindowChallengeRateLimiter,
+    CashuForwardResult, HttpCashuMintClient, HttpFacilitatorClient, PhoenixdLightningBackend,
+    WindowChallengeRateLimiter, validate_ln_address,
 };
 use axum::http::{HeaderMap as HttpHeaderMap, HeaderName, HeaderValue};
 use mcp_open_access::BoxFuture;
@@ -35,6 +36,116 @@ pub const DEFAULT_TIP_SATS: u64 = 2;
 const MAX_TIP_SATS: u64 = 1_000_000;
 
 static PAYMENT_METRICS: OnceLock<Arc<PaymentMetrics>> = OnceLock::new();
+static TIP_ANALYTICS: OnceLock<Mutex<TipAnalytics>> = OnceLock::new();
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct TipAttribution {
+    pub amount_sats: u64,
+    pub category: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub story_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    pub tipper: String,
+    pub account: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct ArticleTipStats {
+    category: String,
+    title: String,
+    count: u64,
+    sats: u64,
+}
+
+#[derive(Default)]
+struct TipAnalytics {
+    seen_refs: std::collections::HashSet<String>,
+    by_category: std::collections::BTreeMap<String, (u64, u64)>,
+    by_tipper: std::collections::BTreeMap<(String, String), (u64, u64)>,
+    by_article: HashMap<String, ArticleTipStats>,
+}
+
+impl TipAnalytics {
+    fn record(&mut self, reference: &str, a: &TipAttribution) {
+        if !reference.is_empty() && !self.seen_refs.insert(reference.to_string()) {
+            return;
+        }
+        let cat = if a.category.trim().is_empty() {
+            "general".to_string()
+        } else {
+            a.category.trim().to_string()
+        };
+        let c_entry = self.by_category.entry(cat.clone()).or_default();
+        c_entry.0 = c_entry.0.saturating_add(1);
+        c_entry.1 = c_entry.1.saturating_add(a.amount_sats);
+
+        let tipper = if a.tipper.trim().is_empty() {
+            "anonymous".to_string()
+        } else {
+            a.tipper.trim().to_string()
+        };
+        let account = if a.account.trim().is_empty() {
+            "none".to_string()
+        } else {
+            a.account.trim().to_string()
+        };
+        let t_entry = self.by_tipper.entry((tipper, account)).or_default();
+        t_entry.0 = t_entry.0.saturating_add(1);
+        t_entry.1 = t_entry.1.saturating_add(a.amount_sats);
+
+        if let Some(sid) = a.story_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let entry = self
+                .by_article
+                .entry(sid.to_string())
+                .or_insert_with(|| ArticleTipStats {
+                    category: cat.clone(),
+                    title: a.title.clone().unwrap_or_default(),
+                    count: 0,
+                    sats: 0,
+                });
+            if entry.title.is_empty()
+                && let Some(t) = &a.title
+            {
+                entry.title = t.clone();
+            }
+            entry.count = entry.count.saturating_add(1);
+            entry.sats = entry.sats.saturating_add(a.amount_sats);
+        }
+    }
+
+    fn top_articles(&self, limit: usize) -> Vec<(&str, &ArticleTipStats)> {
+        let mut list: Vec<(&str, &ArticleTipStats)> =
+            self.by_article.iter().map(|(k, v)| (k.as_str(), v)).collect();
+        list.sort_by(|(id_a, a), (id_b, b)| {
+            b.sats
+                .cmp(&a.sats)
+                .then_with(|| b.count.cmp(&a.count))
+                .then_with(|| id_a.cmp(id_b))
+        });
+        list.truncate(limit);
+        list
+    }
+}
+
+fn analytics() -> &'static Mutex<TipAnalytics> {
+    TIP_ANALYTICS.get_or_init(|| Mutex::new(TipAnalytics::default()))
+}
+
+fn prom_escape(s: &str, max_chars: usize) -> String {
+    let mut out = String::new();
+    for ch in s.chars().take(max_chars) {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' | '\r' => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out
+}
 
 /// Process-wide [`PaymentMetrics`] collector shared with `/metrics`.
 pub fn shared_metrics() -> Arc<PaymentMetrics> {
@@ -43,9 +154,95 @@ pub fn shared_metrics() -> Arc<PaymentMetrics> {
         .clone()
 }
 
-/// Prometheus text exposition for `mcp-open-access` (`PaymentMetrics` + `global_metrics`).
+/// Prometheus text exposition for `mcp-open-access` (`PaymentMetrics` + `global_metrics`)
+/// plus per-category, per-tipper, and top-10 article tip breakdowns for Grafana.
 pub fn metrics() -> String {
-    shared_metrics().render_prometheus()
+    use std::fmt::Write;
+    let mut out = shared_metrics().render_prometheus();
+    let st = analytics().lock().unwrap_or_else(|e| e.into_inner());
+
+    let _ = writeln!(
+        out,
+        "# HELP agent_news_tips_by_category_total Voluntary tips received by article category.\n# TYPE agent_news_tips_by_category_total counter"
+    );
+    for (cat, (count, _)) in &st.by_category {
+        let _ = writeln!(
+            out,
+            "agent_news_tips_by_category_total{{category=\"{}\"}} {count}",
+            prom_escape(cat, 48)
+        );
+    }
+
+    let _ = writeln!(
+        out,
+        "# HELP agent_news_tip_sats_by_category_total Voluntary tip satoshis received by article category.\n# TYPE agent_news_tip_sats_by_category_total counter"
+    );
+    for (cat, (_, sats)) in &st.by_category {
+        let _ = writeln!(
+            out,
+            "agent_news_tip_sats_by_category_total{{category=\"{}\"}} {sats}",
+            prom_escape(cat, 48)
+        );
+    }
+
+    let _ = writeln!(
+        out,
+        "# HELP agent_news_tips_by_tipper_total Voluntary tips received by verified agent/account.\n# TYPE agent_news_tips_by_tipper_total counter"
+    );
+    for ((tipper, account), (count, _)) in &st.by_tipper {
+        let _ = writeln!(
+            out,
+            "agent_news_tips_by_tipper_total{{tipper=\"{}\",account=\"{}\"}} {count}",
+            prom_escape(tipper, 64),
+            prom_escape(account, 16)
+        );
+    }
+
+    let _ = writeln!(
+        out,
+        "# HELP agent_news_tip_sats_by_tipper_total Voluntary tip satoshis received by verified agent/account.\n# TYPE agent_news_tip_sats_by_tipper_total counter"
+    );
+    for ((tipper, account), (_, sats)) in &st.by_tipper {
+        let _ = writeln!(
+            out,
+            "agent_news_tip_sats_by_tipper_total{{tipper=\"{}\",account=\"{}\"}} {sats}",
+            prom_escape(tipper, 64),
+            prom_escape(account, 16)
+        );
+    }
+
+    let top = st.top_articles(10);
+    let _ = writeln!(
+        out,
+        "# HELP agent_news_top_tipped_article_sats Total voluntary tip satoshis for top 10 tipped articles.\n# TYPE agent_news_top_tipped_article_sats gauge"
+    );
+    for (sid, info) in &top {
+        let _ = writeln!(
+            out,
+            "agent_news_top_tipped_article_sats{{story_id=\"{}\",category=\"{}\",title=\"{}\"}} {}",
+            prom_escape(sid, 64),
+            prom_escape(&info.category, 48),
+            prom_escape(&info.title, 80),
+            info.sats
+        );
+    }
+
+    let _ = writeln!(
+        out,
+        "# HELP agent_news_top_tipped_article_count Total voluntary tip count for top 10 tipped articles.\n# TYPE agent_news_top_tipped_article_count gauge"
+    );
+    for (sid, info) in &top {
+        let _ = writeln!(
+            out,
+            "agent_news_top_tipped_article_count{{story_id=\"{}\",category=\"{}\",title=\"{}\"}} {}",
+            prom_escape(sid, 64),
+            prom_escape(&info.category, 48),
+            prom_escape(&info.title, 80),
+            info.count
+        );
+    }
+
+    out
 }
 
 /// Settings for non-blocking MCP optional tipping (`MCP_TIP_*`, `MCP_WALLET_DATA_DIR`, `CASHU_*`).
@@ -56,6 +253,7 @@ pub struct Settings {
     pub cashu_mints: Vec<String>,
     pub cashu_nut26: bool,
     pub wallet_data_dir: PathBuf,
+    pub wallet_ln_address: Option<String>,
 }
 
 impl Default for Settings {
@@ -66,6 +264,7 @@ impl Default for Settings {
             cashu_mints: Vec::new(),
             cashu_nut26: false,
             wallet_data_dir: PathBuf::from("data/mcp-wallet"),
+            wallet_ln_address: None,
         }
     }
 }
@@ -78,6 +277,7 @@ impl std::fmt::Debug for Settings {
             .field("cashu_mints", &self.cashu_mints)
             .field("cashu_nut26", &self.cashu_nut26)
             .field("wallet_data_dir", &self.wallet_data_dir)
+            .field("wallet_ln_address", &self.wallet_ln_address)
             .finish()
     }
 }
@@ -95,9 +295,15 @@ struct ClaimedProof {
 struct WalletState {
     balance_sats: u64,
     tips_count: u64,
+    #[serde(default)]
+    forwarded_sats: u64,
     claimed_proofs: HashMap<String, ClaimedProof>,
     #[serde(default)]
     credited_refs: std::collections::HashSet<String>,
+    #[serde(default)]
+    forwards: HashMap<String, CashuForwardResult>,
+    #[serde(default)]
+    attributions: HashMap<String, TipAttribution>,
 }
 
 /// Persistent file-backed wallet & replay store under `MCP_WALLET_DATA_DIR`.
@@ -121,6 +327,12 @@ impl WalletStore {
         } else {
             WalletState::default()
         };
+        {
+            let mut an = analytics().lock().unwrap_or_else(|e| e.into_inner());
+            for (reference, attr) in &state.attributions {
+                an.record(reference, attr);
+            }
+        }
         Ok(Self {
             path,
             state: Arc::new(Mutex::new(state)),
@@ -133,6 +345,122 @@ impl WalletStore {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .balance_sats
+    }
+
+    /// Record whether an incoming Cashu token was melted to the attached Lightning wallet.
+    pub fn record_forward(&self, reference: &str, result: CashuForwardResult) {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let newly_forwarded = result.status == "forwarded"
+            && st
+                .forwards
+                .get(reference)
+                .is_none_or(|prev| prev.status != "forwarded");
+        if newly_forwarded {
+            st.forwarded_sats = st.forwarded_sats.saturating_add(result.sent_sats);
+        }
+        st.forwards.insert(reference.to_string(), result);
+        if let Err(e) = self.persist_locked(&st) {
+            tracing::warn!("wallet store forward persist failed: {e}");
+        }
+    }
+
+    /// Record article, category, and tipper attribution for a settled tip.
+    pub fn record_attribution(&self, reference: &str, attr: TipAttribution) {
+        if reference.is_empty() {
+            return;
+        }
+        {
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if st.attributions.contains_key(reference) {
+                return;
+            }
+            st.attributions.insert(reference.to_string(), attr.clone());
+            if let Err(e) = self.persist_locked(&st) {
+                tracing::warn!("wallet store attribution persist failed: {e}");
+            }
+        }
+        analytics().lock().unwrap_or_else(|e| e.into_inner()).record(reference, &attr);
+    }
+
+    /// Summary and recent tips for the admin overview.
+    pub fn overview(&self, limit: usize) -> Value {
+        let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut items: Vec<&ClaimedProof> = st.claimed_proofs.values().collect();
+        items.sort_by(|a, b| b.claimed_at.cmp(&a.claimed_at));
+        let recent: Vec<Value> = items
+            .into_iter()
+            .take(limit)
+            .map(|p| {
+                let fwd = st.forwards.get(&p.receipt.reference);
+                let attr = st.attributions.get(&p.receipt.reference);
+                json!({
+                    "claimedAt": p.claimed_at,
+                    "amountSats": p.amount_sats,
+                    "protocol": p.protocol,
+                    "reference": p.receipt.reference,
+                    "forwardStatus": fwd.map(|f| f.status.as_str()).unwrap_or("recorded"),
+                    "forwardedTo": fwd.and_then(|f| f.destination.as_deref()),
+                    "forwardedSats": fwd.map(|f| f.sent_sats).unwrap_or(0),
+                    "forwardDetail": fwd.and_then(|f| f.detail.as_deref()),
+                    "category": attr.map(|a| a.category.as_str()),
+                    "storyId": attr.and_then(|a| a.story_id.as_deref()),
+                    "title": attr.and_then(|a| a.title.as_deref()),
+                    "tipper": attr.map(|a| a.tipper.as_str()),
+                })
+            })
+            .collect();
+
+        let mut by_cat: std::collections::BTreeMap<&str, (u64, u64)> = std::collections::BTreeMap::new();
+        let mut by_tipper: std::collections::BTreeMap<(&str, &str), (u64, u64)> = std::collections::BTreeMap::new();
+        let mut by_art: HashMap<&str, (&str, &str, u64, u64)> = HashMap::new();
+        for attr in st.attributions.values() {
+            let cat = if attr.category.is_empty() { "general" } else { attr.category.as_str() };
+            let ce = by_cat.entry(cat).or_default();
+            ce.0 += 1;
+            ce.1 += attr.amount_sats;
+
+            let te = by_tipper.entry((attr.tipper.as_str(), attr.account.as_str())).or_default();
+            te.0 += 1;
+            te.1 += attr.amount_sats;
+
+            if let Some(sid) = attr.story_id.as_deref().filter(|s| !s.is_empty()) {
+                let ae = by_art.entry(sid).or_insert((cat, attr.title.as_deref().unwrap_or(""), 0, 0));
+                ae.2 += 1;
+                ae.3 += attr.amount_sats;
+            }
+        }
+        let mut cats: Vec<Value> = by_cat
+            .into_iter()
+            .map(|(category, (count, sats))| json!({"category": category, "count": count, "sats": sats}))
+            .collect();
+        cats.sort_by(|a, b| b["sats"].as_u64().cmp(&a["sats"].as_u64()));
+
+        let mut tippers: Vec<Value> = by_tipper
+            .into_iter()
+            .map(|((tipper, account), (count, sats))| json!({"tipper": tipper, "account": account, "count": count, "sats": sats}))
+            .collect();
+        tippers.sort_by(|a, b| b["sats"].as_u64().cmp(&a["sats"].as_u64()));
+        tippers.truncate(10);
+
+        let mut articles: Vec<(&str, (&str, &str, u64, u64))> = by_art.into_iter().collect();
+        articles.sort_by(|(id_a, a), (id_b, b)| b.3.cmp(&a.3).then_with(|| b.2.cmp(&a.2)).then_with(|| id_a.cmp(id_b)));
+        articles.truncate(10);
+        let top_articles: Vec<Value> = articles
+            .into_iter()
+            .map(|(story_id, (category, title, count, sats))| {
+                json!({"storyId": story_id, "category": category, "title": title, "count": count, "sats": sats})
+            })
+            .collect();
+
+        json!({
+            "balanceSats": st.balance_sats,
+            "tipsCount": st.tips_count,
+            "forwardedSats": st.forwarded_sats,
+            "recent": recent,
+            "byCategory": cats,
+            "byTipper": tippers,
+            "topArticles": top_articles,
+        })
     }
 
     fn persist_locked(&self, state: &WalletState) -> Result<(), String> {
@@ -214,6 +542,7 @@ pub struct OpenTip {
     wallet: WalletStore,
     sats: u64,
     cashu_mints: Vec<String>,
+    wallet_ln_address: Arc<std::sync::RwLock<Option<String>>>,
 }
 
 impl OpenTip {
@@ -322,8 +651,19 @@ impl OpenTip {
                 Vec::new(),
             ));
         }
+        let initial_ln = match settings.wallet_ln_address.as_deref() {
+            Some(raw) => Some(validate_ln_address(raw).map_err(|e| format!("CASHU_WALLET_LN_ADDRESS: {e}"))?),
+            None => None,
+        };
+        let wallet_ln_address = Arc::new(std::sync::RwLock::new(initial_ln));
+
         if cashu_enabled {
-            let cashu_client = HttpCashuMintClient::new(settings.cashu_mints.clone())?;
+            let wallet_for_fwd = wallet.clone();
+            let cashu_client = HttpCashuMintClient::new(settings.cashu_mints.clone())?
+                .with_wallet_ln_address(wallet_ln_address.clone())
+                .with_forward_hook(Arc::new(move |reference, res| {
+                    wallet_for_fwd.record_forward(reference, res);
+                }));
             server.register_protocol(CashuServerHandler::new(
                 CashuServerConfig {
                     allowed_mints: settings.cashu_mints.clone(),
@@ -348,6 +688,7 @@ impl OpenTip {
             wallet,
             sats,
             cashu_mints: settings.cashu_mints.clone(),
+            wallet_ln_address,
         }))
     }
 
@@ -374,6 +715,60 @@ impl OpenTip {
     /// Current cumulative wallet balance in satoshis.
     pub fn balance_sats(&self) -> u64 {
         self.wallet.balance_sats()
+    }
+
+    /// Currently attached Lightning Address for Cashu melt forwarding, if any.
+    pub fn wallet_ln_address(&self) -> Option<String> {
+        self.wallet_ln_address
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Update the attached Lightning Address at runtime (used by admin settings).
+    pub fn set_wallet_ln_address(&self, addr: Option<String>) {
+        *self
+            .wallet_ln_address
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = addr;
+    }
+
+    /// Overview of ecash tips for the admin panel.
+    pub fn overview(&self) -> Value {
+        self.wallet.overview(25)
+    }
+
+    /// Record article, category, and tipper attribution for a settled tip outcome.
+    pub fn record_outcome_attribution(
+        &self,
+        outcome: &McpGateOutcome,
+        category: String,
+        story_id: Option<String>,
+        title: Option<String>,
+        tipper: String,
+        account: String,
+        tool: Option<String>,
+    ) {
+        let McpGateOutcome::Proceed {
+            receipt: Some(receipt),
+            ..
+        } = outcome
+        else {
+            return;
+        };
+        let amount_sats = receipt_sats(receipt, 0);
+        self.wallet.record_attribution(
+            &receipt.reference,
+            TipAttribution {
+                amount_sats,
+                category,
+                story_id,
+                title,
+                tipper,
+                account,
+                tool,
+            },
+        );
     }
 
     /// Evaluate an MCP HTTP request through [`McpPaymentGate`] in `OptionalTip` mode.
@@ -457,6 +852,42 @@ mod tests {
         assert!(store.claim_once("cashu:abc123", 300, &receipt).await.unwrap());
         assert!(!store.claim_once("cashu:abc123", 300, &receipt).await.unwrap());
         assert_eq!(store.balance_sats(), 2);
+        store.record_forward(
+            "cashu:abc123",
+            CashuForwardResult {
+                status: "forwarded".into(),
+                destination: Some("alice@minibits.cash".into()),
+                sent_sats: 2,
+                detail: None,
+            },
+        );
+        let ov = store.overview(10);
+        assert_eq!(ov["forwardedSats"], 2);
+        assert_eq!(ov["recent"][0]["forwardStatus"], "forwarded");
+        assert_eq!(ov["recent"][0]["forwardedTo"], "alice@minibits.cash");
+
+        for i in 0..12u64 {
+            store.record_attribution(
+                &format!("cashu:ref-{i}"),
+                TipAttribution {
+                    amount_sats: 10 + i,
+                    category: if i % 2 == 0 { "tech".into() } else { "world".into() },
+                    story_id: Some(format!("story-{i}")),
+                    title: Some(format!("Story {i}")),
+                    tipper: "agent.example".into(),
+                    account: "none".into(),
+                    tool: Some("get_story".into()),
+                },
+            );
+        }
+        let ov2 = store.overview(10);
+        assert_eq!(ov2["topArticles"].as_array().unwrap().len(), 10);
+        assert_eq!(ov2["topArticles"][0]["storyId"], "story-11");
+        assert!(!ov2["byCategory"].as_array().unwrap().is_empty());
+        assert_eq!(ov2["byTipper"][0]["tipper"], "agent.example");
+        let prom = metrics();
+        assert!(prom.contains("agent_news_tips_by_category_total{category=\"tech\"}"));
+        assert!(prom.contains("agent_news_top_tipped_article_sats{story_id=\"story-11\""));
 
         // Re-open from disk to verify persistence across restarts.
         let reopened = WalletStore::open(&dir).unwrap();
@@ -511,6 +942,7 @@ mod tests {
             cashu_mints: vec![mint_url.clone()],
             cashu_nut26: false,
             wallet_data_dir: wallet_dir.clone(),
+            wallet_ln_address: None,
         };
         let db = crate::storage::Db::connect(&cfg.database_url, 1).await.unwrap();
         let app = crate::http::App::new(cfg, db).unwrap();

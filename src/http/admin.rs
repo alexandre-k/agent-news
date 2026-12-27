@@ -303,3 +303,130 @@ pub(super) async fn admin_remove(State(app): St, h: HeaderMap, Path(handle): Pat
     Ok(Json(json!({"removed": util::handle(sub)})))
 }
 
+#[derive(Deserialize)]
+pub(super) struct TipsWalletB {
+    #[serde(rename = "walletLnAddress")]
+    wallet_ln_address: String,
+}
+
+/// Sync the runtime Cashu forwarding wallet from `CASHU_WALLET_LN_ADDRESS` (pinned) or `kv` `"cashu_wallet"`.
+pub async fn load_cashu_wallet(app: &App) {
+    let Some(tip) = &app.mcp_tip else { return };
+    if let Some(env_raw) = app.cfg.mcp_tip.wallet_ln_address.as_deref()
+        && let Ok(clean) = crate::http::payment::validate_ln_address(env_raw)
+    {
+        tip.set_wallet_ln_address(Some(clean));
+        return;
+    }
+    if let Ok(Some((v, _))) = app.db.kv_get("cashu_wallet").await
+        && let Some(addr) = v["lnAddress"].as_str()
+        && let Ok(clean) = crate::http::payment::validate_ln_address(addr)
+    {
+        tip.set_wallet_ln_address(Some(clean));
+        return;
+    }
+    tip.set_wallet_ln_address(None);
+}
+
+async fn tips_payload(app: &App) -> R<Value> {
+    let env_wallet = app.cfg.mcp_tip.wallet_ln_address.clone();
+    let wallet_locked = env_wallet.is_some();
+    let saved = if wallet_locked {
+        None
+    } else {
+        app.db.kv_get("cashu_wallet").await.map_err(dbe)?
+    };
+    let current_wallet = app
+        .mcp_tip
+        .as_ref()
+        .and_then(|t| t.wallet_ln_address())
+        .or_else(|| env_wallet.clone())
+        .map(|a| crate::http::payment::mask_ln_address(&a));
+    let wallet_source = if wallet_locked {
+        Some("env")
+    } else if saved.as_ref().is_some_and(|(v, _)| v["lnAddress"].is_string()) {
+        Some("admin")
+    } else {
+        None
+    };
+
+    let ecash = match &app.mcp_tip {
+        Some(t) => {
+            let mut ov = t.overview();
+            ov["enabled"] = json!(true);
+            ov["suggestedSats"] = json!(t.sats());
+            ov["cashuMints"] = json!(t.cashu_mints());
+            ov
+        }
+        None => json!({
+            "enabled": false,
+            "suggestedSats": 0,
+            "cashuMints": [],
+            "balanceSats": 0,
+            "tipsCount": 0,
+            "forwardedSats": 0,
+            "recent": [],
+        }),
+    };
+
+    let (ln_count, ln_sats, ln_recent) = app.db.tips_overview(20).await.unwrap_or((0, 0, Vec::new()));
+    let ln_rows: Vec<Value> = ln_recent
+        .into_iter()
+        .map(|(network, hash, sats, paid_at)| {
+            json!({"network": network, "hash": hash, "sats": sats, "paidAt": paid_at})
+        })
+        .collect();
+
+    Ok(json!({
+        "walletLnAddress": current_wallet,
+        "walletSource": wallet_source,
+        "walletLocked": wallet_locked,
+        "saved": saved.map(|(v, at)| json!({"by": v["by"], "at": at})),
+        "ecash": ecash,
+        "lightning": {
+            "enabled": app.tips.is_some(),
+            "network": app.cfg.tips.network,
+            "count": ln_count,
+            "totalSats": ln_sats,
+            "recent": ln_rows,
+        },
+    }))
+}
+
+/// Overview of ecash & Lightning tips and attached wallet destination.
+pub(super) async fn admin_tips(State(app): St, h: HeaderMap) -> R<Json<Value>> {
+    admin_of(&app, &h).await?;
+    Ok(Json(tips_payload(&app).await?))
+}
+
+/// Attach a Lightning Address to receive melted Cashu ecash tips.
+pub(super) async fn admin_tips_put(State(app): St, h: HeaderMap, Json(b): Json<TipsWalletB>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    if app.cfg.mcp_tip.wallet_ln_address.is_some() {
+        return Err(err(StatusCode::FORBIDDEN, "wallet_locked", "CASHU_WALLET_LN_ADDRESS is pinned by the server environment"));
+    }
+    let clean = crate::http::payment::validate_ln_address(&b.wallet_ln_address)
+        .map_err(|msg| err(StatusCode::BAD_REQUEST, "ln_address", &msg))?;
+    app.db
+        .kv_set("cashu_wallet", &json!({"lnAddress": clean, "by": util::handle(&s.sub)}), crate::now())
+        .await
+        .map_err(dbe)?;
+    if let Some(tip) = &app.mcp_tip {
+        tip.set_wallet_ln_address(Some(clean.clone()));
+    }
+    tracing::info!("admin {}: attached ecash wallet {}", util::handle(&s.sub), crate::http::payment::mask_ln_address(&clean));
+    Ok(Json(tips_payload(&app).await?))
+}
+
+/// Detach the admin-configured Lightning Address.
+pub(super) async fn admin_tips_delete(State(app): St, h: HeaderMap) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    if app.cfg.mcp_tip.wallet_ln_address.is_some() {
+        return Err(err(StatusCode::FORBIDDEN, "wallet_locked", "CASHU_WALLET_LN_ADDRESS is pinned by the server environment"));
+    }
+    app.db.kv_del("cashu_wallet").await.map_err(dbe)?;
+    load_cashu_wallet(&app).await;
+    tracing::info!("admin {}: detached admin ecash wallet", util::handle(&s.sub));
+    Ok(Json(tips_payload(&app).await?))
+}
+

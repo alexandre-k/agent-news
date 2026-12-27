@@ -236,10 +236,141 @@ impl FacilitatorClient for HttpFacilitatorClient {
     }
 }
 
+/// Result of forwarding a redeemed Cashu token to an attached Lightning Address.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct CashuForwardResult {
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destination: Option<String>,
+    #[serde(default)]
+    pub sent_sats: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+pub type CashuForwardHook = Arc<dyn Fn(&str, CashuForwardResult) + Send + Sync>;
+
+/// Mask a Lightning Address for logs and disk history (e.g. `a***@minibits.cash`).
+pub fn mask_ln_address(addr: &str) -> String {
+    let Some((local, domain)) = addr.trim().split_once('@') else {
+        return "[redacted]".into();
+    };
+    let first = local.chars().next().unwrap_or('*');
+    format!("{first}***@{domain}")
+}
+
+fn is_disallowed_domain(domain: &str) -> bool {
+    let d = domain.trim_end_matches('.').to_ascii_lowercase();
+    d == "localhost"
+        || d.ends_with(".localhost")
+        || d.ends_with(".local")
+        || d.ends_with(".internal")
+        || d.ends_with(".arpa")
+        || d.parse::<std::net::IpAddr>().is_ok()
+}
+
+fn is_public_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            !(v4.is_private()
+                || v4.is_loopback()
+                || v4.is_link_local()
+                || v4.is_broadcast()
+                || v4.is_documentation()
+                || v4.is_multicast()
+                || v4.is_unspecified()
+                // CGNAT 100.64.0.0/10
+                || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 64))
+        }
+        std::net::IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_public_ip(std::net::IpAddr::V4(v4));
+            }
+            let seg0 = v6.segments()[0];
+            !(v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                // Unique local fc00::/7
+                || (seg0 & 0xfe00) == 0xfc00
+                // Link-local fe80::/10
+                || (seg0 & 0xffc0) == 0xfe80)
+        }
+    }
+}
+
+async fn verify_public_https_url(raw: &str, expected_domain: &str) -> Result<reqwest::Url, String> {
+    let url = reqwest::Url::parse(raw).map_err(|e| format!("invalid url: {e}"))?;
+    if url.scheme() != "https" {
+        return Err("lnurl endpoint must use https".into());
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("lnurl endpoint must not contain credentials".into());
+    }
+    if url.port().is_some_and(|p| p != 443) {
+        return Err("lnurl endpoint must use standard port 443".into());
+    }
+    let host = url
+        .host_str()
+        .ok_or_else(|| "lnurl endpoint missing host".to_string())?
+        .to_ascii_lowercase();
+    let expected = expected_domain.to_ascii_lowercase();
+    if host != expected && !host.ends_with(&format!(".{expected}")) {
+        return Err("lnurl callback host does not match Lightning Address domain".into());
+    }
+    if is_disallowed_domain(&host) {
+        return Err("lnurl endpoint host is not public".into());
+    }
+    let addrs = tokio::net::lookup_host((host.as_str(), 443))
+        .await
+        .map_err(|e| format!("lnurl dns lookup: {e}"))?;
+    let mut count = 0usize;
+    for addr in addrs {
+        count += 1;
+        if !is_public_ip(addr.ip()) {
+            return Err("lnurl endpoint resolved to a non-public IP".into());
+        }
+    }
+    if count == 0 {
+        return Err("lnurl endpoint resolved to no addresses".into());
+    }
+    Ok(url)
+}
+
+/// Validate a Lightning Address (`user@domain`) for Cashu melt forwarding.
+pub fn validate_ln_address(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 254 {
+        return Err("enter a Lightning Address like you@minibits.cash".into());
+    }
+    let Some((local, domain)) = trimmed.split_once('@') else {
+        return Err("Lightning Address must look like user@domain.com".into());
+    };
+    let domain_lc = domain.to_ascii_lowercase();
+    if local.is_empty()
+        || domain_lc.is_empty()
+        || domain_lc.contains('@')
+        || !domain_lc.contains('.')
+        || domain_lc.starts_with('.')
+        || domain_lc.ends_with('.')
+        || is_disallowed_domain(&domain_lc)
+        || !local
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._+-".contains(c))
+        || !domain_lc
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || ".-".contains(c))
+    {
+        return Err("Lightning Address must look like user@domain.com".into());
+    }
+    Ok(format!("{local}@{domain_lc}"))
+}
+
 /// HTTP [`CashuMintClient`] that redeems/swaps proofs against allowlisted Cashu mints.
 pub struct HttpCashuMintClient {
     allowed_mints: Vec<String>,
     http: reqwest::Client,
+    wallet_ln_address: Arc<std::sync::RwLock<Option<String>>>,
+    forward_hook: Option<CashuForwardHook>,
 }
 
 impl HttpCashuMintClient {
@@ -255,7 +386,196 @@ impl HttpCashuMintClient {
             .map(|m| m.trim().trim_end_matches('/').to_string())
             .filter(|m| !m.is_empty())
             .collect();
-        Ok(Self { allowed_mints, http })
+        Ok(Self {
+            allowed_mints,
+            http,
+            wallet_ln_address: Arc::new(std::sync::RwLock::new(None)),
+            forward_hook: None,
+        })
+    }
+
+    pub fn with_wallet_ln_address(
+        mut self,
+        wallet_ln_address: Arc<std::sync::RwLock<Option<String>>>,
+    ) -> Self {
+        self.wallet_ln_address = wallet_ln_address;
+        self
+    }
+
+    pub fn with_forward_hook(mut self, hook: CashuForwardHook) -> Self {
+        self.forward_hook = Some(hook);
+        self
+    }
+
+    async fn fetch_lnurl_invoice(
+        &self,
+        ln_address: &str,
+        amount_msat: u64,
+    ) -> Result<(String, String, u64, u64), String> {
+        let (local, domain) = ln_address
+            .split_once('@')
+            .ok_or_else(|| "invalid Lightning Address".to_string())?;
+        let meta_url = format!("https://{domain}/.well-known/lnurlp/{local}");
+        let verified_meta = verify_public_https_url(&meta_url, domain).await?;
+        let resp = crate::qlog::send("cashu", "lnurlp", self.http.get(verified_meta))
+            .await
+            .map_err(|e| format!("lnurlp fetch: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("lnurlp HTTP {}", resp.status()));
+        }
+        let meta: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("lnurlp json: {e}"))?;
+        if meta["status"].as_str() == Some("ERROR") {
+            return Err(meta["reason"].as_str().unwrap_or("lnurlp error").to_string());
+        }
+        let callback = meta["callback"]
+            .as_str()
+            .filter(|s| s.starts_with("https://"))
+            .ok_or_else(|| "lnurlp missing https callback".to_string())?
+            .to_string();
+        verify_public_https_url(&callback, domain).await?;
+        let min_sendable = meta["minSendable"].as_u64().unwrap_or(1_000);
+        let max_sendable = meta["maxSendable"].as_u64().unwrap_or(u64::MAX);
+        if amount_msat < min_sendable || amount_msat > max_sendable {
+            return Err(format!(
+                "amount {} sats outside wallet range ({}-{} sats)",
+                amount_msat / 1_000,
+                min_sendable.div_ceil(1_000),
+                max_sendable / 1_000
+            ));
+        }
+        let pr = self.request_lnurl_callback(&callback, domain, amount_msat).await?;
+        Ok((pr, callback, min_sendable, max_sendable))
+    }
+
+    async fn request_lnurl_callback(
+        &self,
+        callback: &str,
+        expected_domain: &str,
+        amount_msat: u64,
+    ) -> Result<String, String> {
+        let mut url = verify_public_https_url(callback, expected_domain).await?;
+        url.query_pairs_mut()
+            .append_pair("amount", &amount_msat.to_string());
+        let resp = crate::qlog::send("cashu", "lnurlp_cb", self.http.get(url))
+            .await
+            .map_err(|e| format!("lnurlp callback: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("lnurlp callback HTTP {}", resp.status()));
+        }
+        let v: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("lnurlp callback json: {e}"))?;
+        if v["status"].as_str() == Some("ERROR") {
+            return Err(v["reason"].as_str().unwrap_or("lnurlp callback error").to_string());
+        }
+        v["pr"]
+            .as_str()
+            .map(String::from)
+            .ok_or_else(|| "lnurlp callback missing invoice".to_string())
+    }
+
+    async fn melt_quote(
+        &self,
+        mint: &str,
+        pr: &str,
+        unit: &str,
+    ) -> Result<(String, u64, u64), String> {
+        let url = format!("{mint}/v1/melt/quote/bolt11");
+        let rb = self.http.post(&url).json(&json!({
+            "request": pr,
+            "unit": unit,
+        }));
+        let resp = crate::qlog::send("cashu", "melt_quote", rb)
+            .await
+            .map_err(|e| format!("melt quote: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("melt quote HTTP {status}: {text}"));
+        }
+        let v: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("melt quote json: {e}"))?;
+        let quote = v["quote"]
+            .as_str()
+            .map(String::from)
+            .ok_or_else(|| "melt quote missing id".to_string())?;
+        let amount = v["amount"]
+            .as_u64()
+            .ok_or_else(|| "melt quote missing amount".to_string())?;
+        let fee_reserve = v["fee_reserve"].as_u64().unwrap_or(0);
+        Ok((quote, amount, fee_reserve))
+    }
+
+    async fn try_melt_to_ln_address(
+        &self,
+        mint: &str,
+        unit: &str,
+        total_sats: u64,
+        inputs: &[serde_json::Value],
+        ln_address: &str,
+    ) -> Result<u64, String> {
+        let (_, domain) = ln_address
+            .split_once('@')
+            .ok_or_else(|| "invalid Lightning Address".to_string())?;
+        let (pr, callback, min_sendable, _max_sendable) =
+            self.fetch_lnurl_invoice(ln_address, total_sats.saturating_mul(1_000)).await?;
+        let (mut quote_id, mut quote_amt, mut fee_reserve) =
+            self.melt_quote(mint, &pr, unit).await?;
+
+        if quote_amt.saturating_add(fee_reserve) > total_sats {
+            let net = total_sats.saturating_sub(fee_reserve);
+            let net_msat = net.saturating_mul(1_000);
+            if net == 0 || net_msat < min_sendable {
+                return Err(format!(
+                    "tip ({total_sats} sats) too small for mint fee reserve ({fee_reserve} sats)"
+                ));
+            }
+            let pr2 = self.request_lnurl_callback(&callback, domain, net_msat).await?;
+            let (q2, a2, f2) = self.melt_quote(mint, &pr2, unit).await?;
+            if a2.saturating_add(f2) > total_sats {
+                return Err(format!(
+                    "tip ({total_sats} sats) below melt total ({} + {} sats)",
+                    a2, f2
+                ));
+            }
+            quote_id = q2;
+            quote_amt = a2;
+            fee_reserve = f2;
+        }
+
+        let _ = fee_reserve;
+        let url = format!("{mint}/v1/melt/bolt11");
+        let rb = self.http.post(&url).json(&json!({
+            "quote": quote_id,
+            "inputs": inputs,
+        }));
+        let resp = crate::qlog::send("cashu", "melt", rb)
+            .await
+            .map_err(|e| format!("melt bolt11: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("mint rejected melt ({status}): {text}"));
+        }
+        let v: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("melt bolt11 json: {e}"))?;
+        let paid = v["paid"].as_bool().unwrap_or(false)
+            || v["state"].as_str().is_some_and(|s| s.eq_ignore_ascii_case("PAID"));
+        if !paid {
+            return Err(format!(
+                "melt state {}",
+                v["state"].as_str().unwrap_or("unpaid")
+            ));
+        }
+        Ok(quote_amt)
     }
 }
 
@@ -303,6 +623,69 @@ impl CashuMintClient for HttpCashuMintClient {
                 }
             }
 
+            let mut hasher = Sha256::new();
+            hasher.update(mint.as_bytes());
+            for group in &token.token {
+                for proof in &group.proofs {
+                    hasher.update(proof.secret.as_bytes());
+                }
+            }
+            let reference = format!("cashu:{}", hex::encode(hasher.finalize()));
+
+            let ln_target = self
+                .wallet_ln_address
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+
+            if let Some(ref addr) = ln_target {
+                let masked = mask_ln_address(addr);
+                match self
+                    .try_melt_to_ln_address(mint, &token.unit, total, &inputs, addr)
+                    .await
+                {
+                    Ok(sent_sats) => {
+                        tracing::info!(
+                            mint = %mint,
+                            sats = sent_sats,
+                            to = %masked,
+                            "cashu: melted ecash tip to attached wallet"
+                        );
+                        if let Some(hook) = &self.forward_hook {
+                            hook(
+                                &reference,
+                                CashuForwardResult {
+                                    status: "forwarded".into(),
+                                    destination: Some(masked),
+                                    sent_sats,
+                                    detail: None,
+                                },
+                            );
+                        }
+                        return Ok(reference);
+                    }
+                    Err(why) => {
+                        tracing::warn!(
+                            mint = %mint,
+                            sats = total,
+                            to = %masked,
+                            "cashu: melt skipped, falling back to swap: {why}"
+                        );
+                        if let Some(hook) = &self.forward_hook {
+                            hook(
+                                &reference,
+                                CashuForwardResult {
+                                    status: "recorded".into(),
+                                    destination: Some(masked),
+                                    sent_sats: 0,
+                                    detail: Some(why),
+                                },
+                            );
+                        }
+                    }
+                }
+            }
+
             let url = format!("{mint}/v1/swap");
             let rb = self.http.post(&url).json(&json!({
                 "inputs": inputs,
@@ -319,14 +702,7 @@ impl CashuMintClient for HttpCashuMintClient {
                 )));
             }
 
-            let mut hasher = Sha256::new();
-            hasher.update(mint.as_bytes());
-            for group in &token.token {
-                for proof in &group.proofs {
-                    hasher.update(proof.secret.as_bytes());
-                }
-            }
-            Ok(format!("cashu:{}", hex::encode(hasher.finalize())))
+            Ok(reference)
         })
     }
 }
@@ -874,5 +1250,24 @@ mod tests {
         let snap = build_snapshot(&Method::POST, "https://news.example/", &uri, &hdrs, b"{}");
         assert_eq!(snap.url, "https://news.example/mcp?x=1");
         assert_eq!(snap.method, "POST");
+    }
+
+    #[test]
+    fn ln_address_validation() {
+        assert_eq!(validate_ln_address(" Alice@Minibits.Cash ").unwrap(), "Alice@minibits.cash");
+        assert_eq!(mask_ln_address("Alice@minibits.cash"), "A***@minibits.cash");
+        assert!(validate_ln_address("no-at-sign").is_err());
+        assert!(validate_ln_address("a@b@c.com").is_err());
+        assert!(validate_ln_address("a@localhost").is_err());
+        assert!(validate_ln_address("a@127.0.0.1").is_err());
+        assert!(validate_ln_address("a@printer.local").is_err());
+        assert!(validate_ln_address("a@meta.internal").is_err());
+        assert!(validate_ln_address("").is_err());
+        assert!(!is_public_ip("127.0.0.1".parse().unwrap()));
+        assert!(!is_public_ip("10.0.0.1".parse().unwrap()));
+        assert!(!is_public_ip("192.168.1.1".parse().unwrap()));
+        assert!(!is_public_ip("169.254.169.254".parse().unwrap()));
+        assert!(!is_public_ip("::1".parse().unwrap()));
+        assert!(is_public_ip("1.1.1.1".parse().unwrap()));
     }
 }

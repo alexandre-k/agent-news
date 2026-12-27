@@ -47,6 +47,16 @@ impl Db {
         Ok(r.as_ref().map(story_row))
     }
 
+    /// A story's topic (category) and title, for lightweight attribution.
+    pub async fn story_brief(&self, id: &str) -> Result<Option<(String, String)>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_opt("SELECT topic, title FROM stories WHERE id = $1", &[&id])
+            .await
+            .map_err(e)?;
+        Ok(r.map(|row| (row.get(0), row.get(1))))
+    }
+
     /// A recent live story built from the same link or headline, to avoid rebuilding it.
     pub async fn story_by_skey(&self, skey: &str, since: i64) -> Result<Option<StoryRow>> {
         let c = self.pool.get().await.map_err(e)?;

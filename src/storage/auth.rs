@@ -393,6 +393,27 @@ impl Db {
         Ok((r.get(0), r.get(1)))
     }
 
+    /// Overview of Lightning tips stored in `x402_tips` for the admin panel.
+    pub async fn tips_overview(&self, limit: i64) -> Result<(i64, i64, Vec<(String, String, i64, i64)>)> {
+        let c = self.pool.get().await.map_err(e)?;
+        let sum = c
+            .query_one("SELECT count(*), COALESCE(sum(sats), 0)::bigint FROM x402_tips", &[])
+            .await
+            .map_err(e)?;
+        let rows = c
+            .query(
+                "SELECT network, hash, sats, paid_at FROM x402_tips ORDER BY paid_at DESC LIMIT $1",
+                &[&limit],
+            )
+            .await
+            .map_err(e)?;
+        let recent = rows
+            .into_iter()
+            .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3)))
+            .collect();
+        Ok((sum.get(0), sum.get(1), recent))
+    }
+
     /// Keep what an agent was asked to pay, and forget what is long over.
     pub async fn charge_add(&self, ch: &Charge, kind: &str, now: i64) -> Result<()> {
         let c = self.pool.get().await.map_err(e)?;

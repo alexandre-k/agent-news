@@ -707,6 +707,7 @@ pub fn router(app: App) -> Router {
         .route("/api/admin/codes", post(admin::admin_code))
         .route("/api/admin/claim", post(admin::admin_claim))
         .route("/api/admin/admins/{handle}", delete(admin::admin_remove))
+        .route("/api/admin/tips", get(admin::admin_tips).put(admin::admin_tips_put).delete(admin::admin_tips_delete))
         .route("/api/agent/log", post(crate::http::agent::turn_log).layer(axum::extract::DefaultBodyLimit::max(128 * 1024)))
         .route("/agent/llm/v1/chat/completions", post(crate::http::agent::chat).layer(axum::extract::DefaultBodyLimit::max(512 * 1024)))
         .route("/agent/llm/v1/models", get(crate::http::agent::models))

@@ -3016,6 +3016,7 @@ async function adminPage() {
     ["activity", t("adm.tab.activity"), () => [activityBox(strip.update), editionCard()]],
     ["sources", t("adm.tab.sources"), () => [sourcesCard(d), d.newsdata && d.newsdata.settings ? newsdataBox(d.newsdata) : null]],
     ["reading", t("adm.tab.reading"), () => [d.fetch ? fetchBox(d.fetch) : el("p", { class: "note", text: t("act.none") })]],
+    ["tips", t("adm.tab.tips"), () => [tipsBox()]],
     ["team", t("adm.tab.team"), () => [compareBox(), adminsBox(d)]],
   ];
   const want = (location.hash || "").slice(1);
@@ -3421,6 +3422,161 @@ function adminsBox(d) {
     } catch (e) { status.textContent = why(e); }
   } });
   return section(t("adm.admins"), el("p", { class: "note", text: t("adm.adminsIntro") }), list, invite, code, status);
+}
+
+// Ecash & Lightning tips overview and attached Lightning Address wallet (GET|PUT|DELETE /api/admin/tips).
+function tipsBox() {
+  const body = el("div", {}, el("p", { class: "note", text: t("loading") }));
+  const refreshBtn = el("button", { type: "button", class: "ghost", text: t("adm.tips.refresh"), onclick: () => load() });
+  const draw = (r) => {
+    const ec = r.ecash || {};
+    const ln = r.lightning || {};
+    const status = el("p", { class: "note", "aria-live": "polite" });
+    const addrIn = el("input", {
+      type: "text",
+      value: "",
+      placeholder: r.walletLnAddress || "you@minibits.cash",
+      "aria-label": t("adm.tips.walletLabel"),
+    });
+    const saveBtn = el("button", { type: "submit", text: t("adm.save") });
+    const clearBtn = r.walletSource === "admin"
+      ? el("button", {
+          type: "button",
+          class: "ghost",
+          text: t("adm.tips.detach"),
+          onclick: async () => {
+            try { draw(await api("DELETE", "/api/admin/tips")); }
+            catch (e) { status.textContent = why(e); }
+          },
+        })
+      : null;
+    const form = r.walletLocked
+      ? el("p", { class: "note", text: t("adm.tips.walletLocked") })
+      : el("form", {
+          class: "row",
+          onsubmit: async (ev) => {
+            ev.preventDefault();
+            saveBtn.disabled = true;
+            try {
+              const next = await api("PUT", "/api/admin/tips", { walletLnAddress: addrIn.value });
+              draw(next);
+            } catch (e) {
+              status.textContent = why(e);
+              saveBtn.disabled = false;
+            }
+          },
+        }, addrIn, saveBtn, clearBtn);
+
+    const summary = el("div", { class: "adm-stats" },
+      el("div", {}, el("strong", { text: String(ec.balanceSats || 0) + " sats" }), el("span", { class: "note", text: t("adm.tips.ecashTotal") })),
+      el("div", {}, el("strong", { text: String(ec.forwardedSats || 0) + " sats" }), el("span", { class: "note", text: t("adm.tips.forwarded") })),
+      el("div", {}, el("strong", { text: String(ec.tipsCount || 0) }), el("span", { class: "note", text: t("adm.tips.count") })),
+      ln.enabled ? el("div", {}, el("strong", { text: String(ln.totalSats || 0) + " sats" }), el("span", { class: "note", text: t("adm.tips.lnTotal", { n: String(ln.count || 0) }) })) : null,
+    );
+
+    const mintsText = (ec.cashuMints && ec.cashuMints.length)
+      ? t("adm.tips.mints", { list: ec.cashuMints.join(", ") })
+      : t("adm.tips.noMints");
+    const walletNote = r.walletLnAddress
+      ? t("adm.tips.walletAttached", { addr: r.walletLnAddress })
+      : t("adm.tips.walletNone");
+
+    const recent = ec.recent || [];
+    const table = recent.length
+      ? el("table", { class: "adm-tbl" },
+          el("thead", {}, el("tr", {},
+            el("th", { text: t("adm.tips.colWhen") }),
+            el("th", { text: t("adm.tips.colProto") }),
+            el("th", { class: "num", text: t("adm.tips.colSats") }),
+            el("th", { text: t("adm.tips.colStatus") }),
+          )),
+          el("tbody", {}, recent.map((x) => {
+            const st = x.forwardStatus === "forwarded" && x.forwardedTo
+              ? t("adm.tips.statusForwarded", { addr: x.forwardedTo })
+              : x.forwardDetail
+                ? t("adm.tips.statusRecordedWhy", { why: x.forwardDetail })
+                : t("adm.tips.statusRecorded");
+            return el("tr", {},
+              el("td", { text: date(x.claimedAt, true) }),
+              el("td", { text: x.protocol || "cashu" }),
+              el("td", { class: "num", text: String(x.amountSats || 0) }),
+              el("td", { text: st }),
+            );
+          })))
+      : el("p", { class: "note", text: t("adm.tips.none") });
+
+    const cats = ec.byCategory || [];
+    const catTable = cats.length
+      ? el("table", { class: "adm-tbl" },
+          el("thead", {}, el("tr", {},
+            el("th", { text: t("adm.tips.colCat") }),
+            el("th", { class: "num", text: t("adm.tips.colTips") }),
+            el("th", { class: "num", text: t("adm.tips.colSats") }),
+          )),
+          el("tbody", {}, cats.map((c) => el("tr", {},
+            el("td", { text: c.category }),
+            el("td", { class: "num", text: String(c.count || 0) }),
+            el("td", { class: "num", text: String(c.sats || 0) }),
+          ))))
+      : null;
+
+    const topArts = ec.topArticles || [];
+    const topTable = topArts.length
+      ? el("table", { class: "adm-tbl" },
+          el("thead", {}, el("tr", {},
+            el("th", { text: t("adm.tips.colStory") }),
+            el("th", { text: t("adm.tips.colCat") }),
+            el("th", { class: "num", text: t("adm.tips.colTips") }),
+            el("th", { class: "num", text: t("adm.tips.colSats") }),
+          )),
+          el("tbody", {}, topArts.map((a) => el("tr", {},
+            el("td", {}, nav("/story/" + encodeURIComponent(a.storyId), a.title || a.storyId)),
+            el("td", { text: a.category || "" }),
+            el("td", { class: "num", text: String(a.count || 0) }),
+            el("td", { class: "num", text: String(a.sats || 0) }),
+          ))))
+      : null;
+
+    const tippers = ec.byTipper || [];
+    const tipperTable = tippers.length
+      ? el("table", { class: "adm-tbl" },
+          el("thead", {}, el("tr", {},
+            el("th", { text: t("adm.tips.colTipper") }),
+            el("th", { class: "num", text: t("adm.tips.colTips") }),
+            el("th", { class: "num", text: t("adm.tips.colSats") }),
+          )),
+          el("tbody", {}, tippers.map((p) => el("tr", {},
+            el("td", { text: p.tipper + (p.account && p.account !== "none" ? " (" + p.account + ")" : "") }),
+            el("td", { class: "num", text: String(p.count || 0) }),
+            el("td", { class: "num", text: String(p.sats || 0) }),
+          ))))
+      : null;
+
+    body.replaceChildren(...[
+      summary,
+      el("p", { class: "note", text: mintsText }),
+      el("h3", { class: "set-k", text: t("adm.tips.walletTitle") }),
+      el("p", { class: "note", text: walletNote }),
+      form,
+      status,
+      catTable ? el("h3", { class: "set-k", text: t("adm.tips.catTitle") }) : null,
+      catTable,
+      topTable ? el("h3", { class: "set-k", text: t("adm.tips.topTitle") }) : null,
+      topTable,
+      tipperTable ? el("h3", { class: "set-k", text: t("adm.tips.tipperTitle") }) : null,
+      tipperTable,
+      el("h3", { class: "set-k", text: t("adm.tips.recentTitle") }),
+      table,
+    ].filter(Boolean));
+  };
+  const load = async () => {
+    try { draw(await api("GET", "/api/admin/tips")); }
+    catch (e) { body.replaceChildren(el("p", { class: "warn", text: why(e) })); }
+  };
+  load();
+  return el("section", { class: "blk" },
+    el("div", { class: "blk-h" }, el("div", {}, el("h2", { text: t("adm.tips.title") }), el("p", { class: "note", text: t("adm.tips.intro") })), refreshBtn),
+    body);
 }
 
 // The sign-in box: on /admin for the administrator, on /settings to manage
