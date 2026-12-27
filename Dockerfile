@@ -11,6 +11,7 @@ COPY build.rs ./
 COPY src ./src
 COPY static ./static
 COPY data ./data
+COPY server.json ./
 # The settings panel: the npm package connect-llm-provider, pinned by package-lock.json.
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
