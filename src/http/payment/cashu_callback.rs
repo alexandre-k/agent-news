@@ -12,7 +12,8 @@ use axum::http::{HeaderMap as HttpHeaderMap, Method, Response, StatusCode, Uri};
 use axum::response::IntoResponse;
 use mcp_open_access::core::{HeaderMap, PaymentTerms};
 use mcp_open_access::protocols::cashu::CashuTokenV4;
-use mcp_open_access::server::axum::outcome_into_result;
+use mcp_open_access::server::VerificationOutcome;
+use mcp_open_access::server::axum::rejection_into_response;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -226,7 +227,7 @@ pub(super) fn payload_to_cashu_token(p: Nut18PayloadIn) -> Result<String, String
     }
     let token = CashuTokenV4 {
         mint: p.mint.trim().trim_end_matches('/').to_string(),
-        unit: p.unit.unwrap_or_else(|| "sat".into()),
+        unit: p.unit.filter(|u| !u.trim().is_empty()).unwrap_or_else(|| "sat".into()),
         memo: p.memo,
         token: groups,
     };
@@ -241,7 +242,7 @@ pub async fn cashu_callback(
     method: Method,
     uri: Uri,
     req_headers: HttpHeaderMap,
-    axum::Json(payload): axum::Json<Nut18PayloadIn>,
+    body: axum::body::Bytes,
 ) -> Response<Body> {
     let ip = crate::http::client_ip(&app, &req_headers);
     if !app.allow(&format!("cashu_cb:{ip}"), 30, 60) {
@@ -249,8 +250,22 @@ pub async fn cashu_callback(
         resp.extensions_mut().insert(crate::http::Why("cashu callback rate limited".into()));
         return resp;
     }
+    let payload: Nut18PayloadIn = match serde_json::from_slice(&body) {
+        Ok(p) => p,
+        Err(e) => {
+            let ct = req_headers
+                .get(axum::http::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("none");
+            let why = format!("cashu callback {id} invalid json (content-type={ct}): {e}");
+            tracing::warn!("{why}");
+            let mut resp = (StatusCode::BAD_REQUEST, axum::Json(json!({"error": "malformed", "message": "invalid payment payload"}))).into_response();
+            resp.extensions_mut().insert(crate::http::Why(why));
+            return resp;
+        }
+    };
     let now = crate::now();
-    if let Some(pid) = payload.id.as_deref() && pid != id {
+    if let Some(pid) = payload.id.as_deref() && !pid.is_empty() && pid != id {
         let why = format!("cashu callback id mismatch: expected {id}, got {pid}");
         tracing::warn!("{why}");
         let mut resp = (StatusCode::BAD_REQUEST, axum::Json(json!({"error": "mismatch", "message": "payment id mismatch"}))).into_response();
@@ -286,25 +301,24 @@ pub async fn cashu_callback(
     let snapshot = build_snapshot(&method, &app.cfg.public_url, &uri, &req_headers, &[]);
     let terms = PaymentTerms::one_shot_sats(sats, 300);
     match app.payment_server.verify_and_settle(&snapshot, &hdrs, &terms).await {
-        Ok(outcome) => match outcome_into_result(outcome) {
-            Ok((_receipt, response_headers)) => {
-                if let Err(e) = app.cashu_callbacks.finish_settle(&id, true, now).await {
-                    tracing::error!("cashu callback {id} finish_settle error: {e}");
-                    return (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(json!({"error": "db", "message": "payment recording failed"}))).into_response();
-                }
-                tracing::info!(id = %id, sats, "cashu NUT-18 callback settled");
-                let mut resp = (StatusCode::OK, axum::Json(json!({"ok": true}))).into_response();
-                attach_response_headers(&mut resp, &response_headers);
-                resp
+        Ok(VerificationOutcome::Accepted { response_headers, .. }) => {
+            if let Err(e) = app.cashu_callbacks.finish_settle(&id, true, now).await {
+                tracing::error!("cashu callback {id} finish_settle error: {e}");
+                return (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(json!({"error": "db", "message": "payment recording failed"}))).into_response();
             }
-            Err(mut rejection_resp) => {
-                let _ = app.cashu_callbacks.finish_settle(&id, false, now).await;
-                let why = format!("cashu callback {id} rejected (status {})", rejection_resp.status());
-                tracing::warn!("{why}");
-                rejection_resp.extensions_mut().insert(crate::http::Why(why));
-                rejection_resp
-            }
-        },
+            tracing::info!(id = %id, sats, "cashu NUT-18 callback settled");
+            let mut resp = (StatusCode::OK, axum::Json(json!({"ok": true}))).into_response();
+            attach_response_headers(&mut resp, &response_headers);
+            resp
+        }
+        Ok(VerificationOutcome::Rejected { status, headers, body, content_type, reason }) => {
+            let _ = app.cashu_callbacks.finish_settle(&id, false, now).await;
+            let why = format!("cashu callback {id} rejected (status {status}): {reason}");
+            tracing::warn!("{why}");
+            let mut resp = rejection_into_response(status, &headers, body, &content_type);
+            resp.extensions_mut().insert(crate::http::Why(why));
+            resp
+        }
         Err(e) => {
             let _ = app.cashu_callbacks.finish_settle(&id, false, now).await;
             let why = format!("cashu callback {id} verification error: {e}");

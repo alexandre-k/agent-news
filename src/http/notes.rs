@@ -418,7 +418,16 @@ async fn note_quota_info(app: &App, s: &super::Session, caller_id: &str, now: i6
     })
 }
 
-async fn tip_required_payload(app: &App, caller_id: &str, sats: u64, wait: i64) -> Result<Value, ApiError> {
+fn tip_note_memo(story_title: &str) -> String {
+    let t = util::clip(story_title.trim(), 120);
+    if t.is_empty() {
+        "Agent News: publish a review note past the daily free limit".to_string()
+    } else {
+        format!("Agent News: review note for \"{t}\"")
+    }
+}
+
+async fn tip_required_payload(app: &App, caller_id: &str, sats: u64, wait: i64, story_title: &str) -> Result<Value, ApiError> {
     if !app.allow(&format!("cashu_req:{caller_id}"), 20, 600) {
         return Err(busy_wait(wait, "too many payment requests"));
     }
@@ -428,13 +437,14 @@ async fn tip_required_payload(app: &App, caller_id: &str, sats: u64, wait: i64) 
         .await
         .map_err(dbe)?;
     let cb_url = format!("{}/api/payments/cashu/callback/{cb_id}", app.cfg.public_url.trim_end_matches('/'));
+    let memo = tip_note_memo(story_title);
     let creq = if !app.cfg.payment402.cashu_mints.is_empty() {
         crate::http::payment::encode_nut18_with_http_post(
             &cb_id,
             sats,
             &app.cfg.payment402.cashu_mints,
             &cb_url,
-            Some("Agent News: publish a review note past the daily free limit"),
+            Some(&memo),
         )
     } else {
         String::new()
@@ -602,6 +612,7 @@ pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, 
         if crate::http::payment::payment_enabled(&app.cfg) {
             let terms = mcp_open_access::core::PaymentTerms::one_shot_sats(sats, 300);
             let caller_key = format!("note:{caller_id}");
+            let story_title = v.st.data["title"].as_str().unwrap_or("").to_string();
             let app_c = app.clone();
             let id_c = id.clone();
             let caller_c = caller_id.clone();
@@ -626,12 +637,13 @@ pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, 
                 match app.cashu_callbacks.create_pending(&caller_id, sats, crate::now()).await {
                     Ok((cb_id, status_token)) => {
                         let cb_url = format!("{}/api/payments/cashu/callback/{cb_id}", app.cfg.public_url.trim_end_matches('/'));
+                        let memo = tip_note_memo(&story_title);
                         let creq = crate::http::payment::encode_nut18_with_http_post(
                             &cb_id,
                             sats,
                             &app.cfg.payment402.cashu_mints,
                             &cb_url,
-                            Some("Agent News: publish a review note past the daily free limit"),
+                            Some(&memo),
                         );
                         let deep = format!("cashu:{creq}");
                         if let Ok(v1) = axum::http::HeaderValue::from_str(&cb_id) {
@@ -694,7 +706,8 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
             }
         }
         if crate::http::payment::payment_enabled(&app.cfg) {
-            return Err(ApiError(StatusCode::PAYMENT_REQUIRED, tip_required_payload(&app, &caller_id, sats, wait).await?));
+            let story_title = v.st.data["title"].as_str().unwrap_or("");
+            return Err(ApiError(StatusCode::PAYMENT_REQUIRED, tip_required_payload(&app, &caller_id, sats, wait, story_title).await?));
         }
         return Err(busy_wait(wait, "two notes a day at most"));
     }

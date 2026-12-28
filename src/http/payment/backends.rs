@@ -614,16 +614,21 @@ impl CashuMintClient for HttpCashuMintClient {
             }
 
             let mut inputs = Vec::new();
+            let mut input_ids = Vec::new();
             for group in &token.token {
                 let id_hex = hex::encode(&group.id);
                 for proof in &group.proofs {
-                    inputs.push(json!({
+                    input_ids.push(id_hex.clone());
+                    let mut obj = json!({
                         "amount": proof.amount,
                         "id": id_hex,
                         "secret": proof.secret,
                         "C": hex::encode(&proof.c),
-                        "witness": proof.witness,
-                    }));
+                    });
+                    if let Some(w) = &proof.witness {
+                        obj["witness"] = json!(w);
+                    }
+                    inputs.push(obj);
                 }
             }
 
@@ -690,10 +695,18 @@ impl CashuMintClient for HttpCashuMintClient {
                 }
             }
 
+            let (keyset_id, fee) = self.fetch_keyset_and_fee(mint, &token.unit, &input_ids).await?;
+            let swap_amount = total.saturating_sub(fee);
+            if swap_amount == 0 {
+                return Err(ProtocolError::VerificationFailed(format!(
+                    "cashu tip ({total} sats) too small after mint input fee ({fee} sats)"
+                )));
+            }
+            let outputs = cashu_blinded_outputs(&keyset_id, swap_amount)?;
             let url = format!("{mint}/v1/swap");
             let rb = self.http.post(&url).json(&json!({
                 "inputs": inputs,
-                "outputs": [],
+                "outputs": outputs,
             }));
             let resp = crate::qlog::send("cashu", "swap", rb)
                 .await
@@ -709,5 +722,114 @@ impl CashuMintClient for HttpCashuMintClient {
             Ok(reference)
         })
     }
+}
+
+impl HttpCashuMintClient {
+    /// Fetch the active keyset ID for `unit` and compute total NUT-02 input fees for `input_ids`.
+    async fn fetch_keyset_and_fee(
+        &self,
+        mint: &str,
+        unit: &str,
+        input_ids: &[String],
+    ) -> Result<(String, u64), ProtocolError> {
+        let url = format!("{mint}/v1/keysets");
+        let rb = self.http.get(&url);
+        let resp = crate::qlog::send("cashu", "keysets", rb)
+            .await
+            .map_err(|e| ProtocolError::Backend(format!("cashu mint keysets: {e}")))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(ProtocolError::Backend(format!(
+                "cashu mint keysets ({status}): {text}"
+            )));
+        }
+        let body: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| ProtocolError::Backend(format!("cashu mint keysets json: {e}")))?;
+        let keysets = body["keysets"]
+            .as_array()
+            .ok_or_else(|| ProtocolError::Backend("cashu mint keysets missing array".into()))?;
+        let active_id = keysets
+            .iter()
+            .find(|k| {
+                k["active"].as_bool().unwrap_or(false)
+                    && k["unit"].as_str().is_some_and(|u| u.eq_ignore_ascii_case(unit))
+                    && k["id"].as_str().is_some()
+            })
+            .and_then(|k| k["id"].as_str())
+            .map(str::to_string)
+            .ok_or_else(|| {
+                ProtocolError::VerificationFailed(format!("no active cashu keyset for unit {unit}"))
+            })?;
+        let mut total_ppk: u64 = 0;
+        for id in input_ids {
+            if let Some(ppk) = keysets
+                .iter()
+                .find(|k| k["id"].as_str() == Some(id.as_str()))
+                .and_then(|k| k["input_fee_ppk"].as_u64())
+            {
+                total_ppk = total_ppk.saturating_add(ppk);
+            }
+        }
+        Ok((active_id, total_ppk.div_ceil(1000)))
+    }
+}
+
+/// Cashu NUT-00 `hash_to_curve`: maps a secret to a valid compressed secp256k1 point.
+fn cashu_hash_to_curve(msg: &[u8]) -> Result<secp256k1::PublicKey, ProtocolError> {
+    const DOMAIN: &[u8] = b"Secp256k1_HashToCurve_Cashu_";
+    let mut h = Sha256::new();
+    h.update(DOMAIN);
+    h.update(msg);
+    let msg_hash = h.finalize();
+    let mut compressed = [0u8; 33];
+    compressed[0] = 0x02;
+    for counter in 0u32..65536 {
+        let mut ch = Sha256::new();
+        ch.update(msg_hash);
+        ch.update(counter.to_le_bytes());
+        compressed[1..].copy_from_slice(&ch.finalize());
+        if let Ok(pk) = secp256k1::PublicKey::from_slice(&compressed) {
+            return Ok(pk);
+        }
+    }
+    Err(ProtocolError::Backend("cashu hash_to_curve exhausted".into()))
+}
+
+/// Build power-of-two NUT-00 `BlindedMessage` outputs for `amount` under `keyset_id`.
+fn cashu_blinded_outputs(keyset_id: &str, amount: u64) -> Result<Vec<serde_json::Value>, ProtocolError> {
+    let secp = secp256k1::Secp256k1::new();
+    let mut outputs = Vec::new();
+    for bit in 0..64u32 {
+        let amt = 1u64 << bit;
+        if (amount & amt) == 0 {
+            continue;
+        }
+        let mut secret_bytes = [0u8; 32];
+        getrandom::getrandom(&mut secret_bytes)
+            .map_err(|e| ProtocolError::Backend(format!("rng: {e}")))?;
+        let secret = hex::encode(secret_bytes);
+        let y = cashu_hash_to_curve(secret.as_bytes())?;
+        let r = loop {
+            let mut r_bytes = [0u8; 32];
+            getrandom::getrandom(&mut r_bytes)
+                .map_err(|e| ProtocolError::Backend(format!("rng: {e}")))?;
+            if let Ok(sk) = secp256k1::SecretKey::from_slice(&r_bytes) {
+                break sk;
+            }
+        };
+        let r_g = secp256k1::PublicKey::from_secret_key(&secp, &r);
+        let b_blinded = y
+            .combine(&r_g)
+            .map_err(|e| ProtocolError::Backend(format!("cashu blind combine: {e}")))?;
+        outputs.push(json!({
+            "amount": amt,
+            "id": keyset_id,
+            "B_": hex::encode(b_blinded.serialize()),
+        }));
+    }
+    Ok(outputs)
 }
 

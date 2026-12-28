@@ -68,6 +68,7 @@ dependencies = [
  "outlet-origins",
  "reqwest 0.12.28",
  "ring",
+ "secp256k1",
  "serde",
  "serde_json",
  "sha2 0.10.9",

@@ -21,6 +21,7 @@ deadpool-postgres = "0.15"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = "0.2"
 hex = "0.4"
+secp256k1 = { version = "0.29", default-features = false }
 # Photo forensics in story signals: EXIF fields, and a small perceptual hash
 # to see the same picture across outlets (decoders only, pure Rust).
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }

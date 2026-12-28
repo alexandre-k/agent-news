@@ -900,33 +900,49 @@ mod tests {
 
     #[tokio::test]
     async fn mcp_optional_tip_and_metrics_end_to_end() {
-        use axum::{Router, routing::post};
+        use axum::{Router, routing::{get, post}};
         use mcp_open_access::protocols::cashu::{CashuProof, CashuTokenGroup, CashuTokenV4};
         use std::collections::{HashSet, BTreeSet};
 
         // 1. Start a mock Cashu mint that redeems each proof secret once.
         let spent = Arc::new(Mutex::new(HashSet::<String>::new()));
         let spent_ref = spent.clone();
-        let mint_app = Router::new().route(
-            "/v1/swap",
-            post(move |axum::Json(body): axum::Json<serde_json::Value>| {
-                let spent = spent_ref.clone();
-                async move {
-                    let mut g = spent.lock().unwrap();
-                    let inputs = body["inputs"].as_array().cloned().unwrap_or_default();
-                    for inp in &inputs {
-                        let sec = inp["secret"].as_str().unwrap_or("").to_string();
-                        if !g.insert(sec) {
+        let mint_app = Router::new()
+            .route(
+                "/v1/keysets",
+                get(|| async {
+                    axum::Json(json!({
+                        "keysets": [{"id": "0001020304050607", "unit": "sat", "active": true, "input_fee_ppk": 0}]
+                    }))
+                }),
+            )
+            .route(
+                "/v1/swap",
+                post(move |axum::Json(body): axum::Json<serde_json::Value>| {
+                    let spent = spent_ref.clone();
+                    async move {
+                        let outputs = body["outputs"].as_array().cloned().unwrap_or_default();
+                        if outputs.is_empty() {
                             return (
                                 axum::http::StatusCode::BAD_REQUEST,
-                                axum::Json(json!({"detail": "already spent"})),
+                                axum::Json(json!({"detail": "outputs must not be empty"})),
                             );
                         }
+                        let mut g = spent.lock().unwrap();
+                        let inputs = body["inputs"].as_array().cloned().unwrap_or_default();
+                        for inp in &inputs {
+                            let sec = inp["secret"].as_str().unwrap_or("").to_string();
+                            if !g.insert(sec) {
+                                return (
+                                    axum::http::StatusCode::BAD_REQUEST,
+                                    axum::Json(json!({"detail": "already spent"})),
+                                );
+                            }
+                        }
+                        (axum::http::StatusCode::OK, axum::Json(json!({"signatures": []})))
                     }
-                    (axum::http::StatusCode::OK, axum::Json(json!({"signatures": []})))
-                }
-            }),
-        );
+                }),
+            );
         let mint_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let mint_url = format!("http://{}", mint_listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(mint_listener, mint_app).await.unwrap() });
