@@ -24,7 +24,7 @@ use crate::http::App;
 pub use mcp_open_access::bots::bot_word;
 
 /// Paths open to every client: the MCP server, what describes it, health probes,
-/// and the static agent package (fetched by deploy tools).
+/// the static agent package (fetched by deploy tools), and Cashu wallet callbacks.
 pub fn open_path(path: &str) -> bool {
     matches!(path, "/mcp" | "/mcp/member" | "/llms.txt" | "/robots.txt" | "/healthz" | "/readyz" | "/api/version" | "/favicon.ico" | "/agent-manifest.json" | "/links.json")
         || path.starts_with("/.well-known/")
@@ -32,6 +32,7 @@ pub fn open_path(path: &str) -> bool {
         || path.starts_with("/agent/")
         || path.starts_with("/brand/")
         || path.starts_with("/fonts/")
+        || path.starts_with("/api/payments/cashu/callback/")
 }
 
 /// Static files a browser loads with every page; not counted against the rate.
@@ -119,7 +120,7 @@ mod tests {
 
     #[test]
     fn mcp_and_its_docs_stay_open() {
-        for p in ["/mcp", "/llms.txt", "/robots.txt", "/.well-known/nsdeploy.json", "/healthz", "/agent/site.js"] {
+        for p in ["/mcp", "/llms.txt", "/robots.txt", "/.well-known/nsdeploy.json", "/healthz", "/agent/site.js", "/api/payments/cashu/callback/abc123"] {
             assert!(open_path(p), "{p}");
         }
         for p in ["/", "/story/x", "/api/edition", "/api/stories/x", "/md/x"] {
