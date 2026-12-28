@@ -9,6 +9,7 @@ COPY Cargo.toml Cargo.lock ./
 ARG ALTERA_COMMIT=""
 COPY build.rs ./
 COPY src ./src
+COPY crates ./crates
 COPY static ./static
 COPY data ./data
 COPY server.json ./
