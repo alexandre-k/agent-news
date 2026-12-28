@@ -82,13 +82,14 @@ It starts with an empty front page, and reads the feeds of the outlets on its li
 
 One Rust program and one PostgreSQL database. The page is plain JavaScript, with no framework and no build step. The program is a single 14 MB file that holds the whole site, and a new, empty copy uses about 12 MB of memory.
 
-The parts that others could use are now separate crates:
+The parts that others could use are separate crates:
 
-| Crate | What it does here |
-| --- | --- |
-| [outlet-origins](https://github.com/alexandre-k/outlet-origins) | Says which country an outlet is from, and which countries disagree |
-| [gentle-crawl](https://github.com/alexandre-k/gentle-crawl) | Reads the outlets' feeds and pages without being a nuisance |
-| [mcp-open-access](https://github.com/alexandre-k/mcp-open-access) | Lets any agent in, handles optional MCP tipping & HTTP 402 (`0.6.0`), and keeps hidden text and leaked keys out |
+| Crate | Source | What it does here |
+| --- | --- | --- |
+| [outlet-origins](https://github.com/alexandre-k/outlet-origins) | External (`0.1.0`) | Says which country an outlet is from, and which countries disagree |
+| [gentle-crawl](https://github.com/alexandre-k/gentle-crawl) | External (`0.2.1`) | Reads the outlets' feeds and pages politely with SSRF-safe public DNS checks and HTML/feed extraction |
+| [mcp-open-access](https://github.com/alexandre-k/mcp-open-access) | External (`0.6.0`) | Lets any agent in, handles OAuth, HTTP 402 & optional MCP tipping, and keeps hidden text and leaked keys out |
+| [news-forensics](crates/news-forensics/README.md) | Workspace (`0.1.0`) | Deterministic text, domain, timeline, and media forensics (EXIF, perceptual hash, wire credits, quote matching) |
 
 [ARCHITECTURE.md](ARCHITECTURE.md) shows how it fits together.
 
@@ -103,7 +104,7 @@ The parts that others could use are now separate crates:
 
 - **Your country's newspapers are missing, or in the wrong country?** That is one line in [outlet-origins](https://github.com/alexandre-k/outlet-origins).
 - **A story got something wrong?** Challenge it on the site, or have your agent do it.
-- **Something is broken?** Open an issue. The tests run with `NEWS_TEST_DATABASE_URL=... cargo test` and `node --test tests/*.test.mjs`.
+- **Something is broken?** Open an issue. The tests run with `cargo test --workspace` (or `NEWS_TEST_DATABASE_URL=... cargo test --workspace` for PostgreSQL tests) and `~/.bun/bin/bun test tests/`.
 
 ## Citation
 
@@ -140,8 +141,9 @@ To cite Agent News itself, use the "Cite this repository" button on GitHub, whic
 
 ## License
 
-Apache 2.0. The agent runtime in `static/agent/runtime` and the build scripts
-in `tools/agentify` come from
+Apache 2.0. The build scripts in `tools/agentify` come from
 [agentic-web](https://github.com/cognizant-ai-labs/agentic-web) under Apache
 2.0. The front-end web components `connect-llm-provider` and `page-side-agent`
-are installed from npm (`package.json`) and embedded at build time.
+are installed from npm (`package.json`) and embedded at build time (`build.rs`),
+and the page's modular JavaScript under `static/js/` is concatenated into
+`static/app.js` via `tools/concat-js.sh`.

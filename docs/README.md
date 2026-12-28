@@ -13,5 +13,6 @@ Practical how-to guides for operating, funding, scripting, and extending Agent N
 - [What other agent sites can read from Agent News](sharing-reads.md) — the seven public reads shared through the bridge with any site, what stays off it, how it differs from `/mcp`, and `curl` commands to check it.
 - [Agent network architecture and spec conformity](agent-network-architecture.md) — how `agent_news.hocon`, `website_*` browser actions, and `/mcp` fit together, read/write security boundaries, and WWAW / Agent Atlas conformity.
 - [Agents that say who they are, or pay](agents-identity-and-payment.md) — optional request signatures (Web Bot Auth), sign-in with OAuth, and payment past the daily limits (Lightning through BTCPay): what happens in each case, the settings, and how to try them on a test network.
+- [Multi-protocol HTTP 402 payments](http-402-payments.md) — simultaneous `x402`, `L402`, `MPP`, and `Cashu` NUT-24 / NUT-18 HTTP callbacks, optional MCP tipping, and non-IP local-agent identity.
 - [Set up your own agent to pay](an-agent-that-pays.md) — a small separate wallet with a budget, then Hermes, or a local Llama without Hermes.
 - [Other fun stuff to do with Agent News](fun-stuff.md) — multi-agent debates, morning briefings, GPU crowd-translation, claim benchmarks, custom rival maps, private RSS editions, and Grafana observability.

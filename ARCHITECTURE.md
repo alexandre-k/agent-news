@@ -9,25 +9,33 @@ One Rust binary (axum, tokio, PostgreSQL) serves the API, the MCP endpoint and t
 plain JavaScript with no framework and no build step.
 
 ```
-browser ── static/app.js (page) ── /api/* ──┐
+browser ── static/app.js (from static/js/*.js) ── /api/* ──┐
         └─ <page-side-agent> 0.3.0 + connect-llm-provider 0.5.1 + static/agent/
            └─ /agent/llm/v1/chat/completions (proxy) ──────────────────────────┤
 AI agents ── /mcp, /mcp/member (src/mcp/, src/auth/oauth.rs) ───────────────┤
-             optional: signatures (mcp/identity.rs), paying (lightning, x402) │
+             optional: signatures (mcp/identity.rs), paying (http/payment/,  │
+                       mcp/open_tip.rs, mcp/lightning.rs, mcp/x402.rs)       │
                                                                                ▼
                                          src/http/ (routes) ── src/storage/ (PostgreSQL)
                                              │
    ┌──────────────┬──────────────┬───────────┼──────────────┬──────────────┬──────────────┐
 editorial/    editorial/     editorial/ editorial/     editorial/    editorial/     crawl/
-pipeline.rs   edition.rs     synth.rs   translate.rs   signals.rs    review.rs      search.rs + backends.rs
-(one story)   (front page)   (rewrites) (on request)   (measured)    (note review)  (GDELT, SearXNG, Google News…)
-   │                                                                     │              │
+pipeline/     edition.rs     synth.rs   translate.rs   signals.rs    review.rs      search.rs + backends.rs
+(one story)   (front page)   (rewrites) (on request)   (+ news-      (note review)  (GDELT, SearXNG, Google News…)
+   │                                                   forensics)        │              │
 llm/ ── llm-gateway (LLM_URL, house or member key)                 newsroom.rs       polite.rs (rate limits,
 http/page.rs (SSR /story/{id}) · claims.rs (/api/check)            (scheduled agents  robots, fetch cache)
 mcp/partners.rs (6 external read-only MCP services) · inbound.rs   + /metrics)
 ```
 
-## Building a story (pipeline.rs, builds.rs)
+## External & workspace crates
+
+- **`outlet-origins` (`0.1.0`)**: outlet-to-country catalog and geopolitical tension pairs (`src/crawl/index/outlets.rs`, `src/crawl/rivals.rs`).
+- **`gentle-crawl` (`0.2.1`)**: polite per-host rate limiting, `robots.txt`, SSRF-safe public DNS/URL resolution, HTML-to-Markdown/text extraction, and RSS/Atom feed parsing (`src/crawl/polite.rs`, `src/crawl/line.rs`, `src/crawl/search.rs`, `src/crawl/feeds.rs`).
+- **`mcp-open-access` (`0.6.0`)**: Web Bot Auth (`mcp/identity.rs`), prompt/secret guard (`mcp/guard.rs`), OAuth (`auth/oauth.rs`), bot gate (`http/bots.rs`), and multi-protocol HTTP 402 + optional MCP tipping (`http/payment/`, `mcp/open_tip.rs`, `mcp/lightning.rs`, `mcp/x402.rs`).
+- **`news-forensics` (`crates/news-forensics`, workspace crate)**: deterministic step-1 story signals (`measure`, `wording`, `quotes`, `verify_quote`, `wire_credits`, `registrable`, `lookalike`, `primary_kind`, `parse_time`, `dhash`, `exif_fields`, `reverse_links`, `Groups`) with zero network, database, or LLM dependencies.
+
+## Building a story (editorial/pipeline/, builds.rs)
 
 A build runs in stages. Each finished stage is saved in table `builds` (`stage`, `state`), so a build that
 failed or was cut off resumes from the first stage not yet done (`POST /api/builds/{id}/resume`).
@@ -121,12 +129,12 @@ which attempt, under which job label from `polite::why`), the last ones finished
   (`read_page`), Google Fact Check Tools (`fact_checks`), OpenAlex (`find_papers`), Wayback Machine
   (`archived_copy`), Google Safe Browsing (`check_links`), and Semantic Scholar (`scholar_papers`).
 
-## The feed reader and the internet line (index.rs, gentle-crawl)
+## The feed reader and the internet line (crawl/index/, gentle-crawl)
 
-`index.rs` reads the outlets that are due (`outlet_feeds.next_at`) in a mixed order, `INDEX_CONCURRENCY` at a
+`src/crawl/index/` (`mod.rs`, `outlets.rs`, `countries.rs`, `query.rs`, `ccnews.rs`) reads the outlets that are due (`outlet_feeds.next_at`) in a mixed order, `INDEX_CONCURRENCY` at a
 time, under a Postgres advisory lock. Polite fetching, home-line protection, SSRF-safe public URL/DNS resolution,
-HTML-to-text/Markdown extraction, and RSS/Atom feed parsing live in the local crate `gentle-crawl`
-(`0.2.0`, re-exported through `src/crawl/polite.rs`, `src/crawl/line.rs`, `src/crawl/search.rs`, and `src/crawl/feeds.rs`), backed by its
+HTML-to-text/Markdown extraction, and RSS/Atom feed parsing live in the external crate `gentle-crawl`
+(`0.2.1`, re-exported through `src/crawl/polite.rs`, `src/crawl/line.rs`, `src/crawl/search.rs`, and `src/crawl/feeds.rs`), backed by its
 pluggable `Store` trait (`MemoryStore`, `FileStore`, and `src/crawl/polite.rs`'s PostgreSQL `DbStore`). Requests go through
 `polite.rs` (pace per site), and `line.rs` guards the line as a whole: a connector layer on the shared HTTP
 client (`search::client`) counts every new connection, redirects included; work run inside `line::reader` waits
@@ -137,7 +145,7 @@ counted but never held.
 ## Storage (src/storage/)
 
 Migrations are a list applied in order; the database records how many ran (`schema_version`). Never insert
-one in the middle: append. There are currently **19 migrations**:
+one in the middle: append. There are currently **20 migrations**:
 
 1 stories, editions, translations, kv, members, usage, comments, votes · 2 claim_votes · 3 outlet_feeds,
 news_items (local index) · 4 admins, admin_codes · 5 fetch_cache · 6 analyses · 7–10 analyses columns and
@@ -146,7 +154,8 @@ kinds (sections, incorporation, length, `method`) · 11 builds · 12 passes (gue
 14 `oauth_clients`, `oauth_grants` (`/mcp/member` OAuth) · 15 `analyses.anchor`, `analyses.distilled`, kinds
 `challenge`/`evidence`/`edit`, and `story_log` · 16 `analyses.merged_text` · 17 `analyses.body` limit raised
 to 24,000 characters · 18 `agent_charges` (Lightning payments past the free daily limits) ·
-19 `x402_tips` (tips of thanks, by payment hash).
+19 `x402_tips` (tips of thanks, by payment hash) ·
+20 `cashu_callbacks` (caller-bound NUT-18 Cashu HTTP callback payment requests).
 
 The high-likelihood summary is kv `likely:{id}:{lang}` (falling back to legacy `likely:{id}` for older
 stories): written in the reader's browser by their own Research model from the points weighed "high"; the
@@ -184,17 +193,17 @@ else a step of 30%), it is kept in localStorage `nsweb-ctx:<model>` for 12 hours
 to three times. Tool answers are small to begin with: a story at most 16,000 characters (signals dropped
 first), `get_sources` about 9,000.
 
-## The page (static/, page.rs)
+## The page (static/, http/page.rs)
 
-- `app.js`: routing, Stitch dossier story page (three-column summary strip, tabs for **Deep Research**,
+- `static/js/*.js` (`01-core.js`..`08-assistant-boot.js`, concatenated into `static/app.js` via `tools/concat-js.sh` and verified by `tests/app-concat.test.mjs`): routing, Stitch dossier story page (three-column summary strip, tabs for **Deep Research**,
   **Central Question**, **The Record** and **Deep Check**, Debate & Notes rail, in-page source dossiers that
   open on click, tap or Enter with no hover card, high-likelihood summary, Share and Export menus, Deep
   Check chat-to-note publishing), **Revision History** (`/story/{id}/history`) and **Agent Log**
   (`/agent-log`), Research panel glue, admin tools (complexity and rewrite, refresh sources, fetch a
   section), selection bar, translations.
-- `page.rs`: server-renders `/story/{id}` with title, Open Graph tags, `schema.org` `NewsArticle` JSON-LD,
+- `src/http/page.rs`: server-renders `/story/{id}` with title, Open Graph tags, `schema.org` `NewsArticle` JSON-LD,
   and plain HTML in `<main>` for link previews and browser page readers before `app.js` takes over.
-- `agent/runtime/`: the Research assistant runtime (shared with `tools/agentify/runtime`, a symlink). Streams
+- `page-side-agent` (`0.3.0`, embedded from npm by `build.rs`): the Research assistant runtime. Streams
   replies, queues guidance while busy (cancellable), keeps the chat in localStorage across reloads.
 - `i18n/*.json`: 8 languages (en, fr, es, pt, de, ru, ja, zh); every key used must exist in all of them with
   the same `{placeholders}`.
@@ -205,5 +214,5 @@ first), `get_sources` about 9,000.
 Members through the billing service (inside the cluster); locally, `OWNER_KEY` signs in as owner and admin,
 and guest passes (`agent-news pass new DAYS LABEL`) sign in as members. AI assistants use OAuth 2.1 with
 dynamic client registration on `/mcp/member` (`/oauth/register`, `/oauth/authorize`, `/oauth/token`,
-`/oauth/revoke`, `/api/oauth/apps`), backed by `mcp-open-access` (`0.4.0`: `identity`, `guard`, `btcpay`,
-`x402`, `phoenixd`, `oauth`, and `bots`).
+`/oauth/revoke`, `/api/oauth/apps`), backed by `mcp-open-access` (`0.6.0`: `identity`, `guard`, `btcpay`,
+`x402`, `phoenixd`, `oauth`, `bots`, `server`, `l402`, `mpp`, `cashu`, `axum`, `mcp`, `metrics`).

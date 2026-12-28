@@ -1,26 +1,36 @@
-# Status (2026-12-25)
+# Status (2026-12-28)
 
 ## Done recently
+
+- **Multi-protocol HTTP 402, Cashu NUT-18 callbacks & non-IP agent identity** (`src/http/payment/`, `src/mcp/open_tip.rs`):
+  simultaneous HTTP 402 challenges (`x402`, `L402`, `MPP`, `Cashu` NUT-24), PostgreSQL-backed NUT-18 HTTP callback
+  settlement (`cashu_callbacks`, migration 20) with `X-Cashu-Status-Token`, SSRF-pinned mint verification, and
+  cryptographic local-agent identity (`X-Agent-Key` / `X-Agent-Proof` ECDSA P-256 with signed `an_agent` cookie
+  fallback on plain HTTP).
+- **Codebase modularization & `news-forensics` workspace crate** (`crates/news-forensics`, `src/http/payment/`,
+  `src/editorial/pipeline/`, `src/crawl/index/`, `src/mcp/`, `static/js/*.js`): split large monoliths into focused
+  submodules, decoupled `&App` from `editorial/signals.rs` (`SignalsDeps`) and `editorial/citations.rs` (`&Search`),
+  and extracted deterministic text/domain/media forensics into the `news-forensics` workspace crate.
 
 - **A tip of thanks with x402, in bitcoin** (`src/mcp/tips.rs`, `docs/agents-identity-and-payment.md`): the `tip` tool,
   x402's `exact` scheme on Lightning, on testnet3 unless `X402_TIP_NETWORK` says mainnet. Always optional; nothing else on
   the site asks for it or depends on it. Off until a phoenixd is set. Tested against a stand-in node only, not yet with a
   real phoenixd or a real payment. Builds from a commit of mcp-open-access until its 0.4.0 is published.
 
-- **Past the daily limits, agents pay over Lightning** (`src/lightning.rs`, `docs/agents-identity-and-payment.md`):
+- **Past the daily limits, agents pay over Lightning** (`src/mcp/lightning.rs`, `docs/agents-identity-and-payment.md`):
   without an account, 10 questions and 5 stories a day are free, reading always is, and a payment buys more. The price
   and what it buys are settings (`PAID_*`). Off until the BTCPay settings are there, and nobody is asked while BTCPay is
   down. `docs/an-agent-that-pays.md` sets up an agent that pays (Hermes, or `tools/paying-agent/agent.py` with a local
   Llama). Tried with stand-ins only: no real BTCPay, wallet or model yet.
-- **Agents may give over Bitcoin Lightning** (`src/lightning.rs`, `docs/agents-identity-and-payment.md`), through the
+- **Agents may give over Bitcoin Lightning** (`src/mcp/lightning.rs`, `docs/agents-identity-and-payment.md`), through the
   site's own BTCPay Server: a `donate` tool for any wallet, and the "Payment" scheme (MPP) for wallets that pay by
   themselves. Off until `BTCPAY_URL`, `BTCPAY_STORE_ID` and
   `BTCPAY_API_KEY` are set. Tested against a stand-in BTCPay only, not yet with a real one.
-- **Agents may say who they are, or pay** (`src/identity.rs`, `src/x402.rs`,
+- **Agents may say who they are, or pay** (`src/mcp/identity.rs`, `src/mcp/x402.rs`,
   `docs/agents-identity-and-payment.md`): signed requests (Web Bot Auth) are checked and named on `/mcp`, and an
   agent with a wallet may pay for a call (x402). Both optional; no call is refused for lacking either, and neither
   grants anything. Payment is off until `X402_PAY_TO` and `X402_PRICES` are set. Not tried yet with a real wallet.
-- **The feed reader spares the internet line** (`src/line.rs`): at most `INDEX_CONNECTS_PER_SEC` (1) new
+- **The feed reader spares the internet line** (`src/crawl/line.rs`): at most `INDEX_CONNECTS_PER_SEC` (1) new
   connections a second, and a pause when 8 sites in a row cannot be reached. Also fixed: the result of each
   outlet's read was never saved (a type error in `outlet_result`, ignored), so every pass read all outlets
   again, searched for every feed again, and never let a failing one wait.
@@ -34,24 +44,24 @@
   **Central Question**, **The Record**, **Deep Check**), category bar restored, members' comments removed
   from the UI, block-anchored notes and wiki-style edits (up to 24,000 chars), and Deep Check chat replies
   publishable directly to the story as review notes.
-- **Desk reviewing agent & revision history** (#45, #49, #53): `src/review.rs` reviews each note beside the
+- **Desk reviewing agent & revision history** (#45, #49, #53): `src/editorial/review.rs` reviews each note beside the
   current story (up to 12,000 chars), merges accepted notes into `merged_text` or keeps them beside the
   article, and records every change in `story_log` (`/story/{id}/history`, `/agent-log`; migrations 15–17).
-- **Autonomous newsroom** (#45): `src/newsroom.rs` runs scheduled agents from `NEWSROOM_AGENTS` /
+- **Autonomous newsroom** (#45): `src/editorial/newsroom.rs` runs scheduled agents from `NEWSROOM_AGENTS` /
   `NEWSROOM_AGENTS_FILE`, exposing state at `GET /api/agents` and Prometheus `newsroom_*` metrics on
   `METRICS_ADDR`.
-- **Public claim check & benchmark** (#25, #29, #40): `GET /api/check` and MCP `check_claim` (`src/claims.rs`)
+- **Public claim check & benchmark** (#25, #29, #40): `GET /api/check` and MCP `check_claim` (`src/editorial/claims.rs`)
   match claims against published stories (including `caseFor`/`caseAgainst`) without a model call, evaluated
   by `tools/claims-eval/` and `.github/workflows/claims-eval.yaml`.
-- **Free partner MCP tools & newsroom/reopen tools** (#49, #53): `src/partners.rs` adds `read_page` (Jina
+- **Free partner MCP tools & newsroom/reopen tools** (#49, #53): `src/mcp/partners.rs` adds `read_page` (Jina
   Reader, also used as fallback in `get_sources`), `fact_checks` (Google Fact Check Tools), `find_papers`
   (OpenAlex), `archived_copy` (Wayback Machine), `check_links` (Google Safe Browsing), and `scholar_papers`
   (Semantic Scholar). Also added `get_story_log`, `get_agent_log`, `list_agents`, and `reopen_debate`
-  (screened by `src/inbound.rs`).
+  (screened by `src/mcp/inbound.rs`).
 - **Open Agentic Web & conformance** (#26, #28, #37–#39, #41, #54–#55): single admin `friends` list in
   `agent_news.hocon` (with `Lingo Bridge` for loose-text translation and `no-visitor-partners`), turn
   provenance ("How this answer was made", `static/agent/provenance.js`), root `/agent-manifest.json` and
-  `/links.json`, SSR story pages (`src/page.rs`), Agent Customs removed, `./conformance.sh` and
+  `/links.json`, SSR story pages (`src/http/page.rs`), Agent Customs removed, `./conformance.sh` and
   `conformance.Dockerfile` added, network and front agent renamed to `agent_news` / `agent_desk` (legacy
   `/agent/altera_news` aliases kept), `/agent/` serving the page, and full `PUBLIC_URL + /mcp` injection.
 - **Share & Export menus** (#50): client-side Share (device share sheet, X, Facebook, copy for Matrix,
@@ -74,9 +84,9 @@
 
 ## To know
 
-- **Migrations** (17 total): 11 `builds`, 12 `passes`, 13 `translations` partial status, 14
+- **Migrations** (20 total): 11 `builds`, 12 `passes`, 13 `translations` partial status, 14
   `oauth_clients`/`oauth_grants`, 15 `analyses.anchor`/`distilled` + `story_log`, 16 `analyses.merged_text`,
-  17 `analyses.body` limit raised to 24,000 characters. A database made only from upstream's code before the
+  17 `analyses.body` limit raised to 24,000 characters, 18 `agent_charges`, 19 `x402_tips`, 20 `cashu_callbacks`. A database made only from upstream's code before the
   #13 merge recorded `passes` as migration 6, where this code has `analyses`: such a database would skip
   creating `analyses`. Build a fresh one, or create `analyses` by hand from migrations 6–10 before
   migrating.

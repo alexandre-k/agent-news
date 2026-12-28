@@ -143,8 +143,9 @@ not whether it is true. The *Sentiment* section counts them and compares the
 average tone of the story's own country's media, rival media and the rest.
 
 When a story has no case against it, there is no debate to show, so the page
-shows its signals instead, each measured from the sources and then read by a
-model:
+shows its signals instead, each measured deterministically from the sources
+(via the [`news-forensics`](../crates/news-forensics/README.md) workspace crate)
+and then enriched and read by a model:
 
 - **Sentiment:** overall tone, the emotions the coverage plays on, and the tone
   toward each actor.

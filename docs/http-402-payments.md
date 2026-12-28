@@ -4,7 +4,7 @@ Agent News uses the `mcp-open-access` (`0.6.0`) server library to support simult
 
 ## 1. Architecture & Components
 
-The HTTP 402 server is implemented in [`src/http/payment.rs`](../src/http/payment.rs) and attached to `App.payment_server` in [`src/http/mod.rs`](../src/http/mod.rs):
+The HTTP 402 server is implemented in [`src/http/payment/`](../src/http/payment/mod.rs) (`mod.rs`, `backends.rs`, `rate_limit.rs`, `agent_auth.rs`, `cashu_callback.rs`) and attached to `App.payment_server` in [`src/http/mod.rs`](../src/http/mod.rs):
 
 | Component | Trait / Type | Implementation |
 |---|---|---|
@@ -19,7 +19,7 @@ The HTTP 402 server is implemented in [`src/http/payment.rs`](../src/http/paymen
 - **`src/mcp/tips.rs` (phoenixd):** Handles the optional `tip` MCP tool using `x402_tips`.
 - **`src/mcp/x402.rs` (MCP JSON-RPC x402):** Handles optional per-tool USDC payments inside MCP `_meta["x402/payment"]`.
 - **`src/mcp/open_tip.rs` (`McpPaymentGate` `OptionalTip`):** Non-blocking voluntary tipping on MCP `tools/call` (`initialize` and `tools/list` bypass untouched), persisting claimed proofs and balance under `MCP_WALLET_DATA_DIR/wallet.json` and exporting `0.6.0` `PaymentMetrics` + `global_metrics()` to `METRICS_ADDR` `/metrics`.
-- **`src/http/payment.rs` (`PaymentServer`):** Handles HTTP-level `402` challenges and verification across all four protocols on HTTP endpoints.
+- **`src/http/payment/` (`PaymentServer`):** Handles HTTP-level `402` challenges and verification across all four protocols on HTTP endpoints, plus NUT-18 Cashu HTTP callbacks and cryptographic local-agent identity.
 
 ---
 
@@ -40,7 +40,7 @@ Because `x402:lnbtc`, `L402`, and `MPP:lightning` share the same BOLT11 invoice 
 
 ## 3. Authz-Before-Settlement & Request Dispatch
 
-Both `enforce_402` in [`src/http/payment.rs`](../src/http/payment.rs) and `mcp::serve` in [`src/mcp/mod.rs`](../src/mcp/mod.rs) enforce **authorization before settlement**:
+Both `enforce_402` in [`src/http/payment/mod.rs`](../src/http/payment/mod.rs) and `mcp::serve` in [`src/mcp/mod.rs`](../src/mcp/mod.rs) enforce **authorization before settlement**:
 
 1. **Authorization first:** Session / OAuth / Bearer / ACL checks run before any payment credential is verified or settled. An unauthorized request returns `401` or `403` without claiming any payment proof.
 2. **Safe `RequestSnapshot`:** `build_snapshot` constructs the URL from `cfg.public_url` + `uri.path_and_query()`. The `Host` header is never trusted.
@@ -49,6 +49,14 @@ Both `enforce_402` in [`src/http/payment.rs`](../src/http/payment.rs) and `mcp::
    - **Some:** Calls `server.verify_and_settle(&snapshot, &headers, &terms)` and dispatches `outcome_into_result`:
      - `Accepted { receipt, response_headers }`: runs the protected handler and attaches `PAYMENT-RESPONSE` / `Payment-Receipt` headers to the response.
      - `Rejected`: returns the protocol-specific `402` or `400` response directly.
+
+### Cashu NUT-18 HTTP Callback & Non-IP Caller Identity
+
+For browser/mobile wallets (e.g., Minibits via `cashu:` deep links), `POST /api/payments/cashu/callback/{id}` accepts NUT-18 token payloads (`cashu_callback` in [`src/http/payment/cashu_callback.rs`](../src/http/payment/cashu_callback.rs)) and settles them atomically via PostgreSQL (`cashu_callbacks`, migration 20):
+
+- **No IP-based identity:** Callers are never identified or bound to payment claims by IP address. Caller identity comes from the signed-in subject (`user:{sub}`), the browser's WebCrypto ECDSA P-256 local-agent keypair (`X-Agent-Key` / `X-Agent-Proof`, verified in [`src/http/payment/agent_auth.rs`](../src/http/payment/agent_auth.rs)), or the server-signed `HttpOnly` `an_agent` cookie fallback on plain HTTP.
+- **Status polling & redemption:** `GET /api/payments/cashu/status/{id}` requires `X-Cashu-Status-Token` and verifies the same `caller_id` before reporting settlement or allowing redemption.
+- **SSRF-safe mint verification:** `HttpCashuMintClient` validates `https://` for non-local `CASHU_MINTS` and pins resolved public IPs (`pinned_https_client`).
 
 ---
 
@@ -79,7 +87,7 @@ CREATE INDEX IF NOT EXISTS payment_replays_expires ON payment_replays (expires_a
   - `node_pubkey()` (compressed secp256k1 node public key)
   - `create_invoice(amount_msat, description_hash, expiry_secs)` (BOLT11 bound to a 32-byte `description_hash`)
 
-  BTCPay's store invoice API does not carry that `description_hash` binding. If you want `PaymentServer` to use the Lightning node behind BTCPay (such as LND or Core Lightning), implement `LightningBackend` in [`src/http/payment.rs`](../src/http/payment.rs) against that node's `getinfo` and `addinvoice`/`invoice` API.
+  BTCPay's store invoice API does not carry that `description_hash` binding. If you want `PaymentServer` to use the Lightning node behind BTCPay (such as LND or Core Lightning), implement `LightningBackend` in [`src/http/payment/backends.rs`](../src/http/payment/backends.rs) against that node's `getinfo` and `addinvoice`/`invoice` API.
 
 ### Environment Variables
 
@@ -136,10 +144,11 @@ CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=cc RUSTC_WRAPPER= RUSTFLAGS="-C lin
 CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=cc RUSTC_WRAPPER= RUSTFLAGS="-C link-arg=-fuse-ld=bfd" CARGO_INCREMENTAL=0 cargo clippy --offline --all-targets
 ```
 
-Key tests in [`src/http/payment.rs`](../src/http/payment.rs) and [`src/mcp/x402.rs`](../src/mcp/x402.rs):
+Key tests in [`src/http/payment/mod.rs`](../src/http/payment/mod.rs) and [`src/mcp/x402.rs`](../src/mcp/x402.rs):
 - `http::payment::tests::simultaneous_402_challenge_and_shared_invoice` — verifies simultaneous `x402`, `L402`, `MPP`, and `Cashu` challenges and shared BOLT11 invoice across `x402:lnbtc`, `L402`, and `MPP`.
 - `http::payment::tests::authz_rejection_before_settlement_and_cross_protocol_replay` — verifies `401` authz rejection claims no payment, L402 acceptance, and cross-protocol replay rejection on `x402` (`PAYMENT-RESPONSE`) and `MPP` (`application/problem+json`).
 - `http::payment::tests::build_snapshot_ignores_host_header` — verifies `RequestSnapshot.url` comes from `public_url` rather than `Host`.
+- `http::payment::tests::nut18_http_post_encoding_and_payload_bounds` & `local_agent_key_proof_and_cookie_identity` — verifies bounded NUT-18 callback payloads and ECDSA P-256 / `an_agent` cookie identity.
 - `mcp::x402::tests::*` — existing x402 MCP JSON-RPC regression tests.
 
 ---
