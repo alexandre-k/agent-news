@@ -141,7 +141,7 @@ impl App {
         if let Some(t) = &mcp_tip {
             tracing::info!("mcp_tip: optional tipping active ({})", t.summary());
         }
-        let payment_server = Arc::new(crate::http::payment::build_payment_server(&cfg, db.clone())?);
+        let payment_server = Arc::new(crate::http::payment::build_payment_server(&cfg, db.clone(), mcp_tip.as_ref())?);
         let oauth = Arc::new(crate::auth::oauth::new_server(&cfg.public_url, &cfg.session_key, db.clone()));
         let line = Arc::new(crate::crawl::line::Line::new(cfg.index_connects_per_sec));
         Ok(App {

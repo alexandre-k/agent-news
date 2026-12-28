@@ -5,7 +5,7 @@ use mcp_open_access::BoxFuture;
 use mcp_open_access::core::{Amount, Network, PaymentReceipt};
 use serde_json::json;
 use mcp_open_access::protocols::cashu::{
-    CashuMintClient, CashuTokenV4, Nut10Lock,
+    CashuMintClient, CashuProof, CashuTokenGroup, CashuTokenV4, Nut10Lock,
 };
 use mcp_open_access::protocols::x402::{
     FacilitatorClient, FacilitatorSettleResult, FacilitatorVerifyResult, X402Accept,
@@ -228,6 +228,10 @@ pub struct CashuForwardResult {
     pub sent_sats: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swapped_token: Option<String>,
+    #[serde(default)]
+    pub swapped_sats: u64,
 }
 
 pub type CashuForwardHook = Arc<dyn Fn(&str, CashuForwardResult) + Send + Sync>;
@@ -668,6 +672,8 @@ impl CashuMintClient for HttpCashuMintClient {
                                     destination: Some(masked),
                                     sent_sats,
                                     detail: None,
+                                    swapped_token: None,
+                                    swapped_sats: 0,
                                 },
                             );
                         }
@@ -688,6 +694,8 @@ impl CashuMintClient for HttpCashuMintClient {
                                     destination: Some(masked),
                                     sent_sats: 0,
                                     detail: Some(why),
+                                    swapped_token: None,
+                                    swapped_sats: 0,
                                 },
                             );
                         }
@@ -703,10 +711,11 @@ impl CashuMintClient for HttpCashuMintClient {
                 )));
             }
             let outputs = cashu_blinded_outputs(&keyset_id, swap_amount)?;
+            let outputs_json: Vec<serde_json::Value> = outputs.iter().map(|o| o.json.clone()).collect();
             let url = format!("{mint}/v1/swap");
             let rb = self.http.post(&url).json(&json!({
                 "inputs": inputs,
-                "outputs": outputs,
+                "outputs": outputs_json,
             }));
             let resp = crate::qlog::send("cashu", "swap", rb)
                 .await
@@ -717,6 +726,42 @@ impl CashuMintClient for HttpCashuMintClient {
                 return Err(ProtocolError::VerificationFailed(format!(
                     "cashu mint rejected swap ({status}): {text}"
                 )));
+            }
+            let swap_body: serde_json::Value = resp
+                .json()
+                .await
+                .map_err(|e| ProtocolError::Backend(format!("cashu mint swap json: {e}")))?;
+            let sigs = swap_body["signatures"].as_array().cloned().unwrap_or_default();
+            if !sigs.is_empty() {
+                let keys = self.fetch_keyset_keys(mint, &keyset_id).await?;
+                let proofs = unblind_cashu_signatures(&outputs, &sigs, &keys)?;
+                let id_bytes = hex::decode(&keyset_id)
+                    .map_err(|e| ProtocolError::Backend(format!("cashu keyset id hex: {e}")))?;
+                let encoded = CashuTokenV4 {
+                    mint: mint.to_string(),
+                    unit: token.unit.clone(),
+                    memo: Some("Agent News tip".into()),
+                    token: vec![CashuTokenGroup { id: id_bytes, proofs }],
+                }
+                .encode();
+                tracing::info!(
+                    mint = %mint,
+                    sats = swap_amount,
+                    "cashu: swapped ecash saved to wallet"
+                );
+                if let Some(hook) = &self.forward_hook {
+                    hook(
+                        &reference,
+                        CashuForwardResult {
+                            status: "swapped".into(),
+                            destination: None,
+                            sent_sats: 0,
+                            detail: None,
+                            swapped_token: Some(encoded),
+                            swapped_sats: swap_amount,
+                        },
+                    );
+                }
             }
 
             Ok(reference)
@@ -775,6 +820,50 @@ impl HttpCashuMintClient {
         }
         Ok((active_id, total_ppk.div_ceil(1000)))
     }
+
+    /// Fetch the mint's public keys for `keyset_id` (`GET /v1/keys/{keyset_id}`).
+    async fn fetch_keyset_keys(
+        &self,
+        mint: &str,
+        keyset_id: &str,
+    ) -> Result<std::collections::HashMap<u64, secp256k1::PublicKey>, ProtocolError> {
+        let url = format!("{mint}/v1/keys/{keyset_id}");
+        let rb = self.http.get(&url);
+        let resp = crate::qlog::send("cashu", "keys", rb)
+            .await
+            .map_err(|e| ProtocolError::Backend(format!("cashu mint keys: {e}")))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(ProtocolError::Backend(format!("cashu mint keys ({status}): {text}")));
+        }
+        let body: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| ProtocolError::Backend(format!("cashu mint keys json: {e}")))?;
+        let keys_obj = body["keysets"]
+            .as_array()
+            .and_then(|arr| arr.iter().find(|k| k["id"].as_str() == Some(keyset_id)).or_else(|| arr.first()))
+            .and_then(|k| k["keys"].as_object())
+            .ok_or_else(|| ProtocolError::Backend("cashu mint keys missing keyset map".into()))?;
+        let mut map = std::collections::HashMap::new();
+        for (amt_str, pk_val) in keys_obj {
+            let Ok(amt) = amt_str.parse::<u64>() else { continue };
+            let Some(pk_hex) = pk_val.as_str() else { continue };
+            let Ok(pk_bytes) = hex::decode(pk_hex.trim()) else { continue };
+            if let Ok(pk) = secp256k1::PublicKey::from_slice(&pk_bytes) {
+                map.insert(amt, pk);
+            }
+        }
+        Ok(map)
+    }
+}
+
+struct BlindedOutput {
+    amount: u64,
+    secret: String,
+    blinding: secp256k1::SecretKey,
+    json: serde_json::Value,
 }
 
 /// Cashu NUT-00 `hash_to_curve`: maps a secret to a valid compressed secp256k1 point.
@@ -799,7 +888,7 @@ fn cashu_hash_to_curve(msg: &[u8]) -> Result<secp256k1::PublicKey, ProtocolError
 }
 
 /// Build power-of-two NUT-00 `BlindedMessage` outputs for `amount` under `keyset_id`.
-fn cashu_blinded_outputs(keyset_id: &str, amount: u64) -> Result<Vec<serde_json::Value>, ProtocolError> {
+fn cashu_blinded_outputs(keyset_id: &str, amount: u64) -> Result<Vec<BlindedOutput>, ProtocolError> {
     let secp = secp256k1::Secp256k1::new();
     let mut outputs = Vec::new();
     for bit in 0..64u32 {
@@ -824,12 +913,60 @@ fn cashu_blinded_outputs(keyset_id: &str, amount: u64) -> Result<Vec<serde_json:
         let b_blinded = y
             .combine(&r_g)
             .map_err(|e| ProtocolError::Backend(format!("cashu blind combine: {e}")))?;
-        outputs.push(json!({
-            "amount": amt,
-            "id": keyset_id,
-            "B_": hex::encode(b_blinded.serialize()),
-        }));
+        outputs.push(BlindedOutput {
+            amount: amt,
+            secret,
+            blinding: r,
+            json: json!({
+                "amount": amt,
+                "id": keyset_id,
+                "B_": hex::encode(b_blinded.serialize()),
+            }),
+        });
     }
     Ok(outputs)
+}
+
+/// Unblind NUT-00 `BlindSignature`s (`C = C_ - r * K`) into spendable `CashuProof`s.
+fn unblind_cashu_signatures(
+    outputs: &[BlindedOutput],
+    sigs: &[serde_json::Value],
+    keys: &std::collections::HashMap<u64, secp256k1::PublicKey>,
+) -> Result<Vec<CashuProof>, ProtocolError> {
+    if sigs.len() != outputs.len() {
+        return Err(ProtocolError::Backend(format!(
+            "cashu swap signature count mismatch: expected {}, got {}",
+            outputs.len(),
+            sigs.len()
+        )));
+    }
+    let secp = secp256k1::Secp256k1::new();
+    let mut proofs = Vec::with_capacity(outputs.len());
+    for (out, sig) in outputs.iter().zip(sigs.iter()) {
+        let amt = sig["amount"].as_u64().unwrap_or(out.amount);
+        let c_hex = sig["C_"]
+            .as_str()
+            .ok_or_else(|| ProtocolError::Backend("cashu swap signature missing C_".into()))?;
+        let c_bytes = hex::decode(c_hex.trim())
+            .map_err(|e| ProtocolError::Backend(format!("cashu swap C_ hex: {e}")))?;
+        let c_blinded = secp256k1::PublicKey::from_slice(&c_bytes)
+            .map_err(|e| ProtocolError::Backend(format!("cashu swap C_ pubkey: {e}")))?;
+        let mint_k = keys
+            .get(&amt)
+            .ok_or_else(|| ProtocolError::Backend(format!("cashu keyset missing key for {amt}")))?;
+        let rk = mint_k
+            .mul_tweak(&secp, &secp256k1::Scalar::from(out.blinding))
+            .map_err(|e| ProtocolError::Backend(format!("cashu unblind tweak: {e}")))?;
+        let c_unblinded = c_blinded
+            .combine(&rk.negate(&secp))
+            .map_err(|e| ProtocolError::Backend(format!("cashu unblind combine: {e}")))?;
+        proofs.push(CashuProof {
+            amount: amt,
+            secret: out.secret.clone(),
+            c: c_unblinded.serialize().to_vec(),
+            witness: None,
+        });
+    }
+    Ok(proofs)
 }
 

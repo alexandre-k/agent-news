@@ -48,7 +48,11 @@ pub fn payment_enabled(cfg: &Config) -> bool {
 }
 
 /// Construct the [`PaymentServer`] from server configuration and durable [`Db`].
-pub fn build_payment_server(cfg: &Config, db: Db) -> Result<PaymentServer, String> {
+pub fn build_payment_server(
+    cfg: &Config,
+    db: Db,
+    mcp_tip: Option<&crate::mcp::open_tip::OpenTip>,
+) -> Result<PaymentServer, String> {
     let replay_store: Arc<dyn ReplayStore> = Arc::new(DbReplayStore(db));
     let lightning_backend = PhoenixdLightningBackend::from_tips_settings(&cfg.tips)
         .unwrap_or_else(|e| {
@@ -137,7 +141,12 @@ pub fn build_payment_server(cfg: &Config, db: Db) -> Result<PaymentServer, Strin
     ));
 
     if cashu_enabled {
-        let cashu_client = HttpCashuMintClient::new(cfg.payment402.cashu_mints.clone())?;
+        let mut cashu_client = HttpCashuMintClient::new(cfg.payment402.cashu_mints.clone())?;
+        if let Some(tip) = mcp_tip {
+            cashu_client = cashu_client
+                .with_wallet_ln_address(tip.wallet_ln_address_ref())
+                .with_forward_hook(tip.forward_hook());
+        }
         server.register_protocol(CashuServerHandler::new(
             CashuServerConfig {
                 allowed_mints: cfg.payment402.cashu_mints.clone(),

@@ -347,7 +347,8 @@ impl WalletStore {
             .balance_sats
     }
 
-    /// Record whether an incoming Cashu token was melted to the attached Lightning wallet.
+    /// Record whether an incoming Cashu token was melted to the attached Lightning wallet
+    /// or swapped into a fresh `cashuB...` token held in `wallet.json`.
     pub fn record_forward(&self, reference: &str, result: CashuForwardResult) {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let newly_forwarded = result.status == "forwarded"
@@ -357,6 +358,10 @@ impl WalletStore {
                 .is_none_or(|prev| prev.status != "forwarded");
         if newly_forwarded {
             st.forwarded_sats = st.forwarded_sats.saturating_add(result.sent_sats);
+        }
+        if result.swapped_sats > 0 && st.credited_refs.insert(reference.to_string()) {
+            st.balance_sats = st.balance_sats.saturating_add(result.swapped_sats);
+            st.tips_count = st.tips_count.saturating_add(1);
         }
         st.forwards.insert(reference.to_string(), result);
         if let Err(e) = self.persist_locked(&st) {
@@ -453,10 +458,21 @@ impl WalletStore {
             })
             .collect();
 
+        let swapped_tokens: Vec<Value> = st
+            .forwards
+            .iter()
+            .filter_map(|(reference, fwd)| {
+                fwd.swapped_token.as_ref().map(|tok| {
+                    json!({"reference": reference, "sats": fwd.swapped_sats, "token": tok})
+                })
+            })
+            .collect();
+
         json!({
             "balanceSats": st.balance_sats,
             "tipsCount": st.tips_count,
             "forwardedSats": st.forwarded_sats,
+            "swappedTokens": swapped_tokens,
             "recent": recent,
             "byCategory": cats,
             "byTipper": tippers,
@@ -734,6 +750,19 @@ impl OpenTip {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = addr;
     }
 
+    /// Shared handle to the runtime Lightning Address for Cashu melt forwarding.
+    pub fn wallet_ln_address_ref(&self) -> Arc<std::sync::RwLock<Option<String>>> {
+        self.wallet_ln_address.clone()
+    }
+
+    /// Hook that persists forwarded/swapped Cashu tips into `WalletStore`.
+    pub fn forward_hook(&self) -> crate::http::payment::backends::CashuForwardHook {
+        let wallet = self.wallet.clone();
+        Arc::new(move |reference, res| {
+            wallet.record_forward(reference, res);
+        })
+    }
+
     /// Overview of ecash tips for the admin panel.
     pub fn overview(&self) -> Value {
         self.wallet.overview(25)
@@ -861,6 +890,8 @@ mod tests {
                 destination: Some("alice@minibits.cash".into()),
                 sent_sats: 2,
                 detail: None,
+                swapped_token: None,
+                swapped_sats: 0,
             },
         );
         let ov = store.overview(10);
