@@ -97,8 +97,9 @@ pub struct App {
     /// Non-blocking MCP optional tipping for `tools/call` (src/mcp/open_tip.rs).
     pub mcp_tip: Option<Arc<crate::mcp::open_tip::OpenTip>>,
     /// Multi-protocol HTTP 402 server (x402, L402, MPP, Cashu) (src/http/payment.rs).
-    #[allow(dead_code)]
     pub payment_server: Arc<mcp_open_access::server::PaymentServer>,
+    /// Pending NUT-18 Cashu HTTP callback requests (src/http/payment.rs).
+    pub cashu_callbacks: Arc<crate::http::payment::CashuCallbackStore>,
 }
 
 impl App {
@@ -150,6 +151,7 @@ impl App {
             tips: tips.map(Arc::new),
             mcp_tip: mcp_tip.map(Arc::new),
             payment_server,
+            cashu_callbacks: Arc::new(crate::http::payment::CashuCallbackStore::new()),
             llm: Llm::new(&cfg),
             search: Search::new(&cfg).with_db(db.clone()),
             billing,
@@ -712,6 +714,8 @@ pub fn router(app: App) -> Router {
         .route("/api/admin/claim", post(admin::admin_claim))
         .route("/api/admin/admins/{handle}", delete(admin::admin_remove))
         .route("/api/admin/tips", get(admin::admin_tips).put(admin::admin_tips_put).delete(admin::admin_tips_delete))
+        .route("/api/payments/cashu/callback/{id}", post(payment::cashu_callback))
+        .route("/api/payments/cashu/status/{id}", get(payment::cashu_status))
         .route("/api/agent/log", post(crate::http::agent::turn_log).layer(axum::extract::DefaultBodyLimit::max(128 * 1024)))
         .route("/agent/llm/v1/chat/completions", post(crate::http::agent::chat).layer(axum::extract::DefaultBodyLimit::max(512 * 1024)))
         .route("/agent/llm/v1/models", get(crate::http::agent::models))

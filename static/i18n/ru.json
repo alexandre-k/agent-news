@@ -1752,5 +1752,8 @@
   "an.tipPreimageNeed": "Сначала вставьте прообраз платежа.",
   "an.tipCashu": "Токен Cashu (cashuB...)",
   "an.tipCashuNeed": "Сначала вставьте токен Cashu.",
-  "an.tipSend": "Оставить чаевые и отправить"
+  "an.tipSend": "Оставить чаевые и отправить",
+  "an.tipOpenWallet": "Открыть кошелёк Cashu",
+  "an.tipWaiting": "Ожидание оплаты…",
+  "an.tipOrPaste": "Или вставьте токен Cashu"
 }

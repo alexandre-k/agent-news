@@ -122,15 +122,20 @@ async function api(method, path, body, extraHeaders) {
   }
   if (extraHeaders) Object.assign(o.headers, extraHeaders);
   const r = await fetch(path, o);
+  const raw = await r.text();
   let j = {};
-  try { j = await r.json(); } catch (_) {}
+  try { j = raw ? JSON.parse(raw) : {}; } catch (_) {}
   if (!r.ok) {
-    const e = new Error(j.message || r.statusText);
+    const msg = j.message || j.detail || j.title || (typeof j.error === "string" ? j.error : "") || (raw && !Object.keys(j).length ? raw.trim() : "") || r.statusText || ("HTTP " + r.status);
+    console.error("[agent-news] API error", method, path, r.status, msg, j);
+    const e = new Error(msg);
     e.code = j.error || String(r.status);
     e.status = r.status;
     e.data = j;
     e.headers = {
       xCashu: r.headers.get("X-Cashu") || "",
+      xCashuCallbackId: r.headers.get("X-Cashu-Callback-Id") || "",
+      xCashuDeepLink: r.headers.get("X-Cashu-DeepLink") || "",
       wwwAuth: r.headers.get("WWW-Authenticate") || "",
       paymentRequired: r.headers.get("PAYMENT-REQUIRED") || "",
     };
@@ -2416,7 +2421,14 @@ function parse402(e) {
       }
     } catch (_) {}
   }
-  return { xCashu: h.xCashu || "", mac, inv, sats };
+  return {
+    xCashu: h.xCashu || "",
+    cbId: h.xCashuCallbackId || "",
+    deepLink: h.xCashuDeepLink || "",
+    mac,
+    inv,
+    sats,
+  };
 }
 
 function tipBoxFor402(e, onPay) {
@@ -2424,18 +2436,25 @@ function tipBoxFor402(e, onPay) {
   const errEl = el("span", { class: "note", "aria-live": "polite" });
   const msg = info.sats > 0 ? t("an.tipNeedSats", { n: String(info.sats) }) : t("an.tipNeed");
   const rows = [el("p", { class: "tip-msg", text: msg })];
+  let pollTimer = null;
+  const stopPoll = () => { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } };
   if (info.inv && info.mac) {
     const pre = el("input", { type: "text", placeholder: t("an.tipPreimage"), "aria-label": t("an.tipPreimage") });
     const payLn = el("button", { type: "button", class: "ghost", text: t("an.tipSend"), onclick: async () => {
       const p = pre.value.trim();
       if (!p) { errEl.textContent = t("an.tipPreimageNeed"); return; }
       payLn.disabled = true; errEl.textContent = t("an.sending");
-      try { await onPay({ Authorization: "L402 " + info.mac + ":" + p }); }
+      try { stopPoll(); await onPay({ Authorization: "L402 " + info.mac + ":" + p }); }
       catch (err) { errEl.textContent = why(err); payLn.disabled = false; }
     } });
     const cp = el("button", { type: "button", class: "ghost", text: t("copy"), onclick: () => copy(info.inv, cp) });
     rows.push(el("div", { class: "tip-row" }, el("code", { class: "tip-inv", text: info.inv }), cp));
     rows.push(el("div", { class: "tip-row" }, pre, payLn));
+  }
+  if (info.deepLink && info.cbId) {
+    const openBtn = el("a", { class: "btn-t tip-open", href: info.deepLink, text: t("an.tipOpenWallet") });
+    const waitEl = el("span", { class: "note", text: t("an.tipWaiting") });
+    rows.push(el("div", { class: "tip-row" }, openBtn, waitEl));
   }
   if (info.xCashu || !info.inv) {
     const tok = el("input", { type: "text", placeholder: t("an.tipCashu"), "aria-label": t("an.tipCashu") });
@@ -2443,13 +2462,41 @@ function tipBoxFor402(e, onPay) {
       const v = tok.value.trim();
       if (!v) { errEl.textContent = t("an.tipCashuNeed"); return; }
       payC.disabled = true; errEl.textContent = t("an.sending");
-      try { await onPay({ "X-Cashu": v }); }
+      try { stopPoll(); await onPay({ "X-Cashu": v }); }
       catch (err) { errEl.textContent = why(err); payC.disabled = false; }
     } });
-    rows.push(el("div", { class: "tip-row" }, tok, payC));
+    const pasteRow = el("div", { class: "tip-row" }, tok, payC);
+    if (info.deepLink && info.cbId) {
+      rows.push(el("details", { class: "tip-manual" }, el("summary", { text: t("an.tipOrPaste") }), pasteRow));
+    } else {
+      rows.push(pasteRow);
+    }
   }
   rows.push(errEl);
-  return el("div", { class: "tip-box" }, ...rows);
+  const box = el("div", { class: "tip-box", tabindex: "-1" }, ...rows);
+  if (info.deepLink && info.cbId) {
+    pollTimer = setInterval(async () => {
+      if (!box.isConnected) { stopPoll(); return; }
+      try {
+        const st = await api("GET", "/api/payments/cashu/status/" + encodeURIComponent(info.cbId));
+        if (st.status === "paid" && st.claim) {
+          stopPoll();
+          errEl.textContent = t("an.sending");
+          try { await onPay({ "X-Cashu-Claim": st.claim }); }
+          catch (err) { errEl.textContent = why(err); }
+        } else if (st.status === "expired" || st.status === "claimed") {
+          stopPoll();
+        }
+      } catch (_) {}
+    }, 1500);
+  }
+  requestAnimationFrame(() => {
+    box.scrollIntoView({ block: "center", behavior: "smooth" });
+    const inp = box.querySelector(".tip-open") || box.querySelector("input");
+    if (inp) inp.focus({ preventScroll: true });
+    else box.focus({ preventScroll: true });
+  });
+  return box;
 }
 
 function analysisForm(id, reload) {

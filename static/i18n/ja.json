@@ -1752,5 +1752,8 @@
   "an.tipPreimageNeed": "先に支払いプリイメージを貼り付けてください。",
   "an.tipCashu": "Cashu トークン (cashuB...)",
   "an.tipCashuNeed": "先に Cashu トークンを貼り付けてください。",
-  "an.tipSend": "チップして送信"
+  "an.tipSend": "チップして送信",
+  "an.tipOpenWallet": "Cashu ウォレットを開く",
+  "an.tipWaiting": "支払いを待機中…",
+  "an.tipOrPaste": "または Cashu トークンを貼り付け"
 }

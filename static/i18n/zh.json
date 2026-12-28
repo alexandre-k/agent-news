@@ -1752,5 +1752,8 @@
   "an.tipPreimageNeed": "请先粘贴支付原像。",
   "an.tipCashu": "Cashu 代币 (cashuB...)",
   "an.tipCashuNeed": "请先粘贴 Cashu 代币。",
-  "an.tipSend": "打赏并发送"
+  "an.tipSend": "打赏并发送",
+  "an.tipOpenWallet": "打开 Cashu 钱包",
+  "an.tipWaiting": "等待支付…",
+  "an.tipOrPaste": "或粘贴 Cashu 代币"
 }

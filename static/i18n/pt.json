@@ -1752,5 +1752,8 @@
   "an.tipPreimageNeed": "Cole primeiro a pré-imagem do pagamento.",
   "an.tipCashu": "Token Cashu (cashuB...)",
   "an.tipCashuNeed": "Cole primeiro um token Cashu.",
-  "an.tipSend": "Gorjeta e enviar"
+  "an.tipSend": "Gorjeta e enviar",
+  "an.tipOpenWallet": "Abrir carteira Cashu",
+  "an.tipWaiting": "Aguardando pagamento…",
+  "an.tipOrPaste": "Ou cole um token Cashu"
 }

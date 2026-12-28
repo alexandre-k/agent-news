@@ -1752,5 +1752,8 @@
   "an.tipPreimageNeed": "Fügen Sie zuerst das Zahlungs-Preimage ein.",
   "an.tipCashu": "Cashu-Token (cashuB...)",
   "an.tipCashuNeed": "Fügen Sie zuerst ein Cashu-Token ein.",
-  "an.tipSend": "Trinkgeld & senden"
+  "an.tipSend": "Trinkgeld & senden",
+  "an.tipOpenWallet": "Cashu-Wallet öffnen",
+  "an.tipWaiting": "Warte auf Zahlung…",
+  "an.tipOrPaste": "Oder Cashu-Token einfügen"
 }

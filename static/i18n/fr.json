@@ -1752,5 +1752,8 @@
   "an.tipPreimageNeed": "Collez d'abord la préimage du paiement.",
   "an.tipCashu": "Jeton Cashu (cashuB...)",
   "an.tipCashuNeed": "Collez d'abord un jeton Cashu.",
-  "an.tipSend": "Donner et envoyer"
+  "an.tipSend": "Donner et envoyer",
+  "an.tipOpenWallet": "Ouvrir le portefeuille Cashu",
+  "an.tipWaiting": "En attente du paiement…",
+  "an.tipOrPaste": "Ou coller un jeton Cashu"
 }

@@ -453,13 +453,22 @@ pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, 
         Err(e) => return e.into_response(),
     };
     if let Some(wait) = over {
+        if let Some(claim) = h.get("x-cashu-claim").and_then(|val| val.to_str().ok()) {
+            if app.cashu_callbacks.redeem_claim(claim, &app.cfg.session_key, v.now) {
+                return match save_analysis(&app, &id, &b, v).await {
+                    Ok(j) => j.into_response(),
+                    Err(e) => e.into_response(),
+                };
+            }
+            return err(StatusCode::PAYMENT_REQUIRED, "claim_invalid", "payment claim expired or already used").into_response();
+        }
         if crate::http::payment::payment_enabled(&app.cfg) {
             let sats = app.mcp_tip.as_ref().map_or(app.cfg.mcp_tip.sats.clamp(1, 1_000_000), |t| t.sats());
             let terms = mcp_open_access::core::PaymentTerms::one_shot_sats(sats, 300);
             let caller_key = format!("note:{}:{}", v.s.sub, client_ip(&app, &h));
             let app_c = app.clone();
             let id_c = id.clone();
-            return crate::http::payment::enforce_402(
+            let mut resp = crate::http::payment::enforce_402(
                 &app.payment_server,
                 &app.cfg.public_url,
                 &method,
@@ -476,6 +485,19 @@ pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, 
                     }
                 },
             ).await;
+            if resp.status() == StatusCode::PAYMENT_REQUIRED && !app.cfg.payment402.cashu_mints.is_empty() {
+                let cb_id = app.cashu_callbacks.create_pending(sats, crate::now());
+                let cb_url = format!("{}/api/payments/cashu/callback/{cb_id}", app.cfg.public_url.trim_end_matches('/'));
+                let creq = crate::http::payment::encode_nut18_with_http_post(&cb_id, sats, &app.cfg.payment402.cashu_mints, &cb_url);
+                let deep = format!("cashu:{creq}");
+                if let Ok(v1) = axum::http::HeaderValue::from_str(&cb_id) {
+                    resp.headers_mut().insert("x-cashu-callback-id", v1);
+                }
+                if let Ok(v2) = axum::http::HeaderValue::from_str(&deep) {
+                    resp.headers_mut().insert("x-cashu-deeplink", v2);
+                }
+            }
+            return resp;
         }
         return busy_wait(wait, "two notes a day at most").into_response();
     }

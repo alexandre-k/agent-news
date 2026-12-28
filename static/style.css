@@ -666,6 +666,9 @@ mark{background:light-dark(#fff1a8,#5a4b00);color:inherit;border-radius:2px}
 .tip-row{display:flex;gap:.45rem;align-items:center;flex-wrap:wrap}
 .tip-row input{flex:1;min-width:140px}
 .tip-inv{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;padding:.25rem .4rem;background:var(--s1);border:1px solid var(--line);border-radius:4px}
+.tip-open{display:inline-flex;align-items:center;text-decoration:none}
+.tip-manual{font-size:12px;color:var(--muted)}
+.tip-manual summary{cursor:pointer;margin-bottom:.35rem}
 
 /* Markdown in readers' analyses (drawn by md() in app.js). */
 .md>:first-child{margin-top:0}

@@ -1752,5 +1752,8 @@
   "an.tipPreimageNeed": "Paste the payment preimage first.",
   "an.tipCashu": "Cashu token (cashuB...)",
   "an.tipCashuNeed": "Paste a Cashu token first.",
-  "an.tipSend": "Tip & send"
+  "an.tipSend": "Tip & send",
+  "an.tipOpenWallet": "Open Cashu wallet",
+  "an.tipWaiting": "Waiting for payment…",
+  "an.tipOrPaste": "Or paste a Cashu token"
 }
