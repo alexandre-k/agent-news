@@ -136,7 +136,17 @@ async function api(method, path, body) {
 // Turn an API error into a sentence in the reader's language.
 const ERRS = ["signin", "subscribe", "funds", "house", "housekey", "scope", "busy", "nosources", "failed", "billing",
   "unauthorized", "nohouse", "archived", "own", "fetch", "feed", "feedurl", "kind", "length", "section", "samelang", "stale", "partial", "exists", "bot", "allowance", "local", "daily"];
+function fmtWait(sec) {
+  const s = Math.max(1, Math.round(Number(sec) || 0));
+  if (s >= 3600) return t("err.waitHours", { n: Math.ceil(s / 3600) });
+  if (s >= 60) return t("err.waitMins", { n: Math.ceil(s / 60) });
+  return t("err.waitSecs", { n: s });
+}
 function why(e) {
+  if (e && e.code === "busy") {
+    const retry = e.data && Number(e.data.retry);
+    return retry > 0 ? t("err.busyWait", { wait: fmtWait(retry) }) : t("err.busy");
+  }
   return ERRS.includes(e.code) ? t("err." + e.code) : (e.message || t("err.generic"));
 }
 
@@ -1659,9 +1669,9 @@ function renderStory(id, r) {
     el("p", { class: "note" }, r.keptUntil ? t("story.kept", { when: date(r.keptUntil) }) : ""));
   body.dataset.id = id;
   const page = el("div", { class: "dos", "data-pane": "article" }, dosTabs(), body, rail(id, st, archived));
-  proseDossiers(body, st);
   dossierClicks(body);
   setMain(page);
+  requestAnimationFrame(syncStickyOffsets);
   if (S.railTab && S.railTab !== "notes") railTab(S.railTab);
   if (same) window.scrollTo(0, scroll);
   drawRail(id, st);
@@ -3952,8 +3962,7 @@ function leadBlock(st) {
     paras.map((group, n) => el("div", { class: "para" },
       el("p", { class: n === 0 ? "drop" : null }, group.map(({ x, i }, k) => [k ? " " : "",
         el("span", { class: "blk", "data-anchor": "happened." + i }, hl(x, x.text)), editedMark(x.edited), " ", refChips(st, x.refs)])),
-      blockChips(group.map((o) => "happened." + o.i)),
-      quoteCard(st, group.map((o) => o.x)))));
+      blockChips(group.map((o) => "happened." + o.i)))));
 }
 
 // The central question, and the case for and against it, as cards.
@@ -4748,10 +4757,12 @@ function ensurePageAgent() {
         siteModelCard();
         resumeJobs();
         watchChats(pa);
+        ensureStoryChat(pa);
         publishButtons();
         askBtnBusy();
       });
       pa.addEventListener("psa-open", () => {
+        ensureStoryChat(pa);
         const b = $("askBtn");
         if (b) b.setAttribute("aria-expanded", "true");
       });
@@ -5142,7 +5153,8 @@ function publishButtons() {
   publishHooked = true;
   const timers = new WeakMap();
   const consider = (m) => {
-    if (!m.classList || !m.classList.contains("bot") || m.dataset.welcome === "true") return;
+    if (!m.classList || !m.classList.contains("bot") || m.dataset.welcome === "true" || m.dataset.greeting === "true"
+      || m.classList.contains("ns-steps-msg") || m.classList.contains("ns-error") || m.classList.contains("ns-streaming")) return;
     clearTimeout(timers.get(m));
     // Wait until the reply stops changing: it streams in.
     timers.set(m, setTimeout(() => {
@@ -5199,11 +5211,63 @@ async function askAssistant(prompt) {
   return true;
 }
 
+function ensureStoryChat(pa) {
+  const storyId = storyIdHere();
+  if (!storyId || !$("story")) return;
+  const h = pa?.panel?.history;
+  if (!h) return;
+  const activeId = h.activeId();
+  const pages = chatPages();
+  if (activeId && pages[activeId]?.story === storyId) return;
+  const match = Object.entries(pages)
+    .filter(([, p]) => p && p.story === storyId)
+    .sort((a, b) => (b[1].at || 0) - (a[1].at || 0))
+    .map(([cid]) => h.get(cid))
+    .find(Boolean);
+  const input = $("ns-input");
+  const savedDraft = input ? input.value : "";
+  if (match) {
+    h.setActive(match.id);
+    if (pa.panel.sheet && !pa.panel.sheet.hidden) pa.panel.settings(false);
+    pa.panel.root.dataset.historyOpen = "false";
+    pa.panel.q("#agent-app")?.dispatchEvent(new CustomEvent("psa-load-chat", { detail: { chat: match } }));
+    pa.panel.renderHistory?.();
+    if (input && savedDraft) { input.value = savedDraft; input.dispatchEvent(new Event("input", { bubbles: true })); }
+    return;
+  }
+  const cur = activeId && h.get(activeId);
+  const curMsgs = (cur && cur.messages) || [];
+  if (cur && !curMsgs.length && !pages[activeId]) {
+    linkActiveChat();
+    return;
+  }
+  const title = (S.current && S.current.title) || pa.panel.labels?.newChat || "New chat";
+  h.create(title);
+  pa.panel.q("#ns-newchat")?.click();
+  pa.panel.root.dataset.historyOpen = "false";
+  linkActiveChat();
+  pa.panel.renderHistory?.();
+  if (input && savedDraft) { input.value = savedDraft; input.dispatchEvent(new Event("input", { bubbles: true })); }
+}
+
+function syncStickyOffsets() {
+  const mast = document.querySelector(".mast");
+  const dosTabs = document.querySelector(".dos-tabs");
+  const root = document.documentElement.style;
+  if (mast) root.setProperty("--mast-h", Math.round(mast.getBoundingClientRect().height) + "px");
+  if (dosTabs && dosTabs.offsetParent !== null) {
+    root.setProperty("--dos-tabs-h", Math.round(dosTabs.getBoundingClientRect().height) + "px");
+  } else {
+    root.setProperty("--dos-tabs-h", "0px");
+  }
+}
+
 async function openAssistant(prefill, opts) {
   const pa = await ensurePageAgent();
   if (!pa) return null;
   const example = !!(opts && opts.example);
   ownAiExample(example);
+  ensureStoryChat(pa);
   const engine = await pa.open(prefill || "");
   if (engine) { S.engine = engine; withPageNote(engine); }
   if (example && pa.panel) pa.panel.settings(true, $("ownAi")?.querySelector("summary") || null);
@@ -5262,7 +5326,8 @@ async function boot() {
   $("discX").addEventListener("click", () => { $("discP").hidden = true; });
   $("topicsMore").addEventListener("click", () => $("topics").scrollBy({ left: 200, behavior: "smooth" }));
   $("topics").addEventListener("scroll", topicsMore, { passive: true });
-  window.addEventListener("resize", topicsMore);
+  window.addEventListener("resize", () => { topicsMore(); syncStickyOffsets(); });
+  requestAnimationFrame(syncStickyOffsets);
   $("discF").addEventListener("submit", findDiscuss);
   $("askBtn").hidden = false;
   iconizing();

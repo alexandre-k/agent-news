@@ -220,6 +220,9 @@ pub struct Why(pub String);
 pub(super) fn err(st: StatusCode, code: &str, msg: &str) -> ApiError {
     ApiError(st, json!({"error": code, "message": msg}))
 }
+pub(super) fn busy_wait(wait: i64, msg: &str) -> ApiError {
+    ApiError(StatusCode::TOO_MANY_REQUESTS, json!({"error": "busy", "message": msg, "retry": wait.max(1)}))
+}
 pub(super) fn dbe(e: String) -> ApiError {
     tracing::error!("db: {e}");
     err(StatusCode::SERVICE_UNAVAILABLE, "db", "storage unavailable, try again shortly")
@@ -487,8 +490,9 @@ pub(super) async fn pay_for(app: &App, s: &Session, h: &HeaderMap, kind: &str, l
     let max = if kind == "discuss" { app.cfg.open_discuss_per_day } else { app.open_asks() };
     // Free questions of all agents together: 20 in ten minutes. A paid one doesn't wait
     // for them.
-    if open && kind == "ask" && (max == 0 || app.hits(&key) < max) && !app.allow(&format!("ask:{}", s.sub), 20, 600) {
-        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "too many questions from agents without a sign-in just now, wait a few minutes"));
+    let ask_key = format!("ask:{}", s.sub);
+    if open && kind == "ask" && (max == 0 || app.hits(&key) < max) && !app.allow(&ask_key, 20, 600) {
+        return Err(busy_wait(app.wait_for(&ask_key, 600), "too many questions from agents without a sign-in just now, wait a few minutes"));
     }
     let no = match open_daily_cap(app, s, h, kind) {
         Ok(()) => match payer(app, s, kind, limit).await {

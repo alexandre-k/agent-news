@@ -4,7 +4,7 @@ use super::admin::models_shown;
 use super::editorial::likely_in;
 use super::notes::apply_accepted;
 use super::static_files::BUILD;
-use super::{App, ApiError, R, St, client_ip, dbe, err, lang_of, member, session_of};
+use super::{App, ApiError, R, St, busy_wait, client_ip, dbe, err, lang_of, member, session_of};
 use crate::editorial::{pipeline::TOPICS, translate::{self, LANGS}};
 use crate::util;
 use axum::extract::{Path, Query, State};
@@ -636,8 +636,9 @@ pub(crate) async fn feed(State(app): St, h: HeaderMap, Query(q): Query<FeedQ>) -
     if crate::crawl::feeds::normalise(&q.url).is_none() {
         return Err(err(StatusCode::BAD_REQUEST, "feedurl", "give the address of a public RSS or Atom feed, or of a news site"));
     }
-    if !app.allow(&format!("feed:{}", client_ip(&app, &h)), 60, 600) {
-        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "too many feeds read, wait a few minutes"));
+    let key = format!("feed:{}", client_ip(&app, &h));
+    if !app.allow(&key, 60, 600) {
+        return Err(busy_wait(app.wait_for(&key, 600), "too many feeds read, wait a few minutes"));
     }
     let mut v = crate::crawl::feeds::fetch(&app, &q.url)
         .await

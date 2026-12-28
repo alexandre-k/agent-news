@@ -2,7 +2,7 @@
 
 use super::admin::admin_of;
 use super::stories::LangQ;
-use super::{App, R, St, client_ip, dbe, err, lang_of, member, session_of};
+use super::{App, R, St, busy_wait, client_ip, dbe, err, lang_of, member, session_of};
 use crate::storage as db;
 use crate::util;
 use axum::extract::{Path, Query, State};
@@ -339,11 +339,13 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
     let now = crate::now();
     // The shared members count per address, so one caller can't use up everyone's ten.
     if crate::auth::access::shared(&s) {
-        if !app.allow(&format!("note:{}:{}", s.sub, client_ip(&app, &h)), 10, 3_600) {
-            return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "ten analyses an hour at most"));
+        let key = format!("note:{}:{}", s.sub, client_ip(&app, &h));
+        if !app.allow(&key, 10, 3_600) {
+            return Err(busy_wait(app.wait_for(&key, 3_600), "ten analyses an hour at most"));
         }
     } else if app.db.recent_analysis_count(&s.sub, now - 3_600).await.map_err(dbe)? >= 10 {
-        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "ten analyses an hour at most"));
+        let wait = app.db.recent_analysis_wait(&s.sub, now - 3_600, now).await.unwrap_or(3_600);
+        return Err(busy_wait(wait, "ten analyses an hour at most"));
     }
     let st = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
     if st.archived.is_some() {

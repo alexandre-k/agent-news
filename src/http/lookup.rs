@@ -6,7 +6,7 @@
 //! week. Pictures come through `/api/lookup/img`, which serves only Wikimedia's
 //! image host.
 
-use crate::http::App;
+use crate::http::{App, busy_wait};
 use crate::util;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -233,8 +233,9 @@ pub(super) async fn lookup_handler(State(app): St, h: HeaderMap, Query(q): Query
     if term(raw).is_none() {
         return Err(err(StatusCode::BAD_REQUEST, "term", "select a word or a short phrase, up to six words"));
     }
-    if !app.allow(&format!("lookup:{}", client_ip(&app, &h)), 40, 60) {
-        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "too many lookups, wait a minute"));
+    let key = format!("lookup:{}", client_ip(&app, &h));
+    if !app.allow(&key, 40, 60) {
+        return Err(busy_wait(app.wait_for(&key, 60), "too many lookups, wait a minute"));
     }
     let v = crate::crawl::polite::why(format!("dictionary: {}", util::clip(raw, 40)), lookup(&app, raw, &lang)).await.unwrap_or(Value::Null);
     let cache = if found(&v) { "public, max-age=86400" } else { "no-store" };
@@ -250,8 +251,9 @@ pub(super) async fn lookup_img(State(app): St, h: HeaderMap, Query(q): Query<Has
     if !ok {
         return Err(err(StatusCode::BAD_REQUEST, "img", "only Wikimedia pictures"));
     }
-    if !app.allow(&format!("lookupimg:{}", client_ip(&app, &h)), 60, 60) {
-        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "too many pictures, wait a minute"));
+    let key = format!("lookupimg:{}", client_ip(&app, &h));
+    if !app.allow(&key, 60, 60) {
+        return Err(busy_wait(app.wait_for(&key, 60), "too many pictures, wait a minute"));
     }
     let (ct, body) = app.search.get_bytes(u, 600_000).await.map_err(|_| err(StatusCode::BAD_GATEWAY, "img", "picture unavailable"))?;
     let ct = match ct.split(';').next().unwrap_or("").trim() {

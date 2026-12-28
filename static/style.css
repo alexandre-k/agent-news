@@ -312,10 +312,11 @@ details{margin-top:14px}summary{cursor:pointer;color:var(--mute)}
 .feedbox .row h3{flex:1}
 .feeditem p{margin:2px 0}
 .cform input{flex:1;min-width:14em}
-footer{border-top:1px solid var(--line);padding:32px 0 48px;color:var(--mute);font-size:13px;line-height:19px;margin-top:24px}
-footer .wrap{display:flex;flex-direction:column;gap:12px}
+footer{background:var(--s0);border-top:1px solid var(--line);padding:20px 0 28px;color:color-mix(in srgb,var(--mute) 72%,var(--bg));font-size:12px;line-height:18px;margin-top:32px;opacity:.85}
+footer .wrap{display:flex;flex-direction:column;gap:6px}
 footer p{max-width:78ch;margin:0}
-footer a{color:var(--ink)}
+footer a{color:var(--mute);text-decoration:underline;text-decoration-color:var(--line)}
+footer a:hover{color:var(--ink)}
 @media(max-width:720px){.persp div,.cross,.sent-row,.kv{grid-template-columns:minmax(0,1fr);gap:4px}}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
 
@@ -531,16 +532,18 @@ mark{background:light-dark(#fff1a8,#5a4b00);color:inherit;border-radius:2px}
 .sheet-grip{display:none}
 .only-narrow{display:none}
 /* Beside the page: the page narrows to make room instead of being covered (wide screens). */
-@media(min-width:900px){body.drawer-docked,body.psa-docked{padding-right:var(--psa-room,var(--drawer-room,0px))}body.drawer-docked .drawer-panel,body.psa-docked .psa-panel{box-shadow:none}}
-/* page-side-agent adopts Agent News colours and type in both light and dark mode. */
+@media(min-width:900px){body.drawer-docked,body.psa-docked{padding-right:var(--psa-room,var(--drawer-room,0px))}body.drawer-docked .drawer-panel,body.psa-docked .psa-panel{box-shadow:-6px 0 24px rgb(0 0 0/.28)}}
+/* page-side-agent uses a distinct cool-slate palette and border so its boundary is clear from the site. */
 :root .psa-panel,:root .psa-review{
- --psa-bg:var(--bg);--psa-s1:var(--s1);--psa-s2:var(--s2);--psa-s3:var(--s3);
- --psa-ink:var(--ink);--psa-mute:var(--mute);--psa-line:var(--line);--psa-outline:var(--outline);
+ --psa-bg:light-dark(#f2f6fa,#0b1218);--psa-s1:light-dark(#f8fafc,#101922);--psa-s2:light-dark(#ebf1f7,#16222d);--psa-s3:light-dark(#dfe8f2,#1e2e3c);
+ --psa-ink:light-dark(#15202b,#e2ebf3);--psa-mute:light-dark(#4a5d70,#98afc4);--psa-line:light-dark(#cbd7e4,#283b4c);--psa-outline:light-dark(#6b8096,#49657d);
  --psa-accent:light-dark(#0b6577,#4db8c7);--psa-on-accent:light-dark(#fff,#062126);
  --psa-ok:var(--ok);--psa-busy:var(--reason);--psa-warn:var(--warn);--psa-bad:var(--bad);
  --psa-font:var(--sans);--psa-font-display:var(--serif);--psa-font-mono:var(--mono);
  --psa-radius:12px
 }
+:root .psa-panel{border-left:2px solid color-mix(in srgb,var(--psa-accent) 45%,var(--psa-line))}
+@media(max-width:900px){:root .psa-panel{border-left:0;border-top:2px solid color-mix(in srgb,var(--psa-accent) 55%,var(--psa-line))}}
 @media(max-width:720px){
  .drawer-panel{top:auto;left:0;width:100vw;height:var(--sheet-h,65vh);border-left:0;border-top:1px solid var(--outline);border-radius:16px 16px 0 0;box-shadow:0 -16px 48px rgb(0 0 0/.35)}
  .drawer-grip,.only-wide,#assistant #agent-app .ask-hint{display:none}
@@ -1474,8 +1477,9 @@ main.wrap:has(.dos){padding-top:32px}
 @media(max-width:767px){.stats{grid-template-columns:minmax(0,1fr)}}
 
 @media(max-width:900px){
+ main.wrap:has(#story){padding-top:16px}
  .dos{grid-template-columns:minmax(0,1fr);gap:0}
- .dos-tabs{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);margin:-16px -16px 20px;padding:0 16px;position:sticky;top:94px;background:var(--bg);z-index:5}
+ .dos-tabs{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);margin:-16px -16px 12px;padding:0 16px;position:sticky;top:var(--mast-h,86px);background:var(--bg);z-index:5}
  .dos-tab{background:none;border:0;border-radius:0;min-height:0;padding:10px 0;color:var(--mute);font:500 14px/18px var(--sans);display:inline-flex;gap:6px;box-shadow:inset 0 -2px 0 transparent}
  .dos-tab:hover{background:none}
  .dos-tab[aria-selected=true]{color:var(--ink);font-weight:700;box-shadow:inset 0 -2px 0 var(--ink)}
@@ -1556,7 +1560,7 @@ main.wrap:has(.dos){padding-top:32px}
 .art-explore .row{display:flex;flex-wrap:wrap;gap:8px}
 .art-explore .pill{display:inline-flex;align-items:center;gap:6px}
 .art-explore .pill .ico{width:14px;height:14px}
-@media (max-width:900px){.art-tabs{top:138px;gap:18px}}
+@media (max-width:900px){.art-tabs{top:calc(var(--mast-h,86px) + var(--dos-tabs-h,39px));gap:18px}}
 
 /* Deep Research written out as an article, and the reviewing agent's decision on a note. */
 .rs{display:flex;flex-direction:column;gap:18px;border-top:1px solid var(--line);padding-top:24px}

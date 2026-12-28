@@ -361,6 +361,17 @@ impl Db {
         Ok(r.get(0))
     }
 
+    /// Seconds until the oldest analysis in the current window expires.
+    pub async fn recent_analysis_wait(&self, subject: &str, since: i64, now: i64) -> Result<i64> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_opt("SELECT MIN(created) FROM analyses WHERE subject = $1 AND created >= $2", &[&subject, &since])
+            .await
+            .map_err(e)?;
+        let oldest: Option<i64> = r.and_then(|row| row.get(0));
+        Ok(oldest.map_or(60, |t| (t + 3_600 - now).max(1)))
+    }
+
     pub async fn delete_analysis(&self, id: i64, subject: &str) -> Result<bool> {
         let c = self.pool.get().await.map_err(e)?;
         let n = c

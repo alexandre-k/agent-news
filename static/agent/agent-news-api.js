@@ -64,7 +64,7 @@ export class AgentNewsApi {
       signin: "The visitor is not signed in. Members sign in on the Settings page; a visitor can add a story without one by connecting their own AI provider in this assistant's settings.",
       subscribe: "This needs a membership. The visitor can join on the Settings page.",
       funds: "The visitor's credit is used up. They can add credit from the Settings page.",
-      busy: "Too many requests just now. Wait a few minutes.",
+      busy: "Too many requests just now. Wait until your quota resets, or tip to accelerate and send as a review note before your quota resets.",
       notfound: "There is no such story.",
       archived: "This story is in the archive.",
     };

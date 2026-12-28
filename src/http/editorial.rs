@@ -4,7 +4,7 @@ use super::admin::admin_of;
 use super::discuss::end_build_job;
 use super::notes::{TextTrB, keep_translation};
 use super::stories::story_lang;
-use super::{ApiError, App, From, R, St, build_err, dbe, err, lang_of, member, pay_for, session_of};
+use super::{ApiError, App, From, R, St, build_err, busy_wait, dbe, err, lang_of, member, pay_for, session_of};
 use crate::storage as db;
 use crate::editorial::{pipeline::{self, BuildErr, Seed, TOPICS}, translate::{self, LANGS}};
 use crate::llm::{LlmErr, Payer};
@@ -357,8 +357,9 @@ pub(crate) async fn ask(State(app): St, h: HeaderMap, Path(id): Path<String>, Js
         return Err(err(StatusCode::BAD_REQUEST, "length", "ask in 3 to 600 characters"));
     }
     // The agents without a sign-in share one count, for their free questions (pay_for).
-    if s.sub != crate::auth::access::OPEN && !app.allow(&format!("ask:{}", s.sub), 20, 600) {
-        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "too many questions, wait a few minutes"));
+    let ask_key = format!("ask:{}", s.sub);
+    if s.sub != crate::auth::access::OPEN && !app.allow(&ask_key, 20, 600) {
+        return Err(busy_wait(app.wait_for(&ask_key, 600), "too many questions, wait a few minutes"));
     }
     let r = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
     let lang = lang_of(Some(&b.lang));
