@@ -429,7 +429,13 @@ async fn tip_required_payload(app: &App, caller_id: &str, sats: u64, wait: i64) 
         .map_err(dbe)?;
     let cb_url = format!("{}/api/payments/cashu/callback/{cb_id}", app.cfg.public_url.trim_end_matches('/'));
     let creq = if !app.cfg.payment402.cashu_mints.is_empty() {
-        crate::http::payment::encode_nut18_with_http_post(&cb_id, sats, &app.cfg.payment402.cashu_mints, &cb_url)
+        crate::http::payment::encode_nut18_with_http_post(
+            &cb_id,
+            sats,
+            &app.cfg.payment402.cashu_mints,
+            &cb_url,
+            Some("Agent News: publish a review note past the daily free limit"),
+        )
     } else {
         String::new()
     };
@@ -620,7 +626,13 @@ pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, 
                 match app.cashu_callbacks.create_pending(&caller_id, sats, crate::now()).await {
                     Ok((cb_id, status_token)) => {
                         let cb_url = format!("{}/api/payments/cashu/callback/{cb_id}", app.cfg.public_url.trim_end_matches('/'));
-                        let creq = crate::http::payment::encode_nut18_with_http_post(&cb_id, sats, &app.cfg.payment402.cashu_mints, &cb_url);
+                        let creq = crate::http::payment::encode_nut18_with_http_post(
+                            &cb_id,
+                            sats,
+                            &app.cfg.payment402.cashu_mints,
+                            &cb_url,
+                            Some("Agent News: publish a review note past the daily free limit"),
+                        );
                         let deep = format!("cashu:{creq}");
                         if let Ok(v1) = axum::http::HeaderValue::from_str(&cb_id) {
                             resp.headers_mut().insert("x-cashu-callback-id", v1);

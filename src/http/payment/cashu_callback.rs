@@ -135,13 +135,21 @@ fn cbor_text(out: &mut Vec<u8>, s: &str) {
     out.extend_from_slice(s.as_bytes());
 }
 
-/// Encode a NUT-18 `creqA...` Cashu payment request with an HTTP POST transport (`t`).
-pub fn encode_nut18_with_http_post(id: &str, sats: u64, mints: &[String], callback_url: &str) -> String {
+/// Encode a NUT-18 `creqA...` Cashu payment request with an HTTP POST transport (`t`)
+/// and an optional human-readable description (`d`).
+pub fn encode_nut18_with_http_post(
+    id: &str,
+    sats: u64,
+    mints: &[String],
+    callback_url: &str,
+    description: Option<&str>,
+) -> String {
     use base64::Engine;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64_URL;
 
+    let desc = description.map(str::trim).filter(|s| !s.is_empty());
     let mut cbor = Vec::with_capacity(256);
-    cbor_uint(&mut cbor, 5, 5); // map(5): i, a, u, m, t
+    cbor_uint(&mut cbor, 5, if desc.is_some() { 6 } else { 5 }); // map: i, a, u, m, [d], t
     cbor_text(&mut cbor, "i");
     cbor_text(&mut cbor, id);
     cbor_text(&mut cbor, "a");
@@ -152,6 +160,10 @@ pub fn encode_nut18_with_http_post(id: &str, sats: u64, mints: &[String], callba
     cbor_uint(&mut cbor, 4, mints.len() as u64);
     for mint in mints {
         cbor_text(&mut cbor, mint);
+    }
+    if let Some(d) = desc {
+        cbor_text(&mut cbor, "d");
+        cbor_text(&mut cbor, d);
     }
     cbor_text(&mut cbor, "t");
     cbor_uint(&mut cbor, 4, 1); // array(1)

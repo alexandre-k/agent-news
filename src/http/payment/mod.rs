@@ -610,11 +610,13 @@ mod tests {
             2,
             &["https://mint.minibits.cash/Bitcoin".into()],
             "https://news.example/api/payments/cashu/callback/abc123",
+            Some("Agent News: publish a review note past the daily free limit"),
         );
         assert!(req.starts_with("creqA"));
         let raw = B64_URL.decode(req.strip_prefix("creqA").unwrap()).unwrap();
         let txt = String::from_utf8_lossy(&raw);
         assert!(txt.contains("abc123") && txt.contains("post") && txt.contains("https://news.example/api/payments/cashu/callback/abc123"));
+        assert!(txt.contains("Agent News: publish a review note past the daily free limit"));
 
         let empty = Nut18PayloadIn {
             id: Some("abc123".into()),

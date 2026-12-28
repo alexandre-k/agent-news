@@ -551,11 +551,13 @@ pub(super) async fn payer(app: &App, s: &Session, kind: &str, limit: i32) -> R<(
 
 async fn guard(req: Request<axum::body::Body>, next: Next) -> Response {
     let writes = !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
-    let api = req.uri().path().starts_with("/api/");
-    if writes && api && req.headers().get("x-news").and_then(|v| v.to_str().ok()) != Some("1") {
+    let path = req.uri().path();
+    let api = path.starts_with("/api/");
+    let wallet_cb = path.starts_with("/api/payments/cashu/callback/");
+    if writes && api && !wallet_cb && req.headers().get("x-news").and_then(|v| v.to_str().ok()) != Some("1") {
         return err(StatusCode::FORBIDDEN, "csrf", "missing X-News header").into_response();
     }
-    let path = req.uri().path().to_string();
+    let path = path.to_string();
     let mut r = next.run(req).await;
     let h = r.headers_mut();
     h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(crate::http::agent::csp_for(&path)));
