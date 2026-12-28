@@ -328,4 +328,11 @@ CREATE TABLE IF NOT EXISTS payment_replays (
     expires_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS payment_replays_expires ON payment_replays (expires_at);
+"#, r#"
+-- Daily free note quota for shared/anonymous callers so limits survive restarts.
+CREATE TABLE IF NOT EXISTS note_limits (
+    bucket_key TEXT NOT NULL,
+    created    BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS note_limits_key_created ON note_limits (bucket_key, created);
 "#];

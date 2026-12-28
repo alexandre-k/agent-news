@@ -372,17 +372,13 @@ async fn validate_analysis(app: &App, h: &HeaderMap, id: &str, b: &AnalysisB) ->
 }
 
 /// Returns `Some(wait_secs)` when the caller has already used their 2 free notes in the last 24 hours.
-async fn note_quota_exceeded(app: &App, s: &super::Session, h: &HeaderMap, now: i64, consume_shared: bool) -> R<Option<i64>> {
-    // The shared members count per address, so one caller can't use up everyone's daily allowance.
+async fn note_quota_exceeded(app: &App, s: &super::Session, h: &HeaderMap, now: i64) -> R<Option<i64>> {
+    // The shared members count per address in PostgreSQL so limits survive server restarts.
     if crate::auth::access::shared(s) {
         let key = format!("note:{}:{}", s.sub, client_ip(app, h));
-        let ok = if consume_shared {
-            app.allow(&key, NOTE_FREE_LIMIT as u32, NOTE_WINDOW_SECS)
-        } else {
-            app.hits(&key) < NOTE_FREE_LIMIT as u32
-        };
-        if !ok {
-            return Ok(Some(app.wait_for(&key, NOTE_WINDOW_SECS)));
+        if app.db.shared_note_count(&key, now - NOTE_WINDOW_SECS).await.map_err(dbe)? >= NOTE_FREE_LIMIT {
+            let wait = app.db.shared_note_wait(&key, now - NOTE_WINDOW_SECS).await.unwrap_or(NOTE_WINDOW_SECS);
+            return Ok(Some(wait));
         }
     } else if app.db.recent_analysis_count(&s.sub, now - NOTE_WINDOW_SECS).await.map_err(dbe)? >= NOTE_FREE_LIMIT {
         let wait = app.db.recent_analysis_wait(&s.sub, now - NOTE_WINDOW_SECS, now).await.unwrap_or(NOTE_WINDOW_SECS);
@@ -396,9 +392,13 @@ async fn note_quota_info(app: &App, s: &super::Session, h: &HeaderMap, now: i64)
     let sats = app.mcp_tip.as_ref().map_or(app.cfg.mcp_tip.sats.clamp(1, 1_000_000), |t| t.sats());
     let (used, wait) = if crate::auth::access::shared(s) {
         let key = format!("note:{}:{}", s.sub, client_ip(app, h));
-        let hits = i64::from(app.hits(&key));
-        let w = if hits >= NOTE_FREE_LIMIT { app.wait_for(&key, NOTE_WINDOW_SECS) } else { 0 };
-        (hits, w)
+        let cnt = app.db.shared_note_count(&key, now - NOTE_WINDOW_SECS).await.unwrap_or(0);
+        let w = if cnt >= NOTE_FREE_LIMIT {
+            app.db.shared_note_wait(&key, now - NOTE_WINDOW_SECS).await.unwrap_or(NOTE_WINDOW_SECS)
+        } else {
+            0
+        };
+        (cnt, w)
     } else {
         let cnt = app.db.recent_analysis_count(&s.sub, now - NOTE_WINDOW_SECS).await.unwrap_or(0);
         let w = if cnt >= NOTE_FREE_LIMIT {
@@ -529,7 +529,7 @@ pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, 
         Ok(v) => v,
         Err(e) => return e.into_response(),
     };
-    let over = match note_quota_exceeded(&app, &v.s, &h, v.now, false).await {
+    let over = match note_quota_exceeded(&app, &v.s, &h, v.now).await {
         Ok(over) => over,
         Err(e) => return e.into_response(),
     };
@@ -594,7 +594,7 @@ pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, 
     }
     if crate::auth::access::shared(&v.s) {
         let key = format!("note:{}:{}", v.s.sub, client_ip(&app, &h));
-        app.allow(&key, NOTE_FREE_LIMIT as u32, NOTE_WINDOW_SECS);
+        app.db.record_shared_note(&key, v.now).await.map_err(dbe).unwrap_or(());
     }
     match save_analysis(&app, &h, &id, &b, v).await {
         Ok(j) => j.into_response(),
@@ -604,7 +604,7 @@ pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, 
 
 pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<AnalysisB>) -> R<Json<Value>> {
     let v = validate_analysis(&app, &h, &id, &b).await?;
-    if let Some(wait) = note_quota_exceeded(&app, &v.s, &h, v.now, false).await? {
+    if let Some(wait) = note_quota_exceeded(&app, &v.s, &h, v.now).await? {
         let sats = app.mcp_tip.as_ref().map_or(app.cfg.mcp_tip.sats.clamp(1, 1_000_000), |t| t.sats());
         let tok = b.cashu_token.as_deref().map(str::trim).filter(|t| !t.is_empty())
             .or_else(|| h.get("x-cashu").and_then(|val| val.to_str().ok()).map(str::trim).filter(|t| !t.is_empty()));
@@ -626,7 +626,7 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
     }
     if crate::auth::access::shared(&v.s) {
         let key = format!("note:{}:{}", v.s.sub, client_ip(&app, &h));
-        app.allow(&key, NOTE_FREE_LIMIT as u32, NOTE_WINDOW_SECS);
+        app.db.record_shared_note(&key, v.now).await.map_err(dbe)?;
     }
     save_analysis(&app, &h, &id, &b, v).await
 }

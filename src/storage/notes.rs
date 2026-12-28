@@ -373,6 +373,36 @@ impl Db {
         Ok(oldest.map_or(60, |t| (t - since).max(1)))
     }
 
+    pub async fn shared_note_count(&self, key: &str, since: i64) -> Result<i64> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_one("SELECT COUNT(*) FROM note_limits WHERE bucket_key = $1 AND created >= $2", &[&key, &since])
+            .await
+            .map_err(e)?;
+        Ok(r.get(0))
+    }
+
+    pub async fn shared_note_wait(&self, key: &str, since: i64) -> Result<i64> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_opt("SELECT MIN(created) FROM note_limits WHERE bucket_key = $1 AND created >= $2", &[&key, &since])
+            .await
+            .map_err(e)?;
+        let oldest: Option<i64> = r.and_then(|row| row.get(0));
+        Ok(oldest.map_or(60, |t| (t - since).max(1)))
+    }
+
+    pub async fn record_shared_note(&self, key: &str, now: i64) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute("INSERT INTO note_limits (bucket_key, created) VALUES ($1, $2)", &[&key, &now])
+            .await
+            .map_err(e)?;
+        let _ = c
+            .execute("DELETE FROM note_limits WHERE created < $1", &[&(now - 2 * 86_400)])
+            .await;
+        Ok(())
+    }
+
     pub async fn delete_analysis(&self, id: i64, subject: &str) -> Result<bool> {
         let c = self.pool.get().await.map_err(e)?;
         let n = c
