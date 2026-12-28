@@ -489,4 +489,112 @@ impl Db {
         Ok(Value::Object(m))
     }
 
+    /// Create a durable, caller-bound NUT-18 Cashu callback request, pruning expired rows.
+    pub async fn cashu_callback_create(
+        &self,
+        id: &str,
+        caller_id: &str,
+        status_token_hash: &str,
+        sats: u64,
+        now: i64,
+        ttl_secs: i64,
+    ) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        let sats = i64::try_from(sats).map_err(e)?;
+        let expires_at = now.saturating_add(ttl_secs.max(1));
+        c.execute("DELETE FROM cashu_callbacks WHERE expires_at <= $1", &[&now])
+            .await
+            .map_err(e)?;
+        c.execute(
+            "INSERT INTO cashu_callbacks (id, caller_id, status_token_hash, sats, status, expires_at, created_at) \
+             VALUES ($1, $2, $3, $4, 'pending', $5, $6)",
+            &[&id, &caller_id, &status_token_hash, &sats, &expires_at, &now],
+        )
+        .await
+        .map_err(e)?;
+        Ok(())
+    }
+
+    /// Atomically transition a pending Cashu callback to `settling` and return its required `sats`.
+    pub async fn cashu_callback_begin_settle(&self, id: &str, now: i64) -> Result<Option<u64>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_opt(
+                "UPDATE cashu_callbacks SET status = 'settling' \
+                 WHERE id = $1 AND status = 'pending' AND expires_at > $2 \
+                 RETURNING sats",
+                &[&id, &now],
+            )
+            .await
+            .map_err(e)?;
+        Ok(r.and_then(|row| u64::try_from(row.get::<_, i64>(0)).ok()))
+    }
+
+    /// Finish settlement of a `settling` Cashu callback (`paid` on success, or back to `pending` on retryable failure).
+    pub async fn cashu_callback_finish_settle(
+        &self,
+        id: &str,
+        paid: bool,
+        now: i64,
+        ttl_secs: i64,
+    ) -> Result<bool> {
+        let c = self.pool.get().await.map_err(e)?;
+        let status = if paid { "paid" } else { "pending" };
+        let expires_at = now.saturating_add(ttl_secs.max(1));
+        let n = c
+            .execute(
+                "UPDATE cashu_callbacks SET status = $2, expires_at = GREATEST(expires_at, $3) \
+                 WHERE id = $1 AND status = 'settling'",
+                &[&id, &status, &expires_at],
+            )
+            .await
+            .map_err(e)?;
+        Ok(n == 1)
+    }
+
+    /// Read a Cashu callback's state for `cashu_status` (returns `(status, caller_id, status_token_hash)`).
+    pub async fn cashu_callback_get(
+        &self,
+        id: &str,
+        now: i64,
+    ) -> Result<Option<(String, String, String)>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_opt(
+                "SELECT status, caller_id, status_token_hash FROM cashu_callbacks \
+                 WHERE id = $1 AND expires_at > $2",
+                &[&id, &now],
+            )
+            .await
+            .map_err(e)?;
+        Ok(r.map(|row| (row.get(0), row.get(1), row.get(2))))
+    }
+
+    /// Atomically redeem a paid Cashu callback for `caller_id` (`paid -> claimed`).
+    pub async fn cashu_callback_redeem(&self, id: &str, caller_id: &str, now: i64) -> Result<bool> {
+        let c = self.pool.get().await.map_err(e)?;
+        let n = c
+            .execute(
+                "UPDATE cashu_callbacks SET status = 'claimed' \
+                 WHERE id = $1 AND caller_id = $2 AND status = 'paid' AND expires_at > $3",
+                &[&id, &caller_id, &now],
+            )
+            .await
+            .map_err(e)?;
+        Ok(n == 1)
+    }
+
+    /// Roll back a `claimed` callback to `paid` if the paid action failed due to a transient server error.
+    pub async fn cashu_callback_unredeem(&self, id: &str, caller_id: &str) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute(
+            "UPDATE cashu_callbacks SET status = 'paid' \
+             WHERE id = $1 AND caller_id = $2 AND status = 'claimed'",
+            &[&id, &caller_id],
+        )
+        .await
+        .map_err(e)?;
+        Ok(())
+    }
+
 }

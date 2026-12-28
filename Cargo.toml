@@ -28,6 +28,8 @@ sha2 = "0.10"
 # Agents that sign their requests (src/identity.rs), the security checks on MCP calls
 # (src/guard.rs), paying past the free limits (src/lightning.rs), and optional tipping.
 mcp-open-access = { version = "0.6.0", default-features = false, features = ["identity", "guard", "btcpay", "x402", "phoenixd", "oauth", "bots", "server", "l402", "mpp", "cashu", "axum", "mcp", "metrics"] }
+# Local agent ECDSA P-256 request signatures (src/http/payment.rs) and test signing (src/mcp/identity.rs).
+ring = "0.17"
 tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "macros", "net", "time", "sync", "signal"] }
 # The HTTP client's connection hook (src/line.rs); reqwest already brings both.
 tower-layer = "0.3"
@@ -49,8 +51,6 @@ aes-gcm = { version = "0.10", default-features = false, features = ["aes", "allo
 # Make and sign invoices as a Lightning node does, to test src/mcp/tips.rs.
 bitcoin = { version = "0.32", default-features = false, features = ["secp-recovery"] }
 lightning-invoice = "0.34"
-# Signs as an agent does, to test src/identity.rs.
-ring = "0.17"
 
 [profile.release]
 opt-level = "s"

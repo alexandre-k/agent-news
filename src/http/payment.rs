@@ -299,7 +299,10 @@ fn is_public_ip(ip: std::net::IpAddr) -> bool {
     }
 }
 
-async fn verify_public_https_url(raw: &str, expected_domain: &str) -> Result<reqwest::Url, String> {
+async fn verify_public_https_url(
+    raw: &str,
+    expected_domain: &str,
+) -> Result<(reqwest::Url, String, Vec<std::net::SocketAddr>), String> {
     let url = reqwest::Url::parse(raw).map_err(|e| format!("invalid url: {e}"))?;
     if url.scheme() != "https" {
         return Err("lnurl endpoint must use https".into());
@@ -324,17 +327,27 @@ async fn verify_public_https_url(raw: &str, expected_domain: &str) -> Result<req
     let addrs = tokio::net::lookup_host((host.as_str(), 443))
         .await
         .map_err(|e| format!("lnurl dns lookup: {e}"))?;
-    let mut count = 0usize;
+    let mut public_addrs = Vec::new();
     for addr in addrs {
-        count += 1;
         if !is_public_ip(addr.ip()) {
             return Err("lnurl endpoint resolved to a non-public IP".into());
         }
+        public_addrs.push(addr);
     }
-    if count == 0 {
+    if public_addrs.is_empty() {
         return Err("lnurl endpoint resolved to no addresses".into());
     }
-    Ok(url)
+    Ok((url, host, public_addrs))
+}
+
+fn pinned_https_client(host: &str, addrs: &[std::net::SocketAddr]) -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .connect_timeout(Duration::from_secs(4))
+        .redirect(reqwest::redirect::Policy::none())
+        .resolve_to_addrs(host, addrs)
+        .build()
+        .map_err(|e| format!("lnurl pinned client: {e}"))
 }
 
 /// Validate a Lightning Address (`user@domain`) for Cashu melt forwarding.
@@ -382,11 +395,18 @@ impl HttpCashuMintClient {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| format!("cashu http client: {e}"))?;
-        let allowed_mints = allowed_mints
+        let allowed_mints: Vec<String> = allowed_mints
             .into_iter()
             .map(|m| m.trim().trim_end_matches('/').to_string())
             .filter(|m| !m.is_empty())
             .collect();
+        for m in &allowed_mints {
+            let u = reqwest::Url::parse(m).map_err(|e| format!("invalid cashu mint URL {m}: {e}"))?;
+            let is_local = matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "::1" | "[::1]"));
+            if u.scheme() != "https" && !(is_local && u.scheme() == "http") {
+                return Err(format!("cashu mint URL must use https: {m}"));
+            }
+        }
         Ok(Self {
             allowed_mints,
             http,
@@ -417,8 +437,9 @@ impl HttpCashuMintClient {
             .split_once('@')
             .ok_or_else(|| "invalid Lightning Address".to_string())?;
         let meta_url = format!("https://{domain}/.well-known/lnurlp/{local}");
-        let verified_meta = verify_public_https_url(&meta_url, domain).await?;
-        let resp = crate::qlog::send("cashu", "lnurlp", self.http.get(verified_meta))
+        let (verified_meta, host, addrs) = verify_public_https_url(&meta_url, domain).await?;
+        let pinned = pinned_https_client(&host, &addrs)?;
+        let resp = crate::qlog::send("cashu", "lnurlp", pinned.get(verified_meta))
             .await
             .map_err(|e| format!("lnurlp fetch: {e}"))?;
         if !resp.status().is_success() {
@@ -457,10 +478,11 @@ impl HttpCashuMintClient {
         expected_domain: &str,
         amount_msat: u64,
     ) -> Result<String, String> {
-        let mut url = verify_public_https_url(callback, expected_domain).await?;
+        let (mut url, host, addrs) = verify_public_https_url(callback, expected_domain).await?;
         url.query_pairs_mut()
             .append_pair("amount", &amount_msat.to_string());
-        let resp = crate::qlog::send("cashu", "lnurlp_cb", self.http.get(url))
+        let pinned = pinned_https_client(&host, &addrs)?;
+        let resp = crate::qlog::send("cashu", "lnurlp_cb", pinned.get(url))
             .await
             .map_err(|e| format!("lnurlp callback: {e}"))?;
         if !resp.status().is_success() {
@@ -946,7 +968,7 @@ where
             Err(e) => {
                 let why = format!("402 challenge error: {e}");
                 tracing::error!("{why}");
-                let mut resp = (StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({"error": "payment_unavailable", "message": format!("Payment challenge unavailable: {e}")}))).into_response();
+                let mut resp = (StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({"error": "payment_unavailable", "message": "Payment challenge unavailable"}))).into_response();
                 resp.extensions_mut().insert(crate::http::Why(why));
                 resp
             }
@@ -970,89 +992,235 @@ where
         Err(e) => {
             let why = format!("402 verification error: {e}");
             tracing::error!("{why}");
-            let mut resp = (StatusCode::BAD_GATEWAY, axum::Json(json!({"error": "payment_failed", "message": format!("Payment verification failed: {e}")}))).into_response();
+            let mut resp = (StatusCode::BAD_GATEWAY, axum::Json(json!({"error": "payment_failed", "message": "Payment verification failed"}))).into_response();
             resp.extensions_mut().insert(crate::http::Why(why));
             resp
         }
     }
 }
 
-#[derive(Clone)]
-enum CashuCallbackState {
-    Pending { sats: u64, expires_at: i64 },
-    Paid { claim: String, expires_at: i64 },
-    Claimed { expires_at: i64 },
+pub const AGENT_COOKIE: &str = "an_agent";
+pub const AGENT_KEY_HEADER: &str = "x-agent-key";
+pub const AGENT_PROOF_HEADER: &str = "x-agent-proof";
+pub const CASHU_STATUS_TOKEN_HEADER: &str = "x-cashu-status-token";
+const CASHU_CALLBACK_TTL_SECS: i64 = 300;
+const MAX_NUT18_PROOFS: usize = 64;
+
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b.iter()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// In-memory store for NUT-18 Cashu HTTP callback payment requests (5-minute TTL).
-#[derive(Default)]
+fn sha256_hex(s: &str) -> String {
+    hex::encode(Sha256::digest(s.as_bytes()))
+}
+
+fn claim_mac(session_key: &[u8], id: &str, caller_id: &str) -> [u8; 32] {
+    let msg = format!("agent-news:cashu-claim:{id}:{caller_id}");
+    hmac_sha256(session_key, msg.as_bytes())
+}
+
+/// Verify a local agent's WebCrypto ECDSA P-256 request signature (`X-Agent-Key` + `X-Agent-Proof`).
+///
+/// `X-Agent-Key` is base64url-encoded JSON `{"kty":"EC","crv":"P-256","x":"...","y":"..."}`.
+/// `X-Agent-Proof` is `<unix_ts>.<b64url_ieee_p1363_sig>` over `"{ts}\n{method}\n{path}"`.
+/// Returns `Some("agent:<rfc7638_jwk_thumbprint>")` on success.
+pub fn verify_agent_key_proof(
+    headers: &HttpHeaderMap,
+    method: &str,
+    path: &str,
+    now: i64,
+) -> Option<String> {
+    use base64::Engine;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64_URL;
+
+    let key_b64 = headers.get(AGENT_KEY_HEADER).and_then(|v| v.to_str().ok())?.trim();
+    let proof_str = headers.get(AGENT_PROOF_HEADER).and_then(|v| v.to_str().ok())?.trim();
+    if key_b64.is_empty() || key_b64.len() > 512 || proof_str.is_empty() || proof_str.len() > 256 {
+        return None;
+    }
+    let key_json = B64_URL.decode(key_b64).ok()?;
+    let jwk: serde_json::Value = serde_json::from_slice(&key_json).ok()?;
+    if jwk.get("d").is_some()
+        || jwk.get("kty").and_then(|v| v.as_str()) != Some("EC")
+        || jwk.get("crv").and_then(|v| v.as_str()) != Some("P-256")
+    {
+        return None;
+    }
+    let x_str = jwk.get("x").and_then(|v| v.as_str())?;
+    let y_str = jwk.get("y").and_then(|v| v.as_str())?;
+    let x = B64_URL.decode(x_str).ok()?;
+    let y = B64_URL.decode(y_str).ok()?;
+    if x.len() != 32 || y.len() != 32 {
+        return None;
+    }
+
+    let (ts_str, sig_b64) = proof_str.split_once('.')?;
+    let ts: i64 = ts_str.parse().ok()?;
+    if (now - ts).abs() > 300 {
+        return None;
+    }
+    let sig = B64_URL.decode(sig_b64).ok()?;
+    if sig.len() != 64 {
+        return None;
+    }
+
+    let mut pubkey = Vec::with_capacity(65);
+    pubkey.push(0x04);
+    pubkey.extend_from_slice(&x);
+    pubkey.extend_from_slice(&y);
+    let msg = format!("{ts}\n{method}\n{path}");
+    ring::signature::UnparsedPublicKey::new(&ring::signature::ECDSA_P256_SHA256_FIXED, &pubkey)
+        .verify(msg.as_bytes(), &sig)
+        .ok()?;
+
+    let canonical = format!(r#"{{"crv":"P-256","kty":"EC","x":"{x_str}","y":"{y_str}"}}"#);
+    let thumbprint = B64_URL.encode(Sha256::digest(canonical.as_bytes()));
+    Some(format!("agent:{thumbprint}"))
+}
+
+/// Verify an HMAC-signed `an_agent` cookie and return `"agent:<id>"`.
+pub fn verify_agent_cookie(headers: &HttpHeaderMap, session_key: &[u8]) -> Option<String> {
+    let raw = super::cookie(headers, AGENT_COOKIE)?;
+    let (id, sig_hex) = raw.split_once('.')?;
+    if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let sig = hex::decode(sig_hex).ok()?;
+    let expected = hmac_sha256(session_key, format!("agent-cookie:{id}").as_bytes());
+    ct_eq(&sig, &expected).then(|| format!("agent:{id}"))
+}
+
+/// Resolve a caller's non-IP identity for note quotas and payment binding.
+///
+/// Authenticated users/members use `user:{sub}`. Shared/anonymous local agents use their
+/// WebCrypto ECDSA P-256 keypair (`agent:{thumbprint}`), or fall back to an HMAC-signed
+/// `an_agent` cookie (returning `Some(cookie_value)` when a new cookie should be set).
+pub fn resolve_caller_id(
+    session: &crate::auth::session::Session,
+    headers: &HttpHeaderMap,
+    method: &str,
+    path: &str,
+    session_key: &[u8],
+    now: i64,
+) -> (String, Option<String>) {
+    if !crate::auth::access::shared(session) {
+        return (format!("user:{}", session.sub), None);
+    }
+    if let Some(id) = verify_agent_key_proof(headers, method, path, now) {
+        return (id, None);
+    }
+    if let Some(id) = verify_agent_cookie(headers, session_key) {
+        return (id, None);
+    }
+    let mut raw = [0u8; 16];
+    let _ = getrandom::getrandom(&mut raw);
+    let id = hex::encode(raw);
+    let sig = hex::encode(hmac_sha256(session_key, format!("agent-cookie:{id}").as_bytes()));
+    (format!("agent:{id}"), Some(format!("{id}.{sig}")))
+}
+
+/// Attach the signed `an_agent` HttpOnly cookie when a new anonymous agent ID was issued.
+pub fn attach_agent_cookie(resp: &mut Response<Body>, cookie_val: &str, public_url: &str) {
+    let secure = if public_url.starts_with("https://") { "; Secure" } else { "" };
+    let val = format!("{AGENT_COOKIE}={cookie_val}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000{secure}");
+    if let Ok(hv) = HeaderValue::from_str(&val) {
+        resp.headers_mut().append(header::SET_COOKIE, hv);
+    }
+}
+
+/// Durable PostgreSQL-backed store for caller-bound NUT-18 Cashu HTTP callback payment requests.
+#[derive(Clone)]
 pub struct CashuCallbackStore {
-    inner: Mutex<HashMap<String, CashuCallbackState>>,
+    db: Db,
 }
 
 impl CashuCallbackStore {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(db: Db) -> Self {
+        Self { db }
     }
 
-    pub fn create_pending(&self, sats: u64, now: i64) -> String {
-        let mut raw = [0u8; 16];
-        let _ = getrandom::getrandom(&mut raw);
-        let id = hex::encode(raw);
-        let mut m = self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        m.retain(|_, st| match st {
-            CashuCallbackState::Pending { expires_at, .. }
-            | CashuCallbackState::Paid { expires_at, .. }
-            | CashuCallbackState::Claimed { expires_at } => now < *expires_at,
-        });
-        m.insert(id.clone(), CashuCallbackState::Pending { sats, expires_at: now + 300 });
-        id
+    pub async fn create_pending(&self, caller_id: &str, sats: u64, now: i64) -> Result<(String, String), String> {
+        let mut raw_id = [0u8; 16];
+        let mut raw_tok = [0u8; 24];
+        let _ = getrandom::getrandom(&mut raw_id);
+        let _ = getrandom::getrandom(&mut raw_tok);
+        let id = hex::encode(raw_id);
+        let status_token = hex::encode(raw_tok);
+        let token_hash = sha256_hex(&status_token);
+        self.db
+            .cashu_callback_create(&id, caller_id, &token_hash, sats, now, CASHU_CALLBACK_TTL_SECS)
+            .await?;
+        Ok((id, status_token))
     }
 
-    pub fn pending_sats(&self, id: &str, now: i64) -> Option<u64> {
-        let m = self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        match m.get(id) {
-            Some(CashuCallbackState::Pending { sats, expires_at }) if now < *expires_at => Some(*sats),
-            _ => None,
+    pub async fn begin_settle(&self, id: &str, now: i64) -> Result<Option<u64>, String> {
+        self.db.cashu_callback_begin_settle(id, now).await
+    }
+
+    pub async fn finish_settle(&self, id: &str, paid: bool, now: i64) -> Result<bool, String> {
+        self.db
+            .cashu_callback_finish_settle(id, paid, now, CASHU_CALLBACK_TTL_SECS)
+            .await
+    }
+
+    pub async fn status(
+        &self,
+        id: &str,
+        caller_id: Option<&str>,
+        status_token: &str,
+        session_key: &[u8],
+        now: i64,
+    ) -> Result<(&'static str, Option<String>), StatusCode> {
+        let row = self
+            .db
+            .cashu_callback_get(id, now)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let Some((status, db_caller, db_token_hash)) = row else {
+            return Ok(("expired", None));
+        };
+        let presented_hash = sha256_hex(status_token.trim());
+        if !ct_eq(presented_hash.as_bytes(), db_token_hash.as_bytes()) {
+            return Err(StatusCode::FORBIDDEN);
         }
-    }
-
-    pub fn mark_paid(&self, id: &str, claim: String, now: i64) -> bool {
-        let mut m = self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        match m.get_mut(id) {
-            Some(st @ CashuCallbackState::Pending { .. }) => {
-                *st = CashuCallbackState::Paid { claim, expires_at: now + 300 };
-                true
+        if caller_id != Some(db_caller.as_str()) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        match status.as_str() {
+            "pending" | "settling" => Ok(("pending", None)),
+            "paid" => {
+                let sig = hex::encode(claim_mac(session_key, id, &db_caller));
+                Ok(("paid", Some(format!("{id}:{sig}"))))
             }
-            _ => false,
+            "claimed" => Ok(("claimed", None)),
+            _ => Ok(("expired", None)),
         }
     }
 
-    pub fn status(&self, id: &str, now: i64) -> (&'static str, Option<String>) {
-        let m = self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        match m.get(id) {
-            Some(CashuCallbackState::Pending { expires_at, .. }) if now < *expires_at => ("pending", None),
-            Some(CashuCallbackState::Paid { claim, expires_at }) if now < *expires_at => ("paid", Some(claim.clone())),
-            Some(CashuCallbackState::Claimed { expires_at }) if now < *expires_at => ("claimed", None),
-            _ => ("expired", None),
+    pub async fn redeem_claim(
+        &self,
+        claim: &str,
+        caller_id: &str,
+        session_key: &[u8],
+        now: i64,
+    ) -> Result<Option<String>, String> {
+        let Some((id, sig_hex)) = claim.split_once(':') else {
+            return Ok(None);
+        };
+        let Ok(sig) = hex::decode(sig_hex) else {
+            return Ok(None);
+        };
+        let expected = claim_mac(session_key, id, caller_id);
+        if !ct_eq(&sig, &expected) {
+            return Ok(None);
         }
+        let redeemed = self.db.cashu_callback_redeem(id, caller_id, now).await?;
+        Ok(redeemed.then(|| id.to_string()))
     }
 
-    pub fn redeem_claim(&self, claim: &str, session_key: &[u8], now: i64) -> bool {
-        let Some((id, sig_hex)) = claim.split_once(':') else { return false };
-        let Ok(sig) = hex::decode(sig_hex) else { return false };
-        let expected = hmac_sha256(session_key, id.as_bytes());
-        if sig.len() != expected.len() || sig.iter().zip(expected.iter()).fold(0u8, |a, (x, y)| a | (x ^ y)) != 0 {
-            return false;
-        }
-        let mut m = self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        match m.get_mut(id) {
-            Some(CashuCallbackState::Paid { expires_at, .. }) if now < *expires_at => {
-                let exp = *expires_at;
-                *m.get_mut(id).unwrap() = CashuCallbackState::Claimed { expires_at: exp };
-                true
-            }
-            _ => false,
+    pub async fn unredeem_claim(&self, id: &str, caller_id: &str) {
+        if let Err(e) = self.db.cashu_callback_unredeem(id, caller_id).await {
+            tracing::error!("cashu_callback unredeem failed: {e}");
         }
     }
 }
@@ -1134,11 +1302,21 @@ pub struct Nut18PayloadIn {
 
 fn payload_to_cashu_token(p: Nut18PayloadIn) -> Result<String, String> {
     use mcp_open_access::protocols::cashu::{CashuProof, CashuTokenGroup};
-    if p.proofs.is_empty() {
-        return Err("payment payload has no proofs".into());
+    if p.proofs.is_empty() || p.proofs.len() > MAX_NUT18_PROOFS {
+        return Err(format!("payment payload must contain 1 to {MAX_NUT18_PROOFS} proofs"));
+    }
+    if p.mint.len() > 512 {
+        return Err("mint URL too long".into());
     }
     let mut groups: Vec<CashuTokenGroup> = Vec::new();
     for pr in p.proofs {
+        if pr.id.len() > 128
+            || pr.secret.len() > 2048
+            || pr.c.len() > 256
+            || pr.witness.as_ref().is_some_and(|w| w.len() > 4096)
+        {
+            return Err("proof field exceeds maximum length".into());
+        }
         let id_bytes = hex::decode(pr.id.trim()).map_err(|e| format!("invalid keyset id: {e}"))?;
         let c_bytes = hex::decode(pr.c.trim()).map_err(|e| format!("invalid proof C: {e}"))?;
         let proof = CashuProof { amount: pr.amount, secret: pr.secret, c: c_bytes, witness: pr.witness };
@@ -1167,14 +1345,13 @@ pub async fn cashu_callback(
     req_headers: HttpHeaderMap,
     axum::Json(payload): axum::Json<Nut18PayloadIn>,
 ) -> Response<Body> {
-    let now = crate::now();
-    let Some(sats) = app.cashu_callbacks.pending_sats(&id, now) else {
-        let why = format!("cashu callback {id} not found or expired");
-        tracing::warn!("{why}");
-        let mut resp = (StatusCode::GONE, axum::Json(json!({"error": "expired", "message": "payment request expired or already used"}))).into_response();
-        resp.extensions_mut().insert(crate::http::Why(why));
+    let ip = crate::http::client_ip(&app, &req_headers);
+    if !app.allow(&format!("cashu_cb:{ip}"), 30, 60) {
+        let mut resp = (StatusCode::TOO_MANY_REQUESTS, axum::Json(json!({"error": "busy", "message": "too many payment callback requests"}))).into_response();
+        resp.extensions_mut().insert(crate::http::Why("cashu callback rate limited".into()));
         return resp;
-    };
+    }
+    let now = crate::now();
     if let Some(pid) = payload.id.as_deref() && pid != id {
         let why = format!("cashu callback id mismatch: expected {id}, got {pid}");
         tracing::warn!("{why}");
@@ -1192,6 +1369,20 @@ pub async fn cashu_callback(
             return resp;
         }
     };
+    let sats = match app.cashu_callbacks.begin_settle(&id, now).await {
+        Ok(Some(sats)) => sats,
+        Ok(None) => {
+            let why = format!("cashu callback {id} not found, expired, or already settling");
+            tracing::warn!("{why}");
+            let mut resp = (StatusCode::GONE, axum::Json(json!({"error": "expired", "message": "payment request expired or already used"}))).into_response();
+            resp.extensions_mut().insert(crate::http::Why(why));
+            return resp;
+        }
+        Err(e) => {
+            tracing::error!("cashu callback {id} db error: {e}");
+            return (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(json!({"error": "db", "message": "payment callback unavailable"}))).into_response();
+        }
+    };
     let mut hdrs = HeaderMap::from_http_headers(&req_headers);
     hdrs.insert("x-cashu", &token_str);
     let snapshot = build_snapshot(&method, &app.cfg.public_url, &uri, &req_headers, &[]);
@@ -1199,15 +1390,17 @@ pub async fn cashu_callback(
     match app.payment_server.verify_and_settle(&snapshot, &hdrs, &terms).await {
         Ok(outcome) => match outcome_into_result(outcome) {
             Ok((_receipt, response_headers)) => {
-                let sig = hex::encode(hmac_sha256(&app.cfg.session_key, id.as_bytes()));
-                let claim = format!("{id}:{sig}");
-                app.cashu_callbacks.mark_paid(&id, claim, now);
+                if let Err(e) = app.cashu_callbacks.finish_settle(&id, true, now).await {
+                    tracing::error!("cashu callback {id} finish_settle error: {e}");
+                    return (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(json!({"error": "db", "message": "payment recording failed"}))).into_response();
+                }
                 tracing::info!(id = %id, sats, "cashu NUT-18 callback settled");
                 let mut resp = (StatusCode::OK, axum::Json(json!({"ok": true}))).into_response();
                 attach_response_headers(&mut resp, &response_headers);
                 resp
             }
             Err(mut rejection_resp) => {
+                let _ = app.cashu_callbacks.finish_settle(&id, false, now).await;
                 let why = format!("cashu callback {id} rejected (status {})", rejection_resp.status());
                 tracing::warn!("{why}");
                 rejection_resp.extensions_mut().insert(crate::http::Why(why));
@@ -1215,22 +1408,47 @@ pub async fn cashu_callback(
             }
         },
         Err(e) => {
+            let _ = app.cashu_callbacks.finish_settle(&id, false, now).await;
             let why = format!("cashu callback {id} verification error: {e}");
             tracing::error!("{why}");
-            let mut resp = (StatusCode::BAD_GATEWAY, axum::Json(json!({"error": "payment_failed", "message": format!("Payment verification failed: {e}")}))).into_response();
+            let mut resp = (StatusCode::BAD_GATEWAY, axum::Json(json!({"error": "payment_failed", "message": "Payment verification failed"}))).into_response();
             resp.extensions_mut().insert(crate::http::Why(why));
             resp
         }
     }
 }
 
-/// Polling endpoint for the browser to check whether a NUT-18 Cashu callback has been paid.
+/// Polling endpoint for the browser/agent to check whether a NUT-18 Cashu callback has been paid.
 pub async fn cashu_status(
     axum::extract::State(app): super::St,
     axum::extract::Path(id): axum::extract::Path<String>,
-) -> axum::Json<serde_json::Value> {
-    let (status, claim) = app.cashu_callbacks.status(&id, crate::now());
-    axum::Json(json!({ "status": status, "claim": claim }))
+    uri: Uri,
+    req_headers: HttpHeaderMap,
+) -> Response<Body> {
+    let ip = crate::http::client_ip(&app, &req_headers);
+    if !app.allow(&format!("cashu_st:{ip}"), 120, 60) {
+        return (StatusCode::TOO_MANY_REQUESTS, axum::Json(json!({"error": "busy", "message": "too many status requests"}))).into_response();
+    }
+    let Some(status_token) = req_headers.get(CASHU_STATUS_TOKEN_HEADER).and_then(|v| v.to_str().ok()) else {
+        return (StatusCode::UNAUTHORIZED, axum::Json(json!({"error": "unauthorized", "message": "missing payment status token"}))).into_response();
+    };
+    let now = crate::now();
+    let caller_id = if let Some(s) = super::session_of(&app, &req_headers).await
+        && !crate::auth::access::shared(&s)
+    {
+        Some(format!("user:{}", s.sub))
+    } else {
+        verify_agent_key_proof(&req_headers, "GET", uri.path(), now)
+            .or_else(|| verify_agent_cookie(&req_headers, &app.cfg.session_key))
+    };
+    match app
+        .cashu_callbacks
+        .status(&id, caller_id.as_deref(), status_token, &app.cfg.session_key, now)
+        .await
+    {
+        Ok((status, claim)) => axum::Json(json!({ "status": status, "claim": claim })).into_response(),
+        Err(st) => (st, axum::Json(json!({"error": "forbidden", "message": "payment status access denied"}))).into_response(),
+    }
 }
 
 #[cfg(test)]
@@ -1555,7 +1773,7 @@ mod tests {
     }
 
     #[test]
-    fn nut18_http_post_encoding_and_callback_store() {
+    fn nut18_http_post_encoding_and_payload_bounds() {
         use base64::Engine;
         use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64_URL;
 
@@ -1570,19 +1788,64 @@ mod tests {
         let txt = String::from_utf8_lossy(&raw);
         assert!(txt.contains("abc123") && txt.contains("post") && txt.contains("https://news.example/api/payments/cashu/callback/abc123"));
 
-        let store = CashuCallbackStore::new();
-        let now = 1_000;
-        let id = store.create_pending(2, now);
-        assert_eq!(store.pending_sats(&id, now), Some(2));
-        assert_eq!(store.status(&id, now), ("pending", None));
+        let empty = Nut18PayloadIn {
+            id: Some("abc123".into()),
+            memo: None,
+            mint: "https://mint.minibits.cash/Bitcoin".into(),
+            unit: Some("sat".into()),
+            proofs: vec![],
+        };
+        assert!(payload_to_cashu_token(empty).is_err());
 
-        let key = b"test-session-key-32-bytes-long!!";
-        let sig = hex::encode(hmac_sha256(key, id.as_bytes()));
-        let claim = format!("{id}:{sig}");
-        assert!(store.mark_paid(&id, claim.clone(), now));
-        assert_eq!(store.status(&id, now), ("paid", Some(claim.clone())));
-        assert!(store.redeem_claim(&claim, key, now));
-        assert!(!store.redeem_claim(&claim, key, now), "claim must be single-use");
-        assert_eq!(store.status(&id, now), ("claimed", None));
+        let too_many = Nut18PayloadIn {
+            id: Some("abc123".into()),
+            memo: None,
+            mint: "https://mint.minibits.cash/Bitcoin".into(),
+            unit: Some("sat".into()),
+            proofs: (0..65)
+                .map(|_| Nut18ProofIn {
+                    amount: 1,
+                    id: "009a1f293253e41e".into(),
+                    secret: "s".into(),
+                    c: "02".repeat(33),
+                    witness: None,
+                })
+                .collect(),
+        };
+        assert!(payload_to_cashu_token(too_many).is_err());
+    }
+
+    #[test]
+    fn local_agent_key_proof_and_cookie_identity() {
+        use base64::Engine;
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64_URL;
+        use ring::rand::SystemRandom;
+        use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
+
+        let rng = SystemRandom::new();
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
+        let kp = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng).unwrap();
+        let pub_bytes = kp.public_key().as_ref();
+        assert_eq!(pub_bytes.len(), 65);
+        let jwk = json!({
+            "kty": "EC",
+            "crv": "P-256",
+            "x": B64_URL.encode(&pub_bytes[1..33]),
+            "y": B64_URL.encode(&pub_bytes[33..65]),
+        });
+        let key_b64 = B64_URL.encode(serde_json::to_vec(&jwk).unwrap());
+        let now = 1_700_000_000i64;
+        let msg = format!("{now}\nPOST\n/api/stories/s1/analyses");
+        let sig = kp.sign(&rng, msg.as_bytes()).unwrap();
+        let proof = format!("{now}.{}", B64_URL.encode(sig.as_ref()));
+
+        let mut hdrs = HttpHeaderMap::new();
+        hdrs.insert(AGENT_KEY_HEADER, HeaderValue::from_str(&key_b64).unwrap());
+        hdrs.insert(AGENT_PROOF_HEADER, HeaderValue::from_str(&proof).unwrap());
+
+        let id = verify_agent_key_proof(&hdrs, "POST", "/api/stories/s1/analyses", now).unwrap();
+        assert!(id.starts_with("agent:"));
+        assert!(verify_agent_key_proof(&hdrs, "GET", "/api/payments/cashu/status/1", now).is_none());
+        assert!(verify_agent_key_proof(&hdrs, "POST", "/api/stories/s1/analyses", now + 301).is_none());
     }
 }

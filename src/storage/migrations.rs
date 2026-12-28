@@ -335,4 +335,17 @@ CREATE TABLE IF NOT EXISTS note_limits (
     created    BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS note_limits_key_created ON note_limits (bucket_key, created);
+"#, r#"
+-- Durable, caller-bound NUT-18 Cashu HTTP callback payment requests.
+CREATE TABLE IF NOT EXISTS cashu_callbacks (
+    id                TEXT PRIMARY KEY,
+    caller_id         TEXT NOT NULL,
+    status_token_hash TEXT NOT NULL,
+    sats              BIGINT NOT NULL CHECK (sats > 0),
+    status            TEXT NOT NULL CHECK (status IN ('pending', 'settling', 'paid', 'claimed')),
+    expires_at        BIGINT NOT NULL,
+    created_at        BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS cashu_callbacks_caller ON cashu_callbacks (caller_id, expires_at);
+CREATE INDEX IF NOT EXISTS cashu_callbacks_expires ON cashu_callbacks (expires_at);
 "#];

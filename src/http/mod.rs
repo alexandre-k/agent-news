@@ -151,7 +151,7 @@ impl App {
             tips: tips.map(Arc::new),
             mcp_tip: mcp_tip.map(Arc::new),
             payment_server,
-            cashu_callbacks: Arc::new(crate::http::payment::CashuCallbackStore::new()),
+            cashu_callbacks: Arc::new(crate::http::payment::CashuCallbackStore::new(db.clone())),
             llm: Llm::new(&cfg),
             search: Search::new(&cfg).with_db(db.clone()),
             billing,

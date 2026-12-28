@@ -372,10 +372,11 @@ async fn validate_analysis(app: &App, h: &HeaderMap, id: &str, b: &AnalysisB) ->
 }
 
 /// Returns `Some(wait_secs)` when the caller has already used their 2 free notes in the last 24 hours.
-async fn note_quota_exceeded(app: &App, s: &super::Session, h: &HeaderMap, now: i64) -> R<Option<i64>> {
-    // The shared members count per address in PostgreSQL so limits survive server restarts.
+async fn note_quota_exceeded(app: &App, s: &super::Session, caller_id: &str, now: i64) -> R<Option<i64>> {
+    // Shared/anonymous local agents are tracked by their non-IP `caller_id` (agent keypair or signed cookie)
+    // in PostgreSQL so limits survive server restarts and network changes.
     if crate::auth::access::shared(s) {
-        let key = format!("note:{}:{}", s.sub, client_ip(app, h));
+        let key = format!("note:{caller_id}");
         if app.db.shared_note_count(&key, now - NOTE_WINDOW_SECS).await.map_err(dbe)? >= NOTE_FREE_LIMIT {
             let wait = app.db.shared_note_wait(&key, now - NOTE_WINDOW_SECS).await.unwrap_or(NOTE_WINDOW_SECS);
             return Ok(Some(wait));
@@ -388,10 +389,10 @@ async fn note_quota_exceeded(app: &App, s: &super::Session, h: &HeaderMap, now: 
 }
 
 /// Quota summary for `add_analysis` responses and 402/429 payloads.
-async fn note_quota_info(app: &App, s: &super::Session, h: &HeaderMap, now: i64) -> Value {
+async fn note_quota_info(app: &App, s: &super::Session, caller_id: &str, now: i64) -> Value {
     let sats = app.mcp_tip.as_ref().map_or(app.cfg.mcp_tip.sats.clamp(1, 1_000_000), |t| t.sats());
     let (used, wait) = if crate::auth::access::shared(s) {
-        let key = format!("note:{}:{}", s.sub, client_ip(app, h));
+        let key = format!("note:{caller_id}");
         let cnt = app.db.shared_note_count(&key, now - NOTE_WINDOW_SECS).await.unwrap_or(0);
         let w = if cnt >= NOTE_FREE_LIMIT {
             app.db.shared_note_wait(&key, now - NOTE_WINDOW_SECS).await.unwrap_or(NOTE_WINDOW_SECS)
@@ -417,15 +418,22 @@ async fn note_quota_info(app: &App, s: &super::Session, h: &HeaderMap, now: i64)
     })
 }
 
-fn tip_required_payload(app: &App, sats: u64, wait: i64) -> Value {
-    let cb_id = app.cashu_callbacks.create_pending(sats, crate::now());
+async fn tip_required_payload(app: &App, caller_id: &str, sats: u64, wait: i64) -> Result<Value, ApiError> {
+    if !app.allow(&format!("cashu_req:{caller_id}"), 20, 600) {
+        return Err(busy_wait(wait, "too many payment requests"));
+    }
+    let (cb_id, status_token) = app
+        .cashu_callbacks
+        .create_pending(caller_id, sats, crate::now())
+        .await
+        .map_err(dbe)?;
     let cb_url = format!("{}/api/payments/cashu/callback/{cb_id}", app.cfg.public_url.trim_end_matches('/'));
     let creq = if !app.cfg.payment402.cashu_mints.is_empty() {
         crate::http::payment::encode_nut18_with_http_post(&cb_id, sats, &app.cfg.payment402.cashu_mints, &cb_url)
     } else {
         String::new()
     };
-    json!({
+    Ok(json!({
         "error": "tip_required",
         "message": format!("two free notes a day at most; tip {sats} sats to send another note"),
         "sats": sats,
@@ -433,6 +441,7 @@ fn tip_required_payload(app: &App, sats: u64, wait: i64) -> Value {
         "mints": app.cfg.payment402.cashu_mints,
         "cashu_request": creq,
         "cashu_callback_id": cb_id,
+        "cashu_status_token": status_token,
         "retry_with": {
             "mcp_arg": "cashu_token",
             "http_header": "X-Cashu",
@@ -445,7 +454,7 @@ fn tip_required_payload(app: &App, sats: u64, wait: i64) -> Value {
             "resets_in_seconds": wait,
             "tip_sats": sats
         }
-    })
+    }))
 }
 
 async fn settle_cashu_token(app: &App, method: &Method, uri: &Uri, req_headers: &HeaderMap, token: &str, sats: u64) -> Result<(), ApiError> {
@@ -458,17 +467,17 @@ async fn settle_cashu_token(app: &App, method: &Method, uri: &Uri, req_headers: 
             Ok(_) => Ok(()),
             Err(resp) => {
                 tracing::warn!(status = %resp.status(), "cashu_token rejected for note");
-                Err(err(StatusCode::PAYMENT_REQUIRED, "payment_rejected", &format!("payment token rejected (status {})", resp.status())))
+                Err(err(StatusCode::PAYMENT_REQUIRED, "payment_rejected", "payment token rejected"))
             }
         },
         Err(e) => {
             tracing::error!("cashu_token verification error: {e}");
-            Err(err(StatusCode::BAD_GATEWAY, "payment_failed", &format!("payment verification failed: {e}")))
+            Err(err(StatusCode::BAD_GATEWAY, "payment_failed", "payment verification failed"))
         }
     }
 }
 
-async fn save_analysis(app: &App, h: &HeaderMap, id: &str, b: &AnalysisB, v: ValidatedNote) -> R<Json<Value>> {
+async fn save_analysis(app: &App, caller_id: &str, id: &str, b: &AnalysisB, v: ValidatedNote) -> R<Json<Value>> {
     let ValidatedNote { s, kind, anchor, distilled, section, title, body, st, now } = v;
     let lang = lang_of(Some(&b.lang));
     let model = util::clip(b.model.trim(), 80);
@@ -515,8 +524,15 @@ async fn save_analysis(app: &App, h: &HeaderMap, id: &str, b: &AnalysisB, v: Val
     if !(own && kind == "edit") {
         crate::editorial::review::review_later(app, crate::editorial::review::Note { id: aid, own, by: s.sub.clone(), links: links.clone(), story: id.to_string(), kind: kind.clone(), title: title.clone(), body: body.clone(), anchor: anchor.clone() });
     }
-    let quota = note_quota_info(app, &s, h, now).await;
+    let quota = note_quota_info(app, &s, caller_id, now).await;
     Ok(Json(json!({"id": aid, "incorporated": own, "review": !own && app.llm.house_configured(), "link": format!("{}/story/{}#note-{aid}", app.cfg.public_url, id), "quota": quota})))
+}
+
+fn with_agent_cookie(mut resp: Response<Body>, cookie_val: Option<&str>, public_url: &str) -> Response<Body> {
+    if let Some(cv) = cookie_val {
+        crate::http::payment::attach_agent_cookie(&mut resp, cv, public_url);
+    }
+    resp
 }
 
 /// HTTP handler for `POST /api/stories/{id}/analyses`: allows 2 free notes per day, then requires a tip (HTTP 402) when payment rails are configured.
@@ -529,36 +545,60 @@ pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, 
         Ok(v) => v,
         Err(e) => return e.into_response(),
     };
-    let over = match note_quota_exceeded(&app, &v.s, &h, v.now).await {
+    let (caller_id, new_cookie) = crate::http::payment::resolve_caller_id(
+        &v.s,
+        &h,
+        method.as_str(),
+        uri.path(),
+        &app.cfg.session_key,
+        v.now,
+    );
+    let over = match note_quota_exceeded(&app, &v.s, &caller_id, v.now).await {
         Ok(over) => over,
-        Err(e) => return e.into_response(),
+        Err(e) => return with_agent_cookie(e.into_response(), new_cookie.as_deref(), &app.cfg.public_url),
     };
     if let Some(wait) = over {
         let sats = app.mcp_tip.as_ref().map_or(app.cfg.mcp_tip.sats.clamp(1, 1_000_000), |t| t.sats());
         if let Some(tok) = b.cashu_token.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
             if let Err(e) = settle_cashu_token(&app, &method, &uri, &h, tok, sats).await {
-                return e.into_response();
+                return with_agent_cookie(e.into_response(), new_cookie.as_deref(), &app.cfg.public_url);
             }
-            return match save_analysis(&app, &h, &id, &b, v).await {
+            let resp = match save_analysis(&app, &caller_id, &id, &b, v).await {
                 Ok(j) => j.into_response(),
                 Err(e) => e.into_response(),
             };
+            return with_agent_cookie(resp, new_cookie.as_deref(), &app.cfg.public_url);
         }
         if let Some(claim) = h.get("x-cashu-claim").and_then(|val| val.to_str().ok()) {
-            if app.cashu_callbacks.redeem_claim(claim, &app.cfg.session_key, v.now) {
-                return match save_analysis(&app, &h, &id, &b, v).await {
-                    Ok(j) => j.into_response(),
-                    Err(e) => e.into_response(),
-                };
+            match app.cashu_callbacks.redeem_claim(claim, &caller_id, &app.cfg.session_key, v.now).await {
+                Ok(Some(cb_id)) => {
+                    let resp = match save_analysis(&app, &caller_id, &id, &b, v).await {
+                        Ok(j) => j.into_response(),
+                        Err(e) => {
+                            app.cashu_callbacks.unredeem_claim(&cb_id, &caller_id).await;
+                            e.into_response()
+                        }
+                    };
+                    return with_agent_cookie(resp, new_cookie.as_deref(), &app.cfg.public_url);
+                }
+                Ok(None) => {
+                    return with_agent_cookie(
+                        err(StatusCode::PAYMENT_REQUIRED, "claim_invalid", "payment claim expired or already used").into_response(),
+                        new_cookie.as_deref(),
+                        &app.cfg.public_url,
+                    );
+                }
+                Err(e) => {
+                    return with_agent_cookie(dbe(e).into_response(), new_cookie.as_deref(), &app.cfg.public_url);
+                }
             }
-            return err(StatusCode::PAYMENT_REQUIRED, "claim_invalid", "payment claim expired or already used").into_response();
         }
         if crate::http::payment::payment_enabled(&app.cfg) {
             let terms = mcp_open_access::core::PaymentTerms::one_shot_sats(sats, 300);
-            let caller_key = format!("note:{}:{}", v.s.sub, client_ip(&app, &h));
+            let caller_key = format!("note:{caller_id}");
             let app_c = app.clone();
             let id_c = id.clone();
-            let h_c = h.clone();
+            let caller_c = caller_id.clone();
             let mut resp = crate::http::payment::enforce_402(
                 &app.payment_server,
                 &app.cfg.public_url,
@@ -570,65 +610,87 @@ pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, 
                 Some(&caller_key),
                 || async { Ok(()) },
                 move |_receipt| async move {
-                    match save_analysis(&app_c, &h_c, &id_c, &b, v).await {
+                    match save_analysis(&app_c, &caller_c, &id_c, &b, v).await {
                         Ok(j) => j.into_response(),
                         Err(e) => e.into_response(),
                     }
                 },
             ).await;
             if resp.status() == StatusCode::PAYMENT_REQUIRED && !app.cfg.payment402.cashu_mints.is_empty() {
-                let cb_id = app.cashu_callbacks.create_pending(sats, crate::now());
-                let cb_url = format!("{}/api/payments/cashu/callback/{cb_id}", app.cfg.public_url.trim_end_matches('/'));
-                let creq = crate::http::payment::encode_nut18_with_http_post(&cb_id, sats, &app.cfg.payment402.cashu_mints, &cb_url);
-                let deep = format!("cashu:{creq}");
-                if let Ok(v1) = axum::http::HeaderValue::from_str(&cb_id) {
-                    resp.headers_mut().insert("x-cashu-callback-id", v1);
-                }
-                if let Ok(v2) = axum::http::HeaderValue::from_str(&deep) {
-                    resp.headers_mut().insert("x-cashu-deeplink", v2);
+                match app.cashu_callbacks.create_pending(&caller_id, sats, crate::now()).await {
+                    Ok((cb_id, status_token)) => {
+                        let cb_url = format!("{}/api/payments/cashu/callback/{cb_id}", app.cfg.public_url.trim_end_matches('/'));
+                        let creq = crate::http::payment::encode_nut18_with_http_post(&cb_id, sats, &app.cfg.payment402.cashu_mints, &cb_url);
+                        let deep = format!("cashu:{creq}");
+                        if let Ok(v1) = axum::http::HeaderValue::from_str(&cb_id) {
+                            resp.headers_mut().insert("x-cashu-callback-id", v1);
+                        }
+                        if let Ok(v2) = axum::http::HeaderValue::from_str(&deep) {
+                            resp.headers_mut().insert("x-cashu-deeplink", v2);
+                        }
+                        if let Ok(v3) = axum::http::HeaderValue::from_str(&status_token) {
+                            resp.headers_mut().insert(crate::http::payment::CASHU_STATUS_TOKEN_HEADER, v3);
+                        }
+                    }
+                    Err(e) => tracing::error!("cashu_callbacks create_pending failed: {e}"),
                 }
             }
-            return resp;
+            return with_agent_cookie(resp, new_cookie.as_deref(), &app.cfg.public_url);
         }
-        return busy_wait(wait, "two notes a day at most").into_response();
+        return with_agent_cookie(busy_wait(wait, "two notes a day at most").into_response(), new_cookie.as_deref(), &app.cfg.public_url);
     }
     if crate::auth::access::shared(&v.s) {
-        let key = format!("note:{}:{}", v.s.sub, client_ip(&app, &h));
+        let key = format!("note:{caller_id}");
         app.db.record_shared_note(&key, v.now).await.map_err(dbe).unwrap_or(());
     }
-    match save_analysis(&app, &h, &id, &b, v).await {
+    let resp = match save_analysis(&app, &caller_id, &id, &b, v).await {
         Ok(j) => j.into_response(),
         Err(e) => e.into_response(),
-    }
+    };
+    with_agent_cookie(resp, new_cookie.as_deref(), &app.cfg.public_url)
 }
 
 pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<AnalysisB>) -> R<Json<Value>> {
     let v = validate_analysis(&app, &h, &id, &b).await?;
-    if let Some(wait) = note_quota_exceeded(&app, &v.s, &h, v.now).await? {
+    let uri: Uri = format!("/api/stories/{id}/analyses").parse().unwrap_or_default();
+    let (caller_id, _) = crate::http::payment::resolve_caller_id(
+        &v.s,
+        &h,
+        "POST",
+        uri.path(),
+        &app.cfg.session_key,
+        v.now,
+    );
+    if let Some(wait) = note_quota_exceeded(&app, &v.s, &caller_id, v.now).await? {
         let sats = app.mcp_tip.as_ref().map_or(app.cfg.mcp_tip.sats.clamp(1, 1_000_000), |t| t.sats());
         let tok = b.cashu_token.as_deref().map(str::trim).filter(|t| !t.is_empty())
             .or_else(|| h.get("x-cashu").and_then(|val| val.to_str().ok()).map(str::trim).filter(|t| !t.is_empty()));
         if let Some(tok) = tok {
-            let uri: Uri = format!("/api/stories/{id}/analyses").parse().unwrap_or_default();
             settle_cashu_token(&app, &Method::POST, &uri, &h, tok, sats).await?;
-            return save_analysis(&app, &h, &id, &b, v).await;
+            return save_analysis(&app, &caller_id, &id, &b, v).await;
         }
         if let Some(claim) = h.get("x-cashu-claim").and_then(|val| val.to_str().ok()) {
-            if app.cashu_callbacks.redeem_claim(claim, &app.cfg.session_key, v.now) {
-                return save_analysis(&app, &h, &id, &b, v).await;
+            match app.cashu_callbacks.redeem_claim(claim, &caller_id, &app.cfg.session_key, v.now).await.map_err(dbe)? {
+                Some(cb_id) => match save_analysis(&app, &caller_id, &id, &b, v).await {
+                    Ok(j) => return Ok(j),
+                    Err(e) => {
+                        app.cashu_callbacks.unredeem_claim(&cb_id, &caller_id).await;
+                        return Err(e);
+                    }
+                },
+                None => return Err(err(StatusCode::PAYMENT_REQUIRED, "claim_invalid", "payment claim expired or already used")),
             }
-            return Err(err(StatusCode::PAYMENT_REQUIRED, "claim_invalid", "payment claim expired or already used"));
         }
         if crate::http::payment::payment_enabled(&app.cfg) {
-            return Err(ApiError(StatusCode::PAYMENT_REQUIRED, tip_required_payload(&app, sats, wait)));
+            return Err(ApiError(StatusCode::PAYMENT_REQUIRED, tip_required_payload(&app, &caller_id, sats, wait).await?));
         }
         return Err(busy_wait(wait, "two notes a day at most"));
     }
     if crate::auth::access::shared(&v.s) {
-        let key = format!("note:{}:{}", v.s.sub, client_ip(&app, &h));
+        let key = format!("note:{caller_id}");
         app.db.record_shared_note(&key, v.now).await.map_err(dbe)?;
     }
-    save_analysis(&app, &h, &id, &b, v).await
+    save_analysis(&app, &caller_id, &id, &b, v).await
 }
 
 #[derive(Deserialize)]

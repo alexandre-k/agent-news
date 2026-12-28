@@ -111,6 +111,56 @@ function nav(path, ...kids) {
   return el("a", { href: path, "data-nav": "1" }, ...kids);
 }
 
+let AGENT_KEY_PROMISE = null;
+function b64url(bytes) {
+  let s = "";
+  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  for (let i = 0; i < arr.length; i++) s += String.fromCharCode(arr[i]);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+async function getLocalAgentKey() {
+  if (!globalThis.crypto || !crypto.subtle || !globalThis.indexedDB) return null;
+  if (!AGENT_KEY_PROMISE) {
+    AGENT_KEY_PROMISE = (async () => {
+      const db = await new Promise((res, rej) => {
+        const req = indexedDB.open("an_local_agent", 1);
+        req.onupgradeneeded = () => req.result.createObjectStore("keys");
+        req.onsuccess = () => res(req.result);
+        req.onerror = () => rej(req.error);
+      });
+      const stored = await new Promise((res) => {
+        const tx = db.transaction("keys", "readonly");
+        const r = tx.objectStore("keys").get("p256");
+        r.onsuccess = () => res(r.result || null);
+        r.onerror = () => res(null);
+      });
+      if (stored && stored.priv && stored.keyB64) return stored;
+      const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+      const jwk = await crypto.subtle.exportKey("jwk", kp.publicKey);
+      const pub = { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y };
+      const keyB64 = b64url(new TextEncoder().encode(JSON.stringify(pub)));
+      const rec = { priv: kp.privateKey, keyB64 };
+      await new Promise((res) => {
+        const tx = db.transaction("keys", "readwrite");
+        tx.objectStore("keys").put(rec, "p256");
+        tx.oncomplete = () => res();
+        tx.onerror = () => res();
+      });
+      return rec;
+    })().catch(() => null);
+  }
+  return AGENT_KEY_PROMISE;
+}
+async function localAgentProofHeaders(method, path) {
+  const rec = await getLocalAgentKey();
+  if (!rec) return {};
+  const ts = Math.floor(Date.now() / 1000);
+  const urlPath = String(path || "/").split("?")[0];
+  const msg = new TextEncoder().encode(ts + "\n" + method + "\n" + urlPath);
+  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, rec.priv, msg);
+  return { "X-Agent-Key": rec.keyB64, "X-Agent-Proof": ts + "." + b64url(sig) };
+}
+
 async function api(method, path, body, extraHeaders) {
   const o = { method, headers: { Accept: "application/json" }, credentials: "same-origin" };
   // Lets a visitor without a sign-in add a story (src/access.rs visitor_session).
@@ -119,6 +169,9 @@ async function api(method, path, body, extraHeaders) {
     o.headers["X-News"] = "1";
     o.headers["Content-Type"] = "application/json";
     o.body = JSON.stringify(body || {});
+  }
+  if (path.includes("/analyses") || path.startsWith("/api/payments/cashu/status/")) {
+    Object.assign(o.headers, await localAgentProofHeaders(method, path));
   }
   if (extraHeaders) Object.assign(o.headers, extraHeaders);
   const r = await fetch(path, o);
@@ -136,6 +189,7 @@ async function api(method, path, body, extraHeaders) {
       xCashu: r.headers.get("X-Cashu") || "",
       xCashuCallbackId: r.headers.get("X-Cashu-Callback-Id") || "",
       xCashuDeepLink: r.headers.get("X-Cashu-DeepLink") || "",
+      xCashuStatusToken: r.headers.get("X-Cashu-Status-Token") || "",
       wwwAuth: r.headers.get("WWW-Authenticate") || "",
       paymentRequired: r.headers.get("PAYMENT-REQUIRED") || "",
     };
@@ -2425,6 +2479,7 @@ function parse402(e) {
     xCashu: h.xCashu || "",
     cbId: h.xCashuCallbackId || "",
     deepLink: h.xCashuDeepLink || "",
+    statusToken: h.xCashuStatusToken || (e && e.data && e.data.cashu_status_token) || "",
     mac,
     inv,
     sats,
@@ -2451,7 +2506,7 @@ function tipBoxFor402(e, onPay) {
     rows.push(el("div", { class: "tip-row" }, el("code", { class: "tip-inv", text: info.inv }), cp));
     rows.push(el("div", { class: "tip-row" }, pre, payLn));
   }
-  if (info.deepLink && info.cbId) {
+  if (info.deepLink && info.deepLink.startsWith("cashu:") && info.cbId) {
     const openBtn = el("a", { class: "btn-t tip-open", href: info.deepLink, text: t("an.tipOpenWallet") });
     const waitEl = el("span", { class: "note", text: t("an.tipWaiting") });
     rows.push(el("div", { class: "tip-row" }, openBtn, waitEl));
@@ -2474,11 +2529,11 @@ function tipBoxFor402(e, onPay) {
   }
   rows.push(errEl);
   const box = el("div", { class: "tip-box", tabindex: "-1" }, ...rows);
-  if (info.deepLink && info.cbId) {
+  if (info.deepLink && info.deepLink.startsWith("cashu:") && info.cbId && info.statusToken) {
     pollTimer = setInterval(async () => {
       if (!box.isConnected) { stopPoll(); return; }
       try {
-        const st = await api("GET", "/api/payments/cashu/status/" + encodeURIComponent(info.cbId));
+        const st = await api("GET", "/api/payments/cashu/status/" + encodeURIComponent(info.cbId), null, { "X-Cashu-Status-Token": info.statusToken });
         if (st.status === "paid" && st.claim) {
           stopPoll();
           errEl.textContent = t("an.sending");
