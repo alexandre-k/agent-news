@@ -5178,6 +5178,27 @@ function watchChats(pa) {
   }
 }
 
+const SENT_NOTES = "nsweb:sentNotes";
+function sentNotesMap() {
+  try { return JSON.parse(localStorage.getItem(SENT_NOTES) || "{}") || {}; } catch (_) { return {}; }
+}
+function noteHash(s) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(36);
+}
+function noteSentKey(storyId, text) {
+  const n = noteFromReply(text);
+  return (storyId || "") + ":" + noteHash(n.title + "\n" + n.body);
+}
+function isNoteSent(key) { return !!sentNotesMap()[key]; }
+function markNoteSent(key) {
+  const m = sentNotesMap();
+  m[key] = Date.now();
+  const keep = Object.entries(m).sort((a, b) => (b[1] || 0) - (a[1] || 0)).slice(0, 500);
+  try { localStorage.setItem(SENT_NOTES, JSON.stringify(Object.fromEntries(keep))); } catch (_) {}
+}
+
 function storyIdHere() {
   const s = $("story");
   return (s && s.dataset.id) || (S.current && S.current.id) || "";
@@ -5187,6 +5208,8 @@ async function sendAsNote(text, row, storyId) {
   const status = row.querySelector(".note");
   const btn = row.querySelector("button");
   if (!id) { status.textContent = t("an.sendNoStory"); return; }
+  const sentKey = noteSentKey(id, text);
+  if (isNoteSent(sentKey)) { btn.textContent = t("an.sent"); btn.disabled = true; return; }
   if (!S.me.signedIn && !S.cfg.visitorNotes) { status.replaceChildren(t("an.signin"), " ", byAgent()); return; }
   const n = noteFromReply(text);
   btn.disabled = true;
@@ -5195,7 +5218,9 @@ async function sendAsNote(text, row, storyId) {
   const submitNote = async (hdrs) => {
     const res = await api("POST", "/api/stories/" + encodeURIComponent(id) + "/analyses", payload, hdrs);
     AN_CACHE.id = null;
+    markNoteSent(sentKey);
     btn.textContent = t("an.sent");
+    btn.disabled = true;
     status.textContent = t(n.cut ? "an.sentCut" : "an.sentNote", { n: NOTE_MAX.toLocaleString() });
     if (S.current && S.current.id === id) loadNotes(id, S.current).catch(() => {});
     if (res && res.id && $("note-" + res.id)) { railTab("notes"); }
@@ -5223,27 +5248,27 @@ function publishButtons() {
   const msgs = $("ns-msgs");
   if (!msgs) return;
   publishHooked = true;
-  const timers = new WeakMap();
   const consider = (m) => {
     if (!m.classList || !m.classList.contains("bot") || m.dataset.welcome === "true" || m.dataset.greeting === "true"
       || m.classList.contains("ns-steps-msg") || m.classList.contains("ns-error") || m.classList.contains("ns-streaming")) return;
-    clearTimeout(timers.get(m));
-    // Wait until the reply stops changing: it streams in.
-    timers.set(m, setTimeout(() => {
-      const text = domToMd(m) || m.innerText || "";
-      const next = m.nextElementSibling;
-      if (text.length < 300 || m.dataset.pub || (next && next.classList.contains("pub-row"))) return;
-      // The story this chat began on, never the page open now.
-      const p = linkActiveChat() || activeChatPage();
-      if (!p || !p.story) return;
-      m.dataset.pub = "1";
-      const row = el("div", { class: "pub-row" });
-      const here = storyIdHere() === p.story;
-      row.append(el("button", { type: "button", class: "btn-t", "data-icon": "check", text: t("an.fromChat"), onclick: () => sendAsNote(domToMd(m) || text, row, p.story) }),
-        el("span", { class: "note", "aria-live": "polite" }, here ? t("an.fromChatNote") : t("an.fromChatOther"), " ", t("an.noteFor"), " ",
-          nav("/story/" + encodeURIComponent(p.story), p.title || t("an.thatStory"))));
-      m.after(row);
-    }, 1500));
+    const text = domToMd(m) || m.innerText || "";
+    const next = m.nextElementSibling;
+    if (text.length < 300 || m.dataset.pub || (next && next.classList.contains("pub-row"))) return;
+    // The story this chat began on, never the page open now.
+    const p = linkActiveChat() || activeChatPage();
+    if (!p || !p.story) return;
+    m.dataset.pub = "1";
+    const row = el("div", { class: "pub-row" });
+    const here = storyIdHere() === p.story;
+    const sent = isNoteSent(noteSentKey(p.story, text));
+    const btn = el("button", { type: "button", class: "btn-t", "data-icon": "check", text: sent ? t("an.sent") : t("an.fromChat"),
+      disabled: sent || null, onclick: () => sendAsNote(domToMd(m) || text, row, p.story) });
+    const noteEl = sent
+      ? el("span", { class: "note", "aria-live": "polite", text: t("an.sentNote", { n: NOTE_MAX.toLocaleString() }) })
+      : el("span", { class: "note", "aria-live": "polite" }, here ? t("an.fromChatNote") : t("an.fromChatOther"), " ", t("an.noteFor"), " ",
+          nav("/story/" + encodeURIComponent(p.story), p.title || t("an.thatStory")));
+    row.append(btn, noteEl);
+    m.after(row);
   };
   reconsider = () => msgs.querySelectorAll(".ns-msg").forEach(consider);
   new MutationObserver((list) => {
@@ -5252,7 +5277,8 @@ function publishButtons() {
       if (m) consider(m);
       for (const n of r.addedNodes) if (n.nodeType === 1 && n.classList.contains("ns-msg")) consider(n);
     }
-  }).observe(msgs, { childList: true, subtree: true, characterData: true });
+  }).observe(msgs, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class"] });
+  reconsider();
 }
 
 /** Open the drawer, load the runtime the first time, and put `prefill` in the chat box. */
