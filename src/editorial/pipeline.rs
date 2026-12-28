@@ -257,6 +257,20 @@ const WEIGH_B_SHAPE: &str = r#"{
  "framing": [{"ref": 3, "angle": "how this outlet frames the story", "tone": 0, "toward": "who or what that tone is about", "appeal": "reason|emotion|both", "emotion": ""}]
 }"#;
 
+const NARRATIVE_SYS: &str = "You are a wire-service reporter writing a clear, detailed, strictly objective news report from the numbered sources only. \
+Tell the full story in chronological, cohesive prose so a reader understands exactly what the story is about without having to piece together bullet points. \
+Include concrete, verifiable details from the sources: exact dates, locations, named actors, numbers, thresholds, legal or institutional mechanisms, official actions, and relevant prior events. \
+Retain ONLY objective, source-backed elements: attribute every position or statement to the named party or document, avoid editorializing, loaded adjectives, speculation (e.g. 'could signal', 'raises concerns'), and unattributed claims. \
+Write in English in your own words (outside \"quotes\", never copy more than 12 words from any source). \
+Every paragraph must cite the numbers of the sources it rests on in \"refs\". Never invent facts, numbers, or quotes. \
+\"quotes\" gives up to 2 short verbatim passages from the cited sources in their own language (8 to 30 words each) with \"gloss\" in English when the source is in another language, or [] when none fits. Return JSON only.";
+
+const NARRATIVE_SHAPE: &str = r#"{
+ "narrative": [
+  {"heading": "short factual subheading (optional for opening lead)", "text": "a cohesive 3-5 sentence paragraph detailing concrete facts, timeline, actors, figures, and attributed actions", "refs": [1, 2], "quotes": [{"ref": 1, "text": "verbatim passage", "gloss": ""}]}
+ ]
+}"#;
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct Src {
     hit: Hit,
@@ -1261,23 +1275,40 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
                 &prompt_b,
                 4_800,
             );
+        let prompt_n = format!("{frame}\nWrite 4 to 6 cohesive, detailed objective paragraphs covering: (1) lead & core event, (2) chronological sequence & mechanics, (3) objective background & prior context, (4) formal actions/statements of named parties, and (5) verified scope & next concrete steps.\nReturn JSON with this shape:\n{NARRATIVE_SHAPE}");
+        let report = async {
+            match app.llm.json(payer, &cfg.model_analysis, NARRATIVE_SYS, &prompt_n, 4_200).await {
+                Ok(v) => Some(v),
+                Err(e) => {
+                    tracing::warn!("narrative pass failed, falling back to happened points: {e}");
+                    None
+                }
+            }
+        };
         progress("debate");
         ck.doing(json!({"what": "model", "pass": "debate", "model": app.llm.route(&cfg.model_analysis), "sources": n}));
-        let (b, read) = tokio::join!(weigh_b, read);
+        let (b, read, report) = tokio::join!(weigh_b, read, report);
         let mut b = clean(&b?, n);
         drop_placeholders(&mut b);
+        let mut report = report.map(|r| clean(&r, n)).unwrap_or(Value::Null);
+        if report.is_object() {
+            drop_placeholders(&mut report);
+        }
         ck.state["b"] = b;
         ck.state["read"] = read.unwrap_or(Value::Null);
+        ck.state["report"] = report;
         ck.save("debate").await;
     }
     let mut b = ck.state["b"].clone();
+    let mut report = ck.state["report"].clone();
     let read = Some(ck.state["read"].clone()).filter(|v| !v.is_null());
     // The sources' own words, kept only when they are really in what was read.
     let mut a = a;
     let read_texts: Vec<String> = srcs.iter().map(|s| s.page.as_ref().filter(|m| m.full.len() > s.excerpt.len()).map(|m| m.full.clone()).unwrap_or_else(|| s.excerpt.clone())).collect();
     let (ka, da) = crate::editorial::rhetoric::verify_quotes(&mut a, &read_texts);
     let (kb, db) = crate::editorial::rhetoric::verify_quotes(&mut b, &read_texts);
-    tracing::info!("story quotes: {} kept, {} dropped (not found in their source)", ka + kb, da + db);
+    let (kr, dr) = crate::editorial::rhetoric::verify_quotes(&mut report, &read_texts);
+    tracing::info!("story quotes: {} kept, {} dropped (not found in their source)", ka + kb + kr, da + db + dr);
 
     // 6. normalise refs: facts from search, labels from the model.
     let meta: HashMap<u64, &Value> = a["sources"]
@@ -1373,6 +1404,7 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
         "lens": if case { "case" } else { "geopolitical" },
         "angles": if case { json!(angle_names) } else { json!([]) },
         "parties": list(&plan["parties"], 5),
+        "narrative": list(&report["narrative"], 8),
         "happened": list(&a["happened"], 8),
         "confirmed": list(&a["confirmed"], 8),
         "disputed": list(&a["disputed"], 6),

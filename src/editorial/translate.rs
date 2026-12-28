@@ -27,10 +27,10 @@ pub fn lang_name(code: &str) -> Option<&'static str> {
 }
 
 /// Text fields the analysis writes, relative to each list item.
-const ITEM_FIELDS: &[&str] = &["text", "by", "says", "who", "view", "side", "omits", "angle", "claim", "why", "toward"];
+const ITEM_FIELDS: &[&str] = &["heading", "text", "by", "says", "who", "view", "side", "omits", "angle", "claim", "why", "toward"];
 const TOP_FIELDS: &[&str] = &["title", "dek", "question", "crossVerdict"];
 const LISTS: &[&str] = &[
-    "happened", "confirmed", "disputed", "perspectives", "unknowns", "caseFor", "caseAgainst",
+    "narrative", "happened", "confirmed", "disputed", "perspectives", "unknowns", "caseFor", "caseAgainst",
     "crossCheck", "blindSpots", "framing",
 ];
 

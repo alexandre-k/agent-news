@@ -683,6 +683,15 @@ pub fn story_md(story: &Value, public: &str) -> String {
         }
         o.push('\n');
     };
+    if let Some(narr) = story["narrative"].as_array().filter(|a| !a.is_empty()) {
+        o.push_str("## Story\n\n");
+        for it in narr {
+            if let Some(h) = it["heading"].as_str().map(str::trim).filter(|h| !h.is_empty()) {
+                o.push_str(&format!("### {}\n\n", md_escape(h)));
+            }
+            o.push_str(&format!("{}{}\n\n{}", labelled(it, "text"), cite(&refs, &it["refs"]), quotes_md(it, &refs, "")));
+        }
+    }
     list(&mut o, "What happened", "happened");
     list(&mut o, "Confirmed by rival sources", "confirmed");
     if let Some(d) = story["disputed"].as_array().filter(|a| !a.is_empty()) {

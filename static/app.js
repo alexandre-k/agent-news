@@ -3945,7 +3945,12 @@ function storyMarkdown(st) {
   if (st.dek) out.push("*" + st.dek.trim() + "*", "");
   out.push(t("exp.from", { date: st.built ? date(st.built) : "", url }), "");
   const section = (title, lines) => { const xs = lines.filter((l) => l !== null && l !== undefined && l !== ""); if (xs.length) out.push("## " + title, "", ...xs, ""); };
-  section(t("story.happened"), (st.happened || []).filter((x) => x && x.text).flatMap((x) => ["- " + line(x, x.text), ...quotes(x.quotes).map((q) => "  " + q)]));
+  const narr = (st.narrative || []).filter((x) => x && x.text);
+  if (narr.length) {
+    section(t("story.happened"), narr.flatMap((x) => [x.heading ? "### " + x.heading.trim() : null, line(x, x.text), ...quotes(x.quotes)]));
+  } else {
+    section(t("story.happened"), (st.happened || []).filter((x) => x && x.text).flatMap((x) => ["- " + line(x, x.text), ...quotes(x.quotes).map((q) => "  " + q)]));
+  }
   if (st.question) {
     const arg = (a) => ["- " + line(a, a.text) + (a.by ? " (" + a.by + ")" : ""),
       a.rebuttal && a.rebuttal.text ? "  - " + t("exp.reply") + ": " + line(a.rebuttal, a.rebuttal.text) + (a.rebuttal.by ? " (" + a.rebuttal.by + ")" : "") : ""];
@@ -4066,6 +4071,15 @@ function drawBarCounts() {
 // What happened, as prose: a few points to a paragraph, the first with a drop cap;
 // under each paragraph, its readers' notes and a source's own words.
 function leadBlock(st) {
+  const narr = (st.narrative || []).map((x, i) => ({ x, i })).filter((o) => o.x && o.x.text);
+  if (narr.length) {
+    return el("section", { class: "art-lead", "aria-label": t("story.happened") },
+      narr.map(({ x, i }, n) => el("div", { class: "para" },
+        x.heading ? el("h3", { class: "nar-h", text: x.heading }) : null,
+        el("p", { class: n === 0 ? "drop" : null },
+          el("span", { class: "blk", "data-anchor": "narrative." + i }, hl(x, x.text)), editedMark(x.edited), " ", refChips(st, x.refs)),
+        blockChips(["narrative." + i]))));
+  }
   const xs = (st.happened || []).map((x, i) => ({ x, i })).filter((o) => o.x && o.x.text);
   if (!xs.length) return null;
   const paras = [];
@@ -4695,7 +4709,7 @@ function pageNote() {
     out.push("- Title: " + clipText(st.title, 200));
     if (st.dek) out.push("- Summary: " + clipText(st.dek, 500));
     if (st.question) out.push("- Central question: " + clipText(st.question, 300));
-    const pts = (st.happened || []).filter((x) => x && x.text).slice(0, 6).map((x) => "  · " + clipText(mdPlain(x.text), 240));
+    const pts = ((st.narrative && st.narrative.length ? st.narrative : st.happened) || []).filter((x) => x && x.text).slice(0, 6).map((x) => "  · " + clipText(mdPlain(x.text), 240));
     if (pts.length) out.push("- What happened, as the story says (read the whole story with website_get_story):", ...pts);
     const tab = document.querySelector(".art-tab[aria-selected=true]");
     if (tab) out.push("- Article tab open: " + tab.textContent.replace(/\d+$/, "").trim());

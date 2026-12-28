@@ -1394,6 +1394,7 @@ main.wrap:has(.dos){padding-top:32px}
 .art-lead p{font-size:17px;line-height:28px;margin:0}
 .art-lead p:first-child::first-letter{all:unset}
 .art-lead p.drop::first-letter{float:left;font:600 52px/44px var(--serif);margin:4px 8px 0 0;color:var(--ink)}
+.nar-h{font:600 18px/1.35 var(--serif);color:var(--ink);margin:0 0 8px}
 .blk{border-radius:3px;transition:background-color var(--fast)}
 .edited{font:600 11px/14px var(--sans);color:var(--ok);text-decoration:none;margin-left:4px;vertical-align:super}
 .blk-chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}

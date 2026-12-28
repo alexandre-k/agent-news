@@ -36,7 +36,7 @@ pub fn blocks(data: &Value) -> Vec<(String, String)> {
     if let Some(d) = data["dek"].as_str() {
         out.push(("dek".to_string(), d.to_string()));
     }
-    for k in ["happened", "confirmed", "disputed", "caseFor", "caseAgainst"] {
+    for k in ["narrative", "happened", "confirmed", "disputed", "caseFor", "caseAgainst"] {
         for (i, x) in data[k].as_array().into_iter().flatten().enumerate() {
             if let Some(t) = x["text"].as_str().filter(|t| !t.trim().is_empty()) {
                 out.push((format!("{k}.{i}"), t.to_string()));
