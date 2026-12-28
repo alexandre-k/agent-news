@@ -227,6 +227,103 @@ pub fn edition_for_lang(lang: &str) -> Option<String> {
     countries().iter().flat_map(|c| c.editions.iter()).find(|e| edition_lang(e) == lang).cloned()
 }
 
+/// All Google News editions for a language across countries (default first).
+pub fn editions_for_lang(lang: &str) -> Vec<String> {
+    let mut out = vec![];
+    if let Some(first) = edition_for_lang(lang) {
+        out.push(first);
+    }
+    for c in countries() {
+        for e in &c.editions {
+            if edition_lang(e) == lang && !out.contains(e) {
+                out.push(e.clone());
+            }
+        }
+    }
+    out
+}
+
+/// Country name for a Google News edition ("GB:en" → "united kingdom").
+pub fn country_of_edition(ceid: &str) -> String {
+    let iso = ceid.split(':').next().unwrap_or("");
+    countries()
+        .iter()
+        .find(|c| c.iso2.eq_ignore_ascii_case(iso))
+        .map(|c| c.name.clone())
+        .unwrap_or_default()
+}
+
+/// Globally interleaved list of origin countries that have Google News editions,
+/// so round-robin selection alternates regions rather than clustering in one area.
+pub fn origin_countries() -> Vec<&'static str> {
+    const PREFERRED: &[&str] = &[
+        "united kingdom", "japan", "brazil", "france", "india", "germany",
+        "south africa", "canada", "south korea", "mexico", "italy", "australia",
+        "nigeria", "spain", "indonesia", "poland", "argentina", "netherlands",
+        "egypt", "sweden", "singapore", "turkey", "united states", "kenya",
+        "colombia", "switzerland", "vietnam", "ireland", "philippines", "belgium",
+        "israel", "new zealand", "chile", "austria", "pakistan", "norway",
+        "peru", "portugal", "thailand", "greece", "taiwan", "malaysia",
+        "czech republic", "ukraine", "united arab emirates", "romania", "saudi arabia",
+    ];
+    let mut out: Vec<&'static str> = PREFERRED
+        .iter()
+        .copied()
+        .filter(|name| countries().iter().any(|c| c.name == *name && !c.editions.is_empty()))
+        .collect();
+    for c in countries() {
+        if !c.editions.is_empty() && !out.contains(&c.name.as_str()) {
+            out.push(c.name.as_str());
+        }
+    }
+    out
+}
+
+static ORIGIN_RR_POS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static ORIGIN_RR_INIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Advance and persist the round-robin origin-country cursor, returning `count` countries.
+pub async fn next_origin_countries(db: &crate::storage::Db, count: usize) -> Vec<String> {
+    let list = origin_countries();
+    if list.is_empty() || count == 0 {
+        return vec![];
+    }
+    if !ORIGIN_RR_INIT.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        if let Ok(Some((v, _))) = db.kv_get("origin_rr").await {
+            if let Some(idx) = v["pos"].as_u64() {
+                ORIGIN_RR_POS.store((idx as usize) % list.len(), std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+    }
+    let take = count.min(list.len());
+    let start = ORIGIN_RR_POS.fetch_add(take, std::sync::atomic::Ordering::SeqCst);
+    let next_pos = (start + take) % list.len();
+    let _ = db.kv_set("origin_rr", &serde_json::json!({"pos": next_pos}), crate::now()).await;
+    (0..take).map(|i| list[(start + i) % list.len()].to_string()).collect()
+}
+
+/// Pick the next Google News edition for `lang` in round-robin order.
+pub async fn next_edition_for_lang(db: &crate::storage::Db, lang: &str) -> Option<String> {
+    let eds = editions_for_lang(lang);
+    if eds.is_empty() {
+        return None;
+    }
+    if eds.len() == 1 {
+        return Some(eds[0].clone());
+    }
+    let key = format!("edition_rr_{lang}");
+    let idx = db
+        .kv_get(&key)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|(v, _)| v["pos"].as_u64())
+        .unwrap_or(0) as usize;
+    let chosen = eds[idx % eds.len()].clone();
+    let _ = db.kv_set(&key, &serde_json::json!({"pos": (idx + 1) % eds.len()}), crate::now()).await;
+    Some(chosen)
+}
+
 /// "BR:pt-419" → "pt".
 pub fn edition_lang(ceid: &str) -> String {
     ceid.split(':').nth(1).unwrap_or("").split('-').next().unwrap_or("").to_string()
@@ -1051,6 +1148,11 @@ mod tests {
         assert_eq!(edition_for_lang("ja").as_deref(), Some("JP:ja"));
         assert_eq!(edition_params("BR:pt-419"), ("pt-BR".into(), "BR".into(), "BR:pt-419".into()));
         assert_eq!(edition_params("JP:ja").0, "ja-JP");
+        let en_eds = editions_for_lang("en");
+        assert!(en_eds.contains(&"US:en".to_string()) && en_eds.contains(&"GB:en".to_string()) && en_eds.contains(&"IN:en".to_string()));
+        assert_eq!(country_of_edition("GB:en"), "united kingdom");
+        let rr = origin_countries();
+        assert!(rr.len() > 20 && rr[0] != "united states");
         assert_eq!(country_of_host("www.asahi.co.jp"), "japan");
         assert_eq!(country_of_host("bbc.co.uk"), "united kingdom");
         // Known outlets by their own entry in the outlet list, whatever their ending.

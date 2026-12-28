@@ -87,6 +87,7 @@ pub(super) async fn refresh_sources(State(app): St, h: HeaderMap, Path(id): Path
             trend: r.trend.clone(),
             context: d["dek"].as_str().unwrap_or("").to_string(),
             lang: story_lang(d),
+            ..Default::default()
         };
         let db = a.db.clone();
         let j2 = jid.clone();

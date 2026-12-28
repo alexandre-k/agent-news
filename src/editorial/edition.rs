@@ -69,10 +69,11 @@ fn topic_query_name(t: &str) -> &'static str {
 const EDITOR_WAIT: Duration = Duration::from_secs(90);
 
 const EDITOR_SYS: &str = "You are the editor of a balanced international front page. From the candidate items, pick the most \
-newsworthy distinct stories of the day: spread across topics and world regions, no duplicates, no gossip, sport results or adverts, \
+newsworthy distinct stories of the day: spread across topics and world regions, rotate countries of origin so no single country \
+(such as the US) dominates the front page, no duplicates, no gossip, sport results or adverts, \
 favouring stories where countries or camps disagree. Return JSON only: {\"picks\": [{\"title\": \"neutral English headline\", \
 \"query\": \"3 to 6 English keywords\", \"topic\": \"world|politics|economy|security|tech|science|climate|health|society|crypto\", \
-\"trend\": \"the trend slug it belongs to, or empty\", \"item\": candidate number it is based on}]}";
+\"country\": \"origin country in English, or empty\", \"trend\": \"the trend slug it belongs to, or empty\", \"item\": candidate number it is based on}]}";
 
 pub async fn run_once(app: &App) -> Result<Value, String> {
     let Some(lock) = app.db.try_lock(LOCK).await? else {
@@ -178,34 +179,69 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
         // instead of ten times. Each result goes to the topic whose words its
         // title holds.
         let per = app.search.polite.settings().topics_per_search.max(1) as usize;
-        for group in TOPICS.chunks(per) {
+        let chunks: Vec<&[&str]> = TOPICS.chunks(per).collect();
+        let rr_countries = crate::crawl::index::next_origin_countries(&app.db, chunks.len()).await;
+        for (group, rr_country) in chunks.into_iter().zip(rr_countries.into_iter()) {
             let q = combined_query(group);
-            let label = format!("edition: topics {}", group.join(", "));
-            let (hits, errors) = crate::crawl::polite::why(label, app.search.news(&Query { q, country: None, span: "1d".into(), ..Default::default() }, 6 * group.len())).await;
+            let label = format!("edition: topics {} ({rr_country})", group.join(", "));
+            let (mut hits, errors) = crate::crawl::polite::why(
+                label.clone(),
+                app.search.news(&Query { q: q.clone(), country: Some(rr_country.clone()), span: "1d".into(), ..Default::default() }, 6 * group.len()),
+            )
+            .await;
+            let mut used_country = rr_country.clone();
             if hits.is_empty() {
-                run.problem(format!("no coverage for {}: {}", group.join(", "), if errors.is_empty() { "nothing found".into() } else { errors.join("; ") }));
+                let (fallback_hits, fallback_errors) = crate::crawl::polite::why(
+                    format!("edition: topics {} (global fallback)", group.join(", ")),
+                    app.search.news(&Query { q, country: None, span: "1d".into(), ..Default::default() }, 6 * group.len()),
+                )
+                .await;
+                hits = fallback_hits;
+                used_country.clear();
+                if hits.is_empty() {
+                    let all_err = if fallback_errors.is_empty() { errors } else { fallback_errors };
+                    run.problem(format!("no coverage for {}: {}", group.join(", "), if all_err.is_empty() { "nothing found".into() } else { all_err.join("; ") }));
+                }
             }
             for h in hits {
                 let topic = topic_of(&h.title, group);
-                cands.push(json!({"title": h.title, "about": format!("{} ({})", h.domain(), h.country), "query": "", "topic": topic, "trend": "", "url": h.url}));
+                let country = if h.country.is_empty() { used_country.clone() } else { h.country.clone() };
+                cands.push(json!({"title": h.title, "about": format!("{} ({})", h.domain(), country), "country": country, "query": "", "topic": topic, "trend": "", "url": h.url}));
             }
         }
-        // What the press in each search language leads with today, and the events
-        // the most outlets cover: so the front page is not only English news.
+        // What the press in each search language leads with today, rotating countries
+        // for languages with multiple editions (en, es, fr, de, pt, zh, ar).
         run.set(app, "languages", json!({"found": cands.len()})).await;
         let langs: Vec<String> = app.search.langs();
-        let tops = langs.iter().map(|l| async move {
-            let ed = crate::crawl::index::edition_for_lang(l).unwrap_or_else(|| "US:en".into());
-            (l, crate::crawl::polite::why(format!("edition: top stories in {l}"), app.search.googlenews_top(&ed, 4)).await)
+        let mut lang_editions = Vec::with_capacity(langs.len());
+        for l in &langs {
+            let ed = crate::crawl::index::next_edition_for_lang(&app.db, l).await.unwrap_or_else(|| "US:en".into());
+            lang_editions.push((l.clone(), ed));
+        }
+        let tops = lang_editions.into_iter().map(|(l, ed)| async move {
+            let ed_country = crate::crawl::index::country_of_edition(&ed);
+            (l, ed_country, crate::crawl::polite::why(format!("edition: top stories in {ed}"), app.search.googlenews_top(&ed, 4)).await)
         });
-        for (l, r) in futures_util::future::join_all(tops).await {
+        for (l, ed_country, r) in futures_util::future::join_all(tops).await {
             match r {
                 Ok(hits) => {
                     for h in hits {
-                        cands.push(json!({"title": h.title, "about": format!("{} ({}, top story in {l})", h.domain(), h.country), "query": "", "topic": "", "trend": "", "url": h.url}));
+                        let country = if h.country.is_empty() { ed_country.clone() } else { h.country.clone() };
+                        cands.push(json!({"title": h.title, "about": format!("{} ({}, top story in {l})", h.domain(), country), "country": country, "query": "", "topic": "", "trend": "", "url": h.url}));
                     }
                 }
                 Err(e) => run.problem(format!("Google News {l}: {e}")),
+            }
+        }
+        if let Ok(sw) = crate::crawl::polite::why("edition: Kagi Small Web", crate::crawl::feeds::fetch(app, crate::crawl::trends::KAGI_SMALLWEB_FEED)).await {
+            for it in sw["items"].as_array().into_iter().flatten().take(6) {
+                let title = it["title"].as_str().unwrap_or("").trim();
+                let url = it["url"].as_str().unwrap_or("").trim();
+                if !title.is_empty() && url.starts_with("http") {
+                    let dom = crate::crawl::search::domain(url);
+                    let country = crate::crawl::index::country_of_host(&dom);
+                    cands.push(json!({"title": title, "about": format!("{dom} (Kagi Small Web)"), "country": country, "query": "", "topic": "", "trend": "", "url": url}));
+                }
             }
         }
     }
@@ -295,6 +331,7 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
             trend: p["trend"].as_str().or(item["trend"].as_str()).unwrap_or("").to_string(),
             context: item["about"].as_str().unwrap_or("").to_string(),
             lang: app.cfg.site_lang.clone(),
+            origin_country: p["country"].as_str().or(item["country"].as_str()).unwrap_or("").to_string(),
         };
         // A feed article is keyed by its address, like a reader's link, so the
         // feed page can show that it has been weighed.
@@ -352,7 +389,7 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
 }
 
 /// Picks without the editor model: feed items first, then the candidates taken
-/// one topic at a time in turns, skipping repeated headlines.
+/// round-robin across origin countries and topics, skipping repeated headlines.
 fn fallback_picks(cands: &[Value], n: usize) -> Vec<Value> {
     let mut order: Vec<usize> = (0..cands.len()).filter(|i| cands[*i]["feed"].is_string()).collect();
     let mut groups: Vec<(String, Vec<usize>)> = vec![];
@@ -360,10 +397,12 @@ fn fallback_picks(cands: &[Value], n: usize) -> Vec<Value> {
         if c["feed"].is_string() {
             continue;
         }
-        let topic = c["topic"].as_str().filter(|t| !t.is_empty()).unwrap_or("world").to_string();
-        match groups.iter_mut().find(|(t, _)| *t == topic) {
+        let country = c["country"].as_str().unwrap_or("").trim().to_lowercase();
+        let topic = c["topic"].as_str().filter(|t| !t.is_empty()).unwrap_or("world");
+        let bucket = if country.is_empty() { format!("topic:{topic}") } else { format!("country:{country}") };
+        match groups.iter_mut().find(|(b, _)| *b == bucket) {
             Some((_, g)) => g.push(i),
-            None => groups.push((topic, vec![i])),
+            None => groups.push((bucket, vec![i])),
         }
     }
     let longest = groups.iter().map(|(_, g)| g.len()).max().unwrap_or(0);
@@ -386,7 +425,8 @@ fn fallback_picks(cands: &[Value], n: usize) -> Vec<Value> {
             continue;
         }
         let topic = c["topic"].as_str().filter(|t| TOPICS.contains(t)).unwrap_or("world");
-        out.push(json!({"title": title, "query": c["query"], "topic": topic, "trend": c["trend"], "item": i + 1}));
+        let country = c["country"].as_str().unwrap_or("");
+        out.push(json!({"title": title, "query": c["query"], "topic": topic, "country": country, "trend": c["trend"], "item": i + 1}));
         if out.len() >= n {
             break;
         }
@@ -438,12 +478,37 @@ pub async fn fetch_topic(app: &App, topic: &str, n: usize, step: &(dyn Fn(&str) 
     }
     step("search");
     let mut hits = vec![];
+    let rr_countries = crate::crawl::index::next_origin_countries(&app.db, 3).await;
     for span in ["1d", "3d"] {
-        let (h, errors) = crate::crawl::polite::why(format!("section {topic}: news of the last {span}"), app.search.news(&Query { q: topic_query(topic).into(), country: None, span: span.into(), ..Default::default() }, 30)).await;
-        if !errors.is_empty() {
-            tracing::info!("section {topic}: {}", errors.join("; "));
+        let mut per_country: Vec<Vec<crate::crawl::search::Hit>> = vec![];
+        for c in &rr_countries {
+            let (h, errors) = crate::crawl::polite::why(
+                format!("section {topic} ({c}): news of the last {span}"),
+                app.search.news(&Query { q: topic_query(topic).into(), country: Some(c.clone()), span: span.into(), ..Default::default() }, 10),
+            )
+            .await;
+            if !errors.is_empty() {
+                tracing::info!("section {topic} ({c}): {}", errors.join("; "));
+            }
+            if !h.is_empty() {
+                per_country.push(h);
+            }
         }
-        hits = h;
+        let max_len = per_country.iter().map(Vec::len).max().unwrap_or(0);
+        for k in 0..max_len {
+            for g in &per_country {
+                if let Some(h) = g.get(k) {
+                    hits.push(h.clone());
+                }
+            }
+        }
+        if hits.is_empty() {
+            let (h, errors) = crate::crawl::polite::why(format!("section {topic}: news of the last {span}"), app.search.news(&Query { q: topic_query(topic).into(), country: None, span: span.into(), ..Default::default() }, 30)).await;
+            if !errors.is_empty() {
+                tracing::info!("section {topic}: {}", errors.join("; "));
+            }
+            hits = h;
+        }
         if !hits.is_empty() {
             break;
         }
@@ -451,7 +516,7 @@ pub async fn fetch_topic(app: &App, topic: &str, n: usize, step: &(dyn Fn(&str) 
     if hits.is_empty() {
         return Err("no coverage found for this section in the last three days".into());
     }
-    let cands: Vec<Value> = hits.iter().take(30).map(|h| json!({"title": h.title, "about": format!("{} ({})", h.domain(), h.country), "query": "", "topic": topic, "trend": "", "url": h.url})).collect();
+    let cands: Vec<Value> = hits.iter().take(30).map(|h| json!({"title": h.title, "about": format!("{} ({})", h.domain(), h.country), "country": h.country, "query": "", "topic": topic, "trend": "", "url": h.url})).collect();
     step("picking");
     let listing: String = cands.iter().enumerate().map(|(i, c)| format!("[{}] {} — {}\n", i + 1, c["title"].as_str().unwrap_or(""), c["about"].as_str().unwrap_or(""))).collect();
     // The editor model gets 90 seconds; after that, stories are picked without it.
@@ -494,6 +559,7 @@ pub async fn fetch_topic(app: &App, topic: &str, n: usize, step: &(dyn Fn(&str) 
             trend: String::new(),
             context: item["about"].as_str().unwrap_or("").to_string(),
             lang: app.cfg.site_lang.clone(),
+            origin_country: p["country"].as_str().or(item["country"].as_str()).unwrap_or("").to_string(),
         };
         let progress = |phase: &str| step(&format!("{}/{total} {phase}", i + 1));
         progress("start");
@@ -636,6 +702,20 @@ mod tests {
         assert_eq!(p[0]["topic"], "world");
         assert_eq!(p[2]["item"], 4);
         assert_eq!(fallback_picks(&cands, 9).len(), 4, "the same headline from another outlet is skipped");
+    }
+
+    #[test]
+    fn picks_interleave_countries() {
+        let c = |t: &str, country: &str| json!({"title": t, "topic": "world", "country": country, "query": "", "trend": ""});
+        let cands = vec![
+            c("US story one", "united states"),
+            c("US story two", "united states"),
+            c("Japan story one", "japan"),
+            c("Brazil story one", "brazil"),
+        ];
+        let p = fallback_picks(&cands, 3);
+        let countries: Vec<&str> = p.iter().map(|x| x["country"].as_str().unwrap()).collect();
+        assert_eq!(countries, ["united states", "japan", "brazil"]);
     }
 
     #[test]

@@ -6,6 +6,7 @@
 //! * Wikipedia's most-read articles of yesterday
 //! * Mastodon (mastodon.social) trending links, and Bluesky trending topics:
 //!   the open social web. X/Twitter has no free API, so it is not used.
+//! * Kagi Small Web RSS/Atom feed (independent blogs and creators, no key needed)
 //!
 //! A fast model clusters the signals into 8–12 named trends, each filed under a
 //! built-in topic and given search words; without a house key the raw Google
@@ -168,8 +169,42 @@ pub async fn signals(app: &App) -> Vec<Signal> {
             });
         }
     }
+    if let Ok(feed) = crate::crawl::polite::why("Kagi Small Web", crate::crawl::feeds::fetch(app, KAGI_SMALLWEB_FEED)).await {
+        out.extend(smallweb_signals(&feed));
+    }
     out.retain(|s| !s.title.trim().is_empty() && s.url.starts_with("https://"));
     out
+}
+
+pub const KAGI_SMALLWEB_FEED: &str = "https://kagi.com/api/v1/smallweb/feed/";
+
+fn smallweb_signals(feed: &Value) -> Vec<Signal> {
+    feed["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(20)
+        .enumerate()
+        .filter_map(|(i, it)| {
+            let title = it["title"].as_str()?.trim();
+            let url = it["url"].as_str()?.trim();
+            if title.is_empty() || !url.starts_with("http") {
+                return None;
+            }
+            let summary = it["summary"].as_str().unwrap_or("").trim();
+            let label = if summary.is_empty() {
+                title.to_string()
+            } else {
+                format!("{title} — {}", util::clip(summary, 140))
+            };
+            Some(Signal {
+                source: "Kagi Small Web".into(),
+                title: label,
+                url: url.to_string(),
+                weight: 4_000 - (i as i64 * 50),
+            })
+        })
+        .collect()
 }
 
 const CLUSTER_SYS: &str = "You group trending signals from several countries and platforms into news trends. \
@@ -178,13 +213,40 @@ Return JSON only: {\"trends\": [{\"name\": \"2 to 5 word English name\", \"topic
 \"query\": \"3 to 6 English keywords to find coverage\", \"summary\": \"one neutral sentence: what people are discussing\", \"signals\": [signal numbers]}]}. \
 Give 8 to 12 trends, most discussed first.";
 
+/// Interleave signals round-robin across sources (each source sorted by weight desc)
+/// so high-traffic countries like the US do not crowd out smaller countries.
+fn balance_signals(sig: Vec<Signal>, max: usize) -> Vec<Signal> {
+    let mut groups: Vec<(String, Vec<Signal>)> = vec![];
+    for s in sig {
+        match groups.iter_mut().find(|(src, _)| *src == s.source) {
+            Some((_, g)) => g.push(s),
+            None => groups.push((s.source.clone(), vec![s])),
+        }
+    }
+    for (_, g) in &mut groups {
+        g.sort_by_key(|x| std::cmp::Reverse(x.weight));
+    }
+    let longest = groups.iter().map(|(_, g)| g.len()).max().unwrap_or(0);
+    let mut out = Vec::with_capacity(max);
+    'outer: for k in 0..longest {
+        for (_, g) in &groups {
+            if let Some(item) = g.get(k) {
+                out.push(item.clone());
+                if out.len() >= max {
+                    break 'outer;
+                }
+            }
+        }
+    }
+    out
+}
+
 pub async fn refresh(app: &App) -> Result<Value, String> {
-    let mut sig = crate::crawl::polite::why("trends", signals(app)).await;
-    if sig.is_empty() {
+    let raw = crate::crawl::polite::why("trends", signals(app)).await;
+    if raw.is_empty() {
         return Err("no trend source answered".into());
     }
-    sig.sort_by_key(|x| std::cmp::Reverse(x.weight));
-    sig.truncate(120);
+    let sig = balance_signals(raw, 120);
     let trends: Vec<Value> = if app.llm.house_configured() {
         let listing: String = sig
             .iter()
@@ -236,7 +298,7 @@ pub async fn refresh(app: &App) -> Result<Value, String> {
             })
             .collect()
     };
-    let v = json!({"trends": trends, "sources": ["Google Trends", "Hacker News", "Reddit", "Wikipedia", "Mastodon", "Bluesky"]});
+    let v = json!({"trends": trends, "sources": ["Google Trends", "Hacker News", "Reddit", "Wikipedia", "Mastodon", "Bluesky", "Kagi Small Web"]});
     app.db.kv_set("trends", &v, crate::now()).await?;
     Ok(v)
 }
@@ -257,5 +319,33 @@ mod tests {
         assert!(s[0].title.contains("Ledger flaw & fix (Example)"));
         assert_eq!(s[1].title, "Rates");
         assert!(s[1].url.starts_with("https://trends.google.com/"));
+    }
+
+    #[test]
+    fn balance_signals_interleaves_sources() {
+        let sig = vec![
+            Signal { source: "Google Trends US".into(), title: "us1".into(), url: "https://a".into(), weight: 500_000 },
+            Signal { source: "Google Trends US".into(), title: "us2".into(), url: "https://b".into(), weight: 400_000 },
+            Signal { source: "Google Trends JP".into(), title: "jp1".into(), url: "https://c".into(), weight: 10_000 },
+            Signal { source: "Google Trends FR".into(), title: "fr1".into(), url: "https://d".into(), weight: 5_000 },
+        ];
+        let out = balance_signals(sig, 3);
+        let titles: Vec<&str> = out.iter().map(|s| s.title.as_str()).collect();
+        assert_eq!(titles, vec!["us1", "jp1", "fr1"]);
+    }
+
+    #[test]
+    fn smallweb_feed_items_become_signals() {
+        let feed = json!({
+            "items": [
+                {"title": "Independent Essay", "url": "https://blog.example.org/essay", "summary": "Deep dive on protocols"},
+                {"title": "Missing url", "url": "not-a-url", "summary": ""}
+            ]
+        });
+        let sigs = smallweb_signals(&feed);
+        assert_eq!(sigs.len(), 1);
+        assert_eq!(sigs[0].source, "Kagi Small Web");
+        assert!(sigs[0].title.contains("Independent Essay — Deep dive on protocols"));
+        assert_eq!(sigs[0].url, "https://blog.example.org/essay");
     }
 }

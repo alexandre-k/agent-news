@@ -54,6 +54,9 @@ pub struct Seed {
     pub context: String,
     /// The language to write the story in (a site language code).
     pub lang: String,
+    /// Preferred origin country (from round-robin or candidate), if any.
+    #[serde(default)]
+    pub origin_country: String,
 }
 
 pub type Progress<'a> = &'a (dyn Fn(&str) + Send + Sync);
@@ -910,12 +913,57 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
             None => {
                 progress("search");
                 ck.doing(json!({"what": "search", "q": query0}));
-                let (general, errors) = app.search.news(&Query { q: query0.clone(), country: None, span: "1w".into(), ..Default::default() }, 12).await;
+                // Alternate origin countries round-robin so initial coverage is not US-only.
+                let mut origin_countries: Vec<String> = vec![];
+                let oc = seed.origin_country.trim();
+                if !oc.is_empty() && crate::crawl::index::country(oc).is_some() {
+                    origin_countries.push(rivals::canon(oc));
+                }
+                for c in crate::crawl::index::next_origin_countries(&app.db, 2).await {
+                    if origin_countries.len() >= 2 {
+                        break;
+                    }
+                    if !origin_countries.contains(&c) {
+                        origin_countries.push(c);
+                    }
+                }
+                let mut per_country: Vec<Vec<Hit>> = vec![];
+                let mut errors: Vec<String> = vec![];
+                for c in &origin_countries {
+                    let (h, e) = app.search.news(&Query { q: query0.clone(), country: Some(c.clone()), span: "1w".into(), ..Default::default() }, 6).await;
+                    errors.extend(e);
+                    if !h.is_empty() {
+                        per_country.push(h);
+                    }
+                }
+                let mut country_hits: Vec<Hit> = vec![];
+                let longest = per_country.iter().map(Vec::len).max().unwrap_or(0);
+                for k in 0..longest {
+                    for g in &per_country {
+                        if let Some(h) = g.get(k) {
+                            country_hits.push(h.clone());
+                        }
+                    }
+                }
+                let need = (max * 3 / 5).max(3);
+                let needs_gn_site = seed.url.as_deref().is_some_and(|u| u.contains("://news.google.com/"));
+                let general = if country_hits.len() < need || needs_gn_site {
+                    let (g, ge) = app.search.news(&Query { q: query0.clone(), country: None, span: "1w".into(), ..Default::default() }, 8).await;
+                    errors.extend(ge);
+                    g
+                } else {
+                    vec![]
+                };
                 let mut picked: Vec<Src> = vec![];
                 if let Some(u) = &seed.url {
                     // A Google News link hides the outlet: take it from the same story
                     // in the search results, so the source shows its real site.
-                    let site = if u.contains("://news.google.com/") { same_story_site(&seed.title, &general) } else { String::new() };
+                    let site = if needs_gn_site {
+                        let s = same_story_site(&seed.title, &country_hits);
+                        if s.is_empty() { same_story_site(&seed.title, &general) } else { s }
+                    } else {
+                        String::new()
+                    };
                     picked.push(Src {
                         hit: Hit { title: seed.title.clone(), url: u.clone(), backend: "reader".into(), site, ..Default::default() },
                         excerpt: seed.context.clone(),
@@ -929,7 +977,7 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
                     });
                 }
                 // Room is left for the rival countries' press.
-                pick(&mut picked, &[(general, false, 12)], &[], (max * 3 / 5).max(3));
+                pick(&mut picked, &[(country_hits, false, 12), (general, false, 12)], &[], need);
                 ck.state["errors"] = json!(errors);
                 // Kept before reading: a cut-off read goes on from here, without searching again.
                 ck.partial("articles", &picked).await;

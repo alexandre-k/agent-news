@@ -148,6 +148,7 @@ pub async fn refresh(app: &App, ids: &[String]) -> Result<(), String> {
             trend: r.trend.clone(),
             context: d["dek"].as_str().unwrap_or("").to_string(),
             lang: crate::http::stories::story_lang(d),
+            ..Default::default()
         };
         let job = format!("j-{}", &crate::util::hash(&format!("refresh{id}{}", crate::now()))[..16]);
         let row = crate::editorial::builds::new_row(&job, "refresh", None, &seed, json!({"story": id, "by": "command line"}));

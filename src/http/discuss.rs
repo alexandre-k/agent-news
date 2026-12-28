@@ -123,7 +123,7 @@ pub(crate) async fn discuss(State(app): St, h: HeaderMap, Json(b): Json<DiscussB
             None => String::new(),
         };
         let lang = if translate::lang_name(&b.lang).is_some() { b.lang.clone() } else { a.cfg.site_lang.clone() };
-        let seed = Seed { title: title.clone(), url: url.clone(), query: b.query, topic: String::new(), trend: b.trend, context, lang };
+        let seed = Seed { title: title.clone(), url: url.clone(), query: b.query, topic: String::new(), trend: b.trend, context, lang, ..Default::default() };
         let db = a.db.clone();
         let j2 = jid.clone();
         let progress = move |step: &str| {

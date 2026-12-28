@@ -386,7 +386,7 @@ impl WalletStore {
     pub fn overview(&self, limit: usize) -> Value {
         let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let mut items: Vec<&ClaimedProof> = st.claimed_proofs.values().collect();
-        items.sort_by(|a, b| b.claimed_at.cmp(&a.claimed_at));
+        items.sort_by_key(|a| std::cmp::Reverse(a.claimed_at));
         let recent: Vec<Value> = items
             .into_iter()
             .take(limit)
@@ -410,9 +410,10 @@ impl WalletStore {
             })
             .collect();
 
+        type ArticleSummary<'a> = (&'a str, &'a str, u64, u64);
         let mut by_cat: std::collections::BTreeMap<&str, (u64, u64)> = std::collections::BTreeMap::new();
         let mut by_tipper: std::collections::BTreeMap<(&str, &str), (u64, u64)> = std::collections::BTreeMap::new();
-        let mut by_art: HashMap<&str, (&str, &str, u64, u64)> = HashMap::new();
+        let mut by_art: HashMap<&str, ArticleSummary<'_>> = HashMap::new();
         for attr in st.attributions.values() {
             let cat = if attr.category.is_empty() { "general" } else { attr.category.as_str() };
             let ce = by_cat.entry(cat).or_default();
@@ -442,7 +443,7 @@ impl WalletStore {
         tippers.sort_by(|a, b| b["sats"].as_u64().cmp(&a["sats"].as_u64()));
         tippers.truncate(10);
 
-        let mut articles: Vec<(&str, (&str, &str, u64, u64))> = by_art.into_iter().collect();
+        let mut articles: Vec<(&str, ArticleSummary<'_>)> = by_art.into_iter().collect();
         articles.sort_by(|(id_a, a), (id_b, b)| b.3.cmp(&a.3).then_with(|| b.2.cmp(&a.2)).then_with(|| id_a.cmp(id_b)));
         articles.truncate(10);
         let top_articles: Vec<Value> = articles
@@ -739,6 +740,7 @@ impl OpenTip {
     }
 
     /// Record article, category, and tipper attribution for a settled tip outcome.
+    #[allow(clippy::too_many_arguments)]
     pub fn record_outcome_attribution(
         &self,
         outcome: &McpGateOutcome,
