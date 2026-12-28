@@ -58,10 +58,9 @@ dependencies = [
  "gentle-crawl",
  "getrandom 0.2.17",
  "hex",
- "image",
- "kamadak-exif",
  "lightning-invoice",
  "mcp-open-access",
+ "news-forensics",
  "opentelemetry",
  "opentelemetry-appender-tracing",
  "opentelemetry-otlp",
@@ -1306,6 +1305,16 @@ name = "mutate_once"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13d2233c9842d08cfe13f9eac96e207ca6a2ea10b80259ebe8ad0268be27d2af"
+
+[[package]]
+name = "news-forensics"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "kamadak-exif",
+ "reqwest 0.12.28",
+ "serde_json",
+]
 
 [[package]]
 name = "nu-ansi-term"

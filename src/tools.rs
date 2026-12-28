@@ -49,7 +49,7 @@ pub async fn check_notes(app: &App, args: &[String]) -> Result<(), String> {
                     continue;
                 }
                 notes += 1;
-                let verdict = crate::editorial::citations::check(app, &row.data, &urls).await;
+                let verdict = crate::editorial::citations::check(&app.search, &row.data, &urls).await;
                 let bad = crate::editorial::citations::failed(&verdict);
                 if bad.is_empty() {
                     continue;

@@ -1,0 +1,12 @@
+[package]
+name = "news-forensics"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Deterministic text, domain, timeline, and media forensics for news articles (no network or LLM)."
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+kamadak-exif = "0.6"
+reqwest = { version = "0.12", default-features = false }
+serde_json = "1"

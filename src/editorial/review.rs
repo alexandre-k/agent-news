@@ -112,7 +112,7 @@ async fn review(app: &App, n: &Note) -> Result<(), String> {
     let st = Current { data };
     // The agent may work into the story only the links the site can open.
     let urls = crate::editorial::citations::note_urls(&n.links, "");
-    let verdict = crate::editorial::citations::check(app, &st.data, &urls).await;
+    let verdict = crate::editorial::citations::check(&app.search, &st.data, &urls).await;
     let open_links = crate::editorial::citations::keep_links(&n.links, &verdict);
     let links = open_links.as_array().map_or(0, Vec::len);
     let fits = if n.kind == "edit" { edit_fits(&st.data, &n.anchor, &n.body, 0) } else { Ok(()) };

@@ -5,7 +5,7 @@
 //! The agents' notes lose the links that fail before they are published, and the
 //! reviewing agent works only the links that pass into a story.
 
-use crate::http::App;
+use crate::crawl::search::Search;
 use futures_util::stream::{self, StreamExt};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -65,7 +65,7 @@ fn source_urls(data: &Value) -> HashSet<String> {
 /// For each address: None when it may be cited, else why not. Sources of the story
 /// pass as they are; any other address must open now as a page that is not a
 /// front page, also after its redirects.
-pub async fn check(app: &App, data: &Value, urls: &[String]) -> HashMap<String, Option<String>> {
+pub async fn check(search: &Search, data: &Value, urls: &[String]) -> HashMap<String, Option<String>> {
     let sources = source_urls(data);
     let mut out = HashMap::new();
     let mut to_fetch = vec![];
@@ -81,7 +81,7 @@ pub async fn check(app: &App, data: &Value, urls: &[String]) -> HashMap<String, 
     for u in urls.iter().skip(MAX_CHECKED) {
         out.insert(u.clone(), Some("not checked: too many links".to_string()));
     }
-    let search = app.search.clone();
+    let search = search.clone();
     let fetched: Vec<(String, Option<String>)> = stream::iter(to_fetch)
         .map(|u| {
             let search = search.clone();

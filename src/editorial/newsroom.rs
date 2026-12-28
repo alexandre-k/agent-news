@@ -386,7 +386,7 @@ async fn turn(app: &App, a: &AgentCfg) -> Result<Option<String>, String> {
     // Only links the site can open, and that are not a site's home page, stay.
     let urls = crate::editorial::citations::note_urls(&note.links, &note.body);
     if !urls.is_empty() {
-        let verdict = crate::editorial::citations::check(app, &st.data, &urls).await;
+        let verdict = crate::editorial::citations::check(&app.search, &st.data, &urls).await;
         let bad = crate::editorial::citations::failed(&verdict);
         if !bad.is_empty() {
             let gone: Vec<String> = bad.iter().map(|(u, _)| u.clone()).collect();

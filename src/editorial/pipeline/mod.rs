@@ -32,12 +32,26 @@
 use crate::http::App;
 use crate::llm::{LlmErr, Payer};
 use crate::crawl::rivals;
-use crate::crawl::search::{self, Hit, Query};
+use crate::crawl::search::{Hit, Query};
 use crate::editorial::signals;
 use crate::util;
-use futures_util::stream::{self, StreamExt};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
+
+pub mod gather;
+pub mod weigh;
+
+use gather::{
+    Bucket, NARRATIVE_SHAPE, NARRATIVE_SYS, Src, WEIGH_A_SHAPE, WEIGH_A_SYS, WEIGH_B_SHAPE, WEIGH_B_SYS, angles_of, by_case, failed_countries, fetch_all, likely_origin, make_plan, native,
+    note_country, pick, read_pages, search_angles, search_countries, sources_text,
+};
+pub use weigh::{
+    appeal, drop_placeholders, is_placeholder, kind, real_text, relabel_refs,
+    says_something, tone, weighed,
+};
+use weigh::{
+    clean, clean_framing, count_refs, list, quote_context, s, same_story_site, weigh_points,
+};
 
 pub const TOPICS: &[&str] = &[
     "world", "politics", "economy", "security", "tech", "science", "climate", "health", "society", "crypto",
@@ -116,7 +130,7 @@ pub fn lang_code(s: &str) -> String {
     .to_string()
 }
 
-const PLAN_SYS: &str = "You are the desk editor of a strictly balanced news service. \
+pub(super) const PLAN_SYS: &str = "You are the desk editor of a strictly balanced news service. \
 Given a story lead, return JSON only: {\"headline\": neutral English headline (no loaded words), \
 \"topic\": one of world|politics|economy|security|tech|science|climate|health|society|crypto, \
 \"origin\": {\"country\": the country whose government, companies or press the story is mainly from (English name, or \"global\")}, \
@@ -132,337 +146,6 @@ coverage or writing, \"web\": one web search for their own material (papers, adv
 \"lang\": the code of the language their material is mostly in, usually \"en\"}; [] for a geopolitical story, \
 \"extraRivals\": for a geopolitical story, up to 2 more countries whose press would see this very differently (English names), or []";
 
-/// The plan prompt, asking for the keywords in each search language too.
-fn plan_sys(langs: &[String]) -> String {
-    let other: Vec<&str> = langs.iter().map(String::as_str).filter(|l| *l != "en").collect();
-    if other.is_empty() {
-        return format!("{PLAN_SYS}}}.");
-    }
-    format!(
-        "{PLAN_SYS}, \
-\"queries\": an object with the same keywords as the local press would write them, one entry per language code: {} \
-(names in their usual local spelling and script; for zh use simplified Chinese; for hi use Devanagari)}}.",
-        other.join(", ")
-    )
-}
-
-/// Whether the plan researches the story case by case (perspectives) rather than
-/// by country (rival presses).
-fn by_case(plan: &Value) -> bool {
-    plan["lens"].as_str().is_some_and(|l| l.eq_ignore_ascii_case("case")) && !angles_of(plan).is_empty()
-}
-
-/// The plan's perspectives for a case-by-case story: (who, news keywords, web search, language).
-fn angles_of(plan: &Value) -> Vec<(String, String, String, String)> {
-    plan["angles"].as_array().into_iter().flatten().take(5).filter_map(|a| {
-        let who = util::clip(s(&a["who"]).trim(), 60);
-        let q = util::clip(s(&a["query"]).trim(), 160);
-        if who.is_empty() || q.is_empty() {
-            return None;
-        }
-        let lang = lang_code(&s(&a["lang"]));
-        Some((who, q, util::clip(s(&a["web"]).trim(), 200), if lang.is_empty() { "en".into() } else { lang }))
-    }).collect()
-}
-
-/// The plan: the model reads the lead and the coverage found first, and says how
-/// to research the story (by country or case by case), its origin, parties and keywords.
-async fn make_plan(app: &App, seed: &Seed, srcs: &[Src], payer: &Payer, ck: &Ck<'_>) -> Result<Value, BuildErr> {
-    let cfg = &app.cfg;
-    ck.doing(json!({"what": "model", "pass": "plan", "model": app.llm.route(&cfg.model_fast), "sources": srcs.len()}));
-    let found: String = srcs.iter().take(14).map(|s| format!("- {} ({})\n", s.hit.title, s.hit.domain())).collect();
-    let lead = format!(
-        "Lead: {}\nLink: {}\nContext: {}\nHeadlines found so far:\n{found}",
-        seed.title,
-        seed.url.as_deref().unwrap_or("none"),
-        util::clip(&seed.context, 1_500)
-    );
-    let plan = app.llm.json(payer, &cfg.model_fast, &plan_sys(&app.search.langs()), &lead, 1_600).await?;
-    tracing::info!("plan: lens {} ({} perspectives) for {}", s(&plan["lens"]), angles_of(&plan).len(), util::clip(&seed.title, 80));
-    Ok(plan)
-}
-
-/// Each perspective's own coverage and material: its news, in its language, and
-/// one web search; a few from each, so every perspective is heard.
-async fn search_angles(app: &App, angles: &[(String, String, String, String)]) -> (Vec<Bucket>, HashMap<String, String>, Vec<String>) {
-    let runs = angles.iter().map(|(who, q, web, lang)| async move {
-        let nq = Query { q: q.clone(), country: None, span: "1m".into(), lang: (lang != "en").then(|| lang.clone()), native: (lang != "en").then(|| q.clone()) };
-        let ((news, e1), (webs, e2)) = futures_util::join!(app.search.news(&nq, 5), async {
-            if web.is_empty() { (vec![], vec![]) } else { app.search.web(web, 4).await }
-        });
-        (who, news, webs, e1.into_iter().chain(e2).map(|e| format!("{who}: {e}")).collect::<Vec<_>>())
-    });
-    let mut buckets = vec![];
-    let mut from = HashMap::new();
-    let mut errors = vec![];
-    for (who, news, webs, e) in futures_util::future::join_all(runs).await {
-        for h in news.iter().chain(webs.iter()) {
-            from.entry(h.url.clone()).or_insert_with(|| who.clone());
-        }
-        // Their own material first (papers, advisories, forums), then the press about them.
-        buckets.push((webs, false, 2));
-        buckets.push((news, false, 1));
-        errors.extend(e);
-    }
-    (buckets, from, errors)
-}
-
-/// Keywords for one language from the plan, when the plan gave some.
-fn native(plan: &Value, lang: &str) -> Option<String> {
-    plan["queries"][lang].as_str().map(str::trim).filter(|q| !q.is_empty() && lang != "en").map(str::to_string)
-}
-
-const WEIGH_A_SYS: &str = "You are an adversarial, scrupulously balanced news analyst preparing a debate brief. \
-You get numbered sources from outlets in several countries, including countries rival to where the story comes from. \
-Rules: write in English and in your own words; outside \"quotes\", never copy more than 12 words from a source; \
-every point cites the numbers of the sources it rests on in \"refs\"; a point from your own background knowledge gets \"refs\": [] and must be general context only; \
-\"confirmed\" means reported consistently by sources that do not share a side (different countries or opposing camps), otherwise it is \"disputed\"; \
-state-owned outlets speak for their government: say so in \"by\"; \
-never invent sources, numbers or quotes. \
-Label every point with \"weight\", \"tone\", \"kind\", \"appeal\" (with \"emotion\") and \"device\" by the method below. \
-\"quotes\" gives up to 2 passages that the point rests on, copied word for word from the cited sources in their own language (8 to 30 words each, no translation), \
-as [{\"ref\": n, \"text\": \"...\", \"gloss\": \"...\"}], where \"gloss\" is a literal translation of that passage into the language you write in, \
-given only when the source is in another language; [] when no passage fits. Prefer passages from sources in other languages and from rival countries. Return JSON only.";
-
-const WEIGH_A_SHAPE: &str = r#"{
- "title": "neutral headline",
- "dek": "one-sentence summary",
- "question": "the debatable motion at the heart of the story, as a yes/no question",
- "sources": [{"n": 1, "outlet": "outlet name", "type": "news|official|blog|social|forum|research", "state": false}],
- "happened": [{"text": "", "refs": [1], "weight": "high|prior|null", "tone": 0, "kind": "fact|claim|opinion", "device": "", "quotes": [{"ref": 1, "text": "the source's own words, in its language"}]}],
- "confirmed": [{"text": "", "refs": [1, 4], "weight": "high", "tone": 0, "kind": "fact"}],
- "disputed": [{"text": "the contested claim", "tone": 0, "kind": "claim", "claims": [{"by": "who", "says": "their version", "refs": [2], "weight": "prior", "appeal": "reason|emotion|both", "emotion": "", "tone": -1, "kind": "claim", "device": "loaded_words", "quotes": [{"ref": 2, "text": "their words as printed"}]}]}],
- "perspectives": [{"who": "party", "view": "their position", "refs": [3], "weight": "prior", "appeal": "reason|emotion|both", "emotion": "", "tone": 1, "kind": "opinion", "device": "", "quotes": []}],
- "unknowns": [{"text": "what nobody has established yet", "refs": [], "tone": 0, "kind": "fact"}],
- "why": {"text": "why this matters, for whom", "refs": []}
-}"#;
-
-const WEIGH_B_SYS: &str = "You are moderating a debate between rival camps about a news story, using only the numbered sources. \
-Make the strongest honest case on each side, then the strongest rebuttal to each point, so a reader sees where each argument breaks. \
-Then cross-check: for each source from a rival or non-aligned country, say whether it agrees with, differs from, or contradicts the origin country's account, and how. \
-Rules: English, your own words, outside \"quotes\" at most 12 words quoted from any source; every point cites source numbers in \"refs\"; \
-a point that rests on no source gets \"refs\": []; label state-owned outlets as the government's position; never invent facts. \
-\"framing\" has one entry for every numbered source. Its \"tone\" is the article's own sentiment, read from its wording and emphasis, \
-toward the story's central actor or development (named in \"toward\"): -2 hostile or alarmed, -1 critical or worried, 0 neutral or matter-of-fact, \
-1 sympathetic or hopeful, 2 approving or celebratory. Tone is not truth: a calm article can be wrong and an angry one right. \
-\"appeal\" and \"emotion\" of a framing entry follow the method below. \
-Label every argument and rebuttal with \"weight\", \"tone\", \"kind\", \"appeal\" (with \"emotion\") and \"device\" by the method below. \
-\"quotes\" gives up to 2 passages that the point rests on, copied word for word from the cited sources in their own language (8 to 30 words each, no translation), \
-as [{\"ref\": n, \"text\": \"...\", \"gloss\": \"...\"}], where \"gloss\" is a literal translation of that passage into the language you write in, \
-given only when the source is in another language; [] when no passage fits. Prefer passages from sources in other languages and from rival countries. Return JSON only.";
-
-const WEIGH_B_SHAPE: &str = r#"{
- "caseFor": [{"text": "argument for the motion", "by": "who argues it", "refs": [1], "weight": "prior", "appeal": "reason|emotion|both", "emotion": "", "tone": 1, "kind": "claim", "device": "", "quotes": [{"ref": 1, "text": "the source's own words"}], "rebuttal": {"text": "strongest reply", "by": "who", "refs": [5], "weight": "high", "appeal": "reason", "emotion": "", "tone": -1, "kind": "fact", "device": "", "quotes": []}}],
- "caseAgainst": [{"text": "argument against", "by": "", "refs": [], "weight": "null", "appeal": "emotion", "emotion": "fear", "tone": -2, "kind": "opinion", "rebuttal": {"text": "", "by": "", "refs": [], "appeal": "both", "emotion": "anger", "tone": 0, "kind": "claim"}}],
- "crossCheck": [{"ref": 5, "stance": "agrees|differs|contradicts", "says": "what this outlet reports or claims differently"}],
- "crossVerdict": "one paragraph: what survives the cross-check, what does not",
- "blindSpots": [{"side": "which camp or outlet group", "omits": "what it leaves out", "refs": [2]}],
- "framing": [{"ref": 3, "angle": "how this outlet frames the story", "tone": 0, "toward": "who or what that tone is about", "appeal": "reason|emotion|both", "emotion": ""}]
-}"#;
-
-const NARRATIVE_SYS: &str = "You are a wire-service reporter writing a clear, detailed, strictly objective news report from the numbered sources only. \
-Tell the full story in chronological, cohesive prose so a reader understands exactly what the story is about without having to piece together bullet points. \
-Include concrete, verifiable details from the sources: exact dates, locations, named actors, numbers, thresholds, legal or institutional mechanisms, official actions, and relevant prior events. \
-Retain ONLY objective, source-backed elements: attribute every position or statement to the named party or document, avoid editorializing, loaded adjectives, speculation (e.g. 'could signal', 'raises concerns'), and unattributed claims. \
-Write in English in your own words (outside \"quotes\", never copy more than 12 words from any source). \
-Every paragraph must cite the numbers of the sources it rests on in \"refs\". Never invent facts, numbers, or quotes. \
-\"quotes\" gives up to 2 short verbatim passages from the cited sources in their own language (8 to 30 words each) with \"gloss\" in English when the source is in another language, or [] when none fits. Return JSON only.";
-
-const NARRATIVE_SHAPE: &str = r#"{
- "narrative": [
-  {"heading": "short factual subheading (optional for opening lead)", "text": "a cohesive 3-5 sentence paragraph detailing concrete facts, timeline, actors, figures, and attributed actions", "refs": [1, 2], "quotes": [{"ref": 1, "text": "verbatim passage", "gloss": ""}]}
- ]
-}"#;
-
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-struct Src {
-    hit: Hit,
-    excerpt: String,
-    /// Dates, byline, picture, links and longer text, when the page was read.
-    page: Option<search::PageMeta>,
-    site_name: String,
-    rival: bool,
-    origin: bool,
-    from_reader: bool,
-    /// Its page was asked for already (read or not): a resumed build does not ask again.
-    #[serde(default)]
-    tried: bool,
-    /// For a story researched case by case: the perspective whose search found it.
-    #[serde(default)]
-    angle: String,
-}
-
-/// One bucket of search results: (hits, every hit counts as rival press, how many to take
-/// per round). Country searches set false: a hit is rival by its own outlet's country.
-type Bucket = (Vec<Hit>, bool, usize);
-
-/// Add sources from the buckets, taking a few from each in turn so every camp is
-/// represented before any gets more, up to `max` in all; no repeats, at most
-/// three from one site.
-fn pick(picked: &mut Vec<Src>, buckets: &[Bucket], rivals: &[String], max: usize) {
-    let mut seen_url: HashSet<String> = picked.iter().map(|s| s.hit.url.clone()).collect();
-    let mut per_site: HashMap<String, usize> = HashMap::new();
-    for s in picked.iter() {
-        *per_site.entry(s.hit.domain()).or_default() += 1;
-    }
-    let mut idx = vec![0usize; buckets.len()];
-    loop {
-        let mut progressed = false;
-        for (b, (hits, is_rival, take)) in buckets.iter().enumerate() {
-            let mut took = 0;
-            while idx[b] < hits.len() && took < *take && picked.len() < max {
-                let h = &hits[idx[b]];
-                idx[b] += 1;
-                let site = h.domain();
-                if site.is_empty() || search::is_shortener(&site) || !seen_url.insert(h.url.clone()) || per_site.get(&site).copied().unwrap_or(0) >= 3 {
-                    continue;
-                }
-                *per_site.entry(site).or_default() += 1;
-                let country = rivals::canon(&h.country);
-                picked.push(Src {
-                    hit: h.clone(),
-                    excerpt: h.snippet.clone(),
-                    page: None,
-                    site_name: String::new(),
-                    rival: *is_rival || (!country.is_empty() && rivals.contains(&country)),
-                    origin: false,
-                    from_reader: false,
-                    tried: false,
-                    angle: String::new(),
-                });
-                took += 1;
-                progressed = true;
-            }
-        }
-        if !progressed || picked.len() >= max {
-            break;
-        }
-    }
-}
-
-/// How each country's search went, kept in the build (state.countries): "ok" with
-/// how many it found, "none" (it answered, with nothing), or "failed" (every
-/// backend failed for it). A failed country is searched again by the next stage
-/// that searches, and by a later retry of the story's countries.
-fn note_country(state: &mut Value, c: &str, hits: usize, errors: &[String]) {
-    if !state["countries"].is_object() {
-        state["countries"] = json!({});
-    }
-    let status = if hits > 0 { "ok" } else if errors.is_empty() { "none" } else { "failed" };
-    state["countries"][c] = json!({"status": status, "hits": hits, "error": errors.first().map(|e| util::clip(e, 200)), "at": crate::now()});
-}
-
-/// Countries whose last search failed.
-fn failed_countries(state: &Value) -> Vec<String> {
-    let mut v: Vec<String> = state["countries"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter(|(_, o)| o["status"] == "failed")
-        .map(|(c, _)| c.clone())
-        .collect();
-    v.sort();
-    v
-}
-
-/// Search each country's own press (in its language, with the plan's keywords
-/// in that language when there is a plan), noting how each went.
-async fn search_countries(app: &App, query: &str, countries: &[String], plan: Option<&Value>, per: usize, state: &mut Value) -> (Vec<Bucket>, Vec<String>) {
-    let runs = countries.iter().map(|c| {
-        let lang = crate::crawl::index::country(c).and_then(|ct| ct.langs.first().cloned());
-        let q = Query {
-            q: query.to_string(),
-            country: Some(c.clone()),
-            span: "1w".into(),
-            native: lang.as_deref().and_then(|l| plan.and_then(|p| native(p, l))),
-            lang,
-        };
-        async move { (c, app.search.news(&q, per).await) }
-    });
-    let mut buckets = vec![];
-    let mut errors = vec![];
-    for (c, (h, e)) in futures_util::future::join_all(runs).await {
-        note_country(state, c, h.len(), &e);
-        errors.extend(e.into_iter().map(|x| format!("{c}: {x}")));
-        // Not marked rival as a bucket: a country's search returns outlets from anywhere,
-        // so pick() counts a source as rival only by the outlet's own country.
-        buckets.push((h, false, 2));
-    }
-    (buckets, errors)
-}
-
-/// Read the pages of srcs[from..] not asked for yet (four at a time), saying which
-/// one as it goes and saving what was read every few pages (state.partial), so a
-/// build cut off in the middle goes on from the next page, without searching again.
-async fn read_pages(app: &App, srcs: &mut [Src], from: usize, ck: &mut Ck<'_>, stage: &str) {
-    let jobs: Vec<(usize, String, bool)> = srcs
-        .iter()
-        .enumerate()
-        .skip(from)
-        .filter(|(_, s)| !s.tried)
-        .map(|(i, s)| (i, s.hit.url.clone(), s.from_reader && s.excerpt.len() > 400))
-        .collect();
-    let total = jobs.len();
-    if total == 0 {
-        return;
-    }
-    let search = app.search.clone();
-    let mut pages = stream::iter(jobs)
-        .map(move |(i, url, skip)| {
-            let search = search.clone();
-            async move {
-                let p = if skip { None } else { crate::crawl::polite::why("read a source", search.page(&url, 1_600)).await.ok() };
-                (i, url, p)
-            }
-        })
-        .buffer_unordered(4);
-    let mut n = 0;
-    while let Some((i, url, p)) = pages.next().await {
-        n += 1;
-        ck.doing(json!({"what": "read", "n": n, "of": total, "site": search::domain(&url)}));
-        srcs[i].tried = true;
-        if let Some(p) = p {
-            let s = &mut srcs[i];
-            if !p.text.is_empty() {
-                s.excerpt = p.text;
-            }
-            if s.hit.title.is_empty() {
-                s.hit.title = p.title;
-            }
-            if s.hit.lang.is_empty() {
-                s.hit.lang = p.lang;
-            }
-            s.site_name = p.site;
-            let mut meta = p.meta;
-            // Kept in the build's record: enough for the wording and link checks.
-            meta.full = util::clip(&meta.full, 16_000);
-            meta.links.truncate(100);
-            s.page = Some(meta);
-        }
-        if n % 3 == 0 && n < total {
-            ck.partial(stage, srcs).await;
-        }
-    }
-}
-
-/// The country most of the sources come from, before any model has looked.
-fn likely_origin(srcs: &[Src]) -> String {
-    let mut n: HashMap<String, usize> = HashMap::new();
-    for s in srcs {
-        let c = rivals::canon(&s.hit.country);
-        if !c.is_empty() {
-            *n.entry(c).or_default() += 1;
-        }
-    }
-    let mut v: Vec<(String, usize)> = n.into_iter().collect();
-    v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    v.into_iter().next().map(|x| x.0).unwrap_or_default()
-}
-
-/// The stages of a build, in order. The first two only search and read, and are
-/// saved before any model is asked; each model pass is saved as it ends.
-/// `plan` is the first model call; `more` then only searches and reads what the
-/// plan showed is missing, so a failed search never asks the model again.
 pub const STAGES: &[&str] = &["articles", "rivals", "plan", "more", "weigh", "debate", "signals"];
 
 fn stage_no(stage: &str) -> usize {
@@ -471,7 +154,7 @@ fn stage_no(stage: &str) -> usize {
 
 /// A build's record (table builds): what each finished stage produced, and
 /// what it is doing now. Without an id, the same build runs in memory only.
-struct Ck<'a> {
+pub(super) struct Ck<'a> {
     app: &'a App,
     id: Option<String>,
     done: usize,
@@ -574,331 +257,6 @@ fn from_state<T: serde::de::DeserializeOwned + Default>(v: &Value) -> T {
     serde_json::from_value(v.clone()).unwrap_or_default()
 }
 
-/// Fetch pages four at a time; (key, url, skip) in, (key, page) out.
-async fn fetch_all(search: &search::Search, jobs: Vec<(usize, String, bool)>, chars: usize) -> Vec<(usize, Option<search::Page>)> {
-    let search = search.clone();
-    stream::iter(jobs)
-        .map(move |(i, url, skip)| {
-            let search = search.clone();
-            async move {
-                if skip {
-                    return (i, None);
-                }
-                (i, crate::crawl::polite::why("read a source", search.page(&url, chars)).await.ok())
-            }
-        })
-        .buffer_unordered(4)
-        .collect()
-        .await
-}
-
-fn sources_text(srcs: &[Src]) -> String {
-    let mut out = String::new();
-    for (i, s) in srcs.iter().enumerate() {
-        let role = if s.from_reader {
-            " | the reader's link (source under review)".to_string()
-        } else if s.rival {
-            " | rival or non-aligned press".to_string()
-        } else if !s.angle.is_empty() {
-            format!(" | found for the perspective: {}", s.angle)
-        } else {
-            String::new()
-        };
-        out.push_str(&format!(
-            "[{}] site: {} | country: {} | bloc: {} | language: {}{} | title: {}\n{}\n\n",
-            i + 1,
-            s.hit.domain(),
-            if s.hit.country.is_empty() { "unknown" } else { &s.hit.country },
-            if s.hit.country.is_empty() { "unknown".to_string() } else { rivals::bloc(&rivals::canon(&s.hit.country)).to_string() },
-            if s.hit.lang.is_empty() { "unknown" } else { &s.hit.lang },
-            role,
-            s.hit.title,
-            util::clip(&s.excerpt, 1_600),
-        ));
-    }
-    out
-}
-
-/// Add to every quote (any "quotes" list, at any depth) the words before and
-/// after it in its source and the source's language. A quote not found word for
-/// word keeps no context: it is shown alone.
-fn quote_context(v: &mut Value, texts: &[String], refs: &[Value]) {
-    match v {
-        Value::Array(xs) => xs.iter_mut().for_each(|x| quote_context(x, texts, refs)),
-        Value::Object(o) => {
-            if let Some(Value::Array(qs)) = o.get_mut("quotes") {
-                for q in qs.iter_mut() {
-                    let Some(n) = q["ref"].as_u64().map(|n| n as usize).filter(|n| *n >= 1 && *n <= texts.len()) else { continue };
-                    q["lang"] = refs.get(n - 1).map(|r| r["lang"].clone()).unwrap_or(Value::Null);
-                    if let Some((before, after)) = around(&texts[n - 1], q["text"].as_str().unwrap_or(""), 160) {
-                        q["before"] = json!(before);
-                        q["after"] = json!(after);
-                    }
-                }
-            }
-            for (k, x) in o.iter_mut() {
-                if k != "quotes" {
-                    quote_context(x, texts, refs);
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-/// The text around `quote` in `text`: up to `room` characters on each side, cut
-/// at a word. None when the quote is not in the text as printed.
-fn around(text: &str, quote: &str, room: usize) -> Option<(String, String)> {
-    let squeeze = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
-    let q = squeeze(quote);
-    if q.chars().count() < 8 {
-        return None;
-    }
-    // Spacing differs between a page and a quote: both are matched with single spaces.
-    let t = squeeze(text);
-    let at = t.find(&q)?;
-    let (before_all, after_all) = (&t[..at], &t[at + q.len()..]);
-    let chars: Vec<char> = before_all.chars().collect();
-    let start = chars.len().saturating_sub(room);
-    let mut before: String = chars[start..].iter().collect();
-    if start > 0 {
-        before = before.split_once(' ').map(|(_, r)| r.to_string()).unwrap_or(before);
-    }
-    let mut after: String = after_all.chars().take(room).collect();
-    if after_all.chars().count() > room {
-        after = after.rsplit_once(' ').map(|(l, _)| l.to_string()).unwrap_or(after);
-    }
-    Some((before, after))
-}
-
-/// Keep only integer refs that point at a real source (1-based in, 1-based out).
-fn clean_refs(v: &Value, n: usize) -> Value {
-    let mut out: Vec<u64> = v
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|x| x.as_u64().or_else(|| x.as_str().and_then(|s| s.trim_matches(['[', ']']).parse().ok())))
-        .filter(|&x| x >= 1 && (x as usize) <= n)
-        .collect();
-    let mut seen = HashSet::new();
-    out.retain(|x| seen.insert(*x));
-    json!(out)
-}
-
-fn s(v: &Value) -> String {
-    v.as_str().unwrap_or("").trim().to_string()
-}
-
-/// Recursively clean every "refs"/"ref" in a model answer.
-fn clean(v: &Value, n: usize) -> Value {
-    match v {
-        Value::Object(m) => {
-            let mut o = serde_json::Map::new();
-            for (k, x) in m {
-                let x = match k.as_str() {
-                    "refs" => clean_refs(x, n),
-                    "ref" => {
-                        let r = x.as_u64().unwrap_or(0);
-                        if r >= 1 && (r as usize) <= n { json!(r) } else { Value::Null }
-                    }
-                    "appeal" => appeal(x),
-                    "emotion" => json!(util::clip(&s(x).to_lowercase(), 24)),
-                    "tone" => json!(tone(x)),
-                    "kind" => kind(x),
-                    "device" => crate::editorial::rhetoric::device(x),
-                    "weight" => crate::editorial::rhetoric::weight(x),
-                    "quotes" => crate::editorial::rhetoric::clean_quotes(x, n),
-                    _ => clean(x, n),
-                };
-                o.insert(k.clone(), x);
-            }
-            Value::Object(o)
-        }
-        Value::Array(a) => Value::Array(a.iter().map(|x| clean(x, n)).collect()),
-        Value::String(t) => Value::String(t.trim().to_string()),
-        other => other.clone(),
-    }
-}
-
-/// How a point reads: "fact", "claim" or "opinion"; null when unclear.
-pub fn kind(v: &Value) -> Value {
-    match s(v).to_ascii_lowercase().as_str() {
-        "fact" | "factual" | "facts" => json!("fact"),
-        "claim" | "assertion" | "allegation" => json!("claim"),
-        "opinion" | "judgement" | "judgment" | "prediction" | "interpretation" => json!("opinion"),
-        _ => Value::Null,
-    }
-}
-
-/// How a point persuades: "reason", "emotion" or "both"; null when unclear.
-pub fn appeal(v: &Value) -> Value {
-    match s(v).to_ascii_lowercase().as_str() {
-        "reason" | "logos" | "logic" | "evidence" | "rational" => json!("reason"),
-        "emotion" | "pathos" | "emotional" => json!("emotion"),
-        "both" | "mixed" => json!("both"),
-        _ => Value::Null,
-    }
-}
-
-/// Sentiment of one article, -2 (hostile) to 2 (approving); None when the model gave none.
-pub fn tone(v: &Value) -> Option<i64> {
-    let t = match v {
-        Value::Number(n) => n.as_f64()?,
-        Value::String(x) => match x.trim().to_ascii_lowercase().as_str() {
-            "hostile" | "alarmed" | "very negative" => -2.0,
-            "critical" | "worried" | "negative" => -1.0,
-            "neutral" | "matter-of-fact" => 0.0,
-            "sympathetic" | "hopeful" | "positive" => 1.0,
-            "approving" | "celebratory" | "very positive" => 2.0,
-            other => other.parse().ok()?,
-        },
-        _ => return None,
-    };
-    t.is_finite().then(|| (t.round() as i64).clamp(-2, 2))
-}
-
-/// "How it's being covered": at most one entry per real source, each with a tone.
-fn clean_framing(v: &Value, n: usize) -> Value {
-    let mut seen = HashSet::new();
-    let out: Vec<Value> = v
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|f| {
-            let r = f["ref"].as_u64().filter(|&r| r >= 1 && (r as usize) <= n)?;
-            let angle = util::clip(&s(&f["angle"]), 400);
-            if angle.is_empty() || !seen.insert(r) {
-                return None;
-            }
-            let ap = appeal(&f["appeal"]);
-            let emo = if ap == "reason" { String::new() } else { util::clip(&s(&f["emotion"]).to_lowercase(), 24) };
-            Some(json!({"ref": r, "angle": angle, "tone": tone(&f["tone"]), "toward": util::clip(&s(&f["toward"]), 80), "appeal": ap, "emotion": emo}))
-        })
-        .take(24)
-        .collect();
-    json!(out)
-}
-
-/// The outlet's site of the hit that reports the same headline (its first six
-/// words match), when the search knew it.
-fn same_story_site(title: &str, hits: &[Hit]) -> String {
-    let key = |t: &str| -> String {
-        let t = t.rsplit_once(" - ").map(|x| x.0).unwrap_or(t).to_lowercase();
-        t.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).take(6).collect::<Vec<_>>().join(" ")
-    };
-    let k = key(title);
-    if k.split(' ').count() < 3 {
-        return String::new();
-    }
-    hits.iter().find(|h| !h.site.is_empty() && key(&h.title) == k).map(|h| h.site.clone()).unwrap_or_default()
-}
-
-/// Text with at least one letter or digit: "...", "—" or "" is a placeholder.
-/// The example values of the JSON shapes the model is shown ("argument against", "one
-/// paragraph: what survives the cross-check, what does not"), lower case. A small model
-/// sometimes copies them back as if they were its answer.
-fn placeholders() -> &'static std::collections::HashSet<String> {
-    static P: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
-    P.get_or_init(|| {
-        let mut out = std::collections::HashSet::new();
-        fn walk(v: &Value, out: &mut std::collections::HashSet<String>) {
-            match v {
-                Value::String(t) if t.contains(' ') || t.contains('|') => {
-                    out.insert(t.trim().to_lowercase());
-                }
-                Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
-                Value::Object(m) => m.values().for_each(|x| walk(x, out)),
-                _ => {}
-            }
-        }
-        for shape in [WEIGH_A_SHAPE, WEIGH_B_SHAPE, signals::READ_SHAPE] {
-            if let Ok(v) = serde_json::from_str::<Value>(shape) {
-                walk(&v, &mut out);
-            }
-        }
-        out
-    })
-}
-
-/// Whether a text is one of the shapes' example values, alone or leading the text
-/// ("argument for the motion; SpaceX said …").
-pub fn is_placeholder(t: &str) -> bool {
-    let t = t.trim().to_lowercase();
-    if t.is_empty() {
-        return false;
-    }
-    placeholders().iter().any(|p| t == *p || t.strip_prefix(p.as_str()).is_some_and(|rest| rest.starts_with([';', ':', '.', ','])))
-}
-
-/// Take the shapes' example values out of a model's answer: a list item whose main
-/// text is one goes, any other field that holds one is emptied. Returns how many it took
-/// out, so a build can tell an answer that was only the template.
-pub fn drop_placeholders(v: &mut Value) -> usize {
-    const MAIN: &[&str] = &["text", "says", "view", "angle", "omits", "stance"];
-    let mut n = 0;
-    match v {
-        Value::Array(items) => {
-            let before = items.len();
-            items.retain(|x| !MAIN.iter().any(|k| x[*k].as_str().is_some_and(is_placeholder)));
-            n += before - items.len();
-            for x in items.iter_mut() {
-                n += drop_placeholders(x);
-            }
-        }
-        Value::Object(m) => {
-            for (_, x) in m.iter_mut() {
-                match x {
-                    Value::String(t) if is_placeholder(t) => {
-                        t.clear();
-                        n += 1;
-                    }
-                    Value::Object(o) if MAIN.iter().any(|k| o.get(*k).and_then(Value::as_str).is_some_and(is_placeholder)) => {
-                        // A rebuttal that is only the template.
-                        *x = Value::Null;
-                        n += 1;
-                    }
-                    _ => n += drop_placeholders(x),
-                }
-            }
-        }
-        _ => {}
-    }
-    n
-}
-
-pub fn real_text(t: &str) -> bool {
-    t.chars().any(char::is_alphanumeric)
-}
-
-/// Whether an analysis gives a reader anything: a point in what happened, what is
-/// confirmed or disputed, a perspective, or a case for or against.
-/// The first pass, as it is kept: refs checked, placeholders dropped.
-fn weigh_points(v: &Value, n: usize) -> Value {
-    let mut a = clean(v, n);
-    drop_placeholders(&mut a);
-    a
-}
-
-/// Whether the first pass says anything: one real point on what happened, what is
-/// confirmed or disputed, or who says what.
-pub fn weighed(a: &Value) -> bool {
-    says_something(a, &Value::Null)
-}
-
-pub fn says_something(a: &Value, b: &Value) -> bool {
-    let has = |v: &Value, k: &str| v[k].as_array().is_some_and(|x| x.iter().any(|p| real_text(&s(&p["text"])) || real_text(&s(p))));
-    ["happened", "confirmed", "disputed", "perspectives"].iter().any(|k| has(a, k)) || ["caseFor", "caseAgainst"].iter().any(|k| has(b, k))
-}
-
-fn list(v: &Value, max: usize) -> Value {
-    json!(v.as_array().cloned().unwrap_or_default().into_iter().take(max).collect::<Vec<_>>())
-}
-
-/// Build a story in stages, keeping each in the build's record when `id` names
-/// one (table builds): 1. the articles found and read, 2. those from rival
-/// countries' press, then the model's passes: 3. plan (and fill the gaps it
-/// finds), 4. weigh, 5. debate, 6. signals. A build resumes after the last
-/// stage it saved.
 pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progress<'_>, id: Option<&str>) -> Result<Value, BuildErr> {
     let cfg = &app.cfg;
     let mut ck = Ck::load(app, id).await;
@@ -1276,7 +634,8 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
         let weigh_a = app.llm.json_with(payer, &cfg.model_analysis, &sys_a, &prompt_a, 3_600, Some(&usable as &(dyn Fn(&Value) -> bool + Sync)));
         let look_up = async {
             if mode != "off" {
-                crate::crawl::polite::why("story signals", signals::enrich(app, &inputs, &mut measured)).await;
+                let sdeps = signals::SignalsDeps { db: &app.db, http: &app.search.http };
+                crate::crawl::polite::why("story signals", signals::enrich(&sdeps, &inputs, &mut measured)).await;
             }
         };
         let (a, ()) = tokio::join!(weigh_a, look_up);
@@ -1427,7 +786,8 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
             .iter()
             .filter_map(|r| Some((r["n"].as_u64()? as usize, (r["rival"] == true, s(&r["country"]), s(&r["bloc"])))))
             .collect();
-        signals::finish(app, &inputs, measured, read, &cfg.model_analysis, &who, &origin_c).await
+        let sdeps = signals::SignalsDeps { db: &app.db, http: &app.search.http };
+        signals::finish(&sdeps, &inputs, measured, read, &cfg.model_analysis, &who, &origin_c).await
     };
     // A model that answers with placeholders ("...") gives an empty story: fail the
     // build so it is tried again, instead of publishing a page with nothing on it.
@@ -1529,73 +889,11 @@ pub async fn ask(app: &App, story: &Value, question: &str, lang_name: &str, paye
     Ok(json!({"answer": s(&v["answer"]), "refs": v["refs"], "unsure": v["unsure"].as_bool().unwrap_or(false)}))
 }
 
-fn count_refs(v: &Value, m: &mut HashMap<u64, usize>) {
-    match v {
-        Value::Object(o) => {
-            for (k, x) in o {
-                if k == "refs" {
-                    for r in x.as_array().into_iter().flatten().filter_map(|r| r.as_u64()) {
-                        *m.entry(r).or_default() += 1;
-                    }
-                } else if k != "refs_all" {
-                    count_refs(x, m);
-                }
-            }
-        }
-        Value::Array(a) => a.iter().for_each(|x| count_refs(x, m)),
-        _ => {}
-    }
-}
-
-/// One source whose label `relabel` would change: (n, site, old country, new country,
-/// old rival, new rival).
-pub type Relabel = (u64, String, String, String, bool, bool);
-
-/// Recompute a built story's source labels with today's rules: a known outlet's own
-/// country (data/outlets.tsv), else the country its address ends in, else unknown when
-/// the old label is one of the story's rival countries and nothing else backs it (that
-/// label came from the country that was searched, not from the outlet). Rival again only
-/// for a known country in the story's rival list. Reader sources are left alone. Returns
-/// what changed; the story's text, debate and cross-check are not touched.
-pub fn relabel_refs(data: &mut Value) -> Vec<Relabel> {
-    let rival_list: Vec<String> = data["rivals"].as_array().into_iter().flatten().filter_map(|c| c.as_str()).map(rivals::canon).collect();
-    let origin = rivals::canon(&s(&data["origin"]["country"]));
-    let mut out = vec![];
-    for r in data["refs"].as_array_mut().into_iter().flatten() {
-        if r["reader"] == true {
-            continue;
-        }
-        let raw = s(&r["site"]);
-        let site = search::clean_site(&raw, &s(&r["url"]));
-        let old = rivals::canon(&s(&r["country"]));
-        let host = if search::is_shortener(&site) { String::new() } else { crate::crawl::index::country_of_host(&site) };
-        let new = if !host.is_empty() {
-            rivals::canon(&host)
-        } else if rival_list.contains(&old) {
-            String::new()
-        } else {
-            old.clone()
-        };
-        let old_rival = r["rival"] == true;
-        let new_rival = !new.is_empty() && rival_list.contains(&new);
-        if site != raw && !site.is_empty() {
-            r["site"] = json!(site);
-        }
-        if new == old && new_rival == old_rival {
-            continue;
-        }
-        out.push((r["n"].as_u64().unwrap_or(0), site, old, new.clone(), old_rival, new_rival));
-        r["country"] = json!(new);
-        r["bloc"] = json!(if new.is_empty() { "" } else { rivals::bloc(&new) });
-        r["rival"] = json!(new_rival);
-        r["origin"] = json!(!new.is_empty() && new == origin);
-    }
-    out
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::weigh::around;
 
     /// The weigh shape given back as it is, or cut off after the headline, is
     /// not an analysis; one real point is.
