@@ -775,9 +775,9 @@ function syncStickyOffsets() {
   const mast = document.querySelector(".mast");
   const dosTabs = document.querySelector(".dos-tabs");
   const root = document.documentElement.style;
-  if (mast) root.setProperty("--mast-h", Math.round(mast.getBoundingClientRect().height) + "px");
+  if (mast) root.setProperty("--mast-h", Math.floor(mast.getBoundingClientRect().height) + "px");
   if (dosTabs && dosTabs.offsetParent !== null) {
-    root.setProperty("--dos-tabs-h", Math.round(dosTabs.getBoundingClientRect().height) + "px");
+    root.setProperty("--dos-tabs-h", Math.floor(dosTabs.getBoundingClientRect().height) + "px");
   } else {
     root.setProperty("--dos-tabs-h", "0px");
   }

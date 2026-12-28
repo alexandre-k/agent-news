@@ -542,9 +542,12 @@ mark{background:light-dark(#fff1a8,#5a4b00);color:inherit;border-radius:2px}
  --psa-font:var(--sans);--psa-font-display:var(--serif);--psa-font-mono:var(--mono);
  --psa-radius:12px
 }
-:root .psa-panel{border-left:2px solid color-mix(in srgb,var(--psa-accent) 45%,var(--psa-line))}
+:root .psa-panel{--psa-mobile-margin:0px;border-left:2px solid color-mix(in srgb,var(--psa-accent) 45%,var(--psa-line))}
 @media(max-width:900px){:root .psa-panel{border-left:0;border-top:2px solid color-mix(in srgb,var(--psa-accent) 55%,var(--psa-line))}}
 @media(max-width:720px){
+ :root .psa-panel{left:0;right:0;bottom:0;border-left:0;border-right:0;border-bottom:0;border-radius:16px 16px 0 0}
+ :root .psa-panel #agent-app .ns-inputbar{border-radius:0}
+ :root .psa-sheet{border-radius:16px 16px 0 0}
  .drawer-panel{top:auto;left:0;width:100vw;height:var(--sheet-h,65vh);border-left:0;border-top:1px solid var(--outline);border-radius:16px 16px 0 0;box-shadow:0 -16px 48px rgb(0 0 0/.35)}
  .drawer-grip,.only-wide,#assistant #agent-app .ask-hint{display:none}
  .only-narrow{display:inline-flex}
@@ -1488,7 +1491,7 @@ main.wrap:has(.dos){padding-top:32px}
 @media(max-width:900px){
  main.wrap:has(#story){padding-top:16px}
  .dos{grid-template-columns:minmax(0,1fr);gap:0}
- .dos-tabs{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);margin:-16px -16px 12px;padding:0 16px;position:sticky;top:var(--mast-h,86px);background:var(--bg);z-index:5}
+ .dos-tabs{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);margin:-16px -16px 12px;padding:0 16px;position:sticky;top:calc(var(--mast-h,86px) - 1px);background:var(--bg);z-index:5}
  .dos-tab{background:none;border:0;border-radius:0;min-height:0;padding:10px 0;color:var(--mute);font:500 14px/18px var(--sans);display:inline-flex;gap:6px;box-shadow:inset 0 -2px 0 transparent}
  .dos-tab:hover{background:none}
  .dos-tab[aria-selected=true]{color:var(--ink);font-weight:700;box-shadow:inset 0 -2px 0 var(--ink)}
@@ -1569,7 +1572,7 @@ main.wrap:has(.dos){padding-top:32px}
 .art-explore .row{display:flex;flex-wrap:wrap;gap:8px}
 .art-explore .pill{display:inline-flex;align-items:center;gap:6px}
 .art-explore .pill .ico{width:14px;height:14px}
-@media (max-width:900px){.art-tabs{top:calc(var(--mast-h,86px) + var(--dos-tabs-h,39px));gap:18px}}
+@media (max-width:900px){.art-tabs{top:calc(var(--mast-h,86px) + var(--dos-tabs-h,39px) - 1px);gap:18px}}
 
 /* Deep Research written out as an article, and the reviewing agent's decision on a note. */
 .rs{display:flex;flex-direction:column;gap:18px;border-top:1px solid var(--line);padding-top:24px}
