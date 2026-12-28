@@ -43,10 +43,10 @@ pub mod weigh;
 
 use gather::{
     Bucket, NARRATIVE_SHAPE, NARRATIVE_SYS, Src, WEIGH_A_SHAPE, WEIGH_A_SYS, WEIGH_B_SHAPE, WEIGH_B_SYS, angles_of, by_case, failed_countries, fetch_all, likely_origin, make_plan, native,
-    note_country, pick, read_pages, search_angles, search_countries, sources_text,
+    pick, read_pages, search_angles, search_countries, sources_text,
 };
 pub use weigh::{
-    appeal, drop_placeholders, is_placeholder, kind, real_text, relabel_refs,
+    appeal, drop_placeholders, kind, real_text, relabel_refs,
     says_something, tone, weighed,
 };
 use weigh::{
@@ -893,7 +893,8 @@ pub async fn ask(app: &App, story: &Value, question: &str, lang_name: &str, paye
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::weigh::around;
+    use super::gather::note_country;
+    use super::weigh::{around, is_placeholder};
 
     /// The weigh shape given back as it is, or cut off after the headline, is
     /// not an analysis; one real point is.

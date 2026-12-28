@@ -23,7 +23,10 @@ Read ARCHITECTURE.md for how the parts fit and STATUS.md for what is done and wh
 
 ```sh
 # Rust (this machine needs the bfd linker and no wrapper)
-RUSTC_WRAPPER= RUSTFLAGS="-C link-arg=-fuse-ld=bfd" CARGO_INCREMENTAL=0 cargo test
+# Run clippy both without --tests (catches unused imports in non-test builds) and with --all-targets (checks tests too)
+RUSTC_WRAPPER= RUSTFLAGS="-C link-arg=-fuse-ld=bfd" CARGO_INCREMENTAL=0 cargo clippy --workspace -- -D warnings
+RUSTC_WRAPPER= RUSTFLAGS="-C link-arg=-fuse-ld=bfd" CARGO_INCREMENTAL=0 cargo clippy --workspace --all-targets -- -D warnings
+RUSTC_WRAPPER= RUSTFLAGS="-C link-arg=-fuse-ld=bfd" CARGO_INCREMENTAL=0 cargo test --workspace
 # JavaScript: syntax check and tests (bun is at ~/.bun/bin/bun)
 ~/.bun/bin/bun build --no-bundle static/app.js > /dev/null
 ~/.bun/bin/bun build --no-bundle static/agent/runtime/ui.js > /dev/null

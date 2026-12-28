@@ -12,8 +12,7 @@ pub mod cashu_callback;
 pub mod rate_limit;
 
 pub use agent_auth::{
-    AGENT_KEY_HEADER, AGENT_PROOF_HEADER, CASHU_STATUS_TOKEN_HEADER,
-    attach_agent_cookie, resolve_caller_id, verify_agent_key_proof,
+    CASHU_STATUS_TOKEN_HEADER, attach_agent_cookie, resolve_caller_id,
 };
 pub use backends::{
     CashuForwardResult, DbReplayStore, HttpCashuMintClient,
@@ -21,8 +20,7 @@ pub use backends::{
     validate_ln_address,
 };
 pub use cashu_callback::{
-    CashuCallbackStore, Nut18PayloadIn, Nut18ProofIn, cashu_callback, cashu_status,
-    encode_nut18_with_http_post,
+    CashuCallbackStore, cashu_callback, cashu_status, encode_nut18_with_http_post,
 };
 pub use rate_limit::WindowChallengeRateLimiter;
 
@@ -31,8 +29,7 @@ use crate::storage::Db;
 use axum::body::Body;
 use axum::response::IntoResponse;
 use axum::http::{HeaderMap as HttpHeaderMap, HeaderName, HeaderValue, Method, Response, StatusCode, Uri, header};
-use mcp_open_access::BoxFuture;
-use mcp_open_access::core::{HeaderMap, Network, PaymentReceipt, PaymentTerms, RequestSnapshot, hmac_sha256};
+use mcp_open_access::core::{HeaderMap, PaymentReceipt, PaymentTerms, RequestSnapshot, hmac_sha256};
 use serde_json::json;
 use mcp_open_access::protocols::cashu::{CashuServerConfig, CashuServerHandler};
 use mcp_open_access::protocols::l402::L402ServerHandler;
@@ -277,11 +274,14 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::agent_auth::{AGENT_KEY_HEADER, AGENT_PROOF_HEADER, verify_agent_key_proof};
     use super::backends::is_public_ip;
+    use super::cashu_callback::{Nut18PayloadIn, Nut18ProofIn, payload_to_cashu_token};
+    use mcp_open_access::BoxFuture;
+    use mcp_open_access::core::Network;
     use mcp_open_access::protocols::ProtocolError;
     use mcp_open_access::protocols::cashu::{CashuMintClient, CashuTokenV4, Nut10Lock};
     use std::time::Duration;
-    use super::cashu_callback::payload_to_cashu_token;
     use bitcoin::hashes::{Hash, sha256};
     use bitcoin::secp256k1::{Secp256k1, SecretKey};
     use lightning_invoice::{Currency, InvoiceBuilder, PaymentSecret};

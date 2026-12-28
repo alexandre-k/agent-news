@@ -41,14 +41,13 @@ pub mod countries;
 pub mod outlets;
 pub mod query;
 
-pub use ccnews::{ccnews_loop, ccnews_pass, item_from_record, next_record};
+pub use ccnews::{ccnews_loop, ccnews_pass};
 pub use countries::{
     country, country_of_edition, country_of_host, edition_for_lang, edition_lang,
-    edition_params, editions_for_lang, next_edition_for_lang, next_origin_countries,
-    origin_countries, title_case,
+    edition_params, next_edition_for_lang, next_origin_countries, title_case,
 };
-pub use outlets::{Outlet, name_of_code, outlets, parse_outlets};
-pub use query::{parse_date, parse_query, search, span_secs, sql_for};
+pub use outlets::{Outlet, name_of_code, outlets};
+pub use query::{parse_date, parse_query, search, span_secs};
 
 // ── reading the feeds ───────────────────────────────────────────────────────
 
@@ -234,7 +233,10 @@ pub async fn run_loop(app: App) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::query::ts_term;
+    use super::ccnews::{item_from_record, next_record};
+    use super::countries::{editions_for_lang, origin_countries};
+    use super::outlets::parse_outlets;
+    use super::query::{sql_for, ts_term};
     use crate::util::civil_from_days;
 
     #[test]

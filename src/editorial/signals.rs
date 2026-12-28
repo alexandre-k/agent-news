@@ -56,8 +56,7 @@ impl Input<'_> {
 
 
 pub use news_forensics::{
-    Groups, dhash, exif_fields, lookalike, norm, parse_time, primary_kind, quotes, registrable,
-    reverse_links, verify_quote, wire_credits, wording,
+    Groups, dhash, exif_fields, norm, parse_time, registrable, reverse_links, verify_quote,
 };
 
 pub fn measure(inputs: &[Input<'_>], now: i64) -> Value {
@@ -532,6 +531,7 @@ pub async fn finish(deps: &SignalsDeps<'_>, inputs: &[Input<'_>], mut m: Value, 
 mod tests {
     use super::*;
     use crate::util::days_from_civil;
+    use news_forensics::{lookalike, primary_kind, quotes, wire_credits, wording};
 
     #[test]
     fn wording_counts_markers_as_words() {
