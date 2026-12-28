@@ -746,6 +746,13 @@ impl ChallengeRateLimiter for WindowChallengeRateLimiter {
     }
 }
 
+/// Whether at least one HTTP 402 payment rail (Lightning, x402 facilitator, or Cashu) is configured.
+pub fn payment_enabled(cfg: &Config) -> bool {
+    (cfg.tips.node.is_some() && cfg.tips.password.is_some())
+        || cfg.x402.pay_to.is_some()
+        || !cfg.payment402.cashu_mints.is_empty()
+}
+
 /// Construct the [`PaymentServer`] from server configuration and durable [`Db`].
 pub fn build_payment_server(cfg: &Config, db: Db) -> Result<PaymentServer, String> {
     let replay_store: Arc<dyn ReplayStore> = Arc::new(DbReplayStore(db));

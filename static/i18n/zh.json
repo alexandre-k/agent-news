@@ -1745,5 +1745,12 @@
   "err.busyWait": "请求过多。配额将在 {wait} 后重置。您也可以在配额重置前打赏以加速并「作为审阅笔记提交」。",
   "err.waitHours": "{n} 小时",
   "err.waitMins": "{n} 分钟",
-  "err.waitSecs": "{n} 秒"
+  "err.waitSecs": "{n} 秒",
+  "an.tipNeed": "您已达到每天 2 条免费笔记的上限。打赏即可立即发送此笔记：",
+  "an.tipNeedSats": "您已达到每天 2 条免费笔记的上限。打赏 {n} sats 即可立即发送此笔记：",
+  "an.tipPreimage": "Lightning 原像 (hex)",
+  "an.tipPreimageNeed": "请先粘贴支付原像。",
+  "an.tipCashu": "Cashu 代币 (cashuB...)",
+  "an.tipCashuNeed": "请先粘贴 Cashu 代币。",
+  "an.tipSend": "打赏并发送"
 }

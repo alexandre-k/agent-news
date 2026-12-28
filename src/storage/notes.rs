@@ -369,7 +369,8 @@ impl Db {
             .await
             .map_err(e)?;
         let oldest: Option<i64> = r.and_then(|row| row.get(0));
-        Ok(oldest.map_or(60, |t| (t + 3_600 - now).max(1)))
+        let _ = now;
+        Ok(oldest.map_or(60, |t| (t - since).max(1)))
     }
 
     pub async fn delete_analysis(&self, id: i64, subject: &str) -> Result<bool> {

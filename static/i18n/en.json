@@ -1745,5 +1745,12 @@
   "err.busyWait": "Too many requests. Quota resets in {wait}. Tip to accelerate and send as a review note before your quota resets.",
   "err.waitHours": "{n} hours",
   "err.waitMins": "{n} min",
-  "err.waitSecs": "{n} s"
+  "err.waitSecs": "{n} s",
+  "an.tipNeed": "You reached the 2 free notes per day limit. Tip to send this note now:",
+  "an.tipNeedSats": "You reached the 2 free notes per day limit. Tip {n} sats to send this note now:",
+  "an.tipPreimage": "Lightning preimage (hex)",
+  "an.tipPreimageNeed": "Paste the payment preimage first.",
+  "an.tipCashu": "Cashu token (cashuB...)",
+  "an.tipCashuNeed": "Paste a Cashu token first.",
+  "an.tipSend": "Tip & send"
 }

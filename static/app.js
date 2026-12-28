@@ -111,7 +111,7 @@ function nav(path, ...kids) {
   return el("a", { href: path, "data-nav": "1" }, ...kids);
 }
 
-async function api(method, path, body) {
+async function api(method, path, body, extraHeaders) {
   const o = { method, headers: { Accept: "application/json" }, credentials: "same-origin" };
   // Lets a visitor without a sign-in add a story (src/access.rs visitor_session).
   if (ownModel()) o.headers["X-Agent-News-Assistant"] = "own";
@@ -120,6 +120,7 @@ async function api(method, path, body) {
     o.headers["Content-Type"] = "application/json";
     o.body = JSON.stringify(body || {});
   }
+  if (extraHeaders) Object.assign(o.headers, extraHeaders);
   const r = await fetch(path, o);
   let j = {};
   try { j = await r.json(); } catch (_) {}
@@ -128,6 +129,11 @@ async function api(method, path, body) {
     e.code = j.error || String(r.status);
     e.status = r.status;
     e.data = j;
+    e.headers = {
+      xCashu: r.headers.get("X-Cashu") || "",
+      wwwAuth: r.headers.get("WWW-Authenticate") || "",
+      paymentRequired: r.headers.get("PAYMENT-REQUIRED") || "",
+    };
     throw e;
   }
   return j;
@@ -2394,6 +2400,58 @@ function analysis(a, reload, storyId) {
       } }) : null, status) : null);
 }
 
+function parse402(e) {
+  const h = (e && e.headers) || {};
+  const wa = h.wwwAuth || "";
+  const mac = (wa.match(/macaroon="([^"]+)"/) || [])[1] || "";
+  let inv = (wa.match(/invoice="([^"]+)"/) || [])[1] || "";
+  let sats = 0;
+  if (h.paymentRequired) {
+    try {
+      const pr = JSON.parse(atob(h.paymentRequired));
+      const acc = Array.isArray(pr.accepts) ? pr.accepts[0] : null;
+      if (acc) {
+        if (!inv && acc.extra && acc.extra.invoice) inv = acc.extra.invoice;
+        if (acc.amount) sats = Number(acc.amount) || 0;
+      }
+    } catch (_) {}
+  }
+  return { xCashu: h.xCashu || "", mac, inv, sats };
+}
+
+function tipBoxFor402(e, onPay) {
+  const info = parse402(e);
+  const errEl = el("span", { class: "note", "aria-live": "polite" });
+  const msg = info.sats > 0 ? t("an.tipNeedSats", { n: String(info.sats) }) : t("an.tipNeed");
+  const rows = [el("p", { class: "tip-msg", text: msg })];
+  if (info.inv && info.mac) {
+    const pre = el("input", { type: "text", placeholder: t("an.tipPreimage"), "aria-label": t("an.tipPreimage") });
+    const payLn = el("button", { type: "button", class: "ghost", text: t("an.tipSend"), onclick: async () => {
+      const p = pre.value.trim();
+      if (!p) { errEl.textContent = t("an.tipPreimageNeed"); return; }
+      payLn.disabled = true; errEl.textContent = t("an.sending");
+      try { await onPay({ Authorization: "L402 " + info.mac + ":" + p }); }
+      catch (err) { errEl.textContent = why(err); payLn.disabled = false; }
+    } });
+    const cp = el("button", { type: "button", class: "ghost", text: t("copy"), onclick: () => copy(info.inv, cp) });
+    rows.push(el("div", { class: "tip-row" }, el("code", { class: "tip-inv", text: info.inv }), cp));
+    rows.push(el("div", { class: "tip-row" }, pre, payLn));
+  }
+  if (info.xCashu || !info.inv) {
+    const tok = el("input", { type: "text", placeholder: t("an.tipCashu"), "aria-label": t("an.tipCashu") });
+    const payC = el("button", { type: "button", class: "btn-t", text: t("an.tipSend"), onclick: async () => {
+      const v = tok.value.trim();
+      if (!v) { errEl.textContent = t("an.tipCashuNeed"); return; }
+      payC.disabled = true; errEl.textContent = t("an.sending");
+      try { await onPay({ "X-Cashu": v }); }
+      catch (err) { errEl.textContent = why(err); payC.disabled = false; }
+    } });
+    rows.push(el("div", { class: "tip-row" }, tok, payC));
+  }
+  rows.push(errEl);
+  return el("div", { class: "tip-box" }, ...rows);
+}
+
 function analysisForm(id, reload) {
   const kind = el("select", { name: "kind", "aria-label": t("an.kindL") }, AN_KINDS.map((k) => el("option", { value: k, text: t("an.kind." + k) })));
   const sect = el("select", { "aria-label": t("an.sectionL") }, el("option", { value: "", text: t("an.wholeStory") }),
@@ -2410,16 +2468,23 @@ function analysisForm(id, reload) {
       if (!title.value.trim() || !body.value.trim()) { status.textContent = t("an.need"); return; }
       btn.disabled = true;
       const ls = links.value.split(/\s+/).map((u) => u.trim()).filter((u) => /^https?:\/\//.test(u)).map((url) => ({ url }));
-      try {
-        const res = await api("POST", "/api/stories/" + encodeURIComponent(id) + "/analyses",
-          { kind: kind.value, section: sect.value, title: title.value.trim(), body: body.value.trim(), links: ls, model: model.value.trim(), lang: S.lang });
+      const payload = { kind: kind.value, section: sect.value, title: title.value.trim(), body: body.value.trim(), links: ls, model: model.value.trim(), lang: S.lang };
+      const submitNote = async (hdrs) => {
+        const res = await api("POST", "/api/stories/" + encodeURIComponent(id) + "/analyses", payload, hdrs);
         AN_CACHE.id = null;
         if (res && res.incorporated) {
           await storyPage(id);
           const target = $("add-" + res.id);
           if (target) target.scrollIntoView({ block: "center" });
         } else await reload();
-      } catch (e) { status.textContent = why(e); btn.disabled = false; }
+      };
+      try {
+        await submitNote();
+      } catch (e) {
+        if (e && e.status === 402) status.replaceChildren(tipBoxFor402(e, submitNote));
+        else status.textContent = why(e);
+        btn.disabled = false;
+      }
     } }, el("div", { class: "row" }, kind, sect, model), title, body, links, el("div", { class: "row end" }, status, btn)));
 }
 
@@ -5126,15 +5191,22 @@ async function sendAsNote(text, row, storyId) {
   const n = noteFromReply(text);
   btn.disabled = true;
   status.textContent = t("an.sending");
-  try {
-    const res = await api("POST", "/api/stories/" + encodeURIComponent(id) + "/analyses",
-      { kind: n.kind, section: "", title: n.title, body: n.body, links: n.links, distilled: n.distilled, model: (assistantModel() || "").slice(0, 80), lang: S.lang });
+  const payload = { kind: n.kind, section: "", title: n.title, body: n.body, links: n.links, distilled: n.distilled, model: (assistantModel() || "").slice(0, 80), lang: S.lang };
+  const submitNote = async (hdrs) => {
+    const res = await api("POST", "/api/stories/" + encodeURIComponent(id) + "/analyses", payload, hdrs);
     AN_CACHE.id = null;
     btn.textContent = t("an.sent");
     status.textContent = t(n.cut ? "an.sentCut" : "an.sentNote", { n: NOTE_MAX.toLocaleString() });
     if (S.current && S.current.id === id) loadNotes(id, S.current).catch(() => {});
     if (res && res.id && $("note-" + res.id)) { railTab("notes"); }
-  } catch (e) { status.textContent = why(e); btn.disabled = false; }
+  };
+  try {
+    await submitNote();
+  } catch (e) {
+    if (e && e.status === 402) status.replaceChildren(tipBoxFor402(e, submitNote));
+    else status.textContent = why(e);
+    btn.disabled = false;
+  }
 }
 /** After another chat is opened: drop the buttons drawn for the last one. */
 function refreshPubRows() {

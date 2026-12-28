@@ -664,7 +664,7 @@ pub fn router(app: App) -> Router {
         .route("/api/stories/{id}/translate", post(stories::translate_story))
         .route("/api/stories/{id}/comments", get(notes::comments).post(notes::add_comment))
         .route("/api/stories/{id}/ask", post(editorial::ask))
-        .route("/api/stories/{id}/analyses", get(notes::analyses).post(notes::add_analysis))
+        .route("/api/stories/{id}/analyses", get(notes::analyses).post(notes::add_analysis_http))
         .route("/api/stories/{id}/reopen", post(notes::reopen_debate))
         .route("/api/stories/{id}/revisions", get(notes::revisions))
         .route("/api/agent-log", get(notes::agent_log))

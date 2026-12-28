@@ -1745,5 +1745,12 @@
   "err.busyWait": "Muitas solicitações. Sua cota reinicia em {wait}. Envie uma gorjeta para acelerar e enviar como nota de revisão antes da reinicialização.",
   "err.waitHours": "{n} h",
   "err.waitMins": "{n} min",
-  "err.waitSecs": "{n} s"
+  "err.waitSecs": "{n} s",
+  "an.tipNeed": "Você atingiu o limite de 2 notas gratuitas por dia. Dê uma gorjeta para enviar esta nota agora:",
+  "an.tipNeedSats": "Você atingiu o limite de 2 notas gratuitas por dia. Dê uma gorjeta de {n} sats para enviar esta nota agora:",
+  "an.tipPreimage": "Pré-imagem Lightning (hex)",
+  "an.tipPreimageNeed": "Cole primeiro a pré-imagem do pagamento.",
+  "an.tipCashu": "Token Cashu (cashuB...)",
+  "an.tipCashuNeed": "Cole primeiro um token Cashu.",
+  "an.tipSend": "Gorjeta e enviar"
 }

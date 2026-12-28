@@ -1745,5 +1745,12 @@
   "err.busyWait": "Trop de requêtes. Votre quota sera réinitialisé dans {wait}. Laissez un pourboire pour accélérer et envoyer comme note de relecture avant la réinitialisation.",
   "err.waitHours": "{n} h",
   "err.waitMins": "{n} min",
-  "err.waitSecs": "{n} s"
+  "err.waitSecs": "{n} s",
+  "an.tipNeed": "Vous avez atteint la limite de 2 notes gratuites par jour. Faites un don pour envoyer cette note maintenant :",
+  "an.tipNeedSats": "Vous avez atteint la limite de 2 notes gratuites par jour. Faites un don de {n} sats pour envoyer cette note maintenant :",
+  "an.tipPreimage": "Préimage Lightning (hex)",
+  "an.tipPreimageNeed": "Collez d'abord la préimage du paiement.",
+  "an.tipCashu": "Jeton Cashu (cashuB...)",
+  "an.tipCashuNeed": "Collez d'abord un jeton Cashu.",
+  "an.tipSend": "Donner et envoyer"
 }

@@ -1745,5 +1745,12 @@
   "err.busyWait": "リクエストが多すぎます。クォータはあと{wait}でリセットされます。リセット前にチップを送って加速し「レビューノートとして送信」することもできます。",
   "err.waitHours": "{n}時間",
   "err.waitMins": "{n}分",
-  "err.waitSecs": "{n}秒"
+  "err.waitSecs": "{n}秒",
+  "an.tipNeed": "1日2件の無料ノート上限に達しました。このノートを今すぐ送信するにはチップをお送りください：",
+  "an.tipNeedSats": "1日2件の無料ノート上限に達しました。このノートを今すぐ送信するには {n} sats のチップをお送りください：",
+  "an.tipPreimage": "Lightning プリイメージ (hex)",
+  "an.tipPreimageNeed": "先に支払いプリイメージを貼り付けてください。",
+  "an.tipCashu": "Cashu トークン (cashuB...)",
+  "an.tipCashuNeed": "先に Cashu トークンを貼り付けてください。",
+  "an.tipSend": "チップして送信"
 }

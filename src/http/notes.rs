@@ -5,8 +5,10 @@ use super::stories::LangQ;
 use super::{App, R, St, busy_wait, client_ip, dbe, err, lang_of, member, session_of};
 use crate::storage as db;
 use crate::util;
+use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, Method, Response, StatusCode, Uri};
+use axum::response::IntoResponse;
 use axum::Json;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -305,12 +307,28 @@ pub(crate) fn working_notes(text: &str) -> bool {
 /// The longest note a reader may add (characters), as long as a 20-minute article.
 pub(crate) const NOTE_MAX: usize = 24_000;
 
-pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<AnalysisB>) -> R<Json<Value>> {
+/// Free notes allowed per reader (or IP for shared visitors) in 24 hours before a tip is required.
+const NOTE_FREE_LIMIT: i64 = 2;
+const NOTE_WINDOW_SECS: i64 = 86_400;
+
+struct ValidatedNote {
+    s: super::Session,
+    kind: String,
+    anchor: String,
+    distilled: String,
+    section: String,
+    title: String,
+    body: String,
+    st: db::StoryRow,
+    now: i64,
+}
+
+async fn validate_analysis(app: &App, h: &HeaderMap, id: &str, b: &AnalysisB) -> R<ValidatedNote> {
     // Without a sign-in, a note sent from the page comes from the visitors' shared
     // member; the reviewing agent still merges or declines it.
-    let s = match session_of(&app, &h).await {
+    let s = match session_of(app, h).await {
         Some(s) => s,
-        None => crate::auth::access::visitor_note_session(&app, &h).ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?,
+        None => crate::auth::access::visitor_note_session(app, h).ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?,
     };
     let kind = b.kind.trim().to_ascii_lowercase();
     let kind = if kind.is_empty() { "analysis".to_string() } else { kind };
@@ -327,80 +345,159 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
         return Err(err(StatusCode::BAD_REQUEST, "section", "section is sentiment, language, provenance, temporal, media, triangulation, debate or facts"));
     }
     // Labels in the text are kept in the method's own terms (rhetoric.rs).
-    let body = crate::editorial::rhetoric::normalize_spans(b.body.trim());
-    let (title, body) = (b.title.trim(), body.trim());
+    let norm_body = crate::editorial::rhetoric::normalize_spans(b.body.trim());
+    let (title, body) = (b.title.trim().to_string(), norm_body.trim().to_string());
     // A deep check, claim by claim with its tables and links, runs to about 15,000.
     if title.is_empty() || title.chars().count() > 200 || body.is_empty() || body.chars().count() > NOTE_MAX {
         return Err(err(StatusCode::BAD_REQUEST, "length", "a title of 1 to 200 characters and a text of 1 to 24,000"));
     }
-    if working_notes(body) || working_notes(title) {
+    if working_notes(&body) || working_notes(&title) {
         return Err(err(StatusCode::BAD_REQUEST, "working_notes", "this reads like a model's working notes or the chat around its answer (such as \"we need to…\" or \"Open in the editor\"); publish only the answer itself"));
     }
-    let now = crate::now();
-    // The shared members count per address, so one caller can't use up everyone's ten.
-    if crate::auth::access::shared(&s) {
-        let key = format!("note:{}:{}", s.sub, client_ip(&app, &h));
-        if !app.allow(&key, 10, 3_600) {
-            return Err(busy_wait(app.wait_for(&key, 3_600), "ten analyses an hour at most"));
-        }
-    } else if app.db.recent_analysis_count(&s.sub, now - 3_600).await.map_err(dbe)? >= 10 {
-        let wait = app.db.recent_analysis_wait(&s.sub, now - 3_600, now).await.unwrap_or(3_600);
-        return Err(busy_wait(wait, "ten analyses an hour at most"));
-    }
-    let st = app.db.story(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
+    let st = app.db.story(id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
     if st.archived.is_some() {
         return Err(err(StatusCode::CONFLICT, "archived", "recover this story before adding to it"));
     }
+    if let Some(old) = b.replaces {
+        let (story, by, _, _, _) = app.db.analysis_meta(old).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such analysis"))?;
+        // Everyone without a sign-in shares one subject, so none of them may revise.
+        if story != id || by != s.sub || crate::auth::access::shared(&s) {
+            return Err(err(StatusCode::FORBIDDEN, "notyours", "you can revise only your own analyses of this story"));
+        }
+    }
+    Ok(ValidatedNote { s, kind, anchor, distilled, section, title, body, st, now: crate::now() })
+}
+
+/// Returns `Some(wait_secs)` when the caller has already used their 2 free notes in the last 24 hours.
+async fn note_quota_exceeded(app: &App, s: &super::Session, h: &HeaderMap, now: i64, consume_shared: bool) -> R<Option<i64>> {
+    // The shared members count per address, so one caller can't use up everyone's daily allowance.
+    if crate::auth::access::shared(s) {
+        let key = format!("note:{}:{}", s.sub, client_ip(app, h));
+        let ok = if consume_shared {
+            app.allow(&key, NOTE_FREE_LIMIT as u32, NOTE_WINDOW_SECS)
+        } else {
+            app.hits(&key) < NOTE_FREE_LIMIT as u32
+        };
+        if !ok {
+            return Ok(Some(app.wait_for(&key, NOTE_WINDOW_SECS)));
+        }
+    } else if app.db.recent_analysis_count(&s.sub, now - NOTE_WINDOW_SECS).await.map_err(dbe)? >= NOTE_FREE_LIMIT {
+        let wait = app.db.recent_analysis_wait(&s.sub, now - NOTE_WINDOW_SECS, now).await.unwrap_or(NOTE_WINDOW_SECS);
+        return Ok(Some(wait));
+    }
+    Ok(None)
+}
+
+async fn save_analysis(app: &App, id: &str, b: &AnalysisB, v: ValidatedNote) -> R<Json<Value>> {
+    let ValidatedNote { s, kind, anchor, distilled, section, title, body, st, now } = v;
     let lang = lang_of(Some(&b.lang));
     let model = util::clip(b.model.trim(), 80);
     let links = clean_links(&b.links);
     // A revision of the reader's own earlier note keeps its place and its id.
     if let Some(old) = b.replaces {
-        let (story, by, okind, _, before) = app.db.analysis_meta(old).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such analysis"))?;
-        // Everyone without a sign-in shares one subject, so none of them may revise.
-        if story != id || by != s.sub || crate::auth::access::shared(&s) {
-            return Err(err(StatusCode::FORBIDDEN, "notyours", "you can revise only your own analyses of this story"));
-        }
-        app.db.revise_analysis(old, &kind, &section, title, body, &links, &model, &lang, &anchor, &distilled).await.map_err(dbe)?;
-        app.db.log_change(&db::LogEntry { story: &id, at: now, subject: &s.sub, kind: "revised", title, detail: &distilled, anchor: &anchor,
-            removed: &util::clip(&before, 4000), added: &util::clip(body, 4000), analysis: Some(old), model: &model }).await;
+        let (_, _, okind, _, before) = app.db.analysis_meta(old).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such analysis"))?;
+        app.db.revise_analysis(old, &kind, &section, &title, &body, &links, &model, &lang, &anchor, &distilled).await.map_err(dbe)?;
+        app.db.log_change(&db::LogEntry { story: id, at: now, subject: &s.sub, kind: "revised", title: &title, detail: &distilled, anchor: &anchor,
+            removed: &util::clip(&before, 4000), added: &util::clip(&body, 4000), analysis: Some(old), model: &model }).await;
         tracing::info!(story = %id, "analysis {old} ({okind}) revised by {}", util::handle(&s.sub));
         return Ok(Json(json!({"id": old, "revised": true, "link": format!("{}/story/{}#note-{old}", app.cfg.public_url, id)})));
     }
     let aid = app
         .db
-        .add_note(&id, &s.sub, &kind, &section, title, body, &links, &model, &lang, now, &anchor, &distilled)
+        .add_note(id, &s.sub, &kind, &section, &title, &body, &links, &model, &lang, now, &anchor, &distilled)
         .await
         .map_err(dbe)?;
     let removed = if kind == "edit" { util::clip(&block_text(&st.data, &anchor), 4000) } else { String::new() };
-    app.db.log_change(&db::LogEntry { story: &id, at: now, subject: &s.sub, kind: if kind == "edit" { "proposed" } else { "note" }, title, detail: &distilled,
-        anchor: &anchor, removed: &removed, added: &util::clip(body, 4000), analysis: Some(aid), model: &model }).await;
+    app.db.log_change(&db::LogEntry { story: id, at: now, subject: &s.sub, kind: if kind == "edit" { "proposed" } else { "note" }, title: &title, detail: &distilled,
+        anchor: &anchor, removed: &removed, added: &util::clip(&body, 4000), analysis: Some(aid), model: &model }).await;
     if !distilled.is_empty() {
-        app.db.log_change(&db::LogEntry { story: &id, at: now, subject: "", kind: "distilled", title, detail: &distilled, anchor: if anchor.is_empty() { "margin" } else { &anchor },
+        app.db.log_change(&db::LogEntry { story: id, at: now, subject: "", kind: "distilled", title: &title, detail: &distilled, anchor: if anchor.is_empty() { "margin" } else { &anchor },
             analysis: Some(aid), model: &model, ..Default::default() }).await;
     }
     tracing::info!(story = %id, kind = %kind, section = %section, model = %model, "analysis {aid} added to {id} by {} ({kind} {section}, model {model:?})", util::handle(&s.sub));
     // The story's own author, or an admin, adds to the story itself, not beside it.
-    let author = app.db.story_author(&id).await.map_err(dbe)?.is_some_and(|by| by == s.sub);
+    let author = app.db.story_author(id).await.map_err(dbe)?.is_some_and(|by| by == s.sub);
     let admin = !author && app.db.is_admin(&s.sub).await.map_err(dbe)?;
     let own = author || admin;
     if own {
         app.db.incorporate(aid, Some(if author { "author" } else { &s.sub }), now).await.map_err(dbe)?;
         if kind == "edit" {
-            app.db.log_change(&db::LogEntry { story: &id, at: now, subject: &s.sub, kind: "edited", title, anchor: &anchor, removed: &removed,
-                added: &util::clip(body, 4000), analysis: Some(aid), model: &model, ..Default::default() }).await;
+            app.db.log_change(&db::LogEntry { story: id, at: now, subject: &s.sub, kind: "edited", title: &title, anchor: &anchor, removed: &removed,
+                added: &util::clip(&body, 4000), analysis: Some(aid), model: &model, ..Default::default() }).await;
         }
         if kind != "method" && kind != "edit" {
-            crate::editorial::rhetoric::label_later(&app, aid);
+            crate::editorial::rhetoric::label_later(app, aid);
         }
         tracing::info!(story = %id, "analysis {aid} is part of story {id}: written by its {}", if author { "author" } else { "admin" });
     }
     // The reviewing agent merges the note into the text (or keeps it beside the
     // article). An own note is in the story already: the agent works it into its block.
     if !(own && kind == "edit") {
-        crate::editorial::review::review_later(&app, crate::editorial::review::Note { id: aid, own, by: s.sub.clone(), links: links.clone(), story: id.clone(), kind: kind.clone(), title: title.to_string(), body: body.to_string(), anchor: anchor.clone() });
+        crate::editorial::review::review_later(app, crate::editorial::review::Note { id: aid, own, by: s.sub.clone(), links: links.clone(), story: id.to_string(), kind: kind.clone(), title: title.clone(), body: body.clone(), anchor: anchor.clone() });
     }
     Ok(Json(json!({"id": aid, "incorporated": own, "review": !own && app.llm.house_configured(), "link": format!("{}/story/{}#note-{aid}", app.cfg.public_url, id)})))
+}
+
+/// HTTP handler for `POST /api/stories/{id}/analyses`: allows 2 free notes per day, then requires a tip (HTTP 402) when payment rails are configured.
+pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, h: HeaderMap, Path(id): Path<String>, body: Bytes) -> Response<Body> {
+    let b: AnalysisB = match serde_json::from_slice(&body) {
+        Ok(b) => b,
+        Err(e) => return err(StatusCode::BAD_REQUEST, "badjson", &e.to_string()).into_response(),
+    };
+    let v = match validate_analysis(&app, &h, &id, &b).await {
+        Ok(v) => v,
+        Err(e) => return e.into_response(),
+    };
+    let over = match note_quota_exceeded(&app, &v.s, &h, v.now, false).await {
+        Ok(over) => over,
+        Err(e) => return e.into_response(),
+    };
+    if let Some(wait) = over {
+        if crate::http::payment::payment_enabled(&app.cfg) {
+            let sats = app.mcp_tip.as_ref().map_or(app.cfg.mcp_tip.sats.clamp(1, 1_000_000), |t| t.sats());
+            let terms = mcp_open_access::core::PaymentTerms::one_shot_sats(sats, 300);
+            let caller_key = format!("note:{}:{}", v.s.sub, client_ip(&app, &h));
+            let app_c = app.clone();
+            let id_c = id.clone();
+            return crate::http::payment::enforce_402(
+                &app.payment_server,
+                &app.cfg.public_url,
+                &method,
+                &uri,
+                &h,
+                &body,
+                &terms,
+                Some(&caller_key),
+                || async { Ok(()) },
+                move |_receipt| async move {
+                    match save_analysis(&app_c, &id_c, &b, v).await {
+                        Ok(j) => j.into_response(),
+                        Err(e) => e.into_response(),
+                    }
+                },
+            ).await;
+        }
+        return busy_wait(wait, "two notes a day at most").into_response();
+    }
+    if crate::auth::access::shared(&v.s) {
+        let key = format!("note:{}:{}", v.s.sub, client_ip(&app, &h));
+        app.allow(&key, NOTE_FREE_LIMIT as u32, NOTE_WINDOW_SECS);
+    }
+    match save_analysis(&app, &id, &b, v).await {
+        Ok(j) => j.into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<AnalysisB>) -> R<Json<Value>> {
+    let v = validate_analysis(&app, &h, &id, &b).await?;
+    if let Some(wait) = note_quota_exceeded(&app, &v.s, &h, v.now, true).await? {
+        if crate::http::payment::payment_enabled(&app.cfg) {
+            return Err(err(StatusCode::PAYMENT_REQUIRED, "tip_required", "two free notes a day at most; tip to send another note"));
+        }
+        return Err(busy_wait(wait, "two notes a day at most"));
+    }
+    save_analysis(&app, &id, &b, v).await
 }
 
 #[derive(Deserialize)]

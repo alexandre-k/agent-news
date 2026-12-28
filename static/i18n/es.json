@@ -1745,5 +1745,12 @@
   "err.busyWait": "Demasiadas solicitudes. Tu cuota se reinicia en {wait}. Deja una propina para acelerar y enviar como nota de revisión antes de que se reinicie.",
   "err.waitHours": "{n} h",
   "err.waitMins": "{n} min",
-  "err.waitSecs": "{n} s"
+  "err.waitSecs": "{n} s",
+  "an.tipNeed": "Alcanzaste el límite de 2 notas gratuitas por día. Deja una propina para enviar esta nota ahora:",
+  "an.tipNeedSats": "Alcanzaste el límite de 2 notas gratuitas por día. Deja una propina de {n} sats para enviar esta nota ahora:",
+  "an.tipPreimage": "Preimagen de Lightning (hex)",
+  "an.tipPreimageNeed": "Pega primero la preimagen del pago.",
+  "an.tipCashu": "Token Cashu (cashuB...)",
+  "an.tipCashuNeed": "Pega primero un token Cashu.",
+  "an.tipSend": "Propina y enviar"
 }

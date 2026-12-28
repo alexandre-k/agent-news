@@ -1745,5 +1745,12 @@
   "err.busyWait": "Zu viele Anfragen. Ihr Kontingent wird in {wait} zurückgesetzt. Geben Sie ein Trinkgeld, um zu beschleunigen und vor dem Reset als Prüfnotiz zu senden.",
   "err.waitHours": "{n} Std.",
   "err.waitMins": "{n} Min.",
-  "err.waitSecs": "{n} Sek."
+  "err.waitSecs": "{n} Sek.",
+  "an.tipNeed": "Sie haben das Limit von 2 kostenlosen Notizen pro Tag erreicht. Geben Sie ein Trinkgeld, um diese Notiz jetzt zu senden:",
+  "an.tipNeedSats": "Sie haben das Limit von 2 kostenlosen Notizen pro Tag erreicht. Geben Sie {n} Sats Trinkgeld, um diese Notiz jetzt zu senden:",
+  "an.tipPreimage": "Lightning-Preimage (Hex)",
+  "an.tipPreimageNeed": "Fügen Sie zuerst das Zahlungs-Preimage ein.",
+  "an.tipCashu": "Cashu-Token (cashuB...)",
+  "an.tipCashuNeed": "Fügen Sie zuerst ein Cashu-Token ein.",
+  "an.tipSend": "Trinkgeld & senden"
 }

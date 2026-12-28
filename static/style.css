@@ -661,6 +661,11 @@ mark{background:light-dark(#fff1a8,#5a4b00);color:inherit;border-radius:2px}
 /* Under an assistant reply: put it into the story's analysis form. */
 #agent-app .pub-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:-2px 0 6px}
 #agent-app .pub-row .note{font-size:12px}
+.tip-box{display:flex;flex-direction:column;gap:.45rem;margin-top:.35rem;padding:.65rem .75rem;border:1px solid var(--line);border-radius:var(--r);background:var(--s0);font-size:13px;width:100%}
+.tip-msg{margin:0;color:var(--ink)}
+.tip-row{display:flex;gap:.45rem;align-items:center;flex-wrap:wrap}
+.tip-row input{flex:1;min-width:140px}
+.tip-inv{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;padding:.25rem .4rem;background:var(--s1);border:1px solid var(--line);border-radius:4px}
 
 /* Markdown in readers' analyses (drawn by md() in app.js). */
 .md>:first-child{margin-top:0}
