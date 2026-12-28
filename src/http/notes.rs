@@ -2,7 +2,7 @@
 
 use super::admin::admin_of;
 use super::stories::LangQ;
-use super::{App, R, St, busy_wait, client_ip, dbe, err, lang_of, member, session_of};
+use super::{ApiError, App, R, St, busy_wait, client_ip, dbe, err, lang_of, member, session_of};
 use crate::storage as db;
 use crate::util;
 use axum::body::{Body, Bytes};
@@ -271,6 +271,9 @@ pub(crate) struct AnalysisB {
     /// One of the reader's own earlier analyses this one revises in place.
     #[serde(default)]
     replaces: Option<i64>,
+    /// Optional Cashu token (`cashuB...`) to pay for a note past the daily free limit.
+    #[serde(default)]
+    cashu_token: Option<String>,
 }
 
 /// Links as [{url, title}], public http(s) only, at most 20.
@@ -388,7 +391,84 @@ async fn note_quota_exceeded(app: &App, s: &super::Session, h: &HeaderMap, now: 
     Ok(None)
 }
 
-async fn save_analysis(app: &App, id: &str, b: &AnalysisB, v: ValidatedNote) -> R<Json<Value>> {
+/// Quota summary for `add_analysis` responses and 402/429 payloads.
+async fn note_quota_info(app: &App, s: &super::Session, h: &HeaderMap, now: i64) -> Value {
+    let sats = app.mcp_tip.as_ref().map_or(app.cfg.mcp_tip.sats.clamp(1, 1_000_000), |t| t.sats());
+    let (used, wait) = if crate::auth::access::shared(s) {
+        let key = format!("note:{}:{}", s.sub, client_ip(app, h));
+        let hits = i64::from(app.hits(&key));
+        let w = if hits >= NOTE_FREE_LIMIT { app.wait_for(&key, NOTE_WINDOW_SECS) } else { 0 };
+        (hits, w)
+    } else {
+        let cnt = app.db.recent_analysis_count(&s.sub, now - NOTE_WINDOW_SECS).await.unwrap_or(0);
+        let w = if cnt >= NOTE_FREE_LIMIT {
+            app.db.recent_analysis_wait(&s.sub, now - NOTE_WINDOW_SECS, now).await.unwrap_or(NOTE_WINDOW_SECS)
+        } else {
+            0
+        };
+        (cnt, w)
+    };
+    json!({
+        "free_remaining": (NOTE_FREE_LIMIT - used).max(0),
+        "free_limit": NOTE_FREE_LIMIT,
+        "window_seconds": NOTE_WINDOW_SECS,
+        "resets_in_seconds": wait,
+        "tip_sats": sats,
+    })
+}
+
+fn tip_required_payload(app: &App, sats: u64, wait: i64) -> Value {
+    let cb_id = app.cashu_callbacks.create_pending(sats, crate::now());
+    let cb_url = format!("{}/api/payments/cashu/callback/{cb_id}", app.cfg.public_url.trim_end_matches('/'));
+    let creq = if !app.cfg.payment402.cashu_mints.is_empty() {
+        crate::http::payment::encode_nut18_with_http_post(&cb_id, sats, &app.cfg.payment402.cashu_mints, &cb_url)
+    } else {
+        String::new()
+    };
+    json!({
+        "error": "tip_required",
+        "message": format!("two free notes a day at most; tip {sats} sats to send another note"),
+        "sats": sats,
+        "unit": "sat",
+        "mints": app.cfg.payment402.cashu_mints,
+        "cashu_request": creq,
+        "cashu_callback_id": cb_id,
+        "retry_with": {
+            "mcp_arg": "cashu_token",
+            "http_header": "X-Cashu",
+            "claim_header": "X-Cashu-Claim"
+        },
+        "quota": {
+            "free_remaining": 0,
+            "free_limit": NOTE_FREE_LIMIT,
+            "window_seconds": NOTE_WINDOW_SECS,
+            "resets_in_seconds": wait,
+            "tip_sats": sats
+        }
+    })
+}
+
+async fn settle_cashu_token(app: &App, method: &Method, uri: &Uri, req_headers: &HeaderMap, token: &str, sats: u64) -> Result<(), ApiError> {
+    let mut hdrs = mcp_open_access::core::HeaderMap::from_http_headers(req_headers);
+    hdrs.insert("x-cashu", token.trim());
+    let snapshot = crate::http::payment::build_snapshot(method, &app.cfg.public_url, uri, req_headers, &[]);
+    let terms = mcp_open_access::core::PaymentTerms::one_shot_sats(sats, 300);
+    match app.payment_server.verify_and_settle(&snapshot, &hdrs, &terms).await {
+        Ok(outcome) => match mcp_open_access::server::axum::outcome_into_result(outcome) {
+            Ok(_) => Ok(()),
+            Err(resp) => {
+                tracing::warn!(status = %resp.status(), "cashu_token rejected for note");
+                Err(err(StatusCode::PAYMENT_REQUIRED, "payment_rejected", &format!("payment token rejected (status {})", resp.status())))
+            }
+        },
+        Err(e) => {
+            tracing::error!("cashu_token verification error: {e}");
+            Err(err(StatusCode::BAD_GATEWAY, "payment_failed", &format!("payment verification failed: {e}")))
+        }
+    }
+}
+
+async fn save_analysis(app: &App, h: &HeaderMap, id: &str, b: &AnalysisB, v: ValidatedNote) -> R<Json<Value>> {
     let ValidatedNote { s, kind, anchor, distilled, section, title, body, st, now } = v;
     let lang = lang_of(Some(&b.lang));
     let model = util::clip(b.model.trim(), 80);
@@ -435,7 +515,8 @@ async fn save_analysis(app: &App, id: &str, b: &AnalysisB, v: ValidatedNote) -> 
     if !(own && kind == "edit") {
         crate::editorial::review::review_later(app, crate::editorial::review::Note { id: aid, own, by: s.sub.clone(), links: links.clone(), story: id.to_string(), kind: kind.clone(), title: title.clone(), body: body.clone(), anchor: anchor.clone() });
     }
-    Ok(Json(json!({"id": aid, "incorporated": own, "review": !own && app.llm.house_configured(), "link": format!("{}/story/{}#note-{aid}", app.cfg.public_url, id)})))
+    let quota = note_quota_info(app, &s, h, now).await;
+    Ok(Json(json!({"id": aid, "incorporated": own, "review": !own && app.llm.house_configured(), "link": format!("{}/story/{}#note-{aid}", app.cfg.public_url, id), "quota": quota})))
 }
 
 /// HTTP handler for `POST /api/stories/{id}/analyses`: allows 2 free notes per day, then requires a tip (HTTP 402) when payment rails are configured.
@@ -453,9 +534,19 @@ pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, 
         Err(e) => return e.into_response(),
     };
     if let Some(wait) = over {
+        let sats = app.mcp_tip.as_ref().map_or(app.cfg.mcp_tip.sats.clamp(1, 1_000_000), |t| t.sats());
+        if let Some(tok) = b.cashu_token.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+            if let Err(e) = settle_cashu_token(&app, &method, &uri, &h, tok, sats).await {
+                return e.into_response();
+            }
+            return match save_analysis(&app, &h, &id, &b, v).await {
+                Ok(j) => j.into_response(),
+                Err(e) => e.into_response(),
+            };
+        }
         if let Some(claim) = h.get("x-cashu-claim").and_then(|val| val.to_str().ok()) {
             if app.cashu_callbacks.redeem_claim(claim, &app.cfg.session_key, v.now) {
-                return match save_analysis(&app, &id, &b, v).await {
+                return match save_analysis(&app, &h, &id, &b, v).await {
                     Ok(j) => j.into_response(),
                     Err(e) => e.into_response(),
                 };
@@ -463,11 +554,11 @@ pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, 
             return err(StatusCode::PAYMENT_REQUIRED, "claim_invalid", "payment claim expired or already used").into_response();
         }
         if crate::http::payment::payment_enabled(&app.cfg) {
-            let sats = app.mcp_tip.as_ref().map_or(app.cfg.mcp_tip.sats.clamp(1, 1_000_000), |t| t.sats());
             let terms = mcp_open_access::core::PaymentTerms::one_shot_sats(sats, 300);
             let caller_key = format!("note:{}:{}", v.s.sub, client_ip(&app, &h));
             let app_c = app.clone();
             let id_c = id.clone();
+            let h_c = h.clone();
             let mut resp = crate::http::payment::enforce_402(
                 &app.payment_server,
                 &app.cfg.public_url,
@@ -479,7 +570,7 @@ pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, 
                 Some(&caller_key),
                 || async { Ok(()) },
                 move |_receipt| async move {
-                    match save_analysis(&app_c, &id_c, &b, v).await {
+                    match save_analysis(&app_c, &h_c, &id_c, &b, v).await {
                         Ok(j) => j.into_response(),
                         Err(e) => e.into_response(),
                     }
@@ -505,7 +596,7 @@ pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, 
         let key = format!("note:{}:{}", v.s.sub, client_ip(&app, &h));
         app.allow(&key, NOTE_FREE_LIMIT as u32, NOTE_WINDOW_SECS);
     }
-    match save_analysis(&app, &id, &b, v).await {
+    match save_analysis(&app, &h, &id, &b, v).await {
         Ok(j) => j.into_response(),
         Err(e) => e.into_response(),
     }
@@ -513,13 +604,31 @@ pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, 
 
 pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<AnalysisB>) -> R<Json<Value>> {
     let v = validate_analysis(&app, &h, &id, &b).await?;
-    if let Some(wait) = note_quota_exceeded(&app, &v.s, &h, v.now, true).await? {
+    if let Some(wait) = note_quota_exceeded(&app, &v.s, &h, v.now, false).await? {
+        let sats = app.mcp_tip.as_ref().map_or(app.cfg.mcp_tip.sats.clamp(1, 1_000_000), |t| t.sats());
+        let tok = b.cashu_token.as_deref().map(str::trim).filter(|t| !t.is_empty())
+            .or_else(|| h.get("x-cashu").and_then(|val| val.to_str().ok()).map(str::trim).filter(|t| !t.is_empty()));
+        if let Some(tok) = tok {
+            let uri: Uri = format!("/api/stories/{id}/analyses").parse().unwrap_or_default();
+            settle_cashu_token(&app, &Method::POST, &uri, &h, tok, sats).await?;
+            return save_analysis(&app, &h, &id, &b, v).await;
+        }
+        if let Some(claim) = h.get("x-cashu-claim").and_then(|val| val.to_str().ok()) {
+            if app.cashu_callbacks.redeem_claim(claim, &app.cfg.session_key, v.now) {
+                return save_analysis(&app, &h, &id, &b, v).await;
+            }
+            return Err(err(StatusCode::PAYMENT_REQUIRED, "claim_invalid", "payment claim expired or already used"));
+        }
         if crate::http::payment::payment_enabled(&app.cfg) {
-            return Err(err(StatusCode::PAYMENT_REQUIRED, "tip_required", "two free notes a day at most; tip to send another note"));
+            return Err(ApiError(StatusCode::PAYMENT_REQUIRED, tip_required_payload(&app, sats, wait)));
         }
         return Err(busy_wait(wait, "two notes a day at most"));
     }
-    save_analysis(&app, &id, &b, v).await
+    if crate::auth::access::shared(&v.s) {
+        let key = format!("note:{}:{}", v.s.sub, client_ip(&app, &h));
+        app.allow(&key, NOTE_FREE_LIMIT as u32, NOTE_WINDOW_SECS);
+    }
+    save_analysis(&app, &h, &id, &b, v).await
 }
 
 #[derive(Deserialize)]

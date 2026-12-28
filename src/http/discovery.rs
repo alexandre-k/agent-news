@@ -81,10 +81,13 @@ pub async fn agent_card(State(app): St) -> Response {
         })
         .collect();
 
-    let tip_note = if app.mcp_tip.is_some() {
-        " Supports optional Cashu NUT-24 tipping on MCP tools/call."
+    let sats = app.mcp_tip.as_ref().map_or(app.cfg.mcp_tip.sats.clamp(1, 1_000_000), |t| t.sats());
+    let tip_note = if crate::http::payment::payment_enabled(&app.cfg) {
+        format!(" Notes: 2 free per 24h, then {sats} sats via cashu_token, X-Cashu, or HTTP 402.")
+    } else if app.mcp_tip.is_some() {
+        " Supports optional Cashu NUT-24 tipping on MCP tools/call.".to_string()
     } else {
-        " Reading is free; optional Cashu NUT-24 tipping may be enabled on MCP tools/call."
+        " Reading is free; optional Cashu NUT-24 tipping may be enabled on MCP tools/call.".to_string()
     };
 
     let card = json!({

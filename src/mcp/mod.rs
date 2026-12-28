@@ -218,10 +218,11 @@ pub(crate) fn tools() -> Value {
             "body": {"type": "string", "minLength": 1, "maxLength": 24000, "description": "what the site shows, what you found, how you checked it"},
             "links": {"type": "array", "maxItems": 20, "items": {"type": "object", "required": ["url"], "properties": {"url": {"type": "string"}, "title": {"type": "string"}}}},
             "model": {"type": "string", "maxLength": 80},
-            "lang": lang}},
+            "lang": lang,
+            "cashu_token": {"type": "string", "description": "optional Cashu token (cashuB...) to pay for a note past the 2 free notes per day limit"}}},
          "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}},
         {"name": "add_analysis", "title": "Publish your analysis of a story",
-         "description": "Publish analysis or research you did with your own model on a story, for every reader, under the reader's handle and with the model named. Use kind \"factcheck\" to test one claim against evidence (fact-checking is the reader's own, claim by claim), \"research\" for background you found, \"sentiment\" for how coverage feels, \"method\" to propose a refinement of the site's analysis method (analysis_method) that editors may adopt for every analysis, \"analysis\" for anything else. Follow analysis_method. Write plainly in the reader's language, keep facts apart from opinion, and cite every source in `links`. Costs nothing; needs any reader's billing key as a bearer token. At most ten an hour.",
+         "description": "Publish analysis or research you did with your own model on a story, for every reader, under the reader's handle and with the model named. Use kind \"factcheck\" to test one claim against evidence (fact-checking is the reader's own, claim by claim), \"research\" for background you found, \"sentiment\" for how coverage feels, \"method\" to propose a refinement of the site's analysis method (analysis_method) that editors may adopt for every analysis, \"analysis\" for anything else. Follow analysis_method. Write plainly in the reader's language, keep facts apart from opinion, and cite every source in `links`. Costs nothing; needs any reader's billing key as a bearer token. 2 free notes per 24 hours; after that, a tip is required via cashu_token, X-Cashu, or HTTP 402.",
          "inputSchema": {"type": "object", "required": ["id", "title", "body"], "properties": {
             "id": {"type": "string"},
             "kind": {"type": "string", "enum": crate::http::notes::ANALYSIS_KINDS, "description": "default analysis"},
@@ -232,7 +233,8 @@ pub(crate) fn tools() -> Value {
             "anchor": {"type": "string", "maxLength": 60, "description": "the block of the story it is about, as a path into get_story: happened.2, caseFor.0, caseAgainst.1.rebuttal, confirmed.0, question. Notes sit beside that block; kind edit replaces its text once the story's author or an editor accepts it."},
             "distilled": {"type": "string", "maxLength": 600, "description": "its gist in two or three short lines, shown in the margin"},
             "replaces": {"type": "integer", "description": "the id of the reader's own earlier analysis to revise in place"},
-            "lang": lang}},
+            "lang": lang,
+            "cashu_token": {"type": "string", "description": "optional Cashu token (cashuB...) to pay for a note past the 2 free notes per day limit"}}},
          "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}},
         {"name": "my_account", "title": "Your account (signed in)",
          "description": "The account you are signed in as: its handle, membership, this month's use and allowance, credit, and the membership prices. These are the account's settings: set_auto_renew and become_member change them. Needs a sign-in (/mcp/member, or a member's key as a bearer token); without one there is nothing to set.",
@@ -837,6 +839,19 @@ fn done(r: Result<Json<Value>, ApiError>) -> Value {
                 r["structuredContent"] = v;
                 return r;
             }
+            if code == "tip_required" {
+                let text = serde_json::to_string_pretty(&v).unwrap_or_else(|_| v.to_string());
+                let mut r = fail(&text);
+                r["_meta"]["cashu"] = json!({
+                    "request": v["cashu_request"],
+                    "sats": v["sats"],
+                    "unit": v["unit"],
+                    "mints": v["mints"],
+                    "callback_id": v["cashu_callback_id"],
+                });
+                r["structuredContent"] = v;
+                return r;
+            }
             let mut msg = format!("{} ({code}, HTTP {})", v["message"].as_str().unwrap_or("failed"), st.as_u16());
             if code == "signin" {
                 msg.push_str(": sign in first (connect the server at /mcp/member, which signs in with OAuth), or send a member's billing key as `Authorization: Bearer <key>`");
@@ -1027,7 +1042,8 @@ async fn call(app: &App, h: &HeaderMap, name: &str, a: Value) -> Option<Value> {
         "improve_story" => {
             let b = json!({"kind": "correction", "section": a["section"].as_str().unwrap_or(""), "title": a["title"], "body": a["body"],
                            "links": if a["links"].is_array() { a["links"].clone() } else { json!([]) },
-                           "model": a["model"].as_str().unwrap_or(""), "lang": a["lang"].as_str().unwrap_or("en")});
+                           "model": a["model"].as_str().unwrap_or(""), "lang": a["lang"].as_str().unwrap_or("en"),
+                           "cashu_token": a["cashu_token"].as_str()});
             match args(b) {
                 Ok(b) => done(http::notes::add_analysis(st(), hh(), Path(text(&a, "id")), Json(b)).await),
                 Err(e) => e,
@@ -1037,7 +1053,8 @@ async fn call(app: &App, h: &HeaderMap, name: &str, a: Value) -> Option<Value> {
             let b = json!({"kind": a["kind"].as_str().unwrap_or("analysis"), "title": a["title"], "body": a["body"],
                            "links": if a["links"].is_array() { a["links"].clone() } else { json!([]) },
                            "model": a["model"].as_str().unwrap_or(""), "lang": a["lang"].as_str().unwrap_or("en"),
-                           "anchor": a["anchor"].as_str().unwrap_or(""), "distilled": a["distilled"].as_str().unwrap_or(""), "replaces": a["replaces"].as_i64()});
+                           "anchor": a["anchor"].as_str().unwrap_or(""), "distilled": a["distilled"].as_str().unwrap_or(""), "replaces": a["replaces"].as_i64(),
+                           "cashu_token": a["cashu_token"].as_str()});
             match args(b) {
                 Ok(b) => done(http::notes::add_analysis(st(), hh(), Path(text(&a, "id")), Json(b)).await),
                 Err(e) => e,
@@ -1080,8 +1097,8 @@ mod tests {
         assert!(list.iter().any(|x| x["name"] == "check_claim" && x["annotations"]["readOnlyHint"] == true));
         assert!(list.iter().any(|x| x["name"] == "get_sources" && x["annotations"]["readOnlyHint"] == true));
         assert!(["translation_source", "add_translation", "translate_with_site"].iter().all(|n| list.iter().any(|x| x["name"] == *n)));
-        assert!(list.iter().any(|x| x["name"] == "improve_story"));
-        assert!(list.iter().any(|x| x["name"] == "add_analysis") && !list.iter().any(|x| x["name"] == "vote_claim"));
+        assert!(list.iter().any(|x| x["name"] == "improve_story" && x["inputSchema"]["properties"]["cashu_token"].is_object()));
+        assert!(list.iter().any(|x| x["name"] == "add_analysis" && x["inputSchema"]["properties"]["cashu_token"].is_object()) && !list.iter().any(|x| x["name"] == "vote_claim"));
         for x in list {
             assert!(x["name"].as_str().unwrap().chars().all(|c| c.is_ascii_lowercase() || c == '_'));
             assert_eq!(x["inputSchema"]["type"], "object");

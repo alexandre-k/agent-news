@@ -504,11 +504,17 @@ and, with any reader's billing key, add_analysis, improve_story and add_translat
 - Claude Code: `claude mcp add --transport http agent-news {u}/mcp`\n\
 - Other clients: streamable HTTP at {u}/mcp, optional header `Authorization: Bearer YOUR_BILLING_KEY`\n\
 - ChatGPT, Claude and other apps with custom connectors: {u}/mcp/member signs in with OAuth (dynamic client registration, PKCE)\n\
-- Languages: en, ja, fr, es, pt, de, ru, zh\n{}{}{}{}",
+- Languages: en, ja, fr, es, pt, de, ru, zh\n{}{}{}{}{}",
         if app.cfg.web_bot_auth {
             "- Agents may sign their requests to /mcp (Web Bot Auth: HTTP Message Signatures, Ed25519, tag web-bot-auth). Optional: a call without a signature, or with one that fails, is answered as anonymous\n"
         } else {
             ""
+        },
+        if crate::http::payment::payment_enabled(&app.cfg) {
+            let sats = app.mcp_tip.as_ref().map_or(app.cfg.mcp_tip.sats.clamp(1, 1_000_000), |t| t.sats());
+            format!("- Notes quota: 2 free notes per 24 hours on add_analysis / improve_story; after that, tip {sats} sats via `cashu_token` tool argument, `X-Cashu` header, or HTTP 402 / NUT-18 callback\n")
+        } else {
+            "- Notes quota: 2 notes per 24 hours on add_analysis / improve_story\n".to_string()
         },
         app.lightning.as_ref().map(|l| format!("-{}\n", l.hint())).unwrap_or_default(),
         if app.x402.is_some() {
