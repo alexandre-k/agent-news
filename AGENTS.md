@@ -14,6 +14,10 @@ Read ARCHITECTURE.md for how the parts fit and STATUS.md for what is done and wh
 - User-facing text is plain English, then translated into all 8 languages in `static/i18n/`.
 - Migrations: append to `MIGRATIONS` in `src/storage/migrations.rs`, never insert in the middle; make them safe to rerun
   where you can (`IF NOT EXISTS`). The owner runs them (`cargo run -- migrate`, or at server start).
+- Identity & payments: never identify users or bind payment claims by IP address. Use the signed-in subject (`user:{sub}`),
+  the local agent's WebCrypto ECDSA P-256 keypair (`X-Agent-Key` / `X-Agent-Proof`), or the signed `an_agent` cookie fallback
+  on plain HTTP. Keep `cashu_callbacks` in PostgreSQL, bind status/claims to `caller_id` + `X-Cashu-Status-Token`, and keep
+  raw backend errors out of HTTP responses.
 
 ## Build and test
 
