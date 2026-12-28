@@ -288,12 +288,11 @@ pub async fn next_origin_countries(db: &crate::storage::Db, count: usize) -> Vec
     if list.is_empty() || count == 0 {
         return vec![];
     }
-    if !ORIGIN_RR_INIT.swap(true, std::sync::atomic::Ordering::SeqCst) {
-        if let Ok(Some((v, _))) = db.kv_get("origin_rr").await {
-            if let Some(idx) = v["pos"].as_u64() {
-                ORIGIN_RR_POS.store((idx as usize) % list.len(), std::sync::atomic::Ordering::SeqCst);
-            }
-        }
+    if !ORIGIN_RR_INIT.swap(true, std::sync::atomic::Ordering::SeqCst)
+        && let Ok(Some((v, _))) = db.kv_get("origin_rr").await
+        && let Some(idx) = v["pos"].as_u64()
+    {
+        ORIGIN_RR_POS.store((idx as usize) % list.len(), std::sync::atomic::Ordering::SeqCst);
     }
     let take = count.min(list.len());
     let start = ORIGIN_RR_POS.fetch_add(take, std::sync::atomic::Ordering::SeqCst);

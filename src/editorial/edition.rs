@@ -181,7 +181,7 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
         let per = app.search.polite.settings().topics_per_search.max(1) as usize;
         let chunks: Vec<&[&str]> = TOPICS.chunks(per).collect();
         let rr_countries = crate::crawl::index::next_origin_countries(&app.db, chunks.len()).await;
-        for (group, rr_country) in chunks.into_iter().zip(rr_countries.into_iter()) {
+        for (group, rr_country) in chunks.into_iter().zip(rr_countries) {
             let q = combined_query(group);
             let label = format!("edition: topics {} ({rr_country})", group.join(", "));
             let (mut hits, errors) = crate::crawl::polite::why(
