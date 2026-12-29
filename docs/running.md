@@ -173,5 +173,8 @@ The admin page also runs a comparison: one search through every source and langu
 
 ## Deployment
 
-This repository builds the app. The live site's deployment is kept elsewhere
-and builds the image from a pinned commit of this repository.
+The live site's deployment is kept in [homelab-gitops](https://github.com/alexandre-k/homelab-gitops),
+which builds the image from a pinned commit of this repository. A push to `master` moves that pin by
+itself once the tests pass (the `deploy` job in `.github/workflows/ci.yaml`), unless only `docs/`,
+`design/`, `.github/` or the top-level Markdown files changed. The job needs the repository secret
+`GITOPS_REPO_TOKEN`: a fine-grained token on homelab-gitops with Contents read and write.
