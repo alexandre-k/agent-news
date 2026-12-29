@@ -1755,5 +1755,17 @@
   "an.tipSend": "Tip & send",
   "an.tipOpenWallet": "Open Cashu wallet",
   "an.tipWaiting": "Waiting for payment…",
-  "an.tipOrPaste": "Or paste a Cashu token"
+  "an.tipOrPaste": "Or paste a Cashu token",
+  "adm.tips.meltNow": "Melt {n} unclaimed sats now",
+  "adm.tips.nostrOn": "Nostr DM forwarding is active to {addr} (0-sat Lightning fee).",
+  "adm.tips.swappedTitle": "Swapped ecash tokens",
+  "adm.tips.colActions": "Actions",
+  "adm.tips.statusMelted": "Melted",
+  "adm.tips.statusNostr": "Sent via Nostr",
+  "adm.tips.statusClaimed": "Claimed",
+  "adm.tips.statusUnclaimed": "Unclaimed",
+  "adm.tips.copyToken": "Copy token",
+  "adm.tips.openWallet": "Open in wallet",
+  "adm.tips.markClaimed": "Mark claimed",
+  "adm.tips.unclaim": "Unclaim"
 }

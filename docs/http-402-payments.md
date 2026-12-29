@@ -58,6 +58,25 @@ For browser/mobile wallets (e.g., Minibits via `cashu:` deep links), `POST /api/
 - **Status polling & redemption:** `GET /api/payments/cashu/status/{id}` requires `X-Cashu-Status-Token` and verifies the same `caller_id` before reporting settlement or allowing redemption.
 - **SSRF-safe mint verification:** `HttpCashuMintClient` validates `https://` for non-local `CASHU_MINTS` and pins resolved public IPs (`pinned_https_client`).
 
+### Cashu & Lightning Payout Flows (No `phoenixd` Required)
+
+1. **NUT-18 HTTP POST Callback** (`POST /api/payments/cashu/callback/{id}` → `GET /api/payments/cashu/status/{id}`):
+   - Mobile wallets (e.g. Minibits) POST proofs to `/api/payments/cashu/callback/{id}`.
+   - Server attempts to melt directly to `CASHU_WALLET_LN_ADDRESS` if set and `amount > fee_reserve`; otherwise it fetches active keysets (`GET /v1/keysets`), swaps (`POST /v1/swap`) into fresh blinded outputs, fetches mint public keys (`GET /v1/keys/{keyset_id}`), unblinds (`C = C_ - r * K`), encodes a spendable `cashuB...` token, and saves it in `MCP_WALLET_DATA_DIR/wallet.json`.
+   - `POST /api/payments/cashu/callback/{id}` is exempt from both the bot gate (`open_path` in [`src/http/bots.rs`](../src/http/bots.rs)) and the `X-News` CSRF header (`wallet_cb` in [`src/http/mod.rs`](../src/http/mod.rs)).
+2. **NUT-04 Lightning-to-Ecash Mint Quotes** (`POST /api/payments/cashu/lightning-quote` → `GET /api/payments/cashu/lightning-status/{id}`):
+   - Creates a BOLT11 invoice on the Cashu mint (`POST /v1/mint/quote/bolt11`) so **any** Lightning wallet can pay without running `phoenixd`.
+   - When `GET /v1/mint/quote/bolt11/{quote}` reports `PAID`, the server atomically locks the row (`begin_settle`), mints & unblinds proofs (`POST /v1/mint/bolt11`), saves the `cashuB...` token in `wallet.json`, and returns `{ status: "paid", claim }` for `X-Cashu-Claim`.
+3. **Direct LNURL-pay** (`POST /api/payments/lnurl/invoice` → `GET /api/payments/lnurl/status/{id}`):
+   - Fetches a BOLT11 invoice directly from `CASHU_WALLET_LN_ADDRESS` (`/.well-known/lnurlp/{local}`) with SSRF-pinned HTTPS checks.
+   - If the provider returns a **LUD-21 `verify` URL**, `GET /api/payments/lnurl/status/{id}` polls it for `settled == true` and issues a `claim`. Otherwise `verifiable: false` (voluntary tip only; use NUT-04 to unlock gated notes).
+4. **Admin Claim UI & API** (`GET /api/admin/tips`, `POST /api/admin/tips/claim`):
+   - **Admin → Tips** displays `ecash.swappedTokens` with **Copy token**, **Open in wallet** (`cashu:` deep link), and **Mark claimed** / **Unclaim** buttons.
+5. **Automatic Payouts**:
+   - **Single-tip melt:** Runs automatically when `CASHU_WALLET_LN_ADDRESS` is set and `total_sats > fee_reserve`. Small tips (e.g. 2 sats) usually skip melt when the mint quotes `fee_reserve >= tip_amount` (NUT-05 requires `inputs >= invoice + fee_reserve` upfront).
+   - **Batch-melt:** Pools all unclaimed, un-forwarded, un-pushed swapped tokens per mint/unit into one melt (`POST /api/admin/tips/melt`, or auto-triggered when unclaimed sats on a mint reach `CASHU_BATCH_MELT_MIN_SATS`).
+   - **Zero-fee Nostr DM forwarding** ([`src/http/payment/nostr.rs`](../src/http/payment/nostr.rs)): Pushes fresh `cashuB...` tokens via **NIP-17** gift wraps (`kind 14 → 13 → 1059`) encrypted with **NIP-44 v2** to `CASHU_NOSTR_RECIPIENT` (`npub1...`, hex, or NIP-05 `name@domain`) over `wss://` relays — 0 sat Lightning fees even for 1–2 sat tips.
+
 ---
 
 ## 4. Durable Replay Protection
@@ -123,6 +142,13 @@ MCP_TIP_MINTS=https://mint.example.com   # optional override; defaults to CASHU_
 MCP_WALLET_DATA_DIR=/data/mcp-wallet     # persistent PVC path for claimed proofs & balance
 METRICS_ADDR=0.0.0.0:9090                # internal Prometheus /metrics listener
 
+# Cashu payout forwarding (all optional)
+CASHU_WALLET_LN_ADDRESS=you@minibits.cash # LNURL-pay destination; editable in Admin UI if unset here
+CASHU_BATCH_MELT_MIN_SATS=50              # auto batch-melt threshold per mint (0 disables auto-batching)
+CASHU_NOSTR_RECIPIENT=npub1...            # npub1..., 64-char hex, or NIP-05 name@domain (0-fee push)
+CASHU_NOSTR_RELAYS=wss://relay.minibits.cash,wss://relay.damus.io,wss://nos.lol
+CASHU_NOSTR_SENDER_NSEC=nsec1...          # secret, optional (ephemeral key used if unset; redacted in logs)
+
 # x402 EVM/Solana facilitator (independent of Lightning/BTCPay)
 X402_PAY_TO=0x...
 X402_NETWORK=eip155:84532
@@ -149,6 +175,7 @@ Key tests in [`src/http/payment/mod.rs`](../src/http/payment/mod.rs) and [`src/m
 - `http::payment::tests::authz_rejection_before_settlement_and_cross_protocol_replay` — verifies `401` authz rejection claims no payment, L402 acceptance, and cross-protocol replay rejection on `x402` (`PAYMENT-RESPONSE`) and `MPP` (`application/problem+json`).
 - `http::payment::tests::build_snapshot_ignores_host_header` — verifies `RequestSnapshot.url` comes from `public_url` rather than `Host`.
 - `http::payment::tests::nut18_http_post_encoding_and_payload_bounds` & `local_agent_key_proof_and_cookie_identity` — verifies bounded NUT-18 callback payloads and ECDSA P-256 / `an_agent` cookie identity.
+- `http::payment::nostr::tests::*` — verifies `npub`/hex decoding, NIP-44 v2 encrypt/decrypt round-trip, and NIP-17 gift wrap signing/structure.
 - `mcp::x402::tests::*` — existing x402 MCP JSON-RPC regression tests.
 
 ---
@@ -170,3 +197,40 @@ mcp-publisher publish
 
 - **Immutable versions:** Published versions in the MCP Registry are immutable. Any update to `server.json` after publishing requires bumping `version` in both [`Cargo.toml`](../Cargo.toml) and [`server.json`](../server.json).
 - **Switching to domain auth:** If you switch from GitHub namespace auth to domain auth, change `name` in `server.json` to `"site.packetwraith.news/agent-news"` and set `MCP_REGISTRY_AUTH_RECORD` (served at `GET /.well-known/mcp-registry-auth`).
+
+---
+
+## 8. Failure Modes, Recoverability & Operational Runbook
+
+> **No 12-word seed phrase:** `MCP_WALLET_DATA_DIR/wallet.json` does **not** use a BIP-39 mnemonic. It stores random per-swap secrets unblinded into bearer `cashuB...` tokens. Treat `wallet.json` like cash — back it up and keep it private.
+
+### Failure & Recoverability Matrix
+
+| Stage / Case | What happens | Log signature | Funds lost? | Recovery |
+|---|---|---|---|---|
+| Invalid JSON / wrong `id` / malformed proof / `403` / `429` | Callback rejected before `/v1/swap` | `cashu callback ... invalid json` / `id mismatch` / `rejected (status 400): ...` | **No** (sender's proofs unspent) | Retry payment or fix payload / client header |
+| Untrusted mint / wrong unit / underpaid / double-spend | Rejected by `CashuServerHandler` before mint call | `cashu callback ... rejected (status 400): ...` | **No** (never spent or already spent) | Check `CASHU_MINTS` and tip amount |
+| Mint `POST /v1/swap` returns `4xx`/`5xx` | Mint rejected swap | `cashu: POST .../v1/swap → 400` | **No** (inputs remain unspent) | Check mint status, keysets, and NUT-02 input fees |
+| Lightning melt skipped (`total <= fee_reserve`) | Melt skipped before `/v1/melt/bolt11`; falls back to swap | `cashu: melt skipped, falling back to swap: ...` | **No** (saved as `cashuB...` token) | Claim via **Admin → Tips**, Nostr DM, or batch-melt |
+| `POST /v1/swap → 200`, then **`GET /v1/keys/{id}` fails**, unblind fails, or **server crashes before `wallet.json` write** | Sender's proofs are already spent on mint, but new `secret`/`r`/`C_` are not persisted | `cashu: POST .../v1/swap → 200` with no `swapped ecash saved to wallet` | **Yes — permanent loss** (mint only saw blinded values) | Cannot recover; keep mint healthy and PVC durable |
+| `MCP_WALLET_DATA_DIR/wallet.json` deleted or unmounted PVC lost | All unclaimed `cashuB...` bearer tokens lost | Missing/empty `wallet.json` on startup | **Yes — permanent loss** | Back up `wallet.json`; forward promptly via Nostr or claim/melt |
+| Swap saved to `wallet.json`, **Nostr relay publish fails** | Token stays in `wallet.json` with `nostr_event_id: null` | `cashu: Nostr DM forward failed (token kept in wallet)` | **No** | Copy/open in **Admin → Tips** or trigger batch-melt |
+| **Nostr DM succeeds**, wrong `CASHU_NOSTR_RECIPIENT` or lost Nostr key | Token delivered to wrong recipient or unreadable inbox | `cashu: forwarded ecash token via Nostr DM` | **Yes if wrong recipient**; recoverable from `wallet.json` if key lost and not yet claimed | Double-check `CASHU_NOSTR_RECIPIENT`; verify receipt before deleting `wallet.json` |
+| **Token claimed manually AND also batch-melted** (forgot *Mark claimed*) | First spender wins on mint; second sees `already spent` | `cashu: batch-melt skipped: ... already spent` | **No** (you already claimed it) | Always click **Mark claimed** after importing into Minibits |
+| **NUT-04 Lightning invoice paid**, then `mint_tokens` / `wallet.json` write fails | Sats sit in the mint under `quote_id`, unminted | `NUT-04 mint_tokens failed for ...` | **Temporarily stuck** | Retry `GET /api/payments/cashu/lightning-status/{id}` while quote is valid |
+| **NUT-04 quote expires** after payment before minting finishes | Mint may refuse expired quote | `cashu mint rejected bolt11` | **Possible loss** | Alert on `NUT-04 mint_tokens failed`; contact mint support with `quote_id` |
+| **Direct LNURL-pay without LUD-21 `verify`** | Sats land directly in `CASHU_WALLET_LN_ADDRESS`, server cannot prove payment | `verifiable: false` | **No** (sats arrived; note stays locked) | Use **NUT-04** (`lightning-quote`) for gated notes |
+| **Batch-melt `POST /v1/melt/bolt11` times out after mint pays** | Mint may have paid Lightning while HTTP response dropped | `melt bolt11: timeout` | **No** (sats arrived; token stays unclaimed locally) | Check Lightning wallet; if received, click **Mark claimed** |
+| **Historical pre-unblinding build** | Earlier build sent `/v1/swap` and dropped `secret`/`r`/`C_` | `POST /v1/swap → 200` with no `GET /v1/keys/...` | **Yes — permanent loss** | Fixed in current build |
+| **Custodial mint / LNURL provider failure** | Mint shuts down or freezes withdrawals | Upstream HTTP errors / unreachable mint | **Yes — permanent loss** | Keep small balances on mint; forward via Nostr or batch-melt regularly |
+
+### Database Migration Note
+
+The NUT-04 and LUD-21 flows extend `cashu_callbacks` with `kind`, `mint`, `quote_id`, and `verify_url` columns using an append-only `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` migration in [`src/storage/migrations.rs`](../src/storage/migrations.rs). It runs automatically on server start or via `cargo run -- migrate`.
+
+### Quick Debugging Checklist
+
+- Filter logs by: `cashu:`, `cashu callback`, `NUT-04`, `nostr forward`, `batch-melt`.
+- Inspect unclaimed tokens via `GET /api/admin/tips` (`ecash.swappedTokens`) or on disk at `$MCP_WALLET_DATA_DIR/wallet.json` (`forwards.<ref>.swapped_token`).
+- Confirm `CASHU_MINTS` matches the exact mint URL without conflicting schemes; `https://` is required for non-local mints.
+- Back up `$MCP_WALLET_DATA_DIR/wallet.json` regularly if you do not immediately claim or forward swapped tokens.

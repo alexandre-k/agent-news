@@ -1755,5 +1755,17 @@
   "an.tipSend": "チップして送信",
   "an.tipOpenWallet": "Cashu ウォレットを開く",
   "an.tipWaiting": "支払いを待機中…",
-  "an.tipOrPaste": "または Cashu トークンを貼り付け"
+  "an.tipOrPaste": "または Cashu トークンを貼り付け",
+  "adm.tips.meltNow": "未受取の {n} sats を今すぐ送金",
+  "adm.tips.nostrOn": "Nostr DM 転送が有効です: {addr}（Lightning 手数料 0 sat）。",
+  "adm.tips.swappedTitle": "スワップ済み ecash トークン",
+  "adm.tips.colActions": "操作",
+  "adm.tips.statusMelted": "送金済み",
+  "adm.tips.statusNostr": "Nostr 送信済み",
+  "adm.tips.statusClaimed": "受取済み",
+  "adm.tips.statusUnclaimed": "未受取",
+  "adm.tips.copyToken": "トークンをコピー",
+  "adm.tips.openWallet": "ウォレットで開く",
+  "adm.tips.markClaimed": "受取済みにする",
+  "adm.tips.unclaim": "未受取に戻す"
 }

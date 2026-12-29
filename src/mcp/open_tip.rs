@@ -254,6 +254,10 @@ pub struct Settings {
     pub cashu_nut26: bool,
     pub wallet_data_dir: PathBuf,
     pub wallet_ln_address: Option<String>,
+    pub batch_melt_min_sats: u64,
+    pub nostr_recipient: Option<String>,
+    pub nostr_relays: Vec<String>,
+    pub nostr_sender_nsec: Option<String>,
 }
 
 impl Default for Settings {
@@ -265,6 +269,10 @@ impl Default for Settings {
             cashu_nut26: false,
             wallet_data_dir: PathBuf::from("data/mcp-wallet"),
             wallet_ln_address: None,
+            batch_melt_min_sats: 50,
+            nostr_recipient: None,
+            nostr_relays: crate::http::payment::nostr::DEFAULT_NOSTR_RELAYS.iter().map(|s| (*s).to_string()).collect(),
+            nostr_sender_nsec: None,
         }
     }
 }
@@ -278,6 +286,10 @@ impl std::fmt::Debug for Settings {
             .field("cashu_nut26", &self.cashu_nut26)
             .field("wallet_data_dir", &self.wallet_data_dir)
             .field("wallet_ln_address", &self.wallet_ln_address)
+            .field("batch_melt_min_sats", &self.batch_melt_min_sats)
+            .field("nostr_recipient", &self.nostr_recipient.as_deref().map(crate::http::payment::nostr::mask_nostr_recipient))
+            .field("nostr_relays", &self.nostr_relays)
+            .field("nostr_sender_nsec", &self.nostr_sender_nsec.as_ref().map(|_| "[REDACTED]"))
             .finish()
     }
 }
@@ -366,6 +378,82 @@ impl WalletStore {
         st.forwards.insert(reference.to_string(), result);
         if let Err(e) = self.persist_locked(&st) {
             tracing::warn!("wallet store forward persist failed: {e}");
+        }
+    }
+
+    /// Mark a swapped ecash token as claimed (or unclaimed) by the admin.
+    pub fn mark_swapped_claimed(&self, reference: &str, claimed: bool) -> bool {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(fwd) = st.forwards.get_mut(reference) else {
+            return false;
+        };
+        if fwd.swapped_token.is_none() {
+            return false;
+        }
+        fwd.claimed = claimed;
+        fwd.claimed_at = claimed.then(crate::now);
+        if let Err(e) = self.persist_locked(&st) {
+            tracing::warn!("wallet store claim persist failed: {e}");
+        }
+        true
+    }
+
+    /// Record the Nostr event ID after successfully pushing a swapped token via DM.
+    pub fn mark_swapped_nostr_sent(&self, reference: &str, event_id: &str) {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(fwd) = st.forwards.get_mut(reference) {
+            fwd.nostr_event_id = Some(event_id.to_string());
+            fwd.detail = Some("sent via Nostr DM".into());
+            if let Err(e) = self.persist_locked(&st) {
+                tracing::warn!("wallet store nostr persist failed: {e}");
+            }
+        }
+    }
+
+    /// Return unclaimed, un-forwarded, un-pushed swapped tokens grouped by `(reference, mint, token)`.
+    pub fn unclaimed_swapped_tokens(
+        &self,
+        mint_filter: Option<&str>,
+    ) -> Vec<(String, String, mcp_open_access::protocols::cashu::CashuTokenV4)> {
+        let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mf = mint_filter.map(|m| m.trim().trim_end_matches('/'));
+        let mut out = Vec::new();
+        for (reference, fwd) in &st.forwards {
+            if fwd.claimed || fwd.status == "forwarded" || fwd.nostr_event_id.is_some() {
+                continue;
+            }
+            let Some(raw) = fwd.swapped_token.as_deref() else {
+                continue;
+            };
+            let Ok(tok) = mcp_open_access::protocols::cashu::CashuTokenV4::decode(raw) else {
+                continue;
+            };
+            let m = tok.mint.trim().trim_end_matches('/').to_string();
+            if let Some(want) = mf && m != want {
+                continue;
+            }
+            out.push((reference.clone(), m, tok));
+        }
+        out
+    }
+
+    /// Mark a batch of swapped tokens as forwarded after a successful Lightning melt.
+    pub fn mark_swapped_forwarded(&self, refs: &[String], dest: &str, sent_sats: u64) {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let masked = crate::http::payment::mask_ln_address(dest);
+        for (i, r) in refs.iter().enumerate() {
+            if let Some(fwd) = st.forwards.get_mut(r) {
+                fwd.status = "forwarded".into();
+                fwd.destination = Some(masked.clone());
+                fwd.sent_sats = if i == 0 { sent_sats } else { 0 };
+                fwd.claimed = true;
+                fwd.claimed_at = Some(crate::now());
+                fwd.detail = Some("batch-melted".into());
+            }
+        }
+        st.forwarded_sats = st.forwarded_sats.saturating_add(sent_sats);
+        if let Err(e) = self.persist_locked(&st) {
+            tracing::warn!("wallet store batch melt persist failed: {e}");
         }
     }
 
@@ -458,12 +546,24 @@ impl WalletStore {
             })
             .collect();
 
+        let mut unclaimed_sats: u64 = 0;
         let swapped_tokens: Vec<Value> = st
             .forwards
             .iter()
             .filter_map(|(reference, fwd)| {
                 fwd.swapped_token.as_ref().map(|tok| {
-                    json!({"reference": reference, "sats": fwd.swapped_sats, "token": tok})
+                    if !fwd.claimed && fwd.status != "forwarded" {
+                        unclaimed_sats = unclaimed_sats.saturating_add(fwd.swapped_sats);
+                    }
+                    json!({
+                        "reference": reference,
+                        "sats": fwd.swapped_sats,
+                        "token": tok,
+                        "status": fwd.status,
+                        "claimed": fwd.claimed,
+                        "claimedAt": fwd.claimed_at,
+                        "nostrEventId": fwd.nostr_event_id,
+                    })
                 })
             })
             .collect();
@@ -472,6 +572,8 @@ impl WalletStore {
             "balanceSats": st.balance_sats,
             "tipsCount": st.tips_count,
             "forwardedSats": st.forwarded_sats,
+            "unclaimedSats": unclaimed_sats,
+            "swappedCount": swapped_tokens.len(),
             "swappedTokens": swapped_tokens,
             "recent": recent,
             "byCategory": cats,
@@ -560,6 +662,12 @@ pub struct OpenTip {
     sats: u64,
     cashu_mints: Vec<String>,
     wallet_ln_address: Arc<std::sync::RwLock<Option<String>>>,
+    batch_melt_min_sats: u64,
+    batch_melt_lock: Arc<tokio::sync::Mutex<()>>,
+    nostr_recipient: Arc<std::sync::RwLock<Option<String>>>,
+    nostr_relays: Vec<String>,
+    nostr_sender_nsec: Option<String>,
+    cashu_client: Option<Arc<HttpCashuMintClient>>,
 }
 
 impl OpenTip {
@@ -673,13 +781,65 @@ impl OpenTip {
             None => None,
         };
         let wallet_ln_address = Arc::new(std::sync::RwLock::new(initial_ln));
+        let nostr_recipient = Arc::new(std::sync::RwLock::new(
+            settings.nostr_recipient.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(String::from),
+        ));
+        let nostr_relays = if settings.nostr_relays.is_empty() {
+            crate::http::payment::nostr::DEFAULT_NOSTR_RELAYS.iter().map(|s| (*s).to_string()).collect()
+        } else {
+            settings.nostr_relays.clone()
+        };
+        let nostr_sender_nsec = settings.nostr_sender_nsec.clone();
+        let batch_melt_min_sats = settings.batch_melt_min_sats;
+        let batch_melt_lock = Arc::new(tokio::sync::Mutex::new(()));
+        let cashu_client_opt: Option<Arc<HttpCashuMintClient>> = if cashu_enabled {
+            Some(Arc::new(HttpCashuMintClient::new(settings.cashu_mints.clone())?))
+        } else {
+            None
+        };
 
         if cashu_enabled {
             let wallet_for_fwd = wallet.clone();
+            let nostr_rcpt_fwd = nostr_recipient.clone();
+            let nostr_relays_fwd = nostr_relays.clone();
+            let nostr_nsec_fwd = nostr_sender_nsec.clone();
+            let ln_fwd = wallet_ln_address.clone();
+            let client_fwd = cashu_client_opt.clone();
+            let lock_fwd = batch_melt_lock.clone();
             let cashu_client = HttpCashuMintClient::new(settings.cashu_mints.clone())?
                 .with_wallet_ln_address(wallet_ln_address.clone())
                 .with_forward_hook(Arc::new(move |reference, res| {
+                    let swapped_tok = res.swapped_token.clone();
+                    let ref_owned = reference.to_string();
                     wallet_for_fwd.record_forward(reference, res);
+                    if let Some(tok) = swapped_tok {
+                        let rcpt = nostr_rcpt_fwd.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+                        if let Some(r) = rcpt {
+                            let w = wallet_for_fwd.clone();
+                            let relays = nostr_relays_fwd.clone();
+                            let nsec = nostr_nsec_fwd.clone();
+                            tokio::spawn(async move {
+                                let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(6)).build().unwrap_or_default();
+                                match crate::http::payment::nostr::send_cashu_token_via_nostr(&r, &relays, nsec.as_deref(), &tok, crate::now(), &http).await {
+                                    Ok(eid) => {
+                                        tracing::info!(event_id = %eid, "cashu: forwarded ecash token via Nostr DM");
+                                        w.mark_swapped_nostr_sent(&ref_owned, &eid);
+                                    }
+                                    Err(e) => tracing::warn!("cashu: Nostr DM forward failed (token kept in wallet): {e}"),
+                                }
+                            });
+                        } else if batch_melt_min_sats > 0 {
+                            let ln_opt = ln_fwd.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+                            if let (Some(addr), Some(client)) = (ln_opt, client_fwd.clone()) {
+                                let w = wallet_for_fwd.clone();
+                                let lock = lock_fwd.clone();
+                                tokio::spawn(async move {
+                                    let _guard = lock.lock().await;
+                                    let _ = batch_melt_inner(&w, &client, &addr, None, batch_melt_min_sats).await;
+                                });
+                            }
+                        }
+                    }
                 }));
             server.register_protocol(CashuServerHandler::new(
                 CashuServerConfig {
@@ -706,6 +866,12 @@ impl OpenTip {
             sats,
             cashu_mints: settings.cashu_mints.clone(),
             wallet_ln_address,
+            batch_melt_min_sats,
+            batch_melt_lock,
+            nostr_recipient,
+            nostr_relays,
+            nostr_sender_nsec,
+            cashu_client: cashu_client_opt,
         }))
     }
 
@@ -755,13 +921,134 @@ impl OpenTip {
         self.wallet_ln_address.clone()
     }
 
-    /// Hook that persists forwarded/swapped Cashu tips into `WalletStore`.
+    /// Hook that persists forwarded/swapped Cashu tips into `WalletStore` and triggers Nostr/batch-melt.
     pub fn forward_hook(&self) -> crate::http::payment::backends::CashuForwardHook {
         let wallet = self.wallet.clone();
+        let nostr_rcpt = self.nostr_recipient.clone();
+        let nostr_relays = self.nostr_relays.clone();
+        let nostr_nsec = self.nostr_sender_nsec.clone();
+        let ln_addr = self.wallet_ln_address.clone();
+        let client = self.cashu_client.clone();
+        let lock = self.batch_melt_lock.clone();
+        let min_sats = self.batch_melt_min_sats;
         Arc::new(move |reference, res| {
+            let swapped_tok = res.swapped_token.clone();
+            let ref_owned = reference.to_string();
             wallet.record_forward(reference, res);
+            if let Some(tok) = swapped_tok {
+                let rcpt = nostr_rcpt.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+                if let Some(r) = rcpt {
+                    let w = wallet.clone();
+                    let relays = nostr_relays.clone();
+                    let nsec = nostr_nsec.clone();
+                    tokio::spawn(async move {
+                        let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(6)).build().unwrap_or_default();
+                        match crate::http::payment::nostr::send_cashu_token_via_nostr(&r, &relays, nsec.as_deref(), &tok, crate::now(), &http).await {
+                            Ok(eid) => {
+                                tracing::info!(event_id = %eid, "cashu: forwarded ecash token via Nostr DM");
+                                w.mark_swapped_nostr_sent(&ref_owned, &eid);
+                            }
+                            Err(e) => tracing::warn!("cashu: Nostr DM forward failed (token kept in wallet): {e}"),
+                        }
+                    });
+                } else if min_sats > 0 {
+                    let ln_opt = ln_addr.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+                    if let (Some(addr), Some(c)) = (ln_opt, client.clone()) {
+                        let w = wallet.clone();
+                        let lk = lock.clone();
+                        tokio::spawn(async move {
+                            let _guard = lk.lock().await;
+                            let _ = batch_melt_inner(&w, &c, &addr, None, min_sats).await;
+                        });
+                    }
+                }
+            }
         })
     }
+
+    /// Mark a swapped ecash token claimed (or unclaimed).
+    pub fn mark_swapped_claimed(&self, reference: &str, claimed: bool) -> bool {
+        self.wallet.mark_swapped_claimed(reference, claimed)
+    }
+
+    /// Return the configured batch-melt minimum sats threshold (`0` disables auto-batching).
+    pub fn batch_melt_min_sats(&self) -> u64 {
+        self.batch_melt_min_sats
+    }
+
+    /// Current Nostr recipient setting (masked for UI display).
+    pub fn nostr_recipient(&self) -> Option<String> {
+        self.nostr_recipient.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+    }
+
+    /// Access the shared `HttpCashuMintClient` for NUT-04 mint quotes and LNURL-pay invoices.
+    pub fn cashu_client(&self) -> Option<Arc<HttpCashuMintClient>> {
+        self.cashu_client.clone()
+    }
+
+    /// Manually batch-melt all unclaimed swapped tokens (ignoring threshold).
+    pub async fn melt_unclaimed(&self, mint_filter: Option<&str>) -> Result<Value, String> {
+        let addr = self.wallet_ln_address().ok_or_else(|| "no Lightning Address attached".to_string())?;
+        let client = self.cashu_client.as_ref().ok_or_else(|| "no Cashu mint configured".to_string())?;
+        let _guard = self.batch_melt_lock.lock().await;
+        batch_melt_inner(&self.wallet, client, &addr, mint_filter, 1).await
+    }
+}
+
+async fn batch_melt_inner(
+    wallet: &WalletStore,
+    client: &HttpCashuMintClient,
+    ln_address: &str,
+    mint_filter: Option<&str>,
+    min_sats: u64,
+) -> Result<Value, String> {
+    use std::collections::BTreeMap;
+    let items = wallet.unclaimed_swapped_tokens(mint_filter);
+    let mut by_mint: BTreeMap<(String, String), Vec<(String, mcp_open_access::protocols::cashu::CashuTokenV4)>> =
+        BTreeMap::new();
+    for (reference, mint, tok) in items {
+        by_mint.entry((mint, tok.unit.clone())).or_default().push((reference, tok));
+    }
+    let mut melted_total: u64 = 0;
+    let mut melted_count: usize = 0;
+    let mut errors: Vec<String> = Vec::new();
+    for ((mint, unit), group) in by_mint {
+        let group_sats: u64 = group
+            .iter()
+            .filter_map(|(_, t)| t.total_amount())
+            .fold(0u64, |acc, v| acc.saturating_add(v));
+        if group_sats < min_sats {
+            continue;
+        }
+        let refs: Vec<String> = group.iter().map(|(r, _)| r.clone()).collect();
+        let toks: Vec<_> = group.into_iter().map(|(_, t)| t).collect();
+        match client.melt_tokens(&mint, &unit, &toks, ln_address).await {
+            Ok(sent) => {
+                wallet.mark_swapped_forwarded(&refs, ln_address, sent);
+                melted_total = melted_total.saturating_add(sent);
+                melted_count += refs.len();
+                tracing::info!(
+                    mint = %mint,
+                    sats = sent,
+                    count = refs.len(),
+                    to = %crate::http::payment::mask_ln_address(ln_address),
+                    "cashu: batch-melted ecash tokens to Lightning Address"
+                );
+            }
+            Err(e) => {
+                tracing::warn!(mint = %mint, sats = group_sats, "cashu: batch-melt skipped: {e}");
+                errors.push(format!("{mint}: {e}"));
+            }
+        }
+    }
+    Ok(json!({
+        "meltedSats": melted_total,
+        "meltedCount": melted_count,
+        "errors": errors,
+    }))
+}
+
+impl OpenTip {
 
     /// Overview of ecash tips for the admin panel.
     pub fn overview(&self) -> Value {
@@ -892,6 +1179,9 @@ mod tests {
                 detail: None,
                 swapped_token: None,
                 swapped_sats: 0,
+                claimed: false,
+                claimed_at: None,
+                nostr_event_id: None,
             },
         );
         let ov = store.overview(10);
@@ -992,6 +1282,7 @@ mod tests {
             cashu_nut26: false,
             wallet_data_dir: wallet_dir.clone(),
             wallet_ln_address: None,
+            ..Settings::default()
         };
         let db = crate::storage::Db::connect(&cfg.database_url, 1).await.unwrap();
         let app = crate::http::App::new(cfg, db).unwrap();

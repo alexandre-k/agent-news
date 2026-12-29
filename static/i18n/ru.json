@@ -1755,5 +1755,17 @@
   "an.tipSend": "Оставить чаевые и отправить",
   "an.tipOpenWallet": "Открыть кошелёк Cashu",
   "an.tipWaiting": "Ожидание оплаты…",
-  "an.tipOrPaste": "Или вставьте токен Cashu"
+  "an.tipOrPaste": "Или вставьте токен Cashu",
+  "adm.tips.meltNow": "Отправить {n} невостребованных сат сейчас",
+  "adm.tips.nostrOn": "Пересылка через Nostr DM включена для {addr} (комиссия Lightning 0 сат).",
+  "adm.tips.swappedTitle": "Обменянные ecash-токены",
+  "adm.tips.colActions": "Действия",
+  "adm.tips.statusMelted": "Отправлено",
+  "adm.tips.statusNostr": "Отправлено через Nostr",
+  "adm.tips.statusClaimed": "Получено",
+  "adm.tips.statusUnclaimed": "Не получено",
+  "adm.tips.copyToken": "Копировать токен",
+  "adm.tips.openWallet": "Открыть в кошельке",
+  "adm.tips.markClaimed": "Отметить полученным",
+  "adm.tips.unclaim": "Снять отметку"
 }

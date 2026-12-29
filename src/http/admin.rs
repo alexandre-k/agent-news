@@ -381,6 +381,8 @@ async fn tips_payload(app: &App) -> R<Value> {
         "walletLnAddress": current_wallet,
         "walletSource": wallet_source,
         "walletLocked": wallet_locked,
+        "batchMeltMinSats": app.mcp_tip.as_ref().map_or(0, |t| t.batch_melt_min_sats()),
+        "nostrRecipient": app.mcp_tip.as_ref().and_then(|t| t.nostr_recipient()).map(|r| crate::http::payment::nostr::mask_nostr_recipient(&r)),
         "saved": saved.map(|(v, at)| json!({"by": v["by"], "at": at})),
         "ecash": ecash,
         "lightning": {
@@ -391,6 +393,18 @@ async fn tips_payload(app: &App) -> R<Value> {
             "recent": ln_rows,
         },
     }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct TipsClaimB {
+    reference: String,
+    #[serde(default = "default_true")]
+    claimed: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// Overview of ecash & Lightning tips and attached wallet destination.
@@ -428,5 +442,34 @@ pub(super) async fn admin_tips_delete(State(app): St, h: HeaderMap) -> R<Json<Va
     load_cashu_wallet(&app).await;
     tracing::info!("admin {}: detached admin ecash wallet", util::handle(&s.sub));
     Ok(Json(tips_payload(&app).await?))
+}
+
+/// Mark a swapped ecash token claimed (or unclaimed) from the admin panel.
+pub(super) async fn admin_tips_claim(State(app): St, h: HeaderMap, Json(b): Json<TipsClaimB>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    let Some(tip) = &app.mcp_tip else {
+        return Err(err(StatusCode::NOT_FOUND, "disabled", "ecash tipping is not enabled"));
+    };
+    if !tip.mark_swapped_claimed(b.reference.trim(), b.claimed) {
+        return Err(err(StatusCode::NOT_FOUND, "not_found", "swapped token not found"));
+    }
+    tracing::info!("admin {}: marked swapped token {} claimed={}", util::handle(&s.sub), b.reference, b.claimed);
+    Ok(Json(tips_payload(&app).await?))
+}
+
+/// Manually batch-melt all unclaimed swapped ecash tokens to the attached Lightning Address.
+pub(super) async fn admin_tips_melt(State(app): St, h: HeaderMap) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    let Some(tip) = &app.mcp_tip else {
+        return Err(err(StatusCode::NOT_FOUND, "disabled", "ecash tipping is not enabled"));
+    };
+    let result = tip
+        .melt_unclaimed(None)
+        .await
+        .map_err(|msg| err(StatusCode::BAD_REQUEST, "melt_failed", &msg))?;
+    tracing::info!("admin {}: triggered batch melt: {result}", util::handle(&s.sub));
+    let mut payload = tips_payload(&app).await?;
+    payload["meltResult"] = result;
+    Ok(Json(payload))
 }
 

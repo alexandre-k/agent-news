@@ -1755,5 +1755,17 @@
   "an.tipSend": "Trinkgeld & senden",
   "an.tipOpenWallet": "Cashu-Wallet öffnen",
   "an.tipWaiting": "Warte auf Zahlung…",
-  "an.tipOrPaste": "Oder Cashu-Token einfügen"
+  "an.tipOrPaste": "Oder Cashu-Token einfügen",
+  "adm.tips.meltNow": "{n} nicht eingelöste Sats jetzt schmelzen",
+  "adm.tips.nostrOn": "Nostr-DM-Weiterleitung ist aktiv an {addr} (0 Sats Lightning-Gebühr).",
+  "adm.tips.swappedTitle": "Getauschte Ecash-Token",
+  "adm.tips.colActions": "Aktionen",
+  "adm.tips.statusMelted": "Geschmolzen",
+  "adm.tips.statusNostr": "Über Nostr gesendet",
+  "adm.tips.statusClaimed": "Eingelöst",
+  "adm.tips.statusUnclaimed": "Nicht eingelöst",
+  "adm.tips.copyToken": "Token kopieren",
+  "adm.tips.openWallet": "In Wallet öffnen",
+  "adm.tips.markClaimed": "Als eingelöst markieren",
+  "adm.tips.unclaim": "Zurücksetzen"
 }

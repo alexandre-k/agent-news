@@ -1755,5 +1755,17 @@
   "an.tipSend": "Gorjeta e enviar",
   "an.tipOpenWallet": "Abrir carteira Cashu",
   "an.tipWaiting": "Aguardando pagamento…",
-  "an.tipOrPaste": "Ou cole um token Cashu"
+  "an.tipOrPaste": "Ou cole um token Cashu",
+  "adm.tips.meltNow": "Converter {n} sats não resgatados agora",
+  "adm.tips.nostrOn": "Encaminhamento DM Nostr ativo para {addr} (0 sat de taxa Lightning).",
+  "adm.tips.swappedTitle": "Tokens ecash trocados",
+  "adm.tips.colActions": "Ações",
+  "adm.tips.statusMelted": "Convertido",
+  "adm.tips.statusNostr": "Enviado via Nostr",
+  "adm.tips.statusClaimed": "Resgatado",
+  "adm.tips.statusUnclaimed": "Não resgatado",
+  "adm.tips.copyToken": "Copiar token",
+  "adm.tips.openWallet": "Abrir na carteira",
+  "adm.tips.markClaimed": "Marcar resgatado",
+  "adm.tips.unclaim": "Desmarcar"
 }

@@ -597,4 +597,57 @@ impl Db {
         Ok(())
     }
 
+    /// Insert a pending NUT-04 Lightning mint quote or LUD-21 LNURL-pay callback row.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn cashu_callback_create_ext(
+        &self,
+        id: &str,
+        caller_id: &str,
+        status_token_hash: &str,
+        sats: u64,
+        kind: &str,
+        mint: Option<&str>,
+        quote_id: Option<&str>,
+        verify_url: Option<&str>,
+        now: i64,
+        ttl_secs: i64,
+    ) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        let sats = i64::try_from(sats).map_err(e)?;
+        let expires_at = now.saturating_add(ttl_secs.max(1));
+        c.execute("DELETE FROM cashu_callbacks WHERE expires_at <= $1", &[&now])
+            .await
+            .map_err(e)?;
+        c.execute(
+            "INSERT INTO cashu_callbacks \
+             (id, caller_id, status_token_hash, sats, status, expires_at, created_at, kind, mint, quote_id, verify_url) \
+             VALUES ($1, $2, $3, $4, 'pending', $5, $6, $7, $8, $9, $10)",
+            &[&id, &caller_id, &status_token_hash, &sats, &expires_at, &now, &kind, &mint, &quote_id, &verify_url],
+        )
+        .await
+        .map_err(e)?;
+        Ok(())
+    }
+
+    /// Read extended callback metadata for NUT-04 / LUD-21 status polling.
+    pub async fn cashu_callback_get_ext(
+        &self,
+        id: &str,
+        now: i64,
+    ) -> Result<Option<(String, String, String, u64, String, Option<String>, Option<String>, Option<String>)>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_opt(
+                "SELECT status, caller_id, status_token_hash, sats, kind, mint, quote_id, verify_url \
+                 FROM cashu_callbacks WHERE id = $1 AND expires_at > $2",
+                &[&id, &now],
+            )
+            .await
+            .map_err(e)?;
+        Ok(r.map(|row| {
+            let sats = u64::try_from(row.get::<_, i64>(3)).unwrap_or(0);
+            (row.get(0), row.get(1), row.get(2), sats, row.get(4), row.get(5), row.get(6), row.get(7))
+        }))
+    }
+
 }

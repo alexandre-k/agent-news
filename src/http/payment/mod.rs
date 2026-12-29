@@ -9,6 +9,7 @@
 pub mod agent_auth;
 pub mod backends;
 pub mod cashu_callback;
+pub mod nostr;
 pub mod rate_limit;
 
 pub use agent_auth::{
@@ -20,7 +21,8 @@ pub use backends::{
     validate_ln_address,
 };
 pub use cashu_callback::{
-    CashuCallbackStore, cashu_callback, cashu_status, encode_nut18_with_http_post,
+    CashuCallbackStore, cashu_callback, cashu_lightning_quote, cashu_lightning_status,
+    cashu_status, encode_nut18_with_http_post, lnurl_invoice, lnurl_status,
 };
 pub use rate_limit::WindowChallengeRateLimiter;
 

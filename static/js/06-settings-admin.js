@@ -985,13 +985,94 @@ function tipsBox() {
           ))))
       : null;
 
+    const swapped = ec.swappedTokens || [];
+    const unclaimed = swapped.filter((x) => !x.claimed && x.status !== "forwarded");
+    const meltBtn = (r.walletLnAddress && unclaimed.length)
+      ? el("button", {
+          type: "button",
+          class: "btn",
+          "data-icon": "⚡",
+          text: t("adm.tips.meltNow", { n: String(ec.unclaimedSats || 0) }),
+          onclick: async () => {
+            meltBtn.disabled = true;
+            try {
+              const next = await api("POST", "/api/admin/tips/melt");
+              draw(next);
+            } catch (e) {
+              status.textContent = why(e);
+              meltBtn.disabled = false;
+            }
+          },
+        })
+      : null;
+
+    const nostrNote = r.nostrRecipient
+      ? el("p", { class: "note", text: t("adm.tips.nostrOn", { addr: r.nostrRecipient }) })
+      : null;
+
+    const swappedList = swapped.length
+      ? el("table", { class: "adm-tbl" },
+          el("thead", {}, el("tr", {},
+            el("th", { class: "num", text: t("adm.tips.colSats") }),
+            el("th", { text: t("adm.tips.colStatus") }),
+            el("th", { text: t("adm.tips.colActions") }),
+          )),
+          el("tbody", {}, swapped.map((x) => {
+            const st = x.status === "forwarded"
+              ? t("adm.tips.statusMelted")
+              : x.nostrEventId
+                ? t("adm.tips.statusNostr")
+                : x.claimed
+                  ? t("adm.tips.statusClaimed")
+                  : t("adm.tips.statusUnclaimed");
+            const copyBtn = el("button", {
+              type: "button",
+              class: "btn small",
+              "data-icon": "⧉",
+              text: t("adm.tips.copyToken"),
+              onclick: () => copy(x.token, copyBtn),
+            });
+            const openLink = el("a", {
+              class: "btn small",
+              href: "cashu:" + x.token,
+              text: t("adm.tips.openWallet"),
+            });
+            const claimBtn = x.status !== "forwarded"
+              ? el("button", {
+                  type: "button",
+                  class: "btn small",
+                  "data-icon": x.claimed ? "↩" : "✓",
+                  text: x.claimed ? t("adm.tips.unclaim") : t("adm.tips.markClaimed"),
+                  onclick: async () => {
+                    claimBtn.disabled = true;
+                    try {
+                      draw(await api("POST", "/api/admin/tips/claim", { reference: x.reference, claimed: !x.claimed }));
+                    } catch (e) {
+                      status.textContent = why(e);
+                      claimBtn.disabled = false;
+                    }
+                  },
+                })
+              : null;
+            return el("tr", { class: x.claimed || x.status === "forwarded" ? "muted" : "" },
+              el("td", { class: "num", text: String(x.sats || 0) }),
+              el("td", { text: st }),
+              el("td", {}, el("div", { class: "row" }, copyBtn, openLink, claimBtn)),
+            );
+          })))
+      : null;
+
     body.replaceChildren(...[
       summary,
       el("p", { class: "note", text: mintsText }),
+      nostrNote,
       el("h3", { class: "set-k", text: t("adm.tips.walletTitle") }),
       el("p", { class: "note", text: walletNote }),
       form,
+      meltBtn,
       status,
+      swappedList ? el("h3", { class: "set-k", text: t("adm.tips.swappedTitle") }) : null,
+      swappedList,
       catTable ? el("h3", { class: "set-k", text: t("adm.tips.catTitle") }) : null,
       catTable,
       topTable ? el("h3", { class: "set-k", text: t("adm.tips.topTitle") }) : null,

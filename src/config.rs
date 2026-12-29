@@ -328,6 +328,17 @@ impl Config {
                     cashu_nut26: b("CASHU_NUT26", false),
                     wallet_data_dir: std::path::PathBuf::from(s("MCP_WALLET_DATA_DIR", "data/mcp-wallet")),
                     wallet_ln_address: opt("CASHU_WALLET_LN_ADDRESS"),
+                    batch_melt_min_sats: n("CASHU_BATCH_MELT_MIN_SATS", 50),
+                    nostr_recipient: opt("CASHU_NOSTR_RECIPIENT"),
+                    nostr_relays: {
+                        let r = list("CASHU_NOSTR_RELAYS", "");
+                        if r.is_empty() {
+                            crate::http::payment::nostr::DEFAULT_NOSTR_RELAYS.iter().map(|s| (*s).to_string()).collect()
+                        } else {
+                            r
+                        }
+                    },
+                    nostr_sender_nsec: opt("CASHU_NOSTR_SENDER_NSEC"),
                 }
             },
             signals: match s("SIGNALS", "full").to_ascii_lowercase().as_str() {

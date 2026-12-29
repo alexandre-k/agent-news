@@ -40,6 +40,41 @@ impl CashuCallbackStore {
         Ok((id, status_token))
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub async fn create_pending_ext(
+        &self,
+        caller_id: &str,
+        sats: u64,
+        kind: &str,
+        mint: Option<&str>,
+        quote_id: Option<&str>,
+        verify_url: Option<&str>,
+        now: i64,
+    ) -> Result<(String, String), String> {
+        let mut raw_id = [0u8; 16];
+        let mut raw_tok = [0u8; 24];
+        let _ = getrandom::getrandom(&mut raw_id);
+        let _ = getrandom::getrandom(&mut raw_tok);
+        let id = hex::encode(raw_id);
+        let status_token = hex::encode(raw_tok);
+        let token_hash = sha256_hex(&status_token);
+        self.db
+            .cashu_callback_create_ext(
+                &id,
+                caller_id,
+                &token_hash,
+                sats,
+                kind,
+                mint,
+                quote_id,
+                verify_url,
+                now,
+                CASHU_CALLBACK_TTL_SECS,
+            )
+            .await?;
+        Ok((id, status_token))
+    }
+
     pub async fn begin_settle(&self, id: &str, now: i64) -> Result<Option<u64>, String> {
         self.db.cashu_callback_begin_settle(id, now).await
     }
@@ -360,6 +395,276 @@ pub async fn cashu_status(
     {
         Ok((status, claim)) => axum::Json(json!({ "status": status, "claim": claim })).into_response(),
         Err(st) => (st, axum::Json(json!({"error": "forbidden", "message": "payment status access denied"}))).into_response(),
+    }
+}
+
+/// Create a Cashu NUT-04 Lightning mint quote (`POST /api/payments/cashu/lightning-quote`).
+pub async fn cashu_lightning_quote(
+    axum::extract::State(app): St,
+    uri: Uri,
+    req_headers: HttpHeaderMap,
+) -> Response<Body> {
+    let ip = crate::http::client_ip(&app, &req_headers);
+    if !app.allow(&format!("cashu_lnq:{ip}"), 20, 60) {
+        return (StatusCode::TOO_MANY_REQUESTS, axum::Json(json!({"error": "busy", "message": "too many payment requests"}))).into_response();
+    }
+    let Some(tip) = app.mcp_tip.as_ref() else {
+        return (StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({"error": "disabled", "message": "ecash tipping is not configured"}))).into_response();
+    };
+    let Some(mint) = tip.cashu_mints().first().cloned() else {
+        return (StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({"error": "no_mint", "message": "no Cashu mint configured"}))).into_response();
+    };
+    let Some(client) = tip.cashu_client() else {
+        return (StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({"error": "no_mint", "message": "no Cashu mint configured"}))).into_response();
+    };
+    let now = crate::now();
+    let s = session_of(&app, &req_headers).await;
+    let dummy_s = s.unwrap_or_else(|| crate::http::Session {
+        sub: "visitor".into(),
+        cred: String::new(),
+        exp: 0,
+    });
+    let (caller_id, new_cookie) =
+        super::agent_auth::resolve_caller_id(&dummy_s, &req_headers, "POST", uri.path(), &app.cfg.session_key, now);
+    let sats = tip.sats().clamp(1, 1_000_000);
+    let (quote_id, bolt11) = match client.create_mint_quote(&mint, sats, "sat").await {
+        Ok(q) => q,
+        Err(e) => {
+            tracing::error!("NUT-04 mint quote error: {e}");
+            return (StatusCode::BAD_GATEWAY, axum::Json(json!({"error": "mint_error", "message": "could not create Lightning invoice"}))).into_response();
+        }
+    };
+    let (id, status_token) = match app
+        .cashu_callbacks
+        .create_pending_ext(&caller_id, sats, "nut04", Some(&mint), Some(&quote_id), None, now)
+        .await
+    {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::error!("cashu_callbacks create_pending_ext error: {e}");
+            return (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(json!({"error": "db", "message": "payment recording unavailable"}))).into_response();
+        }
+    };
+    let mut resp = axum::Json(json!({
+        "id": id,
+        "statusToken": status_token,
+        "bolt11": bolt11,
+        "sats": sats,
+        "mint": mint,
+    }))
+    .into_response();
+    if let Some(c) = new_cookie {
+        super::agent_auth::attach_agent_cookie(&mut resp, &c, &app.cfg.public_url);
+    }
+    resp
+}
+
+/// Poll a NUT-04 Lightning mint quote and mint/save the ecash token once paid.
+pub async fn cashu_lightning_status(
+    axum::extract::State(app): St,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    uri: Uri,
+    req_headers: HttpHeaderMap,
+) -> Response<Body> {
+    let ip = crate::http::client_ip(&app, &req_headers);
+    if !app.allow(&format!("cashu_lns:{ip}"), 120, 60) {
+        return (StatusCode::TOO_MANY_REQUESTS, axum::Json(json!({"error": "busy", "message": "too many status requests"}))).into_response();
+    }
+    let Some(status_token) = req_headers.get(CASHU_STATUS_TOKEN_HEADER).and_then(|v| v.to_str().ok()) else {
+        return (StatusCode::UNAUTHORIZED, axum::Json(json!({"error": "unauthorized", "message": "missing payment status token"}))).into_response();
+    };
+    let now = crate::now();
+    let caller_id = if let Some(s) = session_of(&app, &req_headers).await
+        && !crate::auth::access::shared(&s)
+    {
+        Some(format!("user:{}", s.sub))
+    } else {
+        verify_agent_key_proof(&req_headers, "GET", uri.path(), now)
+            .or_else(|| verify_agent_cookie(&req_headers, &app.cfg.session_key))
+    };
+    let row = match app.db.cashu_callback_get_ext(&id, now).await {
+        Ok(Some(r)) => r,
+        Ok(None) => return axum::Json(json!({ "status": "expired", "claim": null })).into_response(),
+        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(json!({"error": "db"}))).into_response(),
+    };
+    let (status, db_caller, db_token_hash, sats, kind, mint_opt, quote_opt, _) = row;
+    let presented_hash = sha256_hex(status_token.trim());
+    if !ct_eq(presented_hash.as_bytes(), db_token_hash.as_bytes()) || caller_id.as_deref() != Some(db_caller.as_str()) {
+        return (StatusCode::FORBIDDEN, axum::Json(json!({"error": "forbidden"}))).into_response();
+    }
+    if status == "paid" {
+        let sig = hex::encode(claim_mac(&app.cfg.session_key, &id, &db_caller));
+        return axum::Json(json!({ "status": "paid", "claim": format!("{id}:{sig}") })).into_response();
+    }
+    if status == "claimed" {
+        return axum::Json(json!({ "status": "claimed", "claim": null })).into_response();
+    }
+    if kind != "nut04" {
+        return axum::Json(json!({ "status": "pending", "claim": null })).into_response();
+    }
+    let (Some(tip), Some(mint), Some(quote_id)) = (app.mcp_tip.as_ref(), mint_opt, quote_opt) else {
+        return axum::Json(json!({ "status": "pending", "claim": null })).into_response();
+    };
+    let Some(client) = tip.cashu_client() else {
+        return axum::Json(json!({ "status": "pending", "claim": null })).into_response();
+    };
+    match client.mint_quote_status(&mint, &quote_id).await {
+        Ok(state) if state == "PAID" || state == "ISSUED" => {
+            if let Ok(Some(locked_sats)) = app.cashu_callbacks.begin_settle(&id, now).await {
+                match client.mint_tokens(&mint, &quote_id, locked_sats.max(sats), "sat").await {
+                    Ok((reference, tok)) => {
+                        tip.forward_hook()(&reference, super::backends::CashuForwardResult {
+                            status: "swapped".into(),
+                            destination: None,
+                            sent_sats: 0,
+                            detail: Some("NUT-04 Lightning mint".into()),
+                            swapped_token: Some(tok),
+                            swapped_sats: locked_sats.max(sats),
+                            claimed: false,
+                            claimed_at: None,
+                            nostr_event_id: None,
+                        });
+                        let _ = app.cashu_callbacks.finish_settle(&id, true, now).await;
+                        let sig = hex::encode(claim_mac(&app.cfg.session_key, &id, &db_caller));
+                        return axum::Json(json!({ "status": "paid", "claim": format!("{id}:{sig}") })).into_response();
+                    }
+                    Err(e) => {
+                        tracing::error!("NUT-04 mint_tokens failed for {id}: {e}");
+                        let _ = app.cashu_callbacks.finish_settle(&id, false, now).await;
+                    }
+                }
+            }
+            axum::Json(json!({ "status": "pending", "claim": null })).into_response()
+        }
+        _ => axum::Json(json!({ "status": "pending", "claim": null })).into_response(),
+    }
+}
+
+/// Request a direct LNURL-pay BOLT11 invoice from the attached `CASHU_WALLET_LN_ADDRESS`.
+pub async fn lnurl_invoice(
+    axum::extract::State(app): St,
+    uri: Uri,
+    req_headers: HttpHeaderMap,
+) -> Response<Body> {
+    let ip = crate::http::client_ip(&app, &req_headers);
+    if !app.allow(&format!("lnurl_inv:{ip}"), 20, 60) {
+        return (StatusCode::TOO_MANY_REQUESTS, axum::Json(json!({"error": "busy", "message": "too many invoice requests"}))).into_response();
+    }
+    let Some(tip) = app.mcp_tip.as_ref() else {
+        return (StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({"error": "disabled", "message": "tipping is not configured"}))).into_response();
+    };
+    let Some(ln_addr) = tip.wallet_ln_address() else {
+        return (StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({"error": "no_wallet", "message": "no Lightning Address attached"}))).into_response();
+    };
+    let client = match super::backends::HttpCashuMintClient::new(Vec::new()) {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::error!("lnurl client init error: {e}");
+            return (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(json!({"error": "init"}))).into_response();
+        }
+    };
+    let sats = tip.sats().clamp(1, 1_000_000);
+    let (bolt11, verify_url) = match client.request_lnurl_invoice_with_verify(&ln_addr, sats.saturating_mul(1_000)).await {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::warn!("direct lnurl invoice error: {e}");
+            return (StatusCode::BAD_GATEWAY, axum::Json(json!({"error": "lnurl_error", "message": e}))).into_response();
+        }
+    };
+    let now = crate::now();
+    let s = session_of(&app, &req_headers).await;
+    let dummy_s = s.unwrap_or_else(|| crate::http::Session {
+        sub: "visitor".into(),
+        cred: String::new(),
+        exp: 0,
+    });
+    let (caller_id, new_cookie) =
+        super::agent_auth::resolve_caller_id(&dummy_s, &req_headers, "POST", uri.path(), &app.cfg.session_key, now);
+    let verifiable = verify_url.is_some();
+    let (id, status_token) = if let Some(vu) = verify_url.as_deref() {
+        match app.cashu_callbacks.create_pending_ext(&caller_id, sats, "lud21", None, None, Some(vu), now).await {
+            Ok((i, t)) => (Some(i), Some(t)),
+            Err(_) => (None, None),
+        }
+    } else {
+        (None, None)
+    };
+    let mut resp = axum::Json(json!({
+        "bolt11": bolt11,
+        "sats": sats,
+        "verifiable": verifiable,
+        "id": id,
+        "statusToken": status_token,
+    }))
+    .into_response();
+    if let Some(c) = new_cookie {
+        super::agent_auth::attach_agent_cookie(&mut resp, &c, &app.cfg.public_url);
+    }
+    resp
+}
+
+/// Poll a LUD-21 `verify` URL for a direct LNURL-pay invoice.
+pub async fn lnurl_status(
+    axum::extract::State(app): St,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    uri: Uri,
+    req_headers: HttpHeaderMap,
+) -> Response<Body> {
+    let ip = crate::http::client_ip(&app, &req_headers);
+    if !app.allow(&format!("lnurl_st:{ip}"), 120, 60) {
+        return (StatusCode::TOO_MANY_REQUESTS, axum::Json(json!({"error": "busy"}))).into_response();
+    }
+    let Some(status_token) = req_headers.get(CASHU_STATUS_TOKEN_HEADER).and_then(|v| v.to_str().ok()) else {
+        return (StatusCode::UNAUTHORIZED, axum::Json(json!({"error": "unauthorized"}))).into_response();
+    };
+    let now = crate::now();
+    let caller_id = if let Some(s) = session_of(&app, &req_headers).await
+        && !crate::auth::access::shared(&s)
+    {
+        Some(format!("user:{}", s.sub))
+    } else {
+        verify_agent_key_proof(&req_headers, "GET", uri.path(), now)
+            .or_else(|| verify_agent_cookie(&req_headers, &app.cfg.session_key))
+    };
+    let row = match app.db.cashu_callback_get_ext(&id, now).await {
+        Ok(Some(r)) => r,
+        Ok(None) => return axum::Json(json!({ "status": "expired", "claim": null })).into_response(),
+        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(json!({"error": "db"}))).into_response(),
+    };
+    let (status, db_caller, db_token_hash, _, kind, _, _, verify_opt) = row;
+    let presented_hash = sha256_hex(status_token.trim());
+    if !ct_eq(presented_hash.as_bytes(), db_token_hash.as_bytes()) || caller_id.as_deref() != Some(db_caller.as_str()) {
+        return (StatusCode::FORBIDDEN, axum::Json(json!({"error": "forbidden"}))).into_response();
+    }
+    if status == "paid" {
+        let sig = hex::encode(claim_mac(&app.cfg.session_key, &id, &db_caller));
+        return axum::Json(json!({ "status": "paid", "claim": format!("{id}:{sig}") })).into_response();
+    }
+    if status == "claimed" {
+        return axum::Json(json!({ "status": "claimed", "claim": null })).into_response();
+    }
+    if kind != "lud21" {
+        return axum::Json(json!({ "status": "pending", "claim": null })).into_response();
+    }
+    let Some(verify_url) = verify_opt else {
+        return axum::Json(json!({ "status": "pending", "claim": null })).into_response();
+    };
+    let domain = reqwest::Url::parse(&verify_url)
+        .ok()
+        .and_then(|u| u.host_str().map(String::from))
+        .unwrap_or_default();
+    let Ok(client) = super::backends::HttpCashuMintClient::new(Vec::new()) else {
+        return axum::Json(json!({ "status": "pending", "claim": null })).into_response();
+    };
+    match client.check_lud21_verify(&verify_url, &domain).await {
+        Ok(true) => {
+            if let Ok(Some(_)) = app.cashu_callbacks.begin_settle(&id, now).await {
+                let _ = app.cashu_callbacks.finish_settle(&id, true, now).await;
+            }
+            let sig = hex::encode(claim_mac(&app.cfg.session_key, &id, &db_caller));
+            axum::Json(json!({ "status": "paid", "claim": format!("{id}:{sig}") })).into_response()
+        }
+        _ => axum::Json(json!({ "status": "pending", "claim": null })).into_response(),
     }
 }
 

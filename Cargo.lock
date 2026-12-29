@@ -50,6 +50,7 @@ dependencies = [
  "aes-gcm",
  "axum",
  "base64 0.22.1",
+ "bech32",
  "bitcoin",
  "deadpool-postgres",
  "encoding_rs",
@@ -68,17 +69,20 @@ dependencies = [
  "outlet-origins",
  "reqwest 0.12.28",
  "ring",
+ "rustls",
  "secp256k1",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tokio",
  "tokio-postgres",
+ "tokio-rustls",
  "tower-layer",
  "tower-service",
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
+ "webpki-roots",
 ]
 
 [[package]]

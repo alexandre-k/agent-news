@@ -1755,5 +1755,17 @@
   "an.tipSend": "Propina y enviar",
   "an.tipOpenWallet": "Abrir billetera Cashu",
   "an.tipWaiting": "Esperando el pago…",
-  "an.tipOrPaste": "O pega un token Cashu"
+  "an.tipOrPaste": "O pega un token Cashu",
+  "adm.tips.meltNow": "Fundir {n} sats sin reclamar ahora",
+  "adm.tips.nostrOn": "Reenvío por DM de Nostr activo hacia {addr} (0 sats de comisión Lightning).",
+  "adm.tips.swappedTitle": "Tokens ecash intercambiados",
+  "adm.tips.colActions": "Acciones",
+  "adm.tips.statusMelted": "Fundido",
+  "adm.tips.statusNostr": "Enviado por Nostr",
+  "adm.tips.statusClaimed": "Reclamado",
+  "adm.tips.statusUnclaimed": "Sin reclamar",
+  "adm.tips.copyToken": "Copiar token",
+  "adm.tips.openWallet": "Abrir en cartera",
+  "adm.tips.markClaimed": "Marcar reclamado",
+  "adm.tips.unclaim": "Desmarcar"
 }

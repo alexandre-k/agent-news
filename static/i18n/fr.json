@@ -1755,5 +1755,17 @@
   "an.tipSend": "Donner et envoyer",
   "an.tipOpenWallet": "Ouvrir le portefeuille Cashu",
   "an.tipWaiting": "En attente du paiement…",
-  "an.tipOrPaste": "Ou coller un jeton Cashu"
+  "an.tipOrPaste": "Ou coller un jeton Cashu",
+  "adm.tips.meltNow": "Convertir {n} sats non réclamés maintenant",
+  "adm.tips.nostrOn": "Transfert DM Nostr actif vers {addr} (0 sat de frais Lightning).",
+  "adm.tips.swappedTitle": "Jetons ecash échangés",
+  "adm.tips.colActions": "Actions",
+  "adm.tips.statusMelted": "Converti",
+  "adm.tips.statusNostr": "Envoyé via Nostr",
+  "adm.tips.statusClaimed": "Réclamé",
+  "adm.tips.statusUnclaimed": "Non réclamé",
+  "adm.tips.copyToken": "Copier le jeton",
+  "adm.tips.openWallet": "Ouvrir dans le portefeuille",
+  "adm.tips.markClaimed": "Marquer réclamé",
+  "adm.tips.unclaim": "Annuler"
 }

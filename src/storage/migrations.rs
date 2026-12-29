@@ -348,4 +348,10 @@ CREATE TABLE IF NOT EXISTS cashu_callbacks (
 );
 CREATE INDEX IF NOT EXISTS cashu_callbacks_caller ON cashu_callbacks (caller_id, expires_at);
 CREATE INDEX IF NOT EXISTS cashu_callbacks_expires ON cashu_callbacks (expires_at);
+"#, r#"
+-- Extend cashu_callbacks for NUT-04 Lightning mint quotes and LUD-21 LNURL-verify invoices.
+ALTER TABLE cashu_callbacks ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'nut18';
+ALTER TABLE cashu_callbacks ADD COLUMN IF NOT EXISTS mint TEXT;
+ALTER TABLE cashu_callbacks ADD COLUMN IF NOT EXISTS quote_id TEXT;
+ALTER TABLE cashu_callbacks ADD COLUMN IF NOT EXISTS verify_url TEXT;
 "#];

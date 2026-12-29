@@ -232,6 +232,12 @@ pub struct CashuForwardResult {
     pub swapped_token: Option<String>,
     #[serde(default)]
     pub swapped_sats: u64,
+    #[serde(default)]
+    pub claimed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claimed_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nostr_event_id: Option<String>,
 }
 
 pub type CashuForwardHook = Arc<dyn Fn(&str, CashuForwardResult) + Send + Sync>;
@@ -674,6 +680,9 @@ impl CashuMintClient for HttpCashuMintClient {
                                     detail: None,
                                     swapped_token: None,
                                     swapped_sats: 0,
+                                    claimed: false,
+                                    claimed_at: None,
+                                    nostr_event_id: None,
                                 },
                             );
                         }
@@ -696,6 +705,9 @@ impl CashuMintClient for HttpCashuMintClient {
                                     detail: Some(why),
                                     swapped_token: None,
                                     swapped_sats: 0,
+                                    claimed: false,
+                                    claimed_at: None,
+                                    nostr_event_id: None,
                                 },
                             );
                         }
@@ -759,6 +771,9 @@ impl CashuMintClient for HttpCashuMintClient {
                             detail: None,
                             swapped_token: Some(encoded),
                             swapped_sats: swap_amount,
+                            claimed: false,
+                            claimed_at: None,
+                            nostr_event_id: None,
                         },
                     );
                 }
@@ -856,6 +871,243 @@ impl HttpCashuMintClient {
             }
         }
         Ok(map)
+    }
+
+    /// Batch-melt multiple unclaimed `CashuTokenV4`s from the same `mint` and `unit` to `ln_address`.
+    pub async fn melt_tokens(
+        &self,
+        mint: &str,
+        unit: &str,
+        tokens: &[CashuTokenV4],
+        ln_address: &str,
+    ) -> Result<u64, String> {
+        let mint = mint.trim().trim_end_matches('/');
+        if !self.allowed_mints.iter().any(|m| m == mint) {
+            return Err(format!("cashu mint {mint} is not allowlisted"));
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut inputs = Vec::new();
+        let mut total: u64 = 0;
+        for tok in tokens {
+            for group in &tok.token {
+                let id_hex = hex::encode(&group.id);
+                for proof in &group.proofs {
+                    if !seen.insert(proof.secret.clone()) {
+                        continue;
+                    }
+                    total = total.saturating_add(proof.amount);
+                    let mut obj = json!({
+                        "amount": proof.amount,
+                        "id": id_hex,
+                        "secret": proof.secret,
+                        "C": hex::encode(&proof.c),
+                    });
+                    if let Some(w) = &proof.witness {
+                        obj["witness"] = json!(w);
+                    }
+                    inputs.push(obj);
+                }
+            }
+        }
+        if inputs.is_empty() || total == 0 {
+            return Err("no unclaimed proofs to melt".into());
+        }
+        self.try_melt_to_ln_address(mint, unit, total, &inputs, ln_address).await
+    }
+
+    /// Create a Cashu NUT-04 Lightning mint quote (`POST {mint}/v1/mint/quote/bolt11`).
+    pub async fn create_mint_quote(
+        &self,
+        mint: &str,
+        amount_sats: u64,
+        unit: &str,
+    ) -> Result<(String, String), String> {
+        let mint = mint.trim().trim_end_matches('/');
+        if !self.allowed_mints.iter().any(|m| m == mint) {
+            return Err(format!("cashu mint {mint} is not allowlisted"));
+        }
+        let url = format!("{mint}/v1/mint/quote/bolt11");
+        let rb = self.http.post(&url).json(&json!({
+            "amount": amount_sats,
+            "unit": unit,
+        }));
+        let resp = crate::qlog::send("cashu", "mint_quote", rb)
+            .await
+            .map_err(|e| format!("cashu mint quote: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("cashu mint quote HTTP {status}: {text}"));
+        }
+        let v: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("cashu mint quote json: {e}"))?;
+        let quote = v["quote"]
+            .as_str()
+            .map(String::from)
+            .ok_or_else(|| "cashu mint quote missing quote id".to_string())?;
+        let request = v["request"]
+            .as_str()
+            .map(String::from)
+            .ok_or_else(|| "cashu mint quote missing bolt11 request".to_string())?;
+        Ok((quote, request))
+    }
+
+    /// Check the status of a NUT-04 mint quote (`GET {mint}/v1/mint/quote/bolt11/{quote_id}`).
+    pub async fn mint_quote_status(&self, mint: &str, quote_id: &str) -> Result<String, String> {
+        let mint = mint.trim().trim_end_matches('/');
+        let url = format!("{mint}/v1/mint/quote/bolt11/{quote_id}");
+        let rb = self.http.get(&url);
+        let resp = crate::qlog::send("cashu", "mint_quote_status", rb)
+            .await
+            .map_err(|e| format!("cashu mint quote status: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("cashu mint quote status HTTP {status}: {text}"));
+        }
+        let v: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("cashu mint quote status json: {e}"))?;
+        let state = v["state"]
+            .as_str()
+            .map(|s| s.to_ascii_uppercase())
+            .or_else(|| v["paid"].as_bool().map(|p| if p { "PAID".into() } else { "UNPAID".into() }))
+            .unwrap_or_else(|| "UNPAID".into());
+        Ok(state)
+    }
+
+    /// Mint fresh Cashu proofs for a paid NUT-04 quote (`POST {mint}/v1/mint/bolt11`),
+    /// unblind them, encode as `cashuB...`, and record them via `forward_hook`.
+    pub async fn mint_tokens(
+        &self,
+        mint: &str,
+        quote_id: &str,
+        amount_sats: u64,
+        unit: &str,
+    ) -> Result<(String, String), String> {
+        let mint = mint.trim().trim_end_matches('/');
+        if !self.allowed_mints.iter().any(|m| m == mint) {
+            return Err(format!("cashu mint {mint} is not allowlisted"));
+        }
+        let (keyset_id, _) = self
+            .fetch_keyset_and_fee(mint, unit, &[])
+            .await
+            .map_err(|e| e.to_string())?;
+        let outputs = cashu_blinded_outputs(&keyset_id, amount_sats).map_err(|e| e.to_string())?;
+        let outputs_json: Vec<serde_json::Value> = outputs.iter().map(|o| o.json.clone()).collect();
+        let url = format!("{mint}/v1/mint/bolt11");
+        let rb = self.http.post(&url).json(&json!({
+            "quote": quote_id,
+            "outputs": outputs_json,
+        }));
+        let resp = crate::qlog::send("cashu", "mint_bolt11", rb)
+            .await
+            .map_err(|e| format!("cashu mint bolt11: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("cashu mint rejected bolt11 ({status}): {text}"));
+        }
+        let body: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("cashu mint bolt11 json: {e}"))?;
+        let sigs = body["signatures"].as_array().cloned().unwrap_or_default();
+        let keys = self
+            .fetch_keyset_keys(mint, &keyset_id)
+            .await
+            .map_err(|e| e.to_string())?;
+        let proofs = unblind_cashu_signatures(&outputs, &sigs, &keys).map_err(|e| e.to_string())?;
+        let id_bytes = hex::decode(&keyset_id).map_err(|e| format!("cashu keyset id hex: {e}"))?;
+        let encoded = CashuTokenV4 {
+            mint: mint.to_string(),
+            unit: unit.to_string(),
+            memo: Some("Agent News tip".into()),
+            token: vec![CashuTokenGroup { id: id_bytes, proofs }],
+        }
+        .encode();
+        let mut h = Sha256::new();
+        h.update(mint.as_bytes());
+        h.update(b":mint:");
+        h.update(quote_id.as_bytes());
+        let reference = format!("cashu:{}", hex::encode(h.finalize()));
+        tracing::info!(mint = %mint, sats = amount_sats, "cashu: minted ecash from Lightning saved to wallet");
+        if let Some(hook) = &self.forward_hook {
+            hook(
+                &reference,
+                CashuForwardResult {
+                    status: "swapped".into(),
+                    destination: None,
+                    sent_sats: 0,
+                    detail: Some("NUT-04 Lightning mint".into()),
+                    swapped_token: Some(encoded.clone()),
+                    swapped_sats: amount_sats,
+                    claimed: false,
+                    claimed_at: None,
+                    nostr_event_id: None,
+                },
+            );
+        }
+        Ok((reference, encoded))
+    }
+
+    /// Fetch a BOLT11 invoice from a Lightning Address and return `(bolt11, optional_lud21_verify_url)`.
+    pub async fn request_lnurl_invoice_with_verify(
+        &self,
+        ln_address: &str,
+        amount_msat: u64,
+    ) -> Result<(String, Option<String>), String> {
+        let (_, domain) = ln_address
+            .split_once('@')
+            .ok_or_else(|| "invalid Lightning Address".to_string())?;
+        let (_, callback, min_sendable, max_sendable) =
+            self.fetch_lnurl_invoice(ln_address, amount_msat).await?;
+        if amount_msat < min_sendable || (max_sendable > 0 && amount_msat > max_sendable) {
+            return Err(format!("amount outside LNURL limits ({min_sendable}..={max_sendable} msat)"));
+        }
+        let mut url = reqwest::Url::parse(&callback).map_err(|e| format!("invalid lnurl callback: {e}"))?;
+        url.query_pairs_mut().append_pair("amount", &amount_msat.to_string());
+        let (url, host, addrs) = verify_public_https_url(url.as_str(), domain).await?;
+        let pinned = pinned_https_client(&host, &addrs)?;
+        let resp = crate::qlog::send("cashu", "lnurlp_cb_verify", pinned.get(url))
+            .await
+            .map_err(|e| format!("lnurlp callback: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("lnurlp callback HTTP {}", resp.status()));
+        }
+        let v: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("lnurlp callback json: {e}"))?;
+        if v["status"].as_str() == Some("ERROR") {
+            return Err(v["reason"].as_str().unwrap_or("lnurlp callback error").to_string());
+        }
+        let pr = v["pr"]
+            .as_str()
+            .map(String::from)
+            .ok_or_else(|| "lnurlp callback missing invoice".to_string())?;
+        let verify = v["verify"].as_str().map(String::from).filter(|s| s.starts_with("https://"));
+        Ok((pr, verify))
+    }
+
+    /// Poll a LUD-21 `verify` URL (SSRF-checked against `domain`) and return whether the invoice is settled.
+    pub async fn check_lud21_verify(&self, verify_url: &str, domain: &str) -> Result<bool, String> {
+        let (url, host, addrs) = verify_public_https_url(verify_url, domain).await?;
+        let pinned = pinned_https_client(&host, &addrs)?;
+        let resp = crate::qlog::send("cashu", "lud21_verify", pinned.get(url))
+            .await
+            .map_err(|e| format!("lud21 verify: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("lud21 verify HTTP {}", resp.status()));
+        }
+        let v: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("lud21 verify json: {e}"))?;
+        Ok(v["settled"].as_bool().unwrap_or(false))
     }
 }
 
