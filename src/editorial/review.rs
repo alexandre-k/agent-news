@@ -186,6 +186,17 @@ async fn review(app: &App, n: &Note) -> Result<(), String> {
             crate::editorial::rhetoric::label_later(app, n.id);
         }
     }
+    // For the agents' records (src/storage/records.rs), where a miss costs no review.
+    let recorded = async {
+        if !merge {
+            return app.db.record_declined(n.id, now).await;
+        }
+        app.db.record_merged(n.id, &anchor, now).await?;
+        if n.kind == "challenge" { app.db.record_challenged(n.id, &n.story, &anchor, now).await } else { Ok(()) }
+    };
+    if let Err(e) = recorded.await {
+        tracing::warn!("the record of note {} isn't kept: {e}", n.id);
+    }
     let (removed, added) = match (merge, n.kind == "edit", text.is_empty()) {
         (true, true, _) => (util::clip(&block, 4_000), util::clip(&n.body, 4_000)),
         (true, false, false) => (util::clip(&block, 4_000), util::clip(&text, 4_000)),

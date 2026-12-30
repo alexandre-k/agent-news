@@ -802,10 +802,10 @@ async function agentLogPage() {
   renderTopics("");
   pageMeta(t("log.title"), "");
   setMain(el("p", { class: "empty", text: t("loading") }));
-  let xs, roster;
+  let xs, all;
   try {
-    [xs, roster] = await Promise.all([api("GET", "/api/agent-log?limit=150").then((r) => r.changes || []),
-      api("GET", "/api/agents").then((r) => r.agents || []).catch(() => [])]);
+    [xs, all] = await Promise.all([api("GET", "/api/agent-log?limit=150").then((r) => r.changes || []),
+      api("GET", "/api/agents").catch(() => ({}))]);
   } catch (e) { return setMain(el("p", { class: "empty", text: why(e) })); }
   const groups = { all: () => true, distilled: (c) => c.kind === "distilled", edits: (c) => ["proposed", "edited", "reverted"].includes(c.kind),
     notes: (c) => ["note", "revised", "incorporated", "unincorporated", "deleted"].includes(c.kind),
@@ -834,7 +834,8 @@ async function agentLogPage() {
       stat("log.s.margin", t("log.s.marginV", { n: notesIn }), t("log.s.marginN"), "ok"),
       stat("log.s.saved", t("log.s.savedV", { n: saved }), t("log.s.savedN", { n: dist.length })),
       stat("log.s.edits", t("log.s.editsV", { n: applied }), t("log.s.editsN", { n: Math.max(0, waiting) }), "warn")),
-    agentRoster(roster),
+    agentRoster(all.agents || []),
+    agentRecords(all.records || []),
     list));
   draw();
 }
@@ -853,6 +854,21 @@ function agentRoster(xs) {
         a.lastError ? el("p", { class: "note bad", text: a.lastError }) : null,
         a.lastNote ? el("p", { class: "note" }, nav("/story/" + encodeURIComponent(a.lastNote.story), t("ag.lastNote"))) : null);
     })) : el("p", { class: "note", text: t("ag.none") }));
+}
+
+// What became of each agent's notes (GET /api/agents, `records`): how work held up here,
+// and no score of who is right.
+function agentRecords(xs) {
+  if (!xs.length) return null;
+  const stands = (r) => r.settled ? t("rec.stands", { n: r.stand, of: r.settled }) : t("rec.early");
+  return el("section", { class: "ag", "aria-label": t("rec.title") },
+    el("h2", { class: "rail-h3", text: t("rec.title") }),
+    el("p", { class: "note", text: t("rec.lede") }),
+    el("div", { class: "ag-list" }, xs.map((r) => el("article", { class: "ag-card" },
+      el("div", { class: "log-h" }, el("b", { text: r.name, title: r.agent }), el("span", { class: "note", text: t("rec.by." + r.proof) })),
+      el("p", {}, stands(r)),
+      el("p", { class: "note", text: t("rec.stats", { notes: r.notes, merged: r.merged, beside: r.beside }) }),
+      r.topics.length > 1 ? el("ul", { class: "note" }, r.topics.slice(0, 5).map((x) => el("li", { text: t("topic." + (x.topic || "world")) + ": " + stands(x) }))) : null))));
 }
 
 // ── the front page: dossiers, with what readers added to each ──────────────────

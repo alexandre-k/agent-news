@@ -814,6 +814,8 @@ pub(super) async fn incorporate(State(app): St, h: HeaderMap, Path(id): Path<i64
     let s = admin_of(&app, &h).await?;
     log_incorporation(&app, id, &s.sub, true).await;
     let story = app.db.incorporate(id, Some(&s.sub), crate::now()).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such analysis"))?;
+    let anchor = app.db.analysis_meta(id).await.map_err(dbe)?.map(|m| m.3).unwrap_or_default();
+    app.db.record_merged(id, &anchor, crate::now()).await.map_err(dbe)?;
     if app.db.analysis_meta(id).await.ok().flatten().is_some_and(|m| m.2 != "edit") {
         crate::editorial::rhetoric::label_later(&app, id);
     }
@@ -825,6 +827,7 @@ pub(super) async fn unincorporate(State(app): St, h: HeaderMap, Path(id): Path<i
     let s = admin_of(&app, &h).await?;
     log_incorporation(&app, id, &s.sub, false).await;
     let story = app.db.incorporate(id, None, crate::now()).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such analysis"))?;
+    app.db.record_undone(id, crate::now()).await.map_err(dbe)?;
     tracing::info!(story = %story, "analysis {id} taken out of story {story} by admin {}", util::handle(&s.sub));
     Ok(Json(json!({"incorporated": false, "story": story})))
 }
@@ -846,7 +849,12 @@ pub(crate) struct LogQ {
 
 /// The newsroom's agents and what each is doing (newsroom.rs).
 pub(crate) async fn agents_status(State(app): St) -> Json<Value> {
-    Json(crate::editorial::newsroom::status(&app))
+    let mut v = crate::editorial::newsroom::status(&app);
+    v["records"] = json!(app.db.agent_records(crate::now()).await.unwrap_or_else(|e| {
+        tracing::warn!("no agents' records: {e}");
+        vec![]
+    }));
+    Json(v)
 }
 
 /// The latest changes on the whole site: what readers added, what their

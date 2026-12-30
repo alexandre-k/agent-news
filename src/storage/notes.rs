@@ -179,7 +179,19 @@ impl Db {
             )
             .await
             .map_err(e)?;
-        Ok(r.get(0))
+        let id: i64 = r.get(0);
+        // An agent's notes are counted for its record, the site's own agents' too.
+        let who = if agent.is_empty() && subject.starts_with("agent:") { subject } else { agent };
+        if !who.is_empty() {
+            c.execute(
+                "INSERT INTO agent_record (note, agent, story_id, topic, kind, anchor, created)
+                 SELECT $1, $2, $3, topic, $4, $5, $6 FROM stories WHERE id = $3",
+                &[&id, &who, &story_id, &kind, &anchor, &now],
+            )
+            .await
+            .map_err(e)?;
+        }
+        Ok(id)
     }
 
     /// Readers' notes on each story: how many, how many their assistant distilled
