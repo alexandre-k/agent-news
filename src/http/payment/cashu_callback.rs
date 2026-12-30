@@ -140,6 +140,12 @@ impl CashuCallbackStore {
         Ok(redeemed.then(|| id.to_string()))
     }
 
+    /// Use a payment this caller made and hasn't used, without its claim: an agent on
+    /// `/mcp` pays the request it was given and calls the tool again. Returns its id.
+    pub async fn redeem_paid(&self, caller_id: &str, now: i64) -> Result<Option<String>, String> {
+        self.db.cashu_callback_redeem_paid(caller_id, now).await
+    }
+
     pub async fn unredeem_claim(&self, id: &str, caller_id: &str) {
         if let Err(e) = self.db.cashu_callback_unredeem(id, caller_id).await {
             tracing::error!("cashu_callback unredeem failed: {e}");
