@@ -71,6 +71,37 @@ const EDITOR_WAIT: Duration = Duration::from_secs(90);
 /// Stories picked for each one wanted: a pick whose articles can't be read is passed over.
 const SPARE: usize = 2;
 
+/// How far back a story still counts as already told, in seconds.
+const TOLD: i64 = 36 * 3_600;
+
+/// The front page's and sections' stories of late, not readers' own: (id, headline, created), newest first.
+async fn told(app: &App, now: i64) -> Vec<(String, String, i64)> {
+    let ids: Vec<String> = app.db.live_story_ids().await.unwrap_or_default().into_iter().take(60).collect();
+    let rows = app.db.stories_by_ids(&ids).await.unwrap_or_default();
+    rows.into_iter()
+        .filter(|r| r.kind == "edition" && r.created >= now - TOLD)
+        .map(|r| (r.id, r.data["title"].as_str().unwrap_or("").to_string(), r.created))
+        .filter(|(_, t, _)| !t.is_empty())
+        .collect()
+}
+
+/// What the editor is told about them, "" when there are none.
+fn told_note(told: &[(String, String, i64)]) -> String {
+    if told.is_empty() {
+        return String::new();
+    }
+    let list: String = told.iter().take(30).map(|(_, t, _)| format!("- {}\n", util::clip(t, 160))).collect();
+    format!(
+        "Stories already on the site, whatever the words of a new headline. Pick the same event again only when something new has \
+         happened since, and say what is new in the title:\n{list}\nCandidates:\n"
+    )
+}
+
+/// A story of the last 18 hours under nearly the same headline: it is shown again, not written twice.
+fn told_already<'a>(told: &'a [(String, String, i64)], title: &str, now: i64) -> Option<&'a str> {
+    told.iter().find(|(_, t, at)| *at >= now - 18 * 3_600 && crate::crawl::direct::same_headline(t, title)).map(|(id, _, _)| id.as_str())
+}
+
 const EDITOR_SYS: &str = "You are the editor of a balanced international front page. From the candidate items, pick the most \
 newsworthy distinct stories of the day: spread across topics and world regions, rotate countries of origin so no single country \
 (such as the US) dominates the front page, no duplicates, no gossip, sport results or adverts, the strongest first, \
@@ -259,6 +290,7 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
                               if c["feed"].is_string() { "[feed] " } else { "" }, c["title"].as_str().unwrap_or(""),
                               c["about"].as_str().unwrap_or(""), c["trend"].as_str().filter(|t| !t.is_empty()).map(|t| format!("[trend {t}]")).unwrap_or_default()))
         .collect();
+    let told = told(app, crate::now()).await;
     let picked = tokio::time::timeout(EDITOR_WAIT, app
         .llm
         .json(
@@ -266,13 +298,14 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
             &app.cfg.model_fast,
             EDITOR_SYS,
             &format!(
-                "Pick {} stories.{}\n{listing}",
+                "Pick {} stories.{}\n{}{listing}",
                 app.cfg.edition_size * SPARE,
                 if from_feeds == 0 || only {
                     String::new()
                 } else {
                     format!(" Items marked [feed] come from the feeds this edition starts from: base about {} picks on them.", (app.cfg.edition_size * SPARE).div_ceil(2))
-                }
+                },
+                told_note(&told)
             ),
             4_000,
         ))
@@ -351,6 +384,14 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
         if let Some(old) = app.db.story_by_skey(&skey, now - 18 * 3_600).await? {
             if !ids.contains(&old.id) {
                 ids.push(old.id);
+                edition_id = Some(publish(ids.clone(), edition_id).await?);
+            }
+            run.update(|v| v["reused"] = json!(v["reused"].as_u64().unwrap_or(0) + 1));
+            continue;
+        }
+        if let Some(id) = told_already(&told, &title, now) {
+            if !ids.iter().any(|i| i == id) {
+                ids.push(id.to_string());
                 edition_id = Some(publish(ids.clone(), edition_id).await?);
             }
             run.update(|v| v["reused"] = json!(v["reused"].as_u64().unwrap_or(0) + 1));
@@ -527,8 +568,9 @@ pub async fn fetch_topic(app: &App, topic: &str, n: usize, step: &(dyn Fn(&str) 
     let cands: Vec<Value> = hits.iter().take(30).map(|h| json!({"title": h.title, "about": format!("{} ({})", h.domain(), h.country), "country": h.country, "query": "", "topic": topic, "trend": "", "url": h.url})).collect();
     step("picking");
     let listing: String = cands.iter().enumerate().map(|(i, c)| format!("[{}] {} — {}\n", i + 1, c["title"].as_str().unwrap_or(""), c["about"].as_str().unwrap_or(""))).collect();
+    let told = told(app, crate::now()).await;
     // The editor model gets 90 seconds; after that, stories are picked without it.
-    let asked = tokio::time::timeout(EDITOR_WAIT, app.llm.json(&Payer::House, &app.cfg.model_fast, EDITOR_SYS, &format!("Pick {} stories, all in the {topic} section.\n{listing}", n * SPARE), 3_000)).await;
+    let asked = tokio::time::timeout(EDITOR_WAIT, app.llm.json(&Payer::House, &app.cfg.model_fast, EDITOR_SYS, &format!("Pick {} stories, all in the {topic} section.\n{}{listing}", n * SPARE, told_note(&told)), 3_000)).await;
     let picks = match asked {
         Ok(Ok(v)) if v["picks"].as_array().is_some_and(|a| !a.is_empty()) => v["picks"].as_array().cloned().unwrap_or_default(),
         other => {
@@ -560,6 +602,12 @@ pub async fn fetch_topic(app: &App, topic: &str, n: usize, step: &(dyn Fn(&str) 
         let skey = util::story_key(None, &title);
         if let Some(old) = app.db.story_by_skey(&skey, now - 18 * 3_600).await? {
             ids.push(old.id);
+            continue;
+        }
+        if let Some(id) = told_already(&told, &title, now) {
+            if !ids.iter().any(|i| i == id) {
+                ids.push(id.to_string());
+            }
             continue;
         }
         let seed = Seed {
@@ -683,7 +731,7 @@ pub async fn retention_loop(app: App) {
 
 #[cfg(test)]
 mod tests {
-    use super::{describe, fallback_picks};
+    use super::{describe, fallback_picks, told_already, told_note};
     use serde_json::json;
 
     #[test]
@@ -714,6 +762,20 @@ mod tests {
         assert_eq!(p[0]["topic"], "world");
         assert_eq!(p[2]["item"], 4);
         assert_eq!(fallback_picks(&cands, 9).len(), 4, "the same headline from another outlet is skipped");
+    }
+
+    #[test]
+    fn a_story_is_told_once() {
+        let now = 1_000_000;
+        let told = vec![
+            ("a".to_string(), "Russia strikes Kyiv hours before the New Year truce".to_string(), now - 3_600),
+            ("b".to_string(), "Gold falls as the dollar climbs again".to_string(), now - 20 * 3_600),
+        ];
+        assert_eq!(told_already(&told, "Russia strikes Kyiv hours before New Year truce", now), Some("a"));
+        assert_eq!(told_already(&told, "Finland buys radar against drones", now), None);
+        assert_eq!(told_already(&told, "Gold falls as the dollar climbs again", now), None, "after 18 hours it may be written anew");
+        assert!(told_note(&told).contains("- Gold falls as the dollar climbs again\n"));
+        assert_eq!(told_note(&[]), "");
     }
 
     #[test]
