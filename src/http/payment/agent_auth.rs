@@ -126,6 +126,21 @@ pub fn resolve_caller_id(
     (format!("agent:{id}"), Some(format!("{id}.{sig}")))
 }
 
+/// The address a call came from, as a keyed hash, so that the address itself isn't kept.
+pub fn address_id(session_key: &[u8], ip: &str) -> String {
+    format!("ip:{}", hex::encode(&hmac_sha256(session_key, format!("agent-news:address:{ip}").as_bytes())[..16]))
+}
+
+/// Who a tool call on `/mcp` counts as, for the free notes and for what it paid. An agent
+/// there keeps no cookies, so a new id for each call would never reach a limit: without a
+/// cookie of this site's own page it counts by address, as questions and stories do.
+pub fn resolve_mcp_caller_id(session: &crate::auth::session::Session, headers: &HttpHeaderMap, session_key: &[u8], ip: &str) -> String {
+    if !crate::auth::access::shared(session) {
+        return format!("user:{}", session.sub);
+    }
+    verify_agent_cookie(headers, session_key).unwrap_or_else(|| address_id(session_key, ip))
+}
+
 /// Attach the signed `an_agent` HttpOnly cookie when a new anonymous agent ID was issued.
 pub fn attach_agent_cookie(resp: &mut Response<Body>, cookie_val: &str, public_url: &str) {
     let secure = if public_url.starts_with("https://") { "; Secure" } else { "" };

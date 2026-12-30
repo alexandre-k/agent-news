@@ -584,6 +584,21 @@ impl Db {
         Ok(n == 1)
     }
 
+    /// Redeem the oldest paid callback of `caller_id`, whichever it is (`paid -> claimed`).
+    pub async fn cashu_callback_redeem_paid(&self, caller_id: &str, now: i64) -> Result<Option<String>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let r = c
+            .query_opt(
+                "UPDATE cashu_callbacks SET status = 'claimed' WHERE id = (\
+                   SELECT id FROM cashu_callbacks WHERE caller_id = $1 AND status = 'paid' AND expires_at > $2 \
+                   ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id",
+                &[&caller_id, &now],
+            )
+            .await
+            .map_err(e)?;
+        Ok(r.map(|row| row.get(0)))
+    }
+
     /// Roll back a `claimed` callback to `paid` if the paid action failed due to a transient server error.
     pub async fn cashu_callback_unredeem(&self, id: &str, caller_id: &str) -> Result<()> {
         let c = self.pool.get().await.map_err(e)?;
