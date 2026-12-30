@@ -7,6 +7,22 @@ pub(super) const ACCOUNT_TOOLS: [&str; 3] = ["my_account", "set_auto_renew", "be
 pub(super) const NO_ACCOUNT: &str = "This reads or changes your own account, so it needs a sign-in: connect at /mcp/member (OAuth), \
 or send a member's key as `Authorization: Bearer <key>`. Without one there is nothing to set.";
 
+/// What a note costs past the free ones, in the tools that write one.
+const NOTE_PRICE: &str = " 2 free notes per 24 hours; after that, a tip is required via cashu_token, X-Cashu, or HTTP 402.";
+
+/// The tools without the price of a note and the argument that pays it, while none has to
+/// be paid.
+pub fn unpriced(tools: &mut Value) {
+    for t in tools.as_array_mut().into_iter().flatten() {
+        if let Some(d) = t["description"].as_str() && d.contains(NOTE_PRICE) {
+            t["description"] = d.replace(NOTE_PRICE, "").into();
+        }
+        if let Some(p) = t["inputSchema"]["properties"].as_object_mut() {
+            p.remove("cashu_token");
+        }
+    }
+}
+
 pub fn tools() -> Value {
     let lang = json!({"type": "string", "enum": ["en", "ja", "fr", "es", "pt", "de", "ru", "zh"],
         "description": "reader's language; stories are translated on first request and cached (default en)"});

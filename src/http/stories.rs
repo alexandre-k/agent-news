@@ -152,6 +152,8 @@ pub(super) async fn config(State(app): St) -> Json<Value> {
             "connect": format!("{}/?connect=news&origin={}&services=news,llm", c.billing_public_url, c.public_url),
             "origin": c.billing_public_url,
         },
+        // Whether anyone may be asked to pay (PAYMENT_TEST).
+        "paymentTest": c.payment_test,
         "house": app.llm.house_configured(),
         // Sign-in works without billing when the owner key is set or a guest pass is live.
         "signIn": app.billing.is_some()

@@ -1759,6 +1759,8 @@
   "adm.tips.colStory": "Artigo",
   "adm.tips.colTipper": "Apoiador",
   "err.busyWait": "Muitas solicitações. Sua cota reinicia em {wait}. Envie uma gorjeta para acelerar e enviar como nota de revisão antes da reinicialização.",
+  "err.slow": "Muitas solicitações neste momento. Tente de novo daqui a pouco.",
+  "err.slowWait": "Muitas solicitações neste momento. Tente de novo em {wait}.",
   "err.waitHours": "{n} h",
   "err.waitMins": "{n} min",
   "err.waitSecs": "{n} s",

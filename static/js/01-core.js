@@ -210,6 +210,7 @@ function fmtWait(sec) {
 function why(e) {
   if (e && e.code === "busy") {
     const retry = e.data && Number(e.data.retry);
+    if (!S.cfg?.paymentTest) return retry > 0 ? t("err.slowWait", { wait: fmtWait(retry) }) : t("err.slow");
     return retry > 0 ? t("err.busyWait", { wait: fmtWait(retry) }) : t("err.busy");
   }
   return ERRS.includes(e.code) ? t("err." + e.code) : (e.message || t("err.generic"));

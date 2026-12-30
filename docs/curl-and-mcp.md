@@ -97,7 +97,7 @@ curl -sS "$SITE/mcp" \
 
 ### Writing (requires `Authorization: Bearer $TOKEN`)
 
-These calls also work without the `Authorization` header: they act as one member shared by every caller (`open-demo`), within its shared monthly allowance and, per address, 5 new stories and 50 questions a day.
+These calls also work without the `Authorization` header: they act as one member shared by every caller (`open-demo`), free of charge and with limits only against floods (10 notes and 5 new stories an hour from one address), unless the site tests payments (`PAYMENT_TEST`).
 
 `$TOKEN` can be a billing key (`bk_...`), a guest pass (`gp_...`), or `OWNER_KEY`.
 

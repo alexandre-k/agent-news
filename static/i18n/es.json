@@ -1759,6 +1759,8 @@
   "adm.tips.colStory": "Artículo",
   "adm.tips.colTipper": "Donante",
   "err.busyWait": "Demasiadas solicitudes. Tu cuota se reinicia en {wait}. Deja una propina para acelerar y enviar como nota de revisión antes de que se reinicie.",
+  "err.slow": "Demasiadas solicitudes en este momento. Inténtalo de nuevo en un rato.",
+  "err.slowWait": "Demasiadas solicitudes en este momento. Inténtalo de nuevo en {wait}.",
   "err.waitHours": "{n} h",
   "err.waitMins": "{n} min",
   "err.waitSecs": "{n} s",

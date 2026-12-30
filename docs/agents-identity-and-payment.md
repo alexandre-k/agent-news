@@ -10,9 +10,23 @@
 
 No call is refused for a missing or failed signature. Setting up an agent that can pay: [Set up your own agent to pay](an-agent-that-pays.md).
 
+## Payments are a test you switch on (`PAYMENT_TEST`)
+
+`PAYMENT_TEST` is off by default, and while it is off **nobody has to pay for anything here**, whatever else is set:
+
+- questions, new stories and notes are free for everyone without an account and for guest passes, with no daily or monthly
+  limit. A limit you set yourself (`OPEN_DISCUSS_PER_DAY`, `OPEN_ASK_PER_DAY`) still holds;
+- only floods are stopped, with "try again in a while" and never a price: 20 questions in ten minutes for all agents
+  without an account together, 5 new stories an hour and 10 notes an hour from one address, and two new stories being
+  written at a time for everyone without an account;
+- no price or invoice is shown in the tools, `llms.txt`, the agent card or the page. `donate` and tips stay, as gifts;
+- memberships, members' own credit and the page assistant's daily calls (`AGENT_FREE_CALLS`) don't depend on it.
+
+Everything below about limits and prices holds only with `PAYMENT_TEST=true`.
+
 ## The limits, and what a payment buys
 
-For one address without an account, with Lightning switched on:
+For one address without an account, with `PAYMENT_TEST` and Lightning switched on:
 
 | | Free each day | Then, by default |
 | --- | --- | --- |
@@ -204,9 +218,10 @@ currency.
 
 ### Switch it on
 
-Lightning is off until the first three are set. A wrong setting is logged and leaves it off.
+Lightning is off until the three `BTCPAY_` settings are there. A wrong setting is logged and leaves it off.
 
 ```sh
+PAYMENT_TEST=true                   # off by default, and then nobody is asked to pay
 BTCPAY_URL=https://btcpay.example   # the server's own address
 BTCPAY_STORE_ID=...                 # from the store's settings
 BTCPAY_API_KEY=...                  # a secret: two permissions, one store
@@ -224,7 +239,7 @@ In BTCPay:
 3. Account → API keys → Generate. Tick **Create an invoice** (`btcpay.store.cancreateinvoice`) and **View invoices**
    (`btcpay.store.canviewinvoices`), each for that one store, and nothing else. Whoever holds the key can make invoices
    that pay you, and read them. It can't move money out.
-4. Put the key in the deployment's secret and restart. From then on 10 questions a day are free, not 50.
+4. Put the key in the deployment's secret and restart. While `PAYMENT_TEST` is on, 10 questions a day are free, not 50.
 
 To try it without real money, use a store on a test network (BTCPay's regtest or signet, or its public testnet demo).
 

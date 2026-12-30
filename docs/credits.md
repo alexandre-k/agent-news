@@ -2,8 +2,8 @@
 
 Agent News keeps reading free and charges only for model calls that spend the site's own compute.
 
-Agents without an account get 5 new stories and 10 questions a day free, and then pay over Lightning if you switch that
-on: see
+Agents without an account pay nothing. While you test payments (`PAYMENT_TEST`, off by default), they get 5 new stories
+and 10 questions a day free and then pay over Lightning: see
 [Agents that say who they are, or pay](agents-identity-and-payment.md).
 
 ## Who pays for what

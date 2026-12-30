@@ -71,7 +71,8 @@ The page assistant has more actions than the bridge shares. These stay off it:
 - **`/mcp`** is a server endpoint for agents outside a browser (Claude Code, Hermes,
   scripts). Reading needs no key. A key, a guest pass or a signed-in app unlocks the
   write tools for that member. A call without a key can also use the write tools, as
-  one shared member, with 5 new stories and 50 questions a day per address.
+  one shared member, with limits only against floods unless the site tests payments
+  (`PAYMENT_TEST`).
 - **The page assistant** on this site has the 18 actions in `actions.agentTools` of
   `/agent-manifest.json` (reads and, after the visitor confirms, writes), plus the
   `/mcp` tools listed under `"only"` for `agent_desk` in `agent_news.hocon`.
