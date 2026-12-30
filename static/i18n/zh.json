@@ -962,6 +962,7 @@
   "art.minutes": "阅读约 {n} 分钟",
   "art.readOf": "已读 {n} 篇中的 {r} 篇",
   "art.readNone": "仅依据标题撰写：未能读取任何文章",
+  "art.readTitle": "仅读标题",
   "art.addOn": "为本文补充内容",
   "art.addOff": "隐藏编辑按钮",
   "art.moreRefs": "再显示 {n} 个来源",

@@ -663,7 +663,7 @@ function coverageBlock(st) {
   const list = el("ol", { class: "covlist" }, rows.map(({ f, r }) => el("li", { class: apClass(f) || null },
     el("div", { class: "src-h" }, namePic(r.outlet || r.site, "outlet", 26),
       ext(r.url, el("b", { text: r.outlet || r.site })), " ",
-      el("span", { class: "note", text: [r.country ? country(r.country) : t("src.noCountry"), r.state ? t("src.state") : "", r.rival ? t("src.rival") : ""].filter(Boolean).join(" · ") })),
+      el("span", { class: "note", text: [r.country ? country(r.country) : t("src.noCountry"), r.state ? t("src.state") : "", r.rival ? t("src.rival") : "", r.read === false ? t("art.readTitle") : ""].filter(Boolean).join(" · ") })),
     el("div", { class: "row tight" }, toneTag(f.tone, f.toward), apTag(f), f.toward ? el("span", { class: "note", text: t("tone.toward", { who: f.toward }) }) : null),
     el("p", { text: f.angle }))));
   return section(t("story.framing"),
@@ -686,7 +686,9 @@ function sourcesBlock(st) {
     const tt = shownTitle(r);
     const tags = [r.country ? country(r.country) : r.reader ? "" : t("src.noCountry"), t("type." + (r.type || "news")),
       r.state ? t("src.state") : "", r.origin ? t("src.origin") : "",
-      r.reader ? t("src.reader") : "", r.lang ? nativeName(r.lang) : ""].filter(Boolean);
+      r.reader ? t("src.reader") : "", r.lang ? nativeName(r.lang) : "",
+      // Its tone and words are the headline's, not the article's.
+      r.read === false ? t("art.readTitle") : ""].filter(Boolean);
     return el("li", {},
       el("div", { class: "src-h" }, namePic(r.outlet || r.site, "outlet", 20), el("b", { text: r.outlet || r.site }),
         el("span", { class: "note", text: tags.join(" · ") }), r.rival ? el("span", { class: "rd", text: t("src.rival") }) : null, toneTag(r.tone)),
