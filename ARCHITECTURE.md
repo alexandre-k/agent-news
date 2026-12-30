@@ -10,7 +10,7 @@ plain JavaScript with no framework and no build step.
 
 ```
 browser ── static/app.js (from static/js/*.js) ── /api/* ──┐
-        └─ <page-side-agent> 0.3.0 + connect-llm-provider 0.5.1 + static/agent/
+        └─ <page-side-agent> 0.5.0 + connect-llm-provider 0.5.1 + static/agent/
            └─ /agent/llm/v1/chat/completions (proxy) ──────────────────────────┤
 AI agents ── /mcp, /mcp/member (src/mcp/, src/auth/oauth.rs) ───────────────┤
              optional: signatures (mcp/identity.rs), paying (http/payment/,  │
@@ -151,7 +151,7 @@ counted but never held.
 ## Storage (src/storage/)
 
 Migrations are a list applied in order; the database records how many ran (`schema_version`). Never insert
-one in the middle: append. There are currently **20 migrations**:
+one in the middle: append. There are currently **25 migrations**:
 
 1 stories, editions, translations, kv, members, usage, comments, votes · 2 claim_votes · 3 outlet_feeds,
 news_items (local index) · 4 admins, admin_codes · 5 fetch_cache · 6 analyses · 7–10 analyses columns and
@@ -161,7 +161,9 @@ kinds (sections, incorporation, length, `method`) · 11 builds · 12 passes (gue
 `challenge`/`evidence`/`edit`, and `story_log` · 16 `analyses.merged_text` · 17 `analyses.body` limit raised
 to 24,000 characters · 18 `agent_charges` (Lightning payments past the free daily limits) ·
 19 `x402_tips` (tips of thanks, by payment hash) ·
-20 `cashu_callbacks` (caller-bound NUT-18 Cashu HTTP callback payment requests).
+20 `payment_replays` (payment proofs already used) · 21 `note_limits` (free notes a day) ·
+22 `cashu_callbacks` (caller-bound NUT-18 Cashu HTTP callback payment requests) · 23 more columns of it ·
+24 the agent's name on `analyses` and `story_log` · 25 `agent_record` (what became of an agent's notes).
 
 The high-likelihood summary is kv `likely:{id}:{lang}` (falling back to legacy `likely:{id}` for older
 stories): written in the reader's browser by their own Research model from the points weighed "high"; the
@@ -183,7 +185,7 @@ governs both `friends.agents` (subagents and partner sites such as `Lingo Bridge
 (sites allowed to call the public bridge); `no-visitor-partners` prevents visitors from adding partners.
 
 `build.rs` embeds `static/agent/**` plus the npm packages `connect-llm-provider` (`0.5.1`) and
-`page-side-agent` (`0.3.0`), rewriting `connect-llm-provider` imports so they load under strict CSP with no
+`page-side-agent` (`0.5.0`), rewriting `connect-llm-provider` imports so they load under strict CSP with no
 bundler or inline import map. Discovery files are also served at `/agent-manifest.json`, `/links.json`,
 `/.well-known/nsdeploy.json`, and `/.well-known/nsdeploy-agent.json`; `/agent/` serves the page so
 conformance checks (`./conformance.sh`) can run the network directly.
@@ -209,7 +211,7 @@ first), `get_sources` about 9,000.
   section), selection bar, translations.
 - `src/http/page.rs`: server-renders `/story/{id}` with title, Open Graph tags, `schema.org` `NewsArticle` JSON-LD,
   and plain HTML in `<main>` for link previews and browser page readers before `app.js` takes over.
-- `page-side-agent` (`0.3.0`, embedded from npm by `build.rs`): the Research assistant runtime. Streams
+- `page-side-agent` (`0.5.0`, embedded from npm by `build.rs`): the Research assistant runtime. Streams
   replies, queues guidance while busy (cancellable), keeps the chat in localStorage across reloads.
 - `i18n/*.json`: 8 languages (en, fr, es, pt, de, ru, ja, zh); every key used must exist in all of them with
   the same `{placeholders}`.

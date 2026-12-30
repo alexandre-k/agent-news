@@ -53,4 +53,4 @@ Track 1 (extracting reusable code into `gentle-crawl` `0.2.0` and `mcp-open-acce
 ## Optional / Future Follow-ups
 
 - [ ] **Extract `article-forensics` crate (optional)** (`src/editorial/signals.rs`): Decouple steps 1–2 (wording stats, shingling, RDAP, Wikidata, EXIF/C2PA/dHash) from `App` and `kv` if external reuse is desired.
-- [ ] **Update `STATUS.md` migration count & doc paths**: Update `STATUS.md` where it references 17 migrations or pre-Track-2 flat `src/*.rs` filenames.
+- [ ] **Update `STATUS.md` source paths**: Update `STATUS.md` where it references pre-Track-2 flat `src/*.rs` filenames.

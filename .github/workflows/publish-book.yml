@@ -1,0 +1,59 @@
+name: Publish the guide's website
+
+# Puts the guide on GitHub Pages when docs/ changes on master. Until Pages is switched on
+# (Settings, Pages, Source: "GitHub Actions") the guide is still built, and publishing is skipped.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "docs/**"
+      - ".github/workflows/build-guide.yml"
+      - ".github/workflows/publish-book.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    uses: ./.github/workflows/build-guide.yml
+
+  check-pages:
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: read
+    outputs:
+      enabled: ${{ steps.lookup.outputs.enabled }}
+    steps:
+      - name: See whether GitHub Pages is switched on for GitHub Actions
+        id: lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null || true)
+          if [ "$source" = "workflow" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::The website was built but not published: set Settings > Pages > Source to GitHub Actions."
+          fi
+
+  deploy:
+    needs: [build, check-pages]
+    if: needs.check-pages.outputs.enabled == 'true' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
