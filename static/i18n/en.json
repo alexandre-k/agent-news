@@ -1759,6 +1759,8 @@
   "adm.tips.colStory": "Article",
   "adm.tips.colTipper": "Tipper",
   "err.busyWait": "Too many requests. Quota resets in {wait}. Tip to accelerate and send as a review note before your quota resets.",
+  "err.slow": "Too many requests just now. Try again in a little while.",
+  "err.slowWait": "Too many requests just now. Try again in {wait}.",
   "err.waitHours": "{n} hours",
   "err.waitMins": "{n} min",
   "err.waitSecs": "{n} s",

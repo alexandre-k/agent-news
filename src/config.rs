@@ -117,6 +117,10 @@ pub struct Config {
     pub agent_identity_public_jwk: Option<String>,
     /// Optional MCP Registry domain auth record served at `/.well-known/mcp-registry-auth`.
     pub mcp_registry_auth_record: Option<String>,
+    /// Whether anyone may be required to pay (PAYMENT_TEST, off by default). While it is
+    /// off no price is asked, and the limits that lead to one are off too: what stays are
+    /// the limits against abuse. Donations, tips and memberships don't depend on it.
+    pub payment_test: bool,
     /// The price agents may pay for a tool call (X402_*); off until it is set.
     pub x402: crate::mcp::x402::Settings,
     /// Donations over Lightning through BTCPay (BTCPAY_*, DONATION_SATS); off until set.
@@ -207,6 +211,7 @@ impl Config {
             cert_file: s("BILLING_CLIENT_CERT", "/billing-tls/tls.crt"),
             key_file: s("BILLING_CLIENT_KEY", "/billing-tls/tls.key"),
         });
+        let payment_test = b("PAYMENT_TEST", false);
         let cfg = Config {
             listen: s("LISTEN_ADDR", "0.0.0.0:8080"),
             public_url: s("PUBLIC_URL", "http://localhost:8080")
@@ -290,6 +295,7 @@ impl Config {
                 None => opt("AGENT_IDENTITY_PUBLIC_JWK"),
             },
             mcp_registry_auth_record: opt("MCP_REGISTRY_AUTH_RECORD"),
+            payment_test,
             x402: crate::mcp::x402::Settings {
                 pay_to: opt("X402_PAY_TO"),
                 prices: opt("X402_PRICES"),
@@ -364,7 +370,7 @@ impl Config {
             allowance_agent: n("ALLOWANCE_AGENT", 300),
             agent_free_calls: n("AGENT_FREE_CALLS", 0),
             agent_free_daily_cap: n("AGENT_FREE_DAILY_CAP", 0),
-            open_discuss_per_day: n("OPEN_DISCUSS_PER_DAY", 5),
+            open_discuss_per_day: n("OPEN_DISCUSS_PER_DAY", if payment_test { 5 } else { 0 }),
             open_ask_per_day: opt("OPEN_ASK_PER_DAY").and_then(|v| v.trim().parse().ok()),
             owner_key: opt("OWNER_KEY"),
             visitor_agents: b("VISITOR_AGENTS", true),

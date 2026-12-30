@@ -56,6 +56,7 @@ For browser/mobile wallets (e.g., Minibits via `cashu:` deep links), `POST /api/
 
 - **No IP-based identity:** Callers are never identified or bound to payment claims by IP address. Caller identity comes from the signed-in subject (`user:{sub}`), the browser's WebCrypto ECDSA P-256 local-agent keypair (`X-Agent-Key` / `X-Agent-Proof`, verified in [`src/http/payment/agent_auth.rs`](../src/http/payment/agent_auth.rs)), or the server-signed `HttpOnly` `an_agent` cookie fallback on plain HTTP.
 - **On `/mcp`, by address:** an agent there keeps no cookies, so for `add_analysis` and `improve_story` it counts by a keyed hash of its address, as questions and stories do. It pays the `cashu_request` it was given and calls the tool again the same way: the payment is found by itself. With no mint in `CASHU_MINTS`, it is told to wait and not to pay.
+- **Only while payments are tested** (`PAYMENT_TEST=true`, off by default). Otherwise no note has to be paid, and one address may send ten an hour.
 - **Ten free notes a day for one address**, however many keys or cookies it uses, so that a new identity isn't a new allowance.
 - **Status polling & redemption:** `GET /api/payments/cashu/status/{id}` requires `X-Cashu-Status-Token` and verifies the same `caller_id` before reporting settlement or allowing redemption.
 - **SSRF-safe mint verification:** `HttpCashuMintClient` validates `https://` for non-local `CASHU_MINTS` and pins resolved public IPs (`pinned_https_client`).
@@ -118,6 +119,7 @@ BTCPAY_URL=https://btcpay.example.com
 BTCPAY_STORE_ID=<store-id>
 BTCPAY_API_KEY=<api-key>
 DONATION_SATS=100
+PAYMENT_TEST=false          # true: past the free limits, agents have to pay
 PAID_SATS=500
 PAID_ASKS=10
 PAID_STORIES=1

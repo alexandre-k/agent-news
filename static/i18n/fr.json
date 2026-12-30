@@ -1759,6 +1759,8 @@
   "adm.tips.colStory": "Article",
   "adm.tips.colTipper": "Donateur",
   "err.busyWait": "Trop de requêtes. Votre quota sera réinitialisé dans {wait}. Laissez un pourboire pour accélérer et envoyer comme note de relecture avant la réinitialisation.",
+  "err.slow": "Trop de requêtes pour le moment. Réessayez dans un instant.",
+  "err.slowWait": "Trop de requêtes pour le moment. Réessayez dans {wait}.",
   "err.waitHours": "{n} h",
   "err.waitMins": "{n} min",
   "err.waitSecs": "{n} s",

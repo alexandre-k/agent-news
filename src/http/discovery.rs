@@ -58,7 +58,11 @@ fn did_for(public_url: &str) -> String {
 pub async fn agent_card(State(app): St) -> Response {
     let base = app.cfg.public_url.trim_end_matches('/');
     let mcp_url = format!("{base}/mcp");
-    let skills: Vec<Value> = crate::mcp::tools()
+    let mut tools = crate::mcp::tools();
+    if !app.cfg.payment_test {
+        crate::mcp::unpriced(&mut tools);
+    }
+    let skills: Vec<Value> = tools
         .as_array()
         .into_iter()
         .flatten()

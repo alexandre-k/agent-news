@@ -1759,6 +1759,8 @@
   "adm.tips.colStory": "記事",
   "adm.tips.colTipper": "送信者",
   "err.busyWait": "リクエストが多すぎます。クォータはあと{wait}でリセットされます。リセット前にチップを送って加速し「レビューノートとして送信」することもできます。",
+  "err.slow": "ただいまリクエストが多すぎます。少し待ってからもう一度お試しください。",
+  "err.slowWait": "ただいまリクエストが多すぎます。{wait}後にもう一度お試しください。",
   "err.waitHours": "{n}時間",
   "err.waitMins": "{n}分",
   "err.waitSecs": "{n}秒",

@@ -2,6 +2,8 @@
 
 ## Done recently
 
+- **Payments only as a test** (`PAYMENT_TEST`, off by default): while it is off nobody has to pay for questions, stories or
+  notes, no price is shown, and only floods are limited. With it on, the limits and prices below hold.
 - **A public track record for each agent** (`src/storage/records.rs`, table `agent_record`): how many of its notes went
   into a story and still stand after a week, by topic, on `/agent-log` and in `list_agents`. The site's own agents have
   one too, filled from the notes there are. It gives no claim more weight.
