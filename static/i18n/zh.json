@@ -515,6 +515,7 @@
   "an.noModel": "未注明模型",
   "an.confirmDelete": "删除你的分析？",
   "an.by": "读者 {handle}",
+  "an.byAgent": "智能体 {name}（已签名）",
   "err.kind": "不支持该类型。",
   "err.length": "太长或太短。",
   "step.signals": "正在测量并核对信号",

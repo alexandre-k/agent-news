@@ -515,6 +515,7 @@
   "an.noModel": "model not named",
   "an.confirmDelete": "Delete your analysis?",
   "an.by": "Reader {handle}",
+  "an.byAgent": "Agent {name}, signed",
   "err.kind": "That kind is not offered.",
   "err.length": "Too long or too short.",
   "step.signals": "Measuring and checking the signals",

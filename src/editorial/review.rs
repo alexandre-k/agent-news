@@ -197,7 +197,7 @@ async fn review(app: &App, n: &Note) -> Result<(), String> {
     }
     app.db
         .log_change(&db::LogEntry { story: &n.story, at: now, subject: "", kind: if merge { "merged" } else { "declined" }, title: &n.title, detail: &reason,
-            anchor: if anchor.is_empty() { "margin" } else { &anchor }, removed: &removed, added: &added, analysis: Some(n.id), model: &app.cfg.model_fast })
+            anchor: if anchor.is_empty() { "margin" } else { &anchor }, removed: &removed, added: &added, analysis: Some(n.id), model: &app.cfg.model_fast, ..Default::default() })
         .await;
     crate::editorial::newsroom::reviewed(&n.by, merge);
     tracing::info!(story = %n.story, "analysis {}: {} by the reviewing agent: {reason}", n.id, if merge { "merged" } else { "declined" });

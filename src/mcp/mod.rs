@@ -34,6 +34,7 @@ use tools::{ACCOUNT_TOOLS, NO_ACCOUNT};
 use crate::http::{self, App};
 use axum::Json;
 use axum::extract::State;
+use crate::auth::agent::Agent;
 use crate::mcp::identity::Identity;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
@@ -151,6 +152,8 @@ pub async fn post(State(app): State<App>, uri: Uri, h: HeaderMap, body: axum::bo
 struct Caller {
     /// The agent that signed it, if one did (src/identity.rs). Grants nothing.
     identity: Identity,
+    /// The agent, however it proved who it is (src/auth/agent.rs).
+    agent: Option<Agent>,
     /// How it signed in: oauth, key, page (this site's own page) or none.
     account: &'static str,
     /// Tells one caller from another when asking for a payment.
@@ -192,10 +195,17 @@ async fn serve(app: App, uri: Uri, h: HeaderMap, body: axum::body::Bytes) -> Res
         }
     }
     let page = h.get("sec-fetch-site").and_then(|v| v.to_str().ok()) == Some("same-origin");
+    let identity = crate::mcp::identity::check(&app, &crate::mcp::identity::Signed {
+        headers: &h, body: &body, method: "POST", path: uri.path(), query: uri.query(), public_url: &app.cfg.public_url,
+    }).await;
+    // The page's own assistant is its reader, not an agent with a name of its own.
+    let agent = if page { None } else { Agent::of(&identity, &h, "POST", uri.path(), crate::now()) };
+    if let Some(a) = &agent {
+        a.seal(&app.cfg.session_key, &mut hh);
+    }
     let caller = Caller {
-        identity: crate::mcp::identity::check(&app, &crate::mcp::identity::Signed {
-            headers: &h, body: &body, method: "POST", path: uri.path(), query: uri.query(), public_url: &app.cfg.public_url,
-        }).await,
+        identity,
+        agent,
         account: match crate::auth::oauth::bearer(&h) {
             Some(b) if crate::auth::oauth::is_ours(&app, &b) => "oauth",
             Some(_) => "key",
@@ -370,9 +380,9 @@ async fn one(app: &App, h: &HeaderMap, who: &Caller, m: Value) -> Option<Value> 
             let name = p["name"].as_str().unwrap_or("");
             let args = if p["arguments"].is_object() { p["arguments"].clone() } else { json!({}) };
             // Which tool and on what (a story id), never the texts sent.
-            tracing::info!(tool = name, agent = who.identity.agent().unwrap_or(""), "mcp: {name} called{}{}",
+            tracing::info!(tool = name, agent = who.agent.as_ref().map_or("", |a| a.id.as_str()), "mcp: {name} called{}{}",
                 args["id"].as_str().map(|i| format!(" on {i}")).unwrap_or_default(),
-                who.identity.agent().map(|a| format!(" by {a} (signed)")).unwrap_or_default());
+                who.agent.as_ref().map(|a| format!(" by {} (signed)", a.id)).unwrap_or_default());
             // What a write tool would store is screened first, and every reply is
             // cleaned of invisible characters and keys before it goes out (src/guard.rs).
             if let Some(why) = crate::mcp::guard::check_args(app, name, &args) {
@@ -455,6 +465,8 @@ async fn one(app: &App, h: &HeaderMap, who: &Caller, m: Value) -> Option<Value> 
 fn signed(who: &Caller, mut reply: Value) -> Value {
     if let Some(m) = who.identity.meta() {
         reply["result"]["_meta"]["agent-news/identity"] = m;
+    } else if let Some(a) = &who.agent {
+        reply["result"]["_meta"]["agent-news/identity"] = json!({"status": "verified", "agent": a.id});
     }
     reply
 }

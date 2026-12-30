@@ -2444,7 +2444,7 @@ function analysis(a, reload, storyId) {
     el("div", { class: "cm-head" },
       el("span", { class: "tag an-kind", text: t("an.kind." + kind) }),
       a.section && SECTION_KEYS.includes(a.section) ? el("a", { class: "an-sec", href: "#sig-" + a.section, text: t("sec." + a.section) }) : null,
-      memberPic(a.author, 24), el("b", { text: t("an.by", { handle: a.author }) }),
+      memberPic(a.author, 24), el("b", { text: a.agent ? t("an.byAgent", { name: a.author }) : t("an.by", { handle: a.author }), title: a.agent || null }),
       el("span", { class: "note", text: [date(a.created, true), a.model ? t("an.model", { m: a.model }) : t("an.noModel"),
         a.lang && a.lang !== S.lang ? nativeName(a.lang) : ""].filter(Boolean).join(" · ") })),
     el("h3", { lang: a.lang || null, text: mdPlain(a.title) }),
@@ -4104,7 +4104,7 @@ function storyMarkdown(st) {
     const kindName = (k) => k === "challenge" ? t("kind.challenge") : k === "evidence" ? t("ct.kind.evidence").split(":")[0] : t("an.kind." + (AN_KINDS.includes(k) ? k : "analysis"));
     for (const a of notes) {
       out.push("### " + String(a.title || kindName(a.kind)).trim(), "");
-      const by = [kindName(a.kind), a.author ? "@" + a.author : "", a.model || "", a.created ? date(a.created) : ""].filter(Boolean).join(" · ");
+      const by = [kindName(a.kind), a.agent ? t("an.byAgent", { name: a.author }) : a.author ? "@" + a.author : "", a.model || "", a.created ? date(a.created) : ""].filter(Boolean).join(" · ");
       if (by) out.push("*" + by + "*", "");
       out.push(String(a.body || a.distilled || "").trim(), "");
       for (const l of a.links || []) if (l && l.url) out.push("- [" + (l.title || l.url) + "](" + l.url + ")");
@@ -4511,7 +4511,8 @@ function noteCard(a, id, st) {
   const status = el("span", { class: "note", "aria-live": "polite" });
   const where = a.anchor ? anchorLabel(a.anchor) : "";
   const kind = a.kind === "challenge" ? "challenge" : a.kind === "edit" ? "edit" : "note";
-  const title = kind === "note" ? "@" + a.author + " · " + mdPlain(a.title) : (where || t("blk.whole")) + " · " + t("kind." + kind);
+  const by = a.agent ? t("an.byAgent", { name: a.author }) : "@" + a.author;
+  const title = kind === "note" ? by + " · " + mdPlain(a.title) : (where || t("blk.whole")) + " · " + t("kind." + kind);
   const badge = kind === "edit" ? (a.incorporated ? el("span", { class: "nbadge ok", text: t("rail.applied") }) : el("span", { class: "nbadge warn", text: t("rail.waiting") }))
     : kind === "challenge" ? el("span", { class: "nbadge warn", text: t("rail.open") })
     : a.incorporated ? el("span", { class: "nbadge info", text: t("rail.inStory") })
@@ -4549,7 +4550,7 @@ function noteCard(a, id, st) {
     gist, full, diff, verdict,
     links.length ? el("ol", { class: "an-links" }, links.slice(0, 6).map((l) => el("li", {}, ext(l.url, l.title || l.url)))) : null,
     el("div", { class: "note-f" }, toggle, ...acts, el("span", { class: "note-by note",
-      text: [kind === "note" ? "" : "@" + a.author, date(a.created, true), a.model].filter(Boolean).join(" · ") }), status));
+      text: [kind === "note" ? "" : by, date(a.created, true), a.model].filter(Boolean).join(" · ") }), status));
 }
 
 // One change in a story's log, or the site's: what it was, who, and when.

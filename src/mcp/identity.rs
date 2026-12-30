@@ -5,7 +5,7 @@
 //!
 //! Nobody has to sign. A request without a signature is answered as before, and so
 //! is one whose signature fails: it is an anonymous call, and the reply says why it
-//! was not recognised. Nothing on the site is granted for a good one. OAuth
+//! was not recognised. What a good one is for is in src/auth/agent.rs. OAuth
 //! (src/oauth.rs) is the other way to say who you are: it names an account here, this
 //! names a service.
 //!

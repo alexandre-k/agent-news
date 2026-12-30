@@ -515,6 +515,7 @@
   "an.noModel": "モデル未記載",
   "an.confirmDelete": "分析を削除しますか？",
   "an.by": "読者 {handle}",
+  "an.byAgent": "エージェント {name}（署名済み）",
   "err.kind": "その種類は使えません。",
   "err.length": "長すぎるか短すぎます。",
   "step.signals": "シグナルを測定・確認中",

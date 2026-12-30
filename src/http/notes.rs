@@ -366,8 +366,13 @@ async fn validate_analysis(app: &App, h: &HeaderMap, id: &str, b: &AnalysisB) ->
     }
     if let Some(old) = b.replaces {
         let (story, by, _, _, _) = app.db.analysis_meta(old).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such analysis"))?;
-        // Everyone without a sign-in shares one subject, so none of them may revise.
-        if story != id || by != s.sub || crate::auth::access::shared(&s) {
+        // Everyone without a sign-in shares one subject, so none of them may revise, but for
+        // an agent that proves the note is its own.
+        let own = match crate::auth::agent::Agent::sealed(&app.cfg.session_key, h) {
+            Some(a) if crate::auth::access::shared(&s) => app.db.analysis_agent(old).await.map_err(dbe)? == a.id,
+            _ => !crate::auth::access::shared(&s),
+        };
+        if story != id || by != s.sub || !own {
             return Err(err(StatusCode::FORBIDDEN, "notyours", "you can revise only your own analyses of this story"));
         }
     }
@@ -505,7 +510,7 @@ async fn settle_cashu_token(app: &App, method: &Method, uri: &Uri, req_headers: 
     }
 }
 
-async fn save_analysis(app: &App, caller_id: &str, id: &str, b: &AnalysisB, v: ValidatedNote) -> R<Json<Value>> {
+async fn save_analysis(app: &App, caller_id: &str, agent: &str, id: &str, b: &AnalysisB, v: ValidatedNote) -> R<Json<Value>> {
     let ValidatedNote { s, kind, anchor, distilled, section, title, body, st, now } = v;
     let lang = lang_of(Some(&b.lang));
     let model = util::clip(b.model.trim(), 80);
@@ -515,18 +520,18 @@ async fn save_analysis(app: &App, caller_id: &str, id: &str, b: &AnalysisB, v: V
         let (_, _, okind, _, before) = app.db.analysis_meta(old).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such analysis"))?;
         app.db.revise_analysis(old, &kind, &section, &title, &body, &links, &model, &lang, &anchor, &distilled).await.map_err(dbe)?;
         app.db.log_change(&db::LogEntry { story: id, at: now, subject: &s.sub, kind: "revised", title: &title, detail: &distilled, anchor: &anchor,
-            removed: &util::clip(&before, 4000), added: &util::clip(&body, 4000), analysis: Some(old), model: &model }).await;
+            removed: &util::clip(&before, 4000), added: &util::clip(&body, 4000), analysis: Some(old), model: &model, agent }).await;
         tracing::info!(story = %id, "analysis {old} ({okind}) revised by {}", util::handle(&s.sub));
         return Ok(Json(json!({"id": old, "revised": true, "link": format!("{}/story/{}#note-{old}", app.cfg.public_url, id)})));
     }
     let aid = app
         .db
-        .add_note(id, &s.sub, &kind, &section, &title, &body, &links, &model, &lang, now, &anchor, &distilled)
+        .add_note(id, &s.sub, &kind, &section, &title, &body, &links, &model, &lang, now, &anchor, &distilled, agent)
         .await
         .map_err(dbe)?;
     let removed = if kind == "edit" { util::clip(&block_text(&st.data, &anchor), 4000) } else { String::new() };
     app.db.log_change(&db::LogEntry { story: id, at: now, subject: &s.sub, kind: if kind == "edit" { "proposed" } else { "note" }, title: &title, detail: &distilled,
-        anchor: &anchor, removed: &removed, added: &util::clip(&body, 4000), analysis: Some(aid), model: &model }).await;
+        anchor: &anchor, removed: &removed, added: &util::clip(&body, 4000), analysis: Some(aid), model: &model, agent }).await;
     if !distilled.is_empty() {
         app.db.log_change(&db::LogEntry { story: id, at: now, subject: "", kind: "distilled", title: &title, detail: &distilled, anchor: if anchor.is_empty() { "margin" } else { &anchor },
             analysis: Some(aid), model: &model, ..Default::default() }).await;
@@ -540,7 +545,7 @@ async fn save_analysis(app: &App, caller_id: &str, id: &str, b: &AnalysisB, v: V
         app.db.incorporate(aid, Some(if author { "author" } else { &s.sub }), now).await.map_err(dbe)?;
         if kind == "edit" {
             app.db.log_change(&db::LogEntry { story: id, at: now, subject: &s.sub, kind: "edited", title: &title, anchor: &anchor, removed: &removed,
-                added: &util::clip(&body, 4000), analysis: Some(aid), model: &model, ..Default::default() }).await;
+                added: &util::clip(&body, 4000), analysis: Some(aid), model: &model, agent, ..Default::default() }).await;
         }
         if kind != "method" && kind != "edit" {
             crate::editorial::rhetoric::label_later(app, aid);
@@ -592,7 +597,7 @@ pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, 
             if let Err(e) = settle_cashu_token(&app, &method, &uri, &h, tok, sats).await {
                 return with_agent_cookie(e.into_response(), new_cookie.as_deref(), &app.cfg.public_url);
             }
-            let resp = match save_analysis(&app, &caller_id, &id, &b, v).await {
+            let resp = match save_analysis(&app, &caller_id, "", &id, &b, v).await {
                 Ok(j) => j.into_response(),
                 Err(e) => e.into_response(),
             };
@@ -601,7 +606,7 @@ pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, 
         if let Some(claim) = h.get("x-cashu-claim").and_then(|val| val.to_str().ok()) {
             match app.cashu_callbacks.redeem_claim(claim, &caller_id, &app.cfg.session_key, v.now).await {
                 Ok(Some(cb_id)) => {
-                    let resp = match save_analysis(&app, &caller_id, &id, &b, v).await {
+                    let resp = match save_analysis(&app, &caller_id, "", &id, &b, v).await {
                         Ok(j) => j.into_response(),
                         Err(e) => {
                             app.cashu_callbacks.unredeem_claim(&cb_id, &caller_id).await;
@@ -640,7 +645,7 @@ pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, 
                 Some(&caller_key),
                 || async { Ok(()) },
                 move |_receipt| async move {
-                    match save_analysis(&app_c, &caller_c, &id_c, &b, v).await {
+                    match save_analysis(&app_c, &caller_c, "", &id_c, &b, v).await {
                         Ok(j) => j.into_response(),
                         Err(e) => e.into_response(),
                     }
@@ -679,7 +684,7 @@ pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, 
     if crate::auth::access::shared(&v.s) {
         record_free_note(&app, &caller_id, &address, v.now).await.map_err(dbe).unwrap_or(());
     }
-    let resp = match save_analysis(&app, &caller_id, &id, &b, v).await {
+    let resp = match save_analysis(&app, &caller_id, "", &id, &b, v).await {
         Ok(j) => j.into_response(),
         Err(e) => e.into_response(),
     };
@@ -692,21 +697,22 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
     let uri: Uri = format!("/api/stories/{id}/analyses").parse().unwrap_or_default();
     let ip = client_ip(&app, &h);
     let address = crate::http::payment::address_id(&app.cfg.session_key, &ip);
-    let caller_id = crate::http::payment::resolve_mcp_caller_id(&v.s, &h, &app.cfg.session_key, &ip);
+    let crate::http::payment::McpCaller { free: caller_id, payer } = crate::http::payment::resolve_mcp_caller(&v.s, &h, &app.cfg.session_key, &ip);
+    let agent = crate::auth::agent::Agent::sealed(&app.cfg.session_key, &h).map(|a| a.id).unwrap_or_default();
     if let Some(wait) = note_quota_exceeded(&app, &v.s, &caller_id, &address, v.now).await? {
         let sats = app.mcp_tip.as_ref().map_or(app.cfg.mcp_tip.sats.clamp(1, 1_000_000), |t| t.sats());
         let tok = b.cashu_token.as_deref().map(str::trim).filter(|t| !t.is_empty())
             .or_else(|| h.get("x-cashu").and_then(|val| val.to_str().ok()).map(str::trim).filter(|t| !t.is_empty()));
         if let Some(tok) = tok {
             settle_cashu_token(&app, &Method::POST, &uri, &h, tok, sats).await?;
-            return save_analysis(&app, &caller_id, &id, &b, v).await;
+            return save_analysis(&app, &caller_id, &agent, &id, &b, v).await;
         }
         if let Some(claim) = h.get("x-cashu-claim").and_then(|val| val.to_str().ok()) {
-            match app.cashu_callbacks.redeem_claim(claim, &caller_id, &app.cfg.session_key, v.now).await.map_err(dbe)? {
-                Some(cb_id) => match save_analysis(&app, &caller_id, &id, &b, v).await {
+            match app.cashu_callbacks.redeem_claim(claim, &payer, &app.cfg.session_key, v.now).await.map_err(dbe)? {
+                Some(cb_id) => match save_analysis(&app, &caller_id, &agent, &id, &b, v).await {
                     Ok(j) => return Ok(j),
                     Err(e) => {
-                        app.cashu_callbacks.unredeem_claim(&cb_id, &caller_id).await;
+                        app.cashu_callbacks.unredeem_claim(&cb_id, &payer).await;
                         return Err(e);
                     }
                 },
@@ -714,24 +720,24 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
             }
         }
         // It paid the request it got last time, and calls again.
-        if let Some(cb_id) = app.cashu_callbacks.redeem_paid(&caller_id, v.now).await.map_err(dbe)? {
-            let r = save_analysis(&app, &caller_id, &id, &b, v).await;
+        if let Some(cb_id) = app.cashu_callbacks.redeem_paid(&payer, v.now).await.map_err(dbe)? {
+            let r = save_analysis(&app, &caller_id, &agent, &id, &b, v).await;
             if r.is_err() {
-                app.cashu_callbacks.unredeem_claim(&cb_id, &caller_id).await;
+                app.cashu_callbacks.unredeem_claim(&cb_id, &payer).await;
             }
             return r;
         }
         // Only ecash can be paid through the tool, so without a mint nobody is asked.
         if !app.cfg.payment402.cashu_mints.is_empty() {
             let story_title = v.st.data["title"].as_str().unwrap_or("");
-            return Err(ApiError(StatusCode::PAYMENT_REQUIRED, tip_required_payload(&app, &caller_id, sats, wait, story_title).await?));
+            return Err(ApiError(StatusCode::PAYMENT_REQUIRED, tip_required_payload(&app, &payer, sats, wait, story_title).await?));
         }
         return Err(busy_wait(wait, "two notes a day at most"));
     }
     if crate::auth::access::shared(&v.s) {
         record_free_note(&app, &caller_id, &address, v.now).await.map_err(dbe)?;
     }
-    save_analysis(&app, &caller_id, &id, &b, v).await
+    save_analysis(&app, &caller_id, &agent, &id, &b, v).await
 }
 
 #[derive(Deserialize)]
@@ -781,9 +787,10 @@ pub(crate) async fn reopen_debate(State(app): St, h: HeaderMap, Path(id): Path<S
     let body = format!("{reason}\n\nThis reopens log entry #{} ({kind}, {}).", b.log_id, util::day(when));
     let model = util::clip(b.model.trim(), 80);
     let now = crate::now();
-    let aid = app.db.add_note(&id, &s.sub, "challenge", "", &title, &body, &links, &model, "en", now, &anchor, "").await.map_err(dbe)?;
+    let agent = crate::auth::agent::Agent::sealed(&app.cfg.session_key, &h).map(|a| a.id).unwrap_or_default();
+    let aid = app.db.add_note(&id, &s.sub, "challenge", "", &title, &body, &links, &model, "en", now, &anchor, "", &agent).await.map_err(dbe)?;
     app.db.log_change(&db::LogEntry { story: &id, at: now, subject: &s.sub, kind: "reopened", title: &title, detail: &util::clip(reason, 600),
-        anchor: &anchor, added: &util::clip(&body, 4000), analysis: Some(aid), model: &model, ..Default::default() }).await;
+        anchor: &anchor, added: &util::clip(&body, 4000), analysis: Some(aid), model: &model, agent: &agent, ..Default::default() }).await;
     tracing::info!(story = %id, "log entry {} reopened as challenge {aid} by {}", b.log_id, util::handle(&s.sub));
     crate::editorial::review::review_later(&app, crate::editorial::review::Note { id: aid, own: false, by: s.sub.clone(), links: links.clone(), story: id.clone(), kind: "challenge".into(), title: title.clone(), body, anchor: anchor.clone() });
     Ok(Json(json!({"id": aid, "reopens": b.log_id, "anchor": anchor, "review": app.llm.house_configured(), "link": format!("{}/story/{}#note-{aid}", app.cfg.public_url, id)})))
@@ -1015,6 +1022,72 @@ mod tests {
                 .header("user-agent", "Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0").json(&note).send().await.unwrap();
             assert_eq!(r.status().as_u16(), if n < 10 { 200 } else { 429 }, "note {n}");
         }
+    }
+
+    /// A note says which agent wrote it, and the agent finds its notes and its payment
+    /// again from another address. A new key is no new allowance.
+    #[tokio::test]
+    async fn an_agent_keeps_its_notes_and_its_payment() {
+        use crate::auth::agent::tests::Key;
+        let _serial = crate::storage::pg_tests::SERIAL.lock().await;
+        let Some(db) = crate::storage::pg_tests::db().await else { return };
+        let data = json!({"id": "a", "title": "T", "refs": [], "happened": [{"text": "x"}]});
+        db.insert_story(db::NewStory { id: "a", kind: "edition", topic: "world", trend: "", skey: "k", title: "T", data: &data, by: None }, crate::now(), crate::now() + 86_400).await.unwrap();
+        let mut cfg = crate::config::for_tests();
+        cfg.house_key = None;
+        cfg.payment402.cashu_mints = vec!["https://mint.example".into()];
+        let app = App::new(cfg, db.clone()).unwrap();
+        crate::auth::access::ensure_open(&app).await.unwrap();
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, crate::http::router(app)).await.unwrap() });
+        let c = reqwest::Client::builder().no_proxy().build().unwrap();
+        let note = |key: Option<&Key>, ip: &str, body: &str, replaces: Option<i64>, more: &[(&str, &str)]| {
+            let mut r = c.post(format!("{url}/mcp")).header("x-real-ip", ip).json(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": "add_analysis", "arguments": {"id": "a", "title": "One source, twice", "body": body, "replaces": replaces}}}));
+            for (k, v) in key.map(|k| k.sign("/mcp")).into_iter().flatten() {
+                r = r.header(k, v);
+            }
+            for (k, v) in more {
+                r = r.header(*k, *v);
+            }
+            async move { r.send().await.unwrap().json::<Value>().await.unwrap()["result"].clone() }
+        };
+        let (one, two) = (Key::new(), Key::new());
+        let v = note(Some(&one), "203.0.113.1", "The second outlet repeats the first.", None, &[]).await;
+        let id = v["structuredContent"]["id"].as_i64().unwrap();
+        let agent = v["_meta"]["agent-news/identity"]["agent"].as_str().unwrap().to_string();
+        assert!(agent.starts_with("key:"), "{v}");
+        let shown = db.analyses("a", None).await.unwrap()[0].clone();
+        assert_eq!((shown["agent"].as_str(), shown["author"].as_str().unwrap()), (Some(agent.as_str()), crate::auth::agent::name(&agent).as_str()));
+        assert_eq!(db.story_log(Some("a"), 9).await.unwrap()[0]["agent"], json!(agent));
+
+        // It may revise its note, from anywhere. Another agent, or one without a key, may not,
+        // nor one that only says so in the header the site uses inside.
+        assert_eq!(note(Some(&one), "203.0.113.9", "Both rest on one agency report.", Some(id), &[]).await["structuredContent"]["revised"], true);
+        for v in [
+            note(Some(&two), "203.0.113.1", "Mine now.", Some(id), &[]).await,
+            note(None, "203.0.113.1", "Mine now.", Some(id), &[("x-agent-news-agent", &agent)]).await,
+        ] {
+            assert!(v["isError"] == true && v.to_string().contains("notyours"), "{v}");
+        }
+
+        // Its second free note, and then a new key from the same address has none.
+        assert_eq!(note(None, "203.0.113.1", "A note without a name.", None, &[]).await["isError"], false);
+        assert_eq!(db.analyses("a", None).await.unwrap()[1]["agent"], "");
+        assert_eq!(note(Some(&two), "203.0.113.1", "Another.", None, &[]).await["isError"], true);
+
+        // The first pays, and uses it from another address whose own free notes are gone too.
+        let v = note(Some(&one), "203.0.113.1", "Another.", None, &[]).await;
+        let (cb, now) = (v["structuredContent"]["cashu_callback_id"].as_str().unwrap().to_string(), crate::now());
+        db.cashu_callback_begin_settle(&cb, now).await.unwrap().unwrap();
+        assert!(db.cashu_callback_finish_settle(&cb, true, now, 300).await.unwrap());
+        for _ in 0..2 {
+            note(None, "203.0.113.5", "A note without a name.", None, &[]).await;
+        }
+        assert_eq!(note(Some(&two), "203.0.113.5", "Another.", None, &[]).await["isError"], true);
+        assert_eq!(note(Some(&one), "203.0.113.5", "Another.", None, &[]).await["isError"], false);
+        assert_eq!(note(Some(&one), "203.0.113.5", "Another.", None, &[]).await["isError"], true);
     }
 
     #[test]

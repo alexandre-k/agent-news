@@ -13,7 +13,7 @@ pub mod nostr;
 pub mod rate_limit;
 
 pub use agent_auth::{
-    CASHU_STATUS_TOKEN_HEADER, address_id, attach_agent_cookie, resolve_caller_id, resolve_mcp_caller_id,
+    CASHU_STATUS_TOKEN_HEADER, McpCaller, address_id, attach_agent_cookie, ct_eq, resolve_caller_id, resolve_mcp_caller, verify_agent_key_proof,
 };
 pub use backends::{
     CashuForwardResult, DbReplayStore, HttpCashuMintClient,
@@ -285,7 +285,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::agent_auth::{AGENT_KEY_HEADER, AGENT_PROOF_HEADER, verify_agent_key_proof};
+    use super::agent_auth::{AGENT_KEY_HEADER, AGENT_PROOF_HEADER};
     use super::backends::is_public_ip;
     use super::cashu_callback::{Nut18PayloadIn, Nut18ProofIn, payload_to_cashu_token};
     use mcp_open_access::BoxFuture;

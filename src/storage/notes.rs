@@ -3,6 +3,12 @@
 use super::{Db, LogEntry, Result, e};
 use serde_json::{Value, json};
 
+/// Who a note or a change is by, for the page: the agent that proved who it is, or the
+/// member's handle.
+fn author(subject: &str, agent: &str) -> String {
+    if agent.is_empty() { crate::util::handle(subject) } else { crate::auth::agent::name(agent) }
+}
+
 impl Db {
     // ── comments ───────────────────────────────────────────────────────────────
 
@@ -118,7 +124,7 @@ impl Db {
         let c = self.pool.get().await.map_err(e)?;
         let rows = c
             .query(
-                "SELECT id, subject, kind, title, body, links, model, lang, created, section, incorporated, incorporated_by, anchor, distilled, merged_text
+                "SELECT id, subject, kind, title, body, links, model, lang, created, section, incorporated, incorporated_by, anchor, distilled, merged_text, agent
                  FROM analyses WHERE story_id = $1 ORDER BY created ASC LIMIT 200",
                 &[&story_id],
             )
@@ -130,7 +136,9 @@ impl Db {
                 let sub: String = r.get(1);
                 json!({
                     "id": r.get::<_, i64>(0),
-                    "author": crate::util::handle(&sub),
+                    "author": author(&sub, &r.get::<_, String>(15)),
+                    // Set when an agent proved who it is: its address, or its key.
+                    "agent": r.get::<_, String>(15),
                     "yours": viewer == Some(sub.as_str()),
                     "kind": r.get::<_, String>(2),
                     "title": r.get::<_, String>(3),
@@ -155,19 +163,19 @@ impl Db {
     #[allow(clippy::too_many_arguments)]
     #[cfg_attr(not(test), allow(dead_code))]
     pub async fn add_analysis(&self, story_id: &str, subject: &str, kind: &str, section: &str, title: &str, body: &str, links: &Value, model: &str, lang: &str, now: i64) -> Result<i64> {
-        self.add_note(story_id, subject, kind, section, title, body, links, model, lang, now, "", "").await
+        self.add_note(story_id, subject, kind, section, title, body, links, model, lang, now, "", "", "").await
     }
 
     /// A reader's analysis or note, anchored to a block of the story (or not) and
     /// with the short version their assistant distilled (or none).
     #[allow(clippy::too_many_arguments)]
-    pub async fn add_note(&self, story_id: &str, subject: &str, kind: &str, section: &str, title: &str, body: &str, links: &Value, model: &str, lang: &str, now: i64, anchor: &str, distilled: &str) -> Result<i64> {
+    pub async fn add_note(&self, story_id: &str, subject: &str, kind: &str, section: &str, title: &str, body: &str, links: &Value, model: &str, lang: &str, now: i64, anchor: &str, distilled: &str, agent: &str) -> Result<i64> {
         let c = self.pool.get().await.map_err(e)?;
         let r = c
             .query_one(
-                "INSERT INTO analyses (story_id, subject, kind, section, title, body, links, model, lang, created, anchor, distilled)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id",
-                &[&story_id, &subject, &kind, &section, &title, &body, links, &model, &lang, &now, &anchor, &distilled],
+                "INSERT INTO analyses (story_id, subject, kind, section, title, body, links, model, lang, created, anchor, distilled, agent)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id",
+                &[&story_id, &subject, &kind, &section, &title, &body, links, &model, &lang, &now, &anchor, &distilled, &agent],
             )
             .await
             .map_err(e)?;
@@ -199,9 +207,9 @@ impl Db {
         let r = async {
             let c = self.pool.get().await.map_err(e)?;
             c.execute(
-                "INSERT INTO story_log (story_id, at, subject, kind, title, detail, anchor, removed, added, analysis, model)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
-                &[&entry.story, &entry.at, &entry.subject, &entry.kind, &entry.title, &entry.detail, &entry.anchor, &entry.removed, &entry.added, &entry.analysis, &entry.model],
+                "INSERT INTO story_log (story_id, at, subject, kind, title, detail, anchor, removed, added, analysis, model, agent)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+                &[&entry.story, &entry.at, &entry.subject, &entry.kind, &entry.title, &entry.detail, &entry.anchor, &entry.removed, &entry.added, &entry.analysis, &entry.model, &entry.agent],
             )
             .await
             .map_err(e)
@@ -218,12 +226,12 @@ impl Db {
         let c = self.pool.get().await.map_err(e)?;
         let rows = match story_id {
             Some(id) => c.query(
-                "SELECT l.id, l.story_id, l.at, l.subject, l.kind, l.title, l.detail, l.anchor, l.removed, l.added, l.analysis, l.model, s.data->>'title'
+                "SELECT l.id, l.story_id, l.at, l.subject, l.kind, l.title, l.detail, l.anchor, l.removed, l.added, l.analysis, l.model, s.data->>'title', l.agent
                  FROM story_log l JOIN stories s ON s.id = l.story_id WHERE l.story_id = $1 ORDER BY l.at ASC, l.id ASC LIMIT 300",
                 &[&id],
             ).await,
             None => c.query(
-                "SELECT l.id, l.story_id, l.at, l.subject, l.kind, l.title, l.detail, l.anchor, l.removed, l.added, l.analysis, l.model, s.data->>'title'
+                "SELECT l.id, l.story_id, l.at, l.subject, l.kind, l.title, l.detail, l.anchor, l.removed, l.added, l.analysis, l.model, s.data->>'title', l.agent
                  FROM story_log l JOIN stories s ON s.id = l.story_id ORDER BY l.at DESC, l.id DESC LIMIT $1",
                 &[&limit.clamp(1, 200)],
             ).await,
@@ -237,7 +245,8 @@ impl Db {
                     "id": r.get::<_, i64>(0),
                     "story": r.get::<_, String>(1),
                     "at": r.get::<_, i64>(2),
-                    "by": if sub.is_empty() { String::new() } else { crate::util::handle(&sub) },
+                    "by": if sub.is_empty() { String::new() } else { author(&sub, &r.get::<_, String>(13)) },
+                    "agent": r.get::<_, String>(13),
                     "kind": r.get::<_, String>(4),
                     "title": r.get::<_, String>(5),
                     "detail": r.get::<_, String>(6),
@@ -256,6 +265,12 @@ impl Db {
     pub async fn analysis_meta(&self, id: i64) -> Result<Option<(String, String, String, String, String)>> {
         let c = self.pool.get().await.map_err(e)?;
         Ok(c.query_opt("SELECT story_id, subject, kind, anchor, body FROM analyses WHERE id = $1", &[&id]).await.map_err(e)?.map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4))))
+    }
+
+    /// The agent that wrote a note, or "".
+    pub async fn analysis_agent(&self, id: i64) -> Result<String> {
+        let c = self.pool.get().await.map_err(e)?;
+        Ok(c.query_opt("SELECT agent FROM analyses WHERE id = $1", &[&id]).await.map_err(e)?.map(|r| r.get(0)).unwrap_or_default())
     }
 
     /// The stories among `ids` a newsroom agent wrote on, or skipped, since `since`.

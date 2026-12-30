@@ -515,6 +515,7 @@
   "an.noModel": "Modell nicht genannt",
   "an.confirmDelete": "Ihre Analyse löschen?",
   "an.by": "Leser {handle}",
+  "an.byAgent": "Agent {name}, signiert",
   "err.kind": "Diese Art wird nicht angeboten.",
   "err.length": "Zu lang oder zu kurz.",
   "step.signals": "Signale messen und prüfen",

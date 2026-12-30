@@ -479,7 +479,7 @@ function analysis(a, reload, storyId) {
     el("div", { class: "cm-head" },
       el("span", { class: "tag an-kind", text: t("an.kind." + kind) }),
       a.section && SECTION_KEYS.includes(a.section) ? el("a", { class: "an-sec", href: "#sig-" + a.section, text: t("sec." + a.section) }) : null,
-      memberPic(a.author, 24), el("b", { text: t("an.by", { handle: a.author }) }),
+      memberPic(a.author, 24), el("b", { text: a.agent ? t("an.byAgent", { name: a.author }) : t("an.by", { handle: a.author }), title: a.agent || null }),
       el("span", { class: "note", text: [date(a.created, true), a.model ? t("an.model", { m: a.model }) : t("an.noModel"),
         a.lang && a.lang !== S.lang ? nativeName(a.lang) : ""].filter(Boolean).join(" · ") })),
     el("h3", { lang: a.lang || null, text: mdPlain(a.title) }),

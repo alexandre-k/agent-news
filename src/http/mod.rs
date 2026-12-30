@@ -512,7 +512,22 @@ pub(super) async fn pay_for(app: &App, s: &Session, h: &HeaderMap, kind: &str, l
         (format!("You have had the {max} free {what} that one address gets a day."), now + app.wait_for(&key, 86_400))
     };
     let named = h.get(crate::mcp::lightning::NAMED).and_then(|v| v.to_str().ok());
-    match l.past_limit(&address, kind, named, &free, resets).await {
+    // What it paid follows the agent. Many new names from one address count as that address,
+    // or they could use up the invoices the site gives out.
+    let who = match crate::auth::agent::Agent::sealed(&app.cfg.session_key, h) {
+        Some(a) => {
+            let seen = format!("agent-pays:{}", a.id);
+            let known = app.hits(&seen) > 0 || app.allow(&format!("agent-pays-from:{address}"), 30, 600);
+            if known {
+                app.allow(&seen, u32::MAX, 86_400);
+                a.id
+            } else {
+                address
+            }
+        }
+        None => address,
+    };
+    match l.past_limit(&who, kind, named, &free, resets).await {
         Some(Ok(hash)) => Ok((Payer::House, From::Lightning(hash))),
         Some(Err(ask)) => Err(ApiError(StatusCode::PAYMENT_REQUIRED, ask)),
         // No way to pay just now: questions go on up to the limit without payment.
