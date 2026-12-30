@@ -15,6 +15,8 @@
 //! 5. weigh B (big model): the strongest case for and against the motion, each
 //!    point paired with its strongest rebuttal; the rival press cross-check; what
 //!    each side leaves out.
+//!    Then the story itself, from the articles and both passes: an essay of 900 to 1,400
+//!    words when at least three articles were read, else a brief of a paragraph or two.
 //!    Both passes also label each point: its sentiment (`tone`, -2 hostile to 2
 //!    approving, read from its wording) and its kind (`kind`: "fact" when it reads
 //!    as a plain, checkable statement of what happened, "claim" when it is one
@@ -44,7 +46,7 @@ pub mod gather;
 pub mod weigh;
 
 use gather::{
-    Bucket, NARRATIVE_SHAPE, NARRATIVE_SYS, Src, WEIGH_A_SHAPE, WEIGH_A_SYS, WEIGH_B_SHAPE, WEIGH_B_SYS, angles_of, by_case, drop_off_topic, failed_countries, fetch_all, likely_origin, make_plan, native,
+    BRIEF_SYS, Bucket, ESSAY_SYS, NARRATIVE_SHAPE, PARAGRAPHS, Src, WEIGH_A_SHAPE, WEIGH_A_SYS, WEIGH_B_SHAPE, WEIGH_B_SYS, angles_of, by_case, drop_off_topic, drop_step_headings, failed_countries, fetch_all, likely_origin, make_plan, native,
     own_links, pick, read_count, read_pages, search_angles, search_countries, sources_text,
 };
 pub use weigh::{
@@ -718,24 +720,43 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
                 &prompt_b,
                 4_800,
             );
-        let prompt_n = format!("{frame}\nWrite 4 to 6 cohesive, detailed objective paragraphs covering: (1) lead & core event, (2) chronological sequence & mechanics, (3) objective background & prior context, (4) formal actions/statements of named parties, and (5) verified scope & next concrete steps.\nReturn JSON with this shape:\n{NARRATIVE_SHAPE}");
-        let report = async {
-            match app.llm.json(payer, &cfg.model_analysis, NARRATIVE_SYS, &prompt_n, 4_200).await {
-                Ok(v) => Some(v),
-                Err(e) => {
-                    tracing::warn!("narrative pass failed, falling back to happened points: {e}");
-                    None
-                }
-            }
-        };
         progress("debate");
         ck.doing(json!({"what": "model", "pass": "debate", "model": app.llm.route(&cfg.model_analysis), "sources": n}));
-        let (b, read, report) = tokio::join!(weigh_b, read, report);
+        let (b, read) = tokio::join!(weigh_b, read);
         let mut b = clean(&b?, n);
         drop_placeholders(&mut b);
-        let mut report = report.map(|r| clean(&r, n)).unwrap_or(Value::Null);
+        // The essay comes last: it reasons from the weighed points and both cases.
+        let essay = read_count(&srcs) >= ENOUGH_READ;
+        let mut analysis = json!({
+            "question": question, "happened": a["happened"], "disputed": a["disputed"], "perspectives": a["perspectives"], "unknowns": a["unknowns"], "why": a["why"],
+            "caseFor": b["caseFor"], "caseAgainst": b["caseAgainst"], "crossVerdict": b["crossVerdict"], "blindSpots": b["blindSpots"], "framing": b["framing"],
+        });
+        // With the weights the page will show, not the ones the model asked for.
+        let known = |i: usize| a["sources"].as_array().into_iter().flatten().find(|m| m["n"].as_u64() == Some(i as u64 + 1)).cloned().unwrap_or_default();
+        let cited: Vec<Value> = srcs
+            .iter()
+            .enumerate()
+            .map(|(i, s)| json!({"site": s.hit.domain(), "country": rivals::canon(&s.hit.country), "title": s.hit.title, "read": s.was_read(), "state": known(i)["state"] == true, "type": known(i)["type"]}))
+            .collect();
+        crate::editorial::rhetoric::enforce_weights(&mut analysis, &cited);
+        let (sys_n, ask_n, room) = if essay {
+            (format!("{ESSAY_SYS}\n\n{method}"), "Write the essay: 900 to 1,400 words, fewer when the articles don't hold more.", 6_000)
+        } else {
+            (BRIEF_SYS.to_string(), "Write the brief.", 1_500)
+        };
+        let prompt_n = format!("{frame}\nThe analysis of these sources:\n{}\n\n{ask_n}\nReturn JSON with this shape, one entry for each paragraph:\n{NARRATIVE_SHAPE}", util::clip(&analysis.to_string(), 12_000));
+        ck.doing(json!({"what": "model", "pass": "debate", "model": app.llm.route(&cfg.model_analysis), "sources": n}));
+        let mut report = match app.llm.json(payer, &cfg.model_analysis, &sys_n, &prompt_n, room).await {
+            Ok(v) => clean(&v, n),
+            Err(e) => {
+                tracing::warn!("the essay failed, falling back to the points: {e}");
+                Value::Null
+            }
+        };
         if report.is_object() {
             drop_placeholders(&mut report);
+            drop_step_headings(&mut report);
+            report["format"] = json!(if essay { "essay" } else { "brief" });
         }
         ck.state["b"] = b;
         ck.state["read"] = read.unwrap_or(Value::Null);
@@ -862,7 +883,8 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
         "lens": if case { "case" } else { "geopolitical" },
         "angles": if case { json!(angle_names) } else { json!([]) },
         "parties": list(&plan["parties"], 5),
-        "narrative": list(&report["narrative"], 8),
+        "narrative": list(&report["narrative"], PARAGRAPHS),
+        "format": report["format"].clone(),
         "happened": list(&a["happened"], 8),
         "confirmed": list(&a["confirmed"], 8),
         "disputed": list(&a["disputed"], 6),
@@ -1099,6 +1121,21 @@ mod tests {
         for empty in [json!({"onTopic": []}), json!({"onTopic": [7]}), json!({"other": 1})] {
             assert_eq!(on_topic(&empty, &srcs), None, "no usable answer keeps every source");
         }
+    }
+
+    #[test]
+    fn headings_that_name_a_step_go() {
+        let mut r = json!({"narrative": [
+            {"heading": "Chronological sequence and mechanics", "text": "a"},
+            {"heading": "**Conclusion:**", "text": "b"},
+            {"heading": "Higher rates mattered more than the war", "text": "c"},
+            {"text": "d"}]});
+        drop_step_headings(&mut r);
+        let h: Vec<&str> = r["narrative"].as_array().unwrap().iter().map(|p| p["heading"].as_str().unwrap_or("")).collect();
+        assert_eq!(h, ["", "", "Higher rates mattered more than the war", ""]);
+        let mut shape: Value = serde_json::from_str(NARRATIVE_SHAPE).unwrap();
+        drop_placeholders(&mut shape);
+        assert_eq!(shape["narrative"], json!([]), "the shape given back is no story");
     }
 
     #[test]

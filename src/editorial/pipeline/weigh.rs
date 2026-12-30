@@ -1,7 +1,7 @@
 //! Cleaning, normalising, and relabelling weighed story points and references.
 
 use crate::crawl::search::Hit;
-use super::gather::{WEIGH_A_SHAPE, WEIGH_B_SHAPE};
+use super::gather::{NARRATIVE_SHAPE, WEIGH_A_SHAPE, WEIGH_B_SHAPE};
 use crate::crawl::{rivals, search};
 use crate::editorial::signals;
 use crate::util;
@@ -197,7 +197,7 @@ fn placeholders() -> &'static std::collections::HashSet<String> {
                 _ => {}
             }
         }
-        for shape in [WEIGH_A_SHAPE, WEIGH_B_SHAPE, signals::READ_SHAPE] {
+        for shape in [WEIGH_A_SHAPE, WEIGH_B_SHAPE, NARRATIVE_SHAPE, signals::READ_SHAPE] {
             if let Ok(v) = serde_json::from_str::<Value>(shape) {
                 walk(&v, &mut out);
             }

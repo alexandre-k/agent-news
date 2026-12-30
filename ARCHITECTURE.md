@@ -50,7 +50,9 @@ failed or was cut off resumes from the first stage not yet done (`POST /api/buil
 4. `more`: what the plan showed is missing (rivals or case perspectives it adds, other languages, primary
    material) and every country whose search failed, searched and read. No model call.
 5. `weigh`: the analysis model writes what happened, confirmed, disputed, perspectives, unknowns.
-6. `debate`: the case for and against, and the model's reading of the signals.
+6. `debate`: the case for and against, and the model's reading of the signals. Then the story itself,
+   written from the articles and the analysis: an essay of 900 to 1,400 words when at least three
+   articles were read (`ESSAY_SYS`), else a brief of a paragraph or two (`BRIEF_SYS`).
 7. `signals`: measurements finished (`signals.rs`) and the story assembled.
 
 When `get_sources` (`story_sources`) serves a source with no kept text because an outlet turned the site's

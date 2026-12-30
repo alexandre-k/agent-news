@@ -74,7 +74,7 @@ const SPARE: usize = 2;
 const EDITOR_SYS: &str = "You are the editor of a balanced international front page. From the candidate items, pick the most \
 newsworthy distinct stories of the day: spread across topics and world regions, rotate countries of origin so no single country \
 (such as the US) dominates the front page, no duplicates, no gossip, sport results or adverts, the strongest first, \
-favouring stories where countries or camps disagree. Return JSON only: {\"picks\": [{\"title\": \"neutral English headline\", \
+favouring stories with something to explain: a cause to trace, a choice to weigh, or countries or camps that disagree. Return JSON only: {\"picks\": [{\"title\": \"neutral English headline\", \
 \"query\": \"3 to 6 English keywords\", \"topic\": \"world|politics|economy|security|tech|science|climate|health|society|crypto\", \
 \"country\": \"origin country in English, or empty\", \"trend\": \"the trend slug it belongs to, or empty\", \"item\": candidate number it is based on}]}";
 

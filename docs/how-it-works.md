@@ -241,6 +241,11 @@ front-page story is written only when at least `MIN_READ` articles (3 by default
 read; the editor picks spare stories to take the place of those passed over. A story a
 reader asks for is written from what could be found.
 
+The story is then written from the articles and their analysis. With at least three
+articles read it's an essay of 900 to 1,400 words: what is at stake, how it works, the
+sides by the strength of their evidence, the strongest case against its own reading, and
+what would change it. With fewer it's a brief that says how little could be read.
+
 ## Country rivalries
 
 The [outlet-origins](https://github.com/alexandre-k/outlet-origins) dataset
