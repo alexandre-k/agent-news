@@ -27,7 +27,7 @@ mod dispatch;
 mod prompts;
 mod tools;
 
-pub use tools::{tool_names, tools};
+pub use tools::{tool_names, tools, unpriced};
 use dispatch::{call, fail, ok};
 use prompts::prompt;
 use tools::{ACCOUNT_TOOLS, NO_ACCOUNT};
@@ -75,7 +75,14 @@ discuss_story, ask_story and post_comment need a signed-in member (or a guest pa
 /mcp/member (the same server, which asks for the sign-in), or send a billing key as a bearer token.";
 
 /// The server's instructions, and that writing needs no key.
-fn instructions(_app: &App) -> String {
+fn instructions(app: &App) -> String {
+    if !app.cfg.payment_test {
+        return format!(
+            "{INSTRUCTIONS} The tools that need a key or sign-in also work without one and for free, as one member shared by every caller: \
+its rate limits are shared too, and what you publish is signed with its handle {}.",
+            crate::util::handle(crate::auth::access::OPEN)
+        );
+    }
     format!(
         "{INSTRUCTIONS} The tools that need a key or sign-in also work without one, as one member shared by every caller: \
 its monthly allowance and rate limits are shared too, one address may add a few new stories a day, and what you publish is signed with its handle {}.",
@@ -340,7 +347,9 @@ async fn one(app: &App, h: &HeaderMap, who: &Caller, m: Value) -> Option<Value> 
             });
             if let Some(l) = &app.lightning {
                 l.connected(&who.who, p);
-                r["capabilities"]["experimental"] = crate::mcp::lightning::Lightning::capability();
+                if l.sells() {
+                    r["capabilities"]["experimental"] = crate::mcp::lightning::Lightning::capability();
+                }
                 r["instructions"] = json!(r["instructions"].as_str().unwrap_or("").to_string() + &l.hint());
             }
             if let Some(t) = &app.tips {
@@ -351,12 +360,15 @@ async fn one(app: &App, h: &HeaderMap, who: &Caller, m: Value) -> Option<Value> 
         "ping" => json!({}),
         "tools/list" => {
             let mut t = tools::tools();
+            if !app.cfg.payment_test {
+                tools::unpriced(&mut t);
+            }
             // A price, where one is set, for callers who may be asked to pay it.
             if who.account == "none" && let Some(x) = &app.x402 {
                 x.list(&mut t);
             }
             if let Some(l) = &app.lightning {
-                if who.account == "none" {
+                if who.account == "none" && l.sells() {
                     l.argument(&mut t);
                 }
                 if let Some(t) = t.as_array_mut() {

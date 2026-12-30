@@ -103,7 +103,12 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(cfg: Config, db: Db) -> Result<Self, String> {
+    pub fn new(mut cfg: Config, db: Db) -> Result<Self, String> {
+        // No price is known, so none is shown or asked, unless payments are being tested.
+        if !cfg.payment_test {
+            cfg.lightning.price = 0;
+            cfg.x402.pay_to = None;
+        }
         let billing = Billing::new(&cfg)?;
         let x402 = crate::mcp::x402::new_terms(&cfg.x402, &crate::mcp::tool_names()).unwrap_or_else(|e| {
             tracing::error!("x402: payment by agents stays off: {e}");
@@ -188,7 +193,11 @@ impl App {
     /// Questions a day for one address without a sign-in, where nothing else is set:
     /// fewer where an agent can pay to go on.
     pub(super) fn open_asks(&self) -> u32 {
-        self.cfg.open_ask_per_day.unwrap_or(if self.lightning.as_ref().is_some_and(|l| l.sells()) { 10 } else { OPEN_ASKS })
+        self.cfg.open_ask_per_day.unwrap_or(match &self.lightning {
+            _ if !self.cfg.payment_test => 0,
+            Some(l) if l.sells() => 10,
+            _ => OPEN_ASKS,
+        })
     }
 
     /// Seconds until the window of `allow(key, _, window)` starts again.
@@ -198,8 +207,10 @@ impl App {
     }
 }
 
-/// Questions a day for one address without a sign-in, where agents can't pay.
+/// Questions a day for one address without a sign-in, while agents would pay but can't.
 const OPEN_ASKS: u32 = 50;
+/// New stories an hour from one address without a sign-in, while nobody has to pay.
+const STORIES_PER_HOUR: u32 = 5;
 
 // ── errors ─────────────────────────────────────────────────────────────────────
 
@@ -441,6 +452,12 @@ pub(crate) fn open_daily_cap(app: &App, s: &Session, h: &HeaderMap, kind: &str) 
         return Ok(());
     }
     let (max, what) = if kind == "discuss" { (app.cfg.open_discuss_per_day, "new stories") } else { (app.open_asks(), "questions") };
+    // Free for everyone (PAYMENT_TEST off) has no daily limit, only one against floods:
+    // a story takes many calls to the model.
+    let flood = format!("open:{kind}-hour:{}", client_ip(app, h));
+    if !app.cfg.payment_test && kind == "discuss" && !app.allow(&flood, STORIES_PER_HOUR, 3_600) {
+        return Err(busy_wait(app.wait_for(&flood, 3_600), "five new stories an hour from one address at most"));
+    }
     // One count per address for both shared members, so the page and /mcp together
     // give one address OPEN_DISCUSS_PER_DAY new stories.
     if max > 0 && !app.allow(&format!("open:{kind}:{}", client_ip(app, h)), max, 86_400) {
@@ -550,6 +567,8 @@ pub(super) async fn payer(app: &App, s: &Session, kind: &str, limit: i32) -> R<(
         }
         Some(crate::auth::access::Local::Owner) => return Ok((Payer::House, false)),
         Some(crate::auth::access::Local::Pass) => {
+            // Counted, but no limit that would lead to a payment (PAYMENT_TEST).
+            let limit = if app.cfg.payment_test { limit } else { i32::MAX };
             return if app.db.use_allowance(&s.sub, &period, kind, limit).await.map_err(dbe)? {
                 Ok((Payer::House, true))
             } else {

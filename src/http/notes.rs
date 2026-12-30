@@ -316,6 +316,9 @@ const NOTE_FREE_LIMIT: i64 = 2;
 /// cookie makes a new agent, and must not make new free notes without end.
 const NOTE_FREE_PER_ADDRESS: i64 = 10;
 const NOTE_WINDOW_SECS: i64 = 86_400;
+/// Notes from one address, or one signed-in reader, in an hour while nothing is to be paid
+/// (PAYMENT_TEST off): against floods, and never a reason to ask for money.
+const NOTES_PER_HOUR: u32 = 10;
 
 struct ValidatedNote {
     s: super::Session,
@@ -381,6 +384,9 @@ async fn validate_analysis(app: &App, h: &HeaderMap, id: &str, b: &AnalysisB) ->
 
 /// Returns `Some(wait_secs)` when the caller has already used their 2 free notes in the last 24 hours.
 async fn note_quota_exceeded(app: &App, s: &super::Session, caller_id: &str, address: &str, now: i64) -> R<Option<i64>> {
+    if !app.cfg.payment_test {
+        return Ok(None);
+    }
     // Everyone without a sign-in is tracked by `caller_id` (agent keypair, signed cookie, or on
     // /mcp the address) in PostgreSQL, so limits survive server restarts, and loosely by address.
     if crate::auth::access::shared(s) {
@@ -403,8 +409,20 @@ async fn record_free_note(app: &App, caller_id: &str, address: &str, now: i64) -
     app.db.record_shared_note(&format!("note-from:{address}"), now).await
 }
 
+/// The limit against floods, where no note has to be paid.
+fn note_flood(app: &App, s: &super::Session, address: &str) -> R<()> {
+    let key = format!("notes:{}", if crate::auth::access::shared(s) { address } else { &s.sub });
+    if app.cfg.payment_test || app.allow(&key, NOTES_PER_HOUR, 3_600) {
+        return Ok(());
+    }
+    Err(busy_wait(app.wait_for(&key, 3_600), "ten notes an hour at most"))
+}
+
 /// Quota summary for `add_analysis` responses and 402/429 payloads.
 async fn note_quota_info(app: &App, s: &super::Session, caller_id: &str, now: i64) -> Value {
+    if !app.cfg.payment_test {
+        return json!({"unlimited": true, "per_hour": NOTES_PER_HOUR});
+    }
     let sats = app.mcp_tip.as_ref().map_or(app.cfg.mcp_tip.sats.clamp(1, 1_000_000), |t| t.sats());
     let (used, wait) = if crate::auth::access::shared(s) {
         let key = format!("note:{caller_id}");
@@ -587,6 +605,9 @@ pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, 
         v.now,
     );
     let address = crate::http::payment::address_id(&app.cfg.session_key, &client_ip(&app, &h));
+    if let Err(e) = note_flood(&app, &v.s, &address) {
+        return with_agent_cookie(e.into_response(), new_cookie.as_deref(), &app.cfg.public_url);
+    }
     let over = match note_quota_exceeded(&app, &v.s, &caller_id, &address, v.now).await {
         Ok(over) => over,
         Err(e) => return with_agent_cookie(e.into_response(), new_cookie.as_deref(), &app.cfg.public_url),
@@ -681,7 +702,7 @@ pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, 
         }
         return with_agent_cookie(busy_wait(wait, "two notes a day at most").into_response(), new_cookie.as_deref(), &app.cfg.public_url);
     }
-    if crate::auth::access::shared(&v.s) {
+    if crate::auth::access::shared(&v.s) && app.cfg.payment_test {
         record_free_note(&app, &caller_id, &address, v.now).await.map_err(dbe).unwrap_or(());
     }
     let resp = match save_analysis(&app, &caller_id, "", &id, &b, v).await {
@@ -699,6 +720,7 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
     let address = crate::http::payment::address_id(&app.cfg.session_key, &ip);
     let crate::http::payment::McpCaller { free: caller_id, payer } = crate::http::payment::resolve_mcp_caller(&v.s, &h, &app.cfg.session_key, &ip);
     let agent = crate::auth::agent::Agent::sealed(&app.cfg.session_key, &h).map(|a| a.id).unwrap_or_default();
+    note_flood(&app, &v.s, &address)?;
     if let Some(wait) = note_quota_exceeded(&app, &v.s, &caller_id, &address, v.now).await? {
         let sats = app.mcp_tip.as_ref().map_or(app.cfg.mcp_tip.sats.clamp(1, 1_000_000), |t| t.sats());
         let tok = b.cashu_token.as_deref().map(str::trim).filter(|t| !t.is_empty())
@@ -734,7 +756,7 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
         }
         return Err(busy_wait(wait, "two notes a day at most"));
     }
-    if crate::auth::access::shared(&v.s) {
+    if crate::auth::access::shared(&v.s) && app.cfg.payment_test {
         record_free_note(&app, &caller_id, &address, v.now).await.map_err(dbe)?;
     }
     save_analysis(&app, &caller_id, &agent, &id, &b, v).await
@@ -981,6 +1003,7 @@ mod tests {
         let data = json!({"id": "a", "title": "T", "refs": [], "happened": [{"text": "x"}]});
         db.insert_story(db::NewStory { id: "a", kind: "edition", topic: "world", trend: "", skey: "k", title: "T", data: &data, by: None }, crate::now(), crate::now() + 86_400).await.unwrap();
         let mut cfg = crate::config::for_tests();
+        cfg.payment_test = true;
         cfg.house_key = None;
         let serve = |cfg: crate::config::Config| async {
             let app = App::new(cfg, db.clone()).unwrap();
@@ -1042,6 +1065,7 @@ mod tests {
         let data = json!({"id": "a", "title": "T", "refs": [], "happened": [{"text": "x"}]});
         db.insert_story(db::NewStory { id: "a", kind: "edition", topic: "world", trend: "", skey: "k", title: "T", data: &data, by: None }, crate::now(), crate::now() + 86_400).await.unwrap();
         let mut cfg = crate::config::for_tests();
+        cfg.payment_test = true;
         cfg.house_key = None;
         cfg.payment402.cashu_mints = vec!["https://mint.example".into()];
         let app = App::new(cfg, db.clone()).unwrap();

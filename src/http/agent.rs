@@ -514,7 +514,7 @@ and, with any reader's billing key, add_analysis, improve_story and add_translat
             let sats = app.mcp_tip.as_ref().map_or(app.cfg.mcp_tip.sats.clamp(1, 1_000_000), |t| t.sats());
             format!("- Notes quota: 2 free notes per 24 hours on add_analysis / improve_story; after that, tip {sats} sats via `cashu_token` tool argument, `X-Cashu` header, or HTTP 402 / NUT-18 callback\n")
         } else {
-            "- Notes quota: 2 notes per 24 hours on add_analysis / improve_story\n".to_string()
+            "- Questions, new stories and notes are free. Only floods are stopped: at most 10 notes an hour from one address\n".to_string()
         },
         app.lightning.as_ref().map(|l| format!("-{}\n", l.hint())).unwrap_or_default(),
         if app.x402.is_some() {

@@ -1759,6 +1759,8 @@
   "adm.tips.colStory": "Artikel",
   "adm.tips.colTipper": "Unterstützer",
   "err.busyWait": "Zu viele Anfragen. Ihr Kontingent wird in {wait} zurückgesetzt. Geben Sie ein Trinkgeld, um zu beschleunigen und vor dem Reset als Prüfnotiz zu senden.",
+  "err.slow": "Gerade zu viele Anfragen. Versuche es gleich noch einmal.",
+  "err.slowWait": "Gerade zu viele Anfragen. Versuche es in {wait} noch einmal.",
   "err.waitHours": "{n} Std.",
   "err.waitMins": "{n} Min.",
   "err.waitSecs": "{n} Sek.",

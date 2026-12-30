@@ -91,6 +91,7 @@ pub mod tests {
         }
         pub async fn with(x402: Settings, lightning: crate::mcp::lightning::Settings) -> Self {
             let mut cfg = crate::config::for_tests();
+            cfg.payment_test = true;
             cfg.x402 = x402;
             cfg.lightning = lightning;
             let db = crate::storage::Db::connect(&cfg.database_url, 1).await.unwrap();
@@ -99,6 +100,7 @@ pub mod tests {
         /// With tips, and a database when there is one.
         pub async fn tips(tips: crate::mcp::tips::Settings, db: Option<crate::storage::Db>) -> Self {
             let mut cfg = crate::config::for_tests();
+            cfg.payment_test = true;
             cfg.tips = tips;
             let db = match db {
                 Some(d) => d,

@@ -155,7 +155,8 @@ async fn serve(app: http::App) -> Result<(), String> {
     auth::access::ensure_owner(&app).await?;
     auth::access::ensure_open(&app).await?;
     auth::access::ensure_visitors(&app).await?;
-    tracing::info!("open MCP: anyone's agent can use the MCP write tools as {} without a key, within the daily and monthly limits", util::handle(auth::access::OPEN));
+    tracing::info!("open MCP: anyone's agent can use the MCP write tools as {} without a key; {}", util::handle(auth::access::OPEN),
+        if app.cfg.payment_test { "PAYMENT_TEST is on: past the free limits they are asked to pay" } else { "PAYMENT_TEST is off: nobody is asked to pay" });
     if app.cfg.owner_key.is_some() {
         eprintln!("OWNER_KEY is set: paste it under Settings to sign in as the site's owner and admin");
     }

@@ -166,7 +166,7 @@ impl Lightning {
     /// Added to the server's instructions.
     pub fn hint(&self) -> String {
         let past = if self.sells() {
-            format!(" Past the free daily questions and stories, {} sats buy {} or {}; the tool then says how to pay.", self.price, more(self.asks, "question", "questions"), more(self.stories, "story", "stories"))
+            format!(" Past the free daily questions and stories, {} {} or {}; the tool then says how to pay.", if self.price == 1 { "1 sat buys".into() } else { format!("{} sats buy", self.price) }, more(self.asks, "question", "questions"), more(self.stories, "story", "stories"))
         } else {
             String::new()
         };
@@ -482,6 +482,46 @@ mod tests {
         v["result"]["structuredContent"]["paidBy"].as_str().unwrap_or("")
     }
 
+    /// PAYMENT_TEST is off, as by default: with a store, a mint and a price set, nobody is
+    /// asked for money, no page names a price, and only floods are stopped.
+    #[tokio::test]
+    async fn with_the_payment_test_off_all_is_free() {
+        let _serial = crate::storage::pg_tests::SERIAL.lock().await;
+        let Some(db) = crate::storage::pg_tests::db().await else { return };
+        let data = json!({"id": "a", "title": "T", "refs": [], "happened": [{"text": "x"}]});
+        db.insert_story(crate::storage::NewStory { id: "a", kind: "edition", topic: "world", trend: "", skey: "k", title: "T", data: &data, by: None }, crate::now(), crate::now() + 86_400).await.unwrap();
+        let (store, broken) = (Store::default(), Arc::new(std::sync::atomic::AtomicBool::new(false)));
+        let mut cfg = crate::config::for_tests();
+        assert!(!cfg.payment_test, "off by default");
+        cfg.lightning = store.start().await;
+        cfg.x402.pay_to = Some("0x209693Bc6afc0C5328bA36FaF03C514EF312287C".into());
+        cfg.payment402.cashu_mints = vec!["https://mint.example".into()];
+        cfg.house_key = Some("house".into());
+        cfg.llm_url = model(broken).await;
+        // The month's allowance of all agents, which led to a payment too.
+        cfg.allowance_ask = 1;
+        let app = crate::http::App::new(cfg.clone(), db.clone()).unwrap();
+        crate::auth::access::ensure_open(&app).await.unwrap();
+        let s = Site::of(cfg, db).await;
+        for n in 0..15 {
+            assert_eq!(by(&ask(&s, "203.0.113.1", &[], None, None).await), "allowance", "question {n}");
+        }
+        let note = json!({"name": "add_analysis", "arguments": {"id": "a", "title": "One source, twice", "body": "The second outlet repeats the first, so it adds no weight."}});
+        for n in 0..11 {
+            let v = s.message(&[("x-real-ip", "203.0.113.1")], "tools/call", note.clone()).await;
+            assert_eq!(v["result"]["isError"], n >= 10, "note {n}: {v}");
+            assert!(!v.to_string().contains("sats"), "{v}");
+        }
+        assert_eq!(store.invoices(), 0);
+        let (init, list) = (s.message(&[], "initialize", json!({})).await, s.message(&[], "tools/list", json!({})).await);
+        for (v, name) in [(&init, "initialize"), (&list, "tools/list")] {
+            let t = v.to_string();
+            for price in ["sats buy", "cashu_token", "\"payment\":{"] {
+                assert!(!t.contains(price), "{name} says {price}: {}", &t[t.find(price).unwrap().saturating_sub(300)..][..600]);
+            }
+        }
+    }
+
     #[tokio::test]
     async fn past_the_free_limit_an_agent_pays_and_goes_on() {
         let _serial = crate::storage::pg_tests::SERIAL.lock().await;
@@ -490,6 +530,7 @@ mod tests {
         db.insert_story(crate::storage::NewStory { id: "a", kind: "edition", topic: "world", trend: "", skey: "k", title: "T", data: &data, by: None }, crate::now(), crate::now() + 86_400).await.unwrap();
         let (store, broken) = (Store::default(), Arc::new(std::sync::atomic::AtomicBool::new(false)));
         let mut cfg = crate::config::for_tests();
+        cfg.payment_test = true;
         cfg.lightning = store.start().await;
         cfg.house_key = Some("house".into());
         cfg.llm_url = model(broken.clone()).await;

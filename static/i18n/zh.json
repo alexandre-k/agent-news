@@ -1759,6 +1759,8 @@
   "adm.tips.colStory": "文章",
   "adm.tips.colTipper": "打赏者",
   "err.busyWait": "请求过多。配额将在 {wait} 后重置。您也可以在配额重置前打赏以加速并「作为审阅笔记提交」。",
+  "err.slow": "目前请求过多。请稍后再试。",
+  "err.slowWait": "目前请求过多。请在 {wait} 后再试。",
   "err.waitHours": "{n} 小时",
   "err.waitMins": "{n} 分钟",
   "err.waitSecs": "{n} 秒",
