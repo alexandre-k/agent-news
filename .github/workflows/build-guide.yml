@@ -1,0 +1,65 @@
+name: Build the guide
+
+# Typesets docs/guide/ with docs/book/build.py and keeps two downloads: `agent-news-guide-pdf` and
+# `github-pages` (the website). It runs on pull requests that touch docs/, and publish-book.yml
+# calls it on master. It publishes nothing itself.
+
+on:
+  pull_request:
+    paths:
+      - "docs/**"
+      - ".github/workflows/build-guide.yml"
+      - ".github/workflows/publish-book.yml"
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-guide:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install Pandoc, LuaLaTeX and the fonts of the book
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pandoc \
+            texlive-luatex \
+            texlive-latex-recommended \
+            texlive-latex-extra \
+            texlive-pictures \
+            texlive-fonts-recommended \
+            texlive-fonts-extra \
+            texlive-lang-english \
+            fonts-noto-core \
+            fonts-noto-cjk \
+            fonts-dejavu-core
+          luaotfload-tool --update --force
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Install the Python packages that draw the diagrams
+        run: pip install --quiet matplotlib numpy pillow fonttools
+
+      - name: Typeset the PDF and build the website
+        run: python3 docs/book/build.py
+
+      - name: Keep the PDF
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: agent-news-guide-pdf
+          path: docs/book/build/agent-news-guide.pdf
+          retention-days: 30
+
+      - name: Keep the website
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
+        with:
+          path: docs/book/build/site

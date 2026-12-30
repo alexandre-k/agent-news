@@ -1,0 +1,307 @@
+% The page design of the Agent News book, from the TrailGraph book. Pandoc fills in the title, the edition line and the body;
+% book.lua produces the commands and environments defined here.
+\documentclass[10pt,twoside,openany,final]{memoir}
+
+% ---- Page: 7.5 x 9.25 in, a common trim size for technical books, with facing margins -----------
+\setstocksize{9.25in}{7.5in}
+\settrimmedsize{\stockheight}{\stockwidth}{*}
+\settrims{0pt}{0pt}
+\setlrmarginsandblock{0.98in}{1.12in}{*}
+\setulmarginsandblock{1.02in}{0.98in}{*}
+\setheadfoot{12pt}{26pt}
+\setheaderspaces{*}{20pt}{*}
+\checkandfixthelayout[nearest]
+
+% ---- Type ---------------------------------------------------------------------------------------
+\usepackage{amsmath}
+\usepackage{fontspec}
+\usepackage[warnings-off={mathtools-colon,mathtools-overbracket},mathbf=sym]{unicode-math}
+\directlua{
+  luaotfload.add_fallback("bookserif", {
+    "NotoSerifCJKjp-Regular:mode=node;", "XCharter-Math:mode=node;", "NotoSansMath-Regular:mode=node;",
+    "NotoSansSymbols2-Regular:mode=node;", "DejaVuSans:mode=node;" })
+  luaotfload.add_fallback("booksans", {
+    "NotoSansCJKjp-Regular:mode=node;", "NotoSansMath-Regular:mode=node;",
+    "NotoSansSymbols2-Regular:mode=node;", "DejaVuSans:mode=node;" })
+  luaotfload.add_fallback("bookmono", {
+    "NotoSansMonoCJKjp-Regular:mode=node;", "DejaVuSansMono:mode=node;", "NotoSansMath-Regular:mode=node;",
+    "NotoSansSymbols2-Regular:mode=node;" })
+}
+% The serif is Gelasio, redrawn by build.py on a grid of 1000 units (see book_serif there).
+\setmainfont{BookSerif}[Path=fonts/,
+  Extension=.otf, UprightFont=*-Regular, ItalicFont=*-Italic, BoldFont=*-SemiBold, BoldItalicFont=*-SemiBoldItalic,
+  RawFeature={fallback=bookserif}, Numbers={Lining,Proportional}]
+\newfontfamily\display{BookSerif-Medium}[Path=fonts/, Extension=.otf, ItalicFont=BookSerif-MediumItalic, RawFeature={fallback=bookserif}, Numbers={Lining}, WordSpace=1.35]
+\setsansfont{SourceSansPro}[
+  Extension=.otf, UprightFont=*-Regular, ItalicFont=*-RegularIt, BoldFont=*-Semibold, BoldItalicFont=*-SemiboldIt,
+  RawFeature={fallback=booksans}, Numbers={Lining,Proportional}]
+\newfontfamily\sanslight{SourceSansPro-Light}[Extension=.otf, RawFeature={fallback=booksans}]
+\setmonofont{InconsolataN}[
+  Extension=.otf, UprightFont=*-Regular, BoldFont=*-Bold, ItalicFont=*-Regular, BoldItalicFont=*-Bold,
+  ItalicFeatures={FakeSlant=0.18}, RawFeature={fallback=bookmono}, Scale=1.06]
+\setmathfont{XCharter-Math.otf}
+\renewcommand{\boldsymbol}[1]{\symbf{#1}}
+\usepackage[activate={true,nocompatibility},final,tracking=false,factor=1050,stretch=14,shrink=14]{microtype}
+\usepackage[british]{babel}
+\newcommand{\setleading}[1]{\linespread{#1}\selectfont}
+\setleading{1.09}
+\setlength{\parindent}{1.25em}
+\setlength{\parskip}{0pt}
+\setlength{\emergencystretch}{3.5em}
+\tolerance=900
+\hbadness=3000
+\hfuzz=1.5pt
+\clubpenalty=9000
+\widowpenalty=10000
+\displaywidowpenalty=5000
+\brokenpenalty=2000
+\predisplaypenalty=5000
+\relpenalty=100
+\binoppenalty=500
+\allowdisplaybreaks[1]
+\raggedbottom
+
+% ---- Colour -------------------------------------------------------------------------------------
+\usepackage{xcolor}
+\definecolor{navy}{HTML}{183147}
+\definecolor{ember}{HTML}{C24A2C}
+\definecolor{ink}{HTML}{22262A}
+\definecolor{quiet}{HTML}{6B7478}
+\definecolor{hairline}{HTML}{C9CDC8}
+\definecolor{codepaper}{HTML}{F6F3EC}
+\definecolor{conceptbar}{HTML}{2F6591}
+\definecolor{trybar}{HTML}{2D7D57}
+\definecolor{statusbar}{HTML}{6A4F8C}
+\definecolor{warnbar}{HTML}{A8690F}
+\definecolor{limitbar}{HTML}{B0392B}
+
+\usepackage{graphicx}
+\graphicspath{{figures/}{artwork/}}
+\usepackage{tikz}
+\usetikzlibrary{calc}
+\usepackage[most]{tcolorbox}
+\usepackage{enumitem}
+\usepackage{booktabs,longtable,array,calc}
+\newcommand{\ensurespace}[1]{\par % a new page only when less than #1 is left on this one
+  \penalty-100\vskip#1\relax\penalty9999\vskip-#1\relax\vskip0pt\relax}
+\usepackage{placeins}
+\usepackage{fvextra}
+\usepackage{xurl}
+
+% ---- Running heads ------------------------------------------------------------------------------
+\nouppercaseheads
+\makepagestyle{book}
+\newcommand{\headfont}{\sffamily\fontsize{8}{10}\selectfont}
+\makeevenhead{book}{\headfont\color{ink}\textbf{\thepage}\hspace{1.4em}\color{quiet}\leftmark}{}{}
+\makeoddhead{book}{}{}{\headfont\color{quiet}\rightmark\hspace{1.4em}\color{ink}\textbf{\thepage}}
+\makepagestyle{opener}
+\makeevenfoot{opener}{\headfont\color{ink}\textbf{\thepage}}{}{}
+\makeoddfoot{opener}{}{}{\headfont\color{ink}\textbf{\thepage}}
+\aliaspagestyle{plain}{opener}
+\aliaspagestyle{chapter}{opener}
+\pagestyle{book}
+\newcommand{\marktitle}[1]{\markboth{#1}{#1}}
+
+% ---- The conversation that runs over every chapter opening: two parties, one message a chapter ----
+\newcommand{\chaptercount}{$chaptercount$}
+\newcommand{\talkstrip}[1]{%
+  \begin{tikzpicture}[x=\linewidth/(\chaptercount-0.4),y=1pt,baseline=(current bounding box.north)]
+    \path[use as bounding box] (-0.3,-4) rectangle (\chaptercount-0.7,40);
+    \pgfmathtruncatemacro{\last}{\chaptercount-1}
+    \pgfmathtruncatemacro{\beforelast}{\chaptercount-2}
+    \draw[hairline,line width=0.4pt] (-0.3,4)--(\chaptercount-0.7,4) (-0.3,32)--(\chaptercount-0.7,32);
+    \foreach \position in {0,...,\last} {
+      \pgfmathtruncatemacro{\lane}{mod(\position,2)==0 ? 4 : 32}
+      \coordinate (n\position) at (\position,\lane);}
+    \foreach \position [evaluate=\position as \following using int(\position+1)] in {0,...,\beforelast} {
+      \pgfmathparse{\position<#1-1 ? 1 : 0}
+      \ifnum\pgfmathresult=1 \draw[ember,line width=0.9pt] (n\position)--(n\following);
+      \else \draw[hairline,line width=0.7pt] (n\position)--(n\following);\fi}
+    \foreach \position in {0,...,\last} {
+      \pgfmathparse{\position<#1-1 ? 1 : 0}
+      \ifnum\pgfmathresult=1 \fill[ember] (n\position) circle (1.35pt);
+      \else \fill[white,draw=hairline,line width=0.7pt] (n\position) circle (1.45pt);\fi}
+    \ifnum#1>0
+      \pgfmathtruncatemacro{\current}{#1-1}
+      \fill[white,draw=ember,line width=1.1pt] (n\current) circle (3.5pt);
+      \fill[ember] (n\current) circle (1.6pt);
+    \fi
+  \end{tikzpicture}}
+
+% ---- Headings -----------------------------------------------------------------------------------
+\setsecnumdepth{section}
+\maxtocdepth{section}
+\newlength{\openerdrop}\setlength{\openerdrop}{8pt}
+\newcommand{\openchapter}[3]{% message, number, title
+  \clearpage\thispagestyle{opener}%
+  \begingroup\raggedright\parindent0pt
+  \vspace*{\openerdrop}\talkstrip{#1}\par\vspace{30pt}%
+  \if\relax\detokenize{#2}\relax\else
+    {\display\fontsize{52}{52}\selectfont\color{ember}#2\par}\vspace{8pt}\fi
+  {\display\fontsize{27}{31}\selectfont\color{navy}\hyphenpenalty10000 #3\par}%
+  \endgroup}
+\newcommand{\numberedchapter}[4]{% message, number, title, running head
+  \FloatBarrier\openchapterstep{#2}%
+  \addcontentsline{toc}{chapter}{\protect\chapternumberline{#2}#3}%
+  \openchapter{#1}{#2}{#3}\label{sec:#2}\marktitle{#4}\vspace{26pt}\noindentafterheading}
+\newcommand{\bookchapter}[3]{\numberedchapter{#1}{#1}{#2}{#3}}
+\newcommand{\bookappendix}[3]{\numberedchapter{0}{#1}{#2}{#3}}
+\newcommand{\openchapterstep}[1]{\clearpage
+  \renewcommand{\thechapter}{#1}\refstepcounter{chapter}\setcounter{section}{0}\setcounter{figure}{0}\setcounter{footnote}{0}%
+  \renewcommand{\thefigure}{#1.\arabic{figure}}\renewcommand{\theHfigure}{#1.\arabic{figure}}\renewcommand{\theHchapter}{#1}}
+\newcommand{\bookopening}[3]{%
+  \FloatBarrier\openchapterstep{#1}\addcontentsline{toc}{chapter}{#2}%
+  \openchapter{0}{}{#2}\label{sec:#1}\marktitle{#3}\vspace{26pt}\noindentafterheading}
+\makeatletter
+\newcommand{\noindentafterheading}{\par\nobreak\@afterindentfalse\@afterheading}
+\makeatother
+
+\newcommand{\sectionfont}{\rmfamily\bfseries\raggedright\color{navy}\hyphenpenalty10000 }
+\setbeforesecskip{-20pt plus -5pt minus -3pt}
+\setaftersecskip{7pt plus 1pt}
+\setsecheadstyle{\fontsize{14.5}{18}\selectfont\sectionfont}
+\setbeforesubsecskip{-13pt plus -3pt minus -2pt}
+\setaftersubsecskip{4pt}
+\setsubsecheadstyle{\fontsize{11}{14}\selectfont\sectionfont}
+\setsecnumformat{{\color{ember}\csname the#1\endcsname}\hspace{0.62em}}
+\newcommand{\booksection}[3]{% label, title, running head
+  \renewcommand{\thesection}{#1}\renewcommand{\theHsection}{#1}%
+  \section[#2][#3]{#2}\label{sec:#1}\markright{#1\hspace{0.8em}#3}}
+\newcommand{\bookplainsection}[3]{%
+  \section*{#2}\markright{#3}\addcontentsline{toc}{section}{\protect\numberline{}#2}}
+\newcommand{\booksubsection}[3]{\subsection*{#2}}
+\newcommand{\eyebrow}[2]{\leavevmode{\sffamily\bfseries\fontsize{7.4}{10}\selectfont\color{#1}\addfontfeatures{LetterSpace=8}\MakeUppercase{#2}}}
+
+% ---- Parts --------------------------------------------------------------------------------------
+\newcommand{\bookpartnumber}{}
+\newcommand{\bookpart}[3]{%
+  \FloatBarrier\cleartorecto\renewcommand{\bookpartnumber}{#1}\thispagestyle{empty}%
+  \phantomsection\addcontentsline{toc}{part}{#1\hspace{0.7em}#2}\label{sec:#1}%
+  \begin{tikzpicture}[remember picture,overlay]
+    \node[anchor=center,inner sep=0] at (current page.center)
+      {\includegraphics[width=\paperwidth,height=\paperheight]{part-#1}};
+    \node[anchor=north west,text width=5.4in,align=left,white,inner sep=0]
+      at ([xshift=0.98in,yshift=-1.9in]current page.north west)
+      {{\sffamily\fontsize{11}{14}\selectfont\addfontfeatures{LetterSpace=10}PART\par}\vspace{4pt}
+       {\display\fontsize{72}{72}\selectfont #1\par}\vspace{20pt}
+       {\display\fontsize{31}{36}\selectfont\raggedright\spaceskip0pt\xspaceskip0pt\hyphenpenalty10000 #2\par}}; % TikZ sets a narrow space of its own
+  \end{tikzpicture}\clearpage\thispagestyle{empty}\null\clearpage}
+\newcommand{\bookbackmatter}{\cleartorecto}
+
+% ---- Contents -----------------------------------------------------------------------------------
+\setlength{\cftbeforepartskip}{15pt}
+\renewcommand{\cftpartfont}{\sffamily\bfseries\fontsize{11}{14}\selectfont\color{ember}}
+\renewcommand{\cftpartpagefont}{\sffamily\bfseries\color{ember}}
+\setlength{\cftbeforechapterskip}{6pt plus 1pt}
+\renewcommand{\cftchapterfont}{\sffamily\bfseries\fontsize{9.6}{12.4}\selectfont\color{navy}}
+\renewcommand{\cftchapterpagefont}{\sffamily\bfseries\fontsize{9.6}{12.4}\selectfont\color{navy}}
+\setlength{\cftchapternumwidth}{2.1em}
+\renewcommand{\cftchapterleader}{\hfill}
+\setlength{\cftsectionindent}{2.1em}
+\setlength{\cftsectionnumwidth}{2.7em}
+\renewcommand{\cftsectionfont}{\fontsize{8.7}{11.6}\selectfont\color{ink}}
+\renewcommand{\cftsectionpagefont}{\fontsize{8.7}{11.6}\selectfont\color{quiet}}
+\renewcommand{\cftsectionleader}{\hfill}
+\setrmarg{4.2em plus 1fil}
+\setpnumwidth{2.2em}
+
+% ---- Lists --------------------------------------------------------------------------------------
+\providecommand{\tightlist}{}
+\setlist{topsep=4pt plus 1pt,itemsep=2.6pt plus 0.8pt,parsep=2.5pt,partopsep=0pt,leftmargin=1.5em,beginpenalty=10000}
+\setlist[itemize,1]{label={\color{ember}\raisebox{0.18ex}{\scriptsize\textbullet}}}
+\setlist[itemize,2]{label={\color{quiet}\textendash}}
+\setlist[itemize,3]{label={\color{quiet}\textperiodcentered}}
+\setlist[enumerate,1]{leftmargin=1.9em}
+
+% ---- Run-in heads and callouts ----------------------------------------------------------
+\newcommand{\runin}[1]{{\sffamily\bfseries\color{navy}#1}}
+\newcommand{\runinskip}{\par\addvspace{6pt plus 2pt}\noindent}
+\newcommand{\afterheadline}{\nopagebreak\vspace{-1pt}}
+
+\newif\iflongwords % set by book.lua around code with words longer than a line
+\newcommand{\breakrule}{\iflongwords\fvset{breakanywhere=true}\else\fvset{breakanywhere=false,breakafter={, }}\fi}
+\newlength{\boxparskip}\setlength{\boxparskip}{4pt plus 1pt}
+\newcommand{\calloutstyle}{\setlength{\parindent}{0pt}\setlength{\parskip}{\boxparskip}%
+  \fontsize{9.3}{12.7}\selectfont\breakrule\RecustomVerbatimEnvironment{Highlighting}{Verbatim}{%
+    commandchars=\\\{\},breaklines,fontsize=\fontsize{7.25}{10}\selectfont,
+    frame=leftline,framerule=0.8pt,rulecolor=\color{hairline},framesep=7pt}%
+  \renewenvironment{Shaded}{\breakrule\par\vspace{1pt}}{\par\vspace{1pt}}}
+\tcbset{callout/.style 2 args={
+  enhanced,breakable,frame hidden,boxrule=0pt,sharp corners,colback=#1!5!white,colupper=ink,
+  borderline west={2.2pt}{0pt}{#1},left=12pt,right=11pt,top=8pt,bottom=8pt,boxsep=0pt,
+  before skip=12pt plus 4pt minus 2pt,after skip=12pt plus 4pt minus 2pt,
+  before upper={\calloutstyle},pad at break=7pt,lines before break=6,#2}}
+\newcommand{\callouthead}[3]{% colour, eyebrow, title
+  \if\relax\detokenize{#2}\relax\else{\raggedright\eyebrow{#1}{#2}\par}\nopagebreak\vspace{-2.5pt}\fi
+  \if\relax\detokenize{#3}\relax\else
+    {\raggedright\leavevmode\sffamily\bfseries\fontsize{10.4}{13}\selectfont\color{#1!75!black}#3\par}\nopagebreak\vspace{0.5pt}\fi}
+\newcommand{\newcallout}[2]{%
+  \newenvironment{#1}[2]{\begin{tcolorbox}[callout={#2}{}]\callouthead{#2}{##1}{##2}}{\end{tcolorbox}}}
+\newcallout{conceptbox}{conceptbar}
+\newcallout{trybox}{trybar}
+\newcallout{statusbox}{statusbar}
+\newcallout{warnbox}{warnbar}
+\newcallout{limitbox}{limitbar}
+
+% ---- Code ---------------------------------------------------------------------------------------
+\newlength{\codelineheight}\setlength{\codelineheight}{10.8pt}
+\newcommand{\bookcode}[1]{{\ttfamily\hyphenchar\font=-1 #1}}
+$highlighting-macros$
+\renewenvironment{Shaded}{\begin{tcolorbox}[enhanced,breakable,frame hidden,boxrule=0pt,sharp corners,
+  colback=codepaper,colupper=ink,left=9pt,right=5pt,top=6pt,bottom=6pt,boxsep=0pt,pad at break=6pt,
+  before skip=9pt plus 3pt minus 1pt,after skip=9pt plus 3pt minus 1pt]\breakrule}{\end{tcolorbox}}
+\RecustomVerbatimEnvironment{Highlighting}{Verbatim}{%
+  commandchars=\\\{\},breaklines,fontsize=\fontsize{7.7}{10.7}\selectfont}
+
+% ---- Tables -------------------------------------------------------------------------------------
+\newcommand{\tablecell}{\raggedright\hyphenpenalty=400 }
+\newcommand{\tablehead}[1]{{\hyphenpenalty10000\bfseries\color{navy}#1}}
+\newcommand{\tablerowskip}{\noalign{\vskip 1.6pt}\arrayrulecolor{hairline}\specialrule{0.25pt}{0pt}{1.6pt}\arrayrulecolor{ink}}
+\usepackage{colortbl}
+\arrayrulecolor{ink}
+\setlength{\heavyrulewidth}{0.7pt}\setlength{\lightrulewidth}{0.45pt}
+\setlength{\aboverulesep}{2pt}\setlength{\belowrulesep}{3pt}
+\newenvironment{booktable}{\par\addvspace{7pt plus 2pt}\begingroup\sffamily\fontsize{8.3}{10.8}\selectfont
+  \setlength{\tabcolsep}{5pt}\setlength{\LTpre}{0pt}\setlength{\LTpost}{0pt}\setlength{\parskip}{0pt}\noindent}
+  {\par\endgroup\addvspace{9pt plus 3pt}}
+
+% ---- Figures ------------------------------------------------------------------------------------
+\captionnamefont{\sffamily\bfseries\fontsize{8.4}{11}\selectfont\color{ember}}
+\captiontitlefont{\sffamily\fontsize{8.4}{11}\selectfont\color{ink}}
+\captiondelim{\hspace{0.7em}}
+\captionstyle{\raggedright}
+\setlength{\abovecaptionskip}{7pt}\setlength{\belowcaptionskip}{0pt}
+\setlength{\textfloatsep}{16pt plus 4pt minus 3pt}\setlength{\intextsep}{14pt plus 4pt minus 3pt}
+\renewcommand{\topfraction}{0.88}\renewcommand{\bottomfraction}{0.75}
+\renewcommand{\textfraction}{0.1}\renewcommand{\floatpagefraction}{0.72}
+\setcounter{topnumber}{2}\setcounter{totalnumber}{3}
+\makeatletter\setlength{\@fptop}{0pt}\makeatother % a page of figures starts at the top
+\newcommand{\bookfigure}[2]{%
+  \begin{figure}[htbp]\centering\includegraphics[max width=\linewidth]{#1}\caption{#2}\label{fig:#1}\end{figure}}
+\usepackage[export]{adjustbox}
+
+% ---- Index --------------------------------------------------------------------------------------
+\makeindex
+\usepackage{multicol}
+\setlength{\columnsep}{22pt}
+\newenvironment{bookindex}{\begin{multicols}{3}\raggedright\setlength{\parindent}{0pt}\setlength{\parskip}{0pt}%
+  \renewcommand{\item}{\par\hangindent=1.4em\relax}\renewcommand{\subitem}{\par\hangindent=2.4em\hspace*{1em}}%
+  \renewcommand{\indexspace}{}}{\end{multicols}}
+\newcommand{\indexletter}[1]{\par\addvspace{9pt}{\bfseries\fontsize{11}{13}\selectfont\color{ember}#1\par}\nopagebreak\vspace{1.5pt}}
+
+% ---- PDF ----------------------------------------------------------------------------------------
+\usepackage[pdfusetitle=false,colorlinks,linkcolor=navy,urlcolor=navy,citecolor=navy,
+  bookmarksnumbered,bookmarksopen,bookmarksopenlevel=0,pdfpagelayout=TwoPageRight,breaklinks]{hyperref}
+\usepackage{bookmark}
+\hypersetup{pdftitle={$title$},pdfsubject={$subtitle$},pdfauthor={$author$},pdflang={en-GB},pdfcreator={Pandoc and LuaLaTeX}}
+\renewcommand{\footnoterule}{\kern-3pt{\color{hairline}\hrule width 1.2in height 0.5pt}\kern2.5pt}
+\renewcommand{\foottextfont}{\sffamily\fontsize{7.8}{10}\selectfont}
+
+\begin{document}
+\color{ink}
+\frontmatter
+$cover$
+$frontmatter$
+$body$
+$backmatter$
+\end{document}

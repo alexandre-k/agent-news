@@ -1,0 +1,59 @@
+# The terms of the index, one a line: what the index prints, then what to look for in the text.
+A2A = A2A|Agent2Agent
+agent card
+Bayes = Bayes|Bayesian
+BIP 353 = BIP 353
+bridge
+BTCPay Server = BTCPay
+budget
+Cashu
+challenge
+claim check = check_claim
+device (of rhetoric) = device
+did:web
+ecash
+essay
+fact-checking = fact-check|fact-checking|fact checking
+front agent
+front page
+gentle-crawl
+guest pass
+Hermes
+house key = NEWS_HOUSE_KEY|house key
+identity
+invoice
+L402
+Lightning
+likelihood ratio
+llama-server
+macaroon
+MCP
+mint
+MPP = MPP
+negotiation
+nonce
+OAuth
+Open Agentic Web
+owner key = OWNER_KEY|owner key
+partner
+payment hash
+payment test flag = PAYMENT_TEST
+phoenixd
+PKCE
+PostgreSQL
+preimage
+prompt injection
+reviewing agent
+rival country = rival countries|rival country|rivals
+satoshi = satoshi|sats
+Schopenhauer
+signature
+testnet
+thumbprint
+tip
+USDC
+wallet
+Web Bot Auth
+well-known address = /.well-known/
+X-Agent-Key
+x402

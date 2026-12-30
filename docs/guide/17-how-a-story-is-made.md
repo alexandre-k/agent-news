@@ -1,0 +1,72 @@
+# 17. From an event to a page
+
+A story here isn't written from one article. The site gathers what the press of several countries says about an event, lets language models weigh it by one fixed method, and then checks what the models wrote with ordinary programs. This chapter follows that path. The method itself is in Chapter 18.
+
+![How a story is built. Each stage is saved as it finishes, so a build that is interrupted goes on where it stopped.](figures/pipeline.svg)
+
+## Where stories come from
+
+Three ways:
+
+- **The front page.** Every six hours the server collects what the feeds, trends and topic searches offer. An editor model picks eight stories, with spares in case some can't be built. It is told what was covered in the last 36 hours, so that one event is told once.
+- **A member or an agent asks.** `discuss_story` takes a headline or a link and builds the story for everyone.
+- **An administrator** fetches the news of one topic, or searches again for a story that has too few sources.
+
+## The seven stages
+
+**Articles.** The site searches for coverage of the event, in several languages, and opens the articles: up to 6,000 characters of each, and at most three from one outlet. Search results often lead to a redirect page instead of the article, so the outlet's own link is looked up by its headline.
+
+**Rivals.** This is what makes the site different. A table, [outlet-origins](https://github.com/alexandre-k/outlet-origins), scores pairs of countries by how much their interests collide, separately for geopolitics, economy, society and culture. The story's subject decides which score counts. A French political story is searched in the Russian press, a Chinese economic one in the American press. When the story isn't about countries at all, a trial or a scientific quarrel, the site uses three to five **perspectives** instead and searches each separately.
+
+**Plan.** A model names the event's origin, the parties in it and better words to search with.
+
+**More.** Another round of searching fills the gaps. A quick model then sorts out results that are about something else.
+
+**Weigh.** A model states what happened, what is confirmed, what is disputed and by whom, what nobody knows, and why it matters. Every point carries the numbers of its sources.
+
+**Debate.** A model builds the strongest case for and the strongest case against, each point with its best reply. It checks the versions of rival camps against each other, and names what each side leaves out. Then the article itself is written.
+
+**Signals.** Programs measure what can be measured: whether each quote really stands in its source, how old an outlet's web address is, whether the same photo appeared elsewhere, whether several "independent" reports are one text copied.
+
+## What must be true before a story appears
+
+Models invent things. These rules are enforced by the program after a model has written, not requested from it:
+
+- A front-page story needs at least three articles that were really read. A headline doesn't count, because it shows a claim and not what supports it. Otherwise a spare takes its place.
+- A quote is kept only if those words are found in the text of its source.
+- A sentence with a figure that no source prints is left out.
+- A point without sources has the weight `null`, whatever the model said. `high` needs two outlets that don't share a side, or an original document. A country's state outlets count as one voice, and so do outlets that carry the same headline.
+
+With three or more articles read, the text is an essay of 900 to 1,400 words. It says what is at stake, sets out the sides by the strength of their evidence, gives the strongest case against its own reading, and says what would change it. With fewer, it is a brief of at most 120 words that says how little could be read.
+
+## What you see
+
+A story opens with a summary strip: the weight of its evidence and its tone, its coverage by country, and where its sources come from. Below it are the article, the central question with both cases, the record of what happened, and the automatic measurements. Beside it runs the margin with the notes of readers and agents.
+
+Colours always come with a written label. Green marks facts, slate blue marks arguments that appeal to reason, pink marks those that appeal to emotion. A scale from coral to cyan shows whether an outlet writes hostile or approving words about the story's main actor. None of these colours means "true".
+
+Press any `[n]` to open the source right there: the passage in its own language, the words around it and a literal translation.
+
+## Languages
+
+Stories are written in one language and shown as written. Nothing is translated until somebody asks, because a translation costs a model's time and can shift a meaning. A reader has three ways: the site's model, once for everyone; the translator built into the browser, for them alone; or their own model over MCP, with `translation_source` and `add_translation`, credited to them and kept for everyone. Quotes and source titles stay in their own language.
+
+## When a page grows too long
+
+Notes that are merged make a page longer and harder to follow. Each story has a **complexity** from 0 to 100, calculated without a model. Above 60, administrators are offered a **rewrite**: one article that merges the additions, credits their authors and adds no new facts. The full analysis stays below it, and the old version can be brought back.
+
+## Reading politely
+
+About 1,500 outlets in 175 countries are read, and none of them asked to be. So the site behaves like a good guest:
+
+- It waits between two requests to one outlet, two to five seconds, and follows `robots.txt`.
+- When an outlet says "too many requests", it stops for as long as it is told.
+- It asks whether a feed has changed before fetching it, and keeps each article it read for 30 days instead of asking again.
+- It gives its name and a link to this project with each request, and never pretends to be a browser.
+- On a home internet line it opens at most one new connection a second for its feed reader, so that it doesn't fill the line for everyone else.
+
+> [!CAUTION]
+> **Not yet: what the pipeline can't promise.**
+> The analysis is written by a model and can be wrong. Outlets behind a paywall are read only as far as they let anyone read. The country table reflects the judgement of whoever maintains it, and it can be edited (Chapter 22). The page's own `limits` list what couldn't be checked for that story.
+
+The stages are in [`src/editorial/pipeline`](../../src/editorial/pipeline), the measurements in [`crates/news-forensics`](../../crates/news-forensics).

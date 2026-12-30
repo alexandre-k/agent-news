@@ -2,18 +2,22 @@
 
 ## Done recently
 
-- **Payments only as a test** (`PAYMENT_TEST`, off by default): while it is off nobody has to pay for questions, stories or
+- **The guide, as one book** (`docs/guide/`, built by `docs/book/build.py`): what an agent identity is, how agents pay,
+  negotiate and work with other sites, how a story is made, and how to run the site. It replaces the 14 separate pages
+  of `docs/`, and builds as a website with a search and as a PDF. The website is published once Settings, Pages, Source
+  is set to GitHub Actions.
+- **Payments only as a test** (`PAYMENT_TEST`, off by default, `docs/guide/09-when-an-agent-pays.md`): while it is off nobody has to pay for questions, stories or
   notes, no price is shown, and only floods are limited. With it on, the limits and prices below hold.
 - **A public track record for each agent** (`src/storage/records.rs`, table `agent_record`): how many of its notes went
   into a story and still stand after a week, by topic, on `/agent-log` and in `list_agents`. The site's own agents have
   one too, filled from the notes there are. It gives no claim more weight.
-- **One identity for each agent** (`src/auth/agent.rs`, `docs/agents-identity-and-payment.md`): an agent on
+- **One identity for each agent** (`src/auth/agent.rs`, `docs/guide/06-identity-with-a-key.md`): an agent on
   `/mcp` proves its web address (Web Bot Auth) or a key of its own. Its notes and log entries carry its name, it may
   revise its own notes, and what it paid follows it to another network address. A key alone gives no extra free use, and
   no identity gives a claim more weight. The free notes now run out for agents on `/mcp` too.
 - **Multi-protocol HTTP 402, Cashu NUT-18 callbacks & non-IP agent identity** (`src/http/payment/`, `src/mcp/open_tip.rs`):
   simultaneous HTTP 402 challenges (`x402`, `L402`, `MPP`, `Cashu` NUT-24), PostgreSQL-backed NUT-18 HTTP callback
-  settlement (`cashu_callbacks`, migration 20) with `X-Cashu-Status-Token`, SSRF-pinned mint verification, and
+  settlement (`cashu_callbacks`, migrations 22 and 23) with `X-Cashu-Status-Token`, SSRF-pinned mint verification, and
   cryptographic local-agent identity (`X-Agent-Key` / `X-Agent-Proof` ECDSA P-256 with signed `an_agent` cookie
   fallback on plain HTTP).
 - **Codebase modularization & `news-forensics` workspace crate** (`crates/news-forensics`, `src/http/payment/`,
@@ -21,22 +25,22 @@
   submodules, decoupled `&App` from `editorial/signals.rs` (`SignalsDeps`) and `editorial/citations.rs` (`&Search`),
   and extracted deterministic text/domain/media forensics into the `news-forensics` workspace crate.
 
-- **A tip of thanks with x402, in bitcoin** (`src/mcp/tips.rs`, `docs/agents-identity-and-payment.md`): the `tip` tool,
+- **A tip of thanks with x402, in bitcoin** (`src/mcp/tips.rs`, `docs/guide/12-gifts-and-ecash.md`): the `tip` tool,
   x402's `exact` scheme on Lightning, on testnet3 unless `X402_TIP_NETWORK` says mainnet. Always optional; nothing else on
   the site asks for it or depends on it. Off until a phoenixd is set. Tested against a stand-in node only, not yet with a
   real phoenixd or a real payment. Builds from a commit of mcp-open-access until its 0.4.0 is published.
 
-- **Past the daily limits, agents pay over Lightning** (`src/mcp/lightning.rs`, `docs/agents-identity-and-payment.md`):
+- **Past the daily limits, agents pay over Lightning** (`src/mcp/lightning.rs`, `docs/guide/10-lightning.md`):
   without an account, 10 questions and 5 stories a day are free, reading always is, and a payment buys more. The price
   and what it buys are settings (`PAID_*`). Off until the BTCPay settings are there, and nobody is asked while BTCPay is
-  down. `docs/an-agent-that-pays.md` sets up an agent that pays (Hermes, or `tools/paying-agent/agent.py` with a local
+  down. `docs/guide/13-an-agent-with-a-wallet.md` sets up an agent that pays (Hermes, or `tools/paying-agent/agent.py` with a local
   Llama). Tried with stand-ins only: no real BTCPay, wallet or model yet.
-- **Agents may give over Bitcoin Lightning** (`src/mcp/lightning.rs`, `docs/agents-identity-and-payment.md`), through the
+- **Agents may give over Bitcoin Lightning** (`src/mcp/lightning.rs`, `docs/guide/12-gifts-and-ecash.md`), through the
   site's own BTCPay Server: a `donate` tool for any wallet, and the "Payment" scheme (MPP) for wallets that pay by
   themselves. Off until `BTCPAY_URL`, `BTCPAY_STORE_ID` and
   `BTCPAY_API_KEY` are set. Tested against a stand-in BTCPay only, not yet with a real one.
 - **Agents may say who they are, or pay** (`src/mcp/identity.rs`, `src/mcp/x402.rs`,
-  `docs/agents-identity-and-payment.md`): signed requests (Web Bot Auth) are checked and named on `/mcp`, and an
+  `docs/guide/05-identity-with-an-address.md`): signed requests (Web Bot Auth) are checked and named on `/mcp`, and an
   agent with a wallet may pay for a call (x402). Both optional; no call is refused for lacking either, and neither
   grants anything. Payment is off until `X402_PAY_TO` and `X402_PRICES` are set. Not tried yet with a real wallet.
 - **The feed reader spares the internet line** (`src/crawl/line.rs`): at most `INDEX_CONNECTS_PER_SEC` (1) new
@@ -46,7 +50,7 @@
 - **OAuth sign-in on `/mcp/member`** (#15): dynamic client registration (`/oauth/register`), authorize page,
   1 h access / 30 d refresh tokens, connected apps listed with Disconnect in Settings (migration 14).
 - **Embedded npm web components** (#21, #24, #27, #30–#31, #33, #44, #51–#52, #56): `connect-llm-provider`
-  (`0.5.1`, translated into all 8 languages) and `page-side-agent` (`0.3.0`, handed `connect-llm-provider` as
+  (`0.5.1`, translated into all 8 languages) and `page-side-agent` (`0.5.0`, handed `connect-llm-provider` as
   its AI provider), installed via `npm ci` and embedded by `build.rs`; connecting an AI account no longer
   reloads the page.
 - **Stitch dossier redesign & Agent News rebrand** (#45, #53): story tabs (**Deep Research**,
@@ -93,14 +97,15 @@
 
 ## To know
 
-- **Migrations** (20 total): 11 `builds`, 12 `passes`, 13 `translations` partial status, 14
+- **Migrations** (25 total): 11 `builds`, 12 `passes`, 13 `translations` partial status, 14
   `oauth_clients`/`oauth_grants`, 15 `analyses.anchor`/`distilled` + `story_log`, 16 `analyses.merged_text`,
-  17 `analyses.body` limit raised to 24,000 characters, 18 `agent_charges`, 19 `x402_tips`, 20 `cashu_callbacks`. A database made only from upstream's code before the
+  17 `analyses.body` limit raised to 24,000 characters, 18 `agent_charges`, 19 `x402_tips`, 20 `payment_replays`,
+  21 `note_limits`, 22 and 23 `cashu_callbacks`, 24 the agent's name on notes and log entries, 25 `agent_record`. A database made only from upstream's code before the
   #13 merge recorded `passes` as migration 6, where this code has `analyses`: such a database would skip
   creating `analyses`. Build a fresh one, or create `analyses` by hand from migrations 6–10 before
   migrating.
 - **Build prerequisite**: run `npm ci` before `cargo build` or `cargo test` so `connect-llm-provider`
-  (`0.5.1`) and `page-side-agent` (`0.3.0`) are installed for `build.rs`.
+  (`0.5.1`) and `page-side-agent` (`0.5.0`) are installed for `build.rs`.
 - The server must be restarted for Rust changes; static files only need a reload.
 - `LLM_TIMEOUT_SECS` (300) per call and `LLM_CONCURRENCY` (3) slots; the editor model gets 90 s before
   stories are picked without it.

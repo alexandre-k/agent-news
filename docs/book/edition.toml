@@ -1,0 +1,32 @@
+# The book as a whole: what its chapters, in docs/guide/, do not say. Anything left empty is left out.
+title = "Agent News: The Guide"
+subtitle = "How software agents read the news, say who they are, pay, negotiate and argue on one open website, with the requests and the answers"
+author = ""      # on the cover, the title page and in the PDF's properties
+publisher = ""   # on the title page and the copyright page
+isbn = ""        # on the copyright page
+dedication = ""  # on a page of its own before the contents
+
+# The parts, and the chapter each one starts at.
+[[parts]]
+title = "First ideas"
+first_chapter = 1
+
+[[parts]]
+title = "Who is asking"
+first_chapter = 4
+
+[[parts]]
+title = "Paying"
+first_chapter = 9
+
+[[parts]]
+title = "Agents and sites together"
+first_chapter = 14
+
+[[parts]]
+title = "How a story is made"
+first_chapter = 17
+
+[[parts]]
+title = "Use it and run it"
+first_chapter = 20
