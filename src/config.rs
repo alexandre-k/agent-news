@@ -101,6 +101,8 @@ pub struct Config {
     /// Languages every story is also searched in (planner-written keywords).
     pub search_langs: Vec<String>,
     pub max_sources: usize,
+    /// Articles that must have been read for a front-page story to be written (MIN_READ).
+    pub min_read: usize,
     /// Answer bots on the website and API with 429 and the MCP address (BOT_GATE).
     pub bot_gate: bool,
     /// User-Agent words let through anyway (BOT_ALLOW), lowercased.
@@ -268,6 +270,7 @@ impl Config {
             index_keep_days: n("INDEX_KEEP_DAYS", 7),
             ccnews_files: n("CCNEWS_FILES_PER_DAY", 0),
             max_sources: n("MAX_SOURCES", 16),
+            min_read: n("MIN_READ", 3),
             site_lang: {
                 let l = s("SITE_LANG", "en").to_ascii_lowercase();
                 if crate::editorial::translate::lang_name(&l).is_some() { l } else { "en".into() }

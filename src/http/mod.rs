@@ -255,6 +255,7 @@ pub(super) fn build_err(app: &App, e: BuildErr) -> ApiError {
         ),
         BuildErr::Llm(LlmErr::Denied) => err(StatusCode::FORBIDDEN, "scope", "your key may not use inference: connect again with news and llm"),
         BuildErr::NoSources => err(StatusCode::NOT_FOUND, "nosources", "no coverage found for this story yet"),
+        BuildErr::TooFewRead(..) => err(StatusCode::NOT_FOUND, "nosources", "too few of this story's articles could be read"),
         other => {
             tracing::error!("build: {other}");
             err(StatusCode::BAD_GATEWAY, "failed", "the analysis failed, try again later")
