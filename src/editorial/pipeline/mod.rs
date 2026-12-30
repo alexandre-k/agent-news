@@ -6,7 +6,9 @@
 //! 2. gather (no model): GDELT / SearXNG / Brave: general coverage, then the same
 //!    search restricted to each rival country's outlets (rivals.rs), then blogs,
 //!    official pages and forums; deduplicated, at most 3 per site.
-//! 3. read (no model): first ~1,600 characters of each page, never stored.
+//! 3. read (no model): each article at the outlet's own address (crawl/direct.rs finds it
+//!    for Google News results), its first ~6,000 characters. A source whose article could
+//!    not be read stays, marked as a headline only (`refs[].read`).
 //! 4. weigh A (big model): what happened, what is confirmed (by independent or
 //!    opposing sources), what is disputed and by whom, each party's view, open
 //!    questions, the debate motion.
@@ -43,7 +45,7 @@ pub mod weigh;
 
 use gather::{
     Bucket, NARRATIVE_SHAPE, NARRATIVE_SYS, Src, WEIGH_A_SHAPE, WEIGH_A_SYS, WEIGH_B_SHAPE, WEIGH_B_SYS, angles_of, by_case, failed_countries, fetch_all, likely_origin, make_plan, native,
-    pick, read_pages, search_angles, search_countries, sources_text,
+    own_links, pick, read_pages, search_angles, search_countries, sources_text,
 };
 pub use weigh::{
     appeal, drop_placeholders, kind, real_text, relabel_refs,
@@ -343,6 +345,7 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
             }
         };
         progress("read");
+        own_links(app, &mut picked, 0).await;
         read_pages(app, &mut picked, 0, &mut ck, "articles").await;
         ck.state["srcs"] = serde_json::to_value(&picked).unwrap_or_default();
         ck.save("articles").await;
@@ -405,6 +408,7 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
             from
         };
         progress("read");
+        own_links(app, &mut srcs, from).await;
         read_pages(app, &mut srcs, from, &mut ck, "rivals").await;
         ck.state["srcs"] = serde_json::to_value(&srcs).unwrap_or_default();
         ck.state["origin"] = json!(origin);
@@ -531,6 +535,7 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
         };
         if srcs.len() > from {
             progress("read");
+            own_links(app, &mut srcs, from).await;
             read_pages(app, &mut srcs, from, &mut ck, "more").await;
         }
         // Rival or not, by the countries the plan settled on. An outlet whose country
@@ -753,6 +758,7 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
                 "rival": src.rival || (!country.is_empty() && rival_list.contains(&country)),
                 "origin": src.origin || (!country.is_empty() && country == origin_c),
                 "reader": src.from_reader,
+                "read": src.was_read(),
                 "angle": src.angle,
                 "type": ty,
                 "state": m["state"].as_bool().unwrap_or(false),
@@ -829,6 +835,7 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
         "signals": signals,
         "notes": {
             "thin": n < 4,
+            "read": srcs.iter().filter(|s| s.was_read()).count(),
             "noRivals": rival_found == 0,
             "searchErrors": errors.len(),
             "backends": app.search.configured(),
@@ -1005,6 +1012,28 @@ mod tests {
         let srcs: Vec<Src> = from_state(&v);
         assert_eq!(srcs.len(), 1);
         assert!(!srcs[0].tried);
+    }
+
+    /// An article is one whose own text was read; a headline, a cookie notice or the
+    /// reader's short note is not, and the models are told which is which.
+    #[test]
+    fn a_headline_is_not_an_article() {
+        let src = |excerpt: &str, page: bool| Src {
+            hit: Hit { title: "t".into(), url: "https://a.example/x".into(), ..Default::default() },
+            excerpt: excerpt.into(),
+            page: page.then(Default::default),
+            site_name: String::new(),
+            rival: false,
+            origin: false,
+            from_reader: false,
+            tried: true,
+            angle: String::new(),
+        };
+        let article = "The council voted on Tuesday to keep the ferry running all winter. ".repeat(10);
+        let srcs = [src(&article, true), src("Accept cookies to go on.", true), src(&article, false)];
+        assert_eq!(srcs.iter().map(Src::was_read).collect::<Vec<_>>(), [true, false, false]);
+        let text = sources_text(&srcs[..2]);
+        assert!(text.contains("[1] site: a.example") && text.contains("| article read | title: t") && text.contains("| headline only, article not read | title: t"));
     }
 
     #[test]

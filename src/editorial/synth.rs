@@ -59,7 +59,7 @@ fn within_words(s: &str, max: f64) -> String {
 }
 
 /// Words in a text; CJK characters count as half a word each.
-fn words(s: &str) -> f64 {
+pub(crate) fn words(s: &str) -> f64 {
     let cjk = s.chars().filter(|c| matches!(*c as u32, 0x3040..=0x30ff | 0x3400..=0x4dbf | 0x4e00..=0x9fff | 0xac00..=0xd7af)).count();
     s.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric)).count() as f64 + cjk as f64 / 2.0
 }

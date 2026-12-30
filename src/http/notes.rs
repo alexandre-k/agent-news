@@ -310,8 +310,11 @@ pub(crate) fn working_notes(text: &str) -> bool {
 /// The longest note a reader may add (characters), as long as a 20-minute article.
 pub(crate) const NOTE_MAX: usize = 24_000;
 
-/// Free notes allowed per reader (or IP for shared visitors) in 24 hours before a tip is required.
+/// Free notes allowed per reader or agent in 24 hours before a tip is required.
 const NOTE_FREE_LIMIT: i64 = 2;
+/// Free notes from one address in 24 hours, whoever sends them: a new key or a dropped
+/// cookie makes a new agent, and must not make new free notes without end.
+const NOTE_FREE_PER_ADDRESS: i64 = 10;
 const NOTE_WINDOW_SECS: i64 = 86_400;
 
 struct ValidatedNote {
@@ -372,20 +375,27 @@ async fn validate_analysis(app: &App, h: &HeaderMap, id: &str, b: &AnalysisB) ->
 }
 
 /// Returns `Some(wait_secs)` when the caller has already used their 2 free notes in the last 24 hours.
-async fn note_quota_exceeded(app: &App, s: &super::Session, caller_id: &str, now: i64) -> R<Option<i64>> {
-    // Shared/anonymous local agents are tracked by their non-IP `caller_id` (agent keypair or signed cookie)
-    // in PostgreSQL so limits survive server restarts and network changes.
+async fn note_quota_exceeded(app: &App, s: &super::Session, caller_id: &str, address: &str, now: i64) -> R<Option<i64>> {
+    // Everyone without a sign-in is tracked by `caller_id` (agent keypair, signed cookie, or on
+    // /mcp the address) in PostgreSQL, so limits survive server restarts, and loosely by address.
     if crate::auth::access::shared(s) {
-        let key = format!("note:{caller_id}");
-        if app.db.shared_note_count(&key, now - NOTE_WINDOW_SECS).await.map_err(dbe)? >= NOTE_FREE_LIMIT {
-            let wait = app.db.shared_note_wait(&key, now - NOTE_WINDOW_SECS).await.unwrap_or(NOTE_WINDOW_SECS);
-            return Ok(Some(wait));
+        for (key, limit) in [(format!("note:{caller_id}"), NOTE_FREE_LIMIT), (format!("note-from:{address}"), NOTE_FREE_PER_ADDRESS)] {
+            if app.db.shared_note_count(&key, now - NOTE_WINDOW_SECS).await.map_err(dbe)? >= limit {
+                let wait = app.db.shared_note_wait(&key, now - NOTE_WINDOW_SECS).await.unwrap_or(NOTE_WINDOW_SECS);
+                return Ok(Some(wait));
+            }
         }
     } else if app.db.recent_analysis_count(&s.sub, now - NOTE_WINDOW_SECS).await.map_err(dbe)? >= NOTE_FREE_LIMIT {
         let wait = app.db.recent_analysis_wait(&s.sub, now - NOTE_WINDOW_SECS, now).await.unwrap_or(NOTE_WINDOW_SECS);
         return Ok(Some(wait));
     }
     Ok(None)
+}
+
+/// Count a free note of someone without a sign-in.
+async fn record_free_note(app: &App, caller_id: &str, address: &str, now: i64) -> Result<(), String> {
+    app.db.record_shared_note(&format!("note:{caller_id}"), now).await?;
+    app.db.record_shared_note(&format!("note-from:{address}"), now).await
 }
 
 /// Quota summary for `add_analysis` responses and 402/429 payloads.
@@ -451,7 +461,9 @@ async fn tip_required_payload(app: &App, caller_id: &str, sats: u64, wait: i64, 
     };
     Ok(json!({
         "error": "tip_required",
-        "message": format!("two free notes a day at most; tip {sats} sats to send another note"),
+        "message": format!("The free notes of this day are used up; the next one is free in {} hours. To send this one now, pay {sats} sats in ecash \
+            if your user or your own budget allows it: pay `cashu_request` with a Cashu wallet within 5 minutes and call the tool again the same way, \
+            or call it again with a token as `cashu_token`. If you can't pay, wait. Reading stays free.", (wait + 3_599) / 3_600),
         "sats": sats,
         "unit": "sat",
         "mints": app.cfg.payment402.cashu_mints,
@@ -569,7 +581,8 @@ pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, 
         &app.cfg.session_key,
         v.now,
     );
-    let over = match note_quota_exceeded(&app, &v.s, &caller_id, v.now).await {
+    let address = crate::http::payment::address_id(&app.cfg.session_key, &client_ip(&app, &h));
+    let over = match note_quota_exceeded(&app, &v.s, &caller_id, &address, v.now).await {
         Ok(over) => over,
         Err(e) => return with_agent_cookie(e.into_response(), new_cookie.as_deref(), &app.cfg.public_url),
     };
@@ -664,8 +677,7 @@ pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, 
         return with_agent_cookie(busy_wait(wait, "two notes a day at most").into_response(), new_cookie.as_deref(), &app.cfg.public_url);
     }
     if crate::auth::access::shared(&v.s) {
-        let key = format!("note:{caller_id}");
-        app.db.record_shared_note(&key, v.now).await.map_err(dbe).unwrap_or(());
+        record_free_note(&app, &caller_id, &address, v.now).await.map_err(dbe).unwrap_or(());
     }
     let resp = match save_analysis(&app, &caller_id, &id, &b, v).await {
         Ok(j) => j.into_response(),
@@ -674,18 +686,14 @@ pub(crate) async fn add_analysis_http(State(app): St, method: Method, uri: Uri, 
     with_agent_cookie(resp, new_cookie.as_deref(), &app.cfg.public_url)
 }
 
+/// The same for the tools `add_analysis` and `improve_story` on `/mcp`.
 pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<AnalysisB>) -> R<Json<Value>> {
     let v = validate_analysis(&app, &h, &id, &b).await?;
     let uri: Uri = format!("/api/stories/{id}/analyses").parse().unwrap_or_default();
-    let (caller_id, _) = crate::http::payment::resolve_caller_id(
-        &v.s,
-        &h,
-        "POST",
-        uri.path(),
-        &app.cfg.session_key,
-        v.now,
-    );
-    if let Some(wait) = note_quota_exceeded(&app, &v.s, &caller_id, v.now).await? {
+    let ip = client_ip(&app, &h);
+    let address = crate::http::payment::address_id(&app.cfg.session_key, &ip);
+    let caller_id = crate::http::payment::resolve_mcp_caller_id(&v.s, &h, &app.cfg.session_key, &ip);
+    if let Some(wait) = note_quota_exceeded(&app, &v.s, &caller_id, &address, v.now).await? {
         let sats = app.mcp_tip.as_ref().map_or(app.cfg.mcp_tip.sats.clamp(1, 1_000_000), |t| t.sats());
         let tok = b.cashu_token.as_deref().map(str::trim).filter(|t| !t.is_empty())
             .or_else(|| h.get("x-cashu").and_then(|val| val.to_str().ok()).map(str::trim).filter(|t| !t.is_empty()));
@@ -705,15 +713,23 @@ pub(crate) async fn add_analysis(State(app): St, h: HeaderMap, Path(id): Path<St
                 None => return Err(err(StatusCode::PAYMENT_REQUIRED, "claim_invalid", "payment claim expired or already used")),
             }
         }
-        if crate::http::payment::payment_enabled(&app.cfg) {
+        // It paid the request it got last time, and calls again.
+        if let Some(cb_id) = app.cashu_callbacks.redeem_paid(&caller_id, v.now).await.map_err(dbe)? {
+            let r = save_analysis(&app, &caller_id, &id, &b, v).await;
+            if r.is_err() {
+                app.cashu_callbacks.unredeem_claim(&cb_id, &caller_id).await;
+            }
+            return r;
+        }
+        // Only ecash can be paid through the tool, so without a mint nobody is asked.
+        if !app.cfg.payment402.cashu_mints.is_empty() {
             let story_title = v.st.data["title"].as_str().unwrap_or("");
             return Err(ApiError(StatusCode::PAYMENT_REQUIRED, tip_required_payload(&app, &caller_id, sats, wait, story_title).await?));
         }
         return Err(busy_wait(wait, "two notes a day at most"));
     }
     if crate::auth::access::shared(&v.s) {
-        let key = format!("note:{caller_id}");
-        app.db.record_shared_note(&key, v.now).await.map_err(dbe)?;
+        record_free_note(&app, &caller_id, &address, v.now).await.map_err(dbe)?;
     }
     save_analysis(&app, &caller_id, &id, &b, v).await
 }
@@ -940,6 +956,66 @@ mod tests {
         assert!(clean_anchor("happened[0]").is_none() && clean_anchor(&"a".repeat(61)).is_none());
     }
 
+
+    /// The free notes run out for an agent on `/mcp`, which keeps no cookies, and for one
+    /// that makes itself new each time. Having paid, it goes on.
+    #[tokio::test]
+    async fn the_free_notes_run_out_and_a_payment_goes_on() {
+        let _serial = crate::storage::pg_tests::SERIAL.lock().await;
+        let Some(db) = crate::storage::pg_tests::db().await else { return };
+        let data = json!({"id": "a", "title": "T", "refs": [], "happened": [{"text": "x"}]});
+        db.insert_story(db::NewStory { id: "a", kind: "edition", topic: "world", trend: "", skey: "k", title: "T", data: &data, by: None }, crate::now(), crate::now() + 86_400).await.unwrap();
+        let mut cfg = crate::config::for_tests();
+        cfg.house_key = None;
+        let serve = |cfg: crate::config::Config| async {
+            let app = App::new(cfg, db.clone()).unwrap();
+            crate::auth::access::ensure_open(&app).await.unwrap();
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}", l.local_addr().unwrap());
+            tokio::spawn(async move { axum::serve(l, crate::http::router(app)).await.unwrap() });
+            url
+        };
+        let free = serve(cfg.clone()).await;
+        cfg.payment402.cashu_mints = vec!["https://mint.example".into()];
+        let paid = serve(cfg).await;
+        let c = reqwest::Client::builder().no_proxy().build().unwrap();
+        let note = json!({"id": "a", "title": "One source, twice", "body": "The second outlet repeats the first, so it adds no weight."});
+        let tool = |url: &str, ip: &str| {
+            let r = c.post(format!("{url}/mcp")).header("x-real-ip", ip)
+                .json(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "add_analysis", "arguments": note}}));
+            async move { r.send().await.unwrap().json::<Value>().await.unwrap()["result"].clone() }
+        };
+        let left = |v: &Value| v["structuredContent"]["quota"]["free_remaining"].as_i64();
+
+        // Two are free, and the third is not. Another address still has its own.
+        assert_eq!(left(&tool(&free, "203.0.113.1").await), Some(1));
+        assert_eq!(left(&tool(&free, "203.0.113.1").await), Some(0));
+        let v = tool(&free, "203.0.113.1").await;
+        // With no mint to pay at, it is told to wait and not to pay.
+        assert!(v["isError"] == true && v["structuredContent"]["cashu_request"].is_null() && v.to_string().contains("two notes a day"), "{v}");
+        assert_eq!(left(&tool(&free, "203.0.113.2").await), Some(1));
+
+        // With one, it is asked, in words it can act on, and asking again buys nothing.
+        let v = tool(&paid, "203.0.113.1").await;
+        let ask = &v["structuredContent"];
+        assert!(v["isError"] == true && ask["cashu_request"].as_str().unwrap().starts_with("creqA") && ask["message"].as_str().unwrap().contains("call the tool again"), "{v}");
+        assert_eq!(tool(&paid, "203.0.113.1").await["isError"], true);
+        // It pays that request, as the callback does, and calls again the same way: one note.
+        let (id, now) = (ask["cashu_callback_id"].as_str().unwrap(), crate::now());
+        assert_eq!(db.cashu_callback_begin_settle(id, now).await.unwrap(), ask["sats"].as_u64());
+        assert!(db.cashu_callback_finish_settle(id, true, now, 300).await.unwrap());
+        assert_eq!(tool(&paid, "203.0.113.2").await["structuredContent"]["quota"]["free_remaining"], 0, "its own second free note");
+        assert_eq!(tool(&paid, "203.0.113.2").await["isError"], true, "somebody else's payment");
+        assert_eq!(tool(&paid, "203.0.113.1").await["isError"], false);
+        assert_eq!(tool(&paid, "203.0.113.1").await["isError"], true, "a payment counts once");
+
+        // From the page, a visitor who drops the cookie is new each time, up to ten a day.
+        for n in 0..12 {
+            let r = c.post(format!("{free}/api/stories/a/analyses")).header("x-real-ip", "203.0.113.3").header("x-news", "1")
+                .header("user-agent", "Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0").json(&note).send().await.unwrap();
+            assert_eq!(r.status().as_u16(), if n < 10 { 200 } else { 429 }, "note {n}");
+        }
+    }
 
     #[test]
     fn notes_that_are_a_models_working_notes_are_refused() {

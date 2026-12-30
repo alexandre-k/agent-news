@@ -13,7 +13,7 @@ pub mod nostr;
 pub mod rate_limit;
 
 pub use agent_auth::{
-    CASHU_STATUS_TOKEN_HEADER, attach_agent_cookie, resolve_caller_id,
+    CASHU_STATUS_TOKEN_HEADER, address_id, attach_agent_cookie, resolve_caller_id, resolve_mcp_caller_id,
 };
 pub use backends::{
     CashuForwardResult, DbReplayStore, HttpCashuMintClient,
