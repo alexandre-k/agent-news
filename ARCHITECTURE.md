@@ -75,9 +75,13 @@ Every analysis, the site's and readers', uses the same method; it is enforced, a
 analyses of kind `method` that admins adopt:
 
 - evidence weight, the Bayesian way: `high` / `prior` / `null`, enforced against what a point cites
-  (`enforce_weights`);
+  (`enforce_weights`). Only sources whose article was read can raise a weight, and outlets that
+  reprint one report are one voice;
 - sentiment: `tone` -2..2, `appeal` reason/emotion/both with `emotion`, `kind` fact/claim/opinion;
 - rhetoric: `device`, after Schopenhauer's stratagems and other classics, grouped in four categories.
+
+The site's own text prints only figures found in what was read (`figures.rs`), as its quotes are only
+words found there (`verify_quotes`). That is faithful quoting: whether a source is right is weighed, never ruled on.
 
 No fact-checking; signs that a picture, quote or account is fake or AI-made are in scope. In Markdown the
 labels are spans: `[words]{.claim weight=prior tone=-1 device=authority emotion=fear}`.

@@ -124,8 +124,10 @@ pub fn weight(v: &Value) -> Value {
 
 /// Make every point's evidence weight agree with what it cites: a point with no
 /// sources weighs "null"; "high" needs two independent voices or a primary source
-/// (official records, research). Same-country state outlets are one voice. A point
-/// the model left unweighed gets a weight from the same rules.
+/// (official records, research). Same-country state outlets are one voice, and so are
+/// outlets that carry the same headline: they reprint one report. A source whose article
+/// was not read (`read` false) can't raise a weight, since a headline shows a claim and
+/// not what supports it. A point the model left unweighed gets a weight from the same rules.
 pub fn enforce_weights(v: &mut Value, refs: &[Value]) {
     match v {
         Value::Object(m) => {
@@ -133,13 +135,21 @@ pub fn enforce_weights(v: &mut Value, refs: &[Value]) {
             if is_point {
                 let nums: Vec<usize> = m["refs"].as_array().into_iter().flatten().filter_map(|x| x.as_u64()).map(|x| x as usize).collect();
                 let cited: Vec<&Value> = nums.iter().filter_map(|n| refs.get(n.wrapping_sub(1))).collect();
-                let mut voices: Vec<String> = cited
+                let opened: Vec<&&Value> = cited.iter().filter(|r| r["read"] != false).collect();
+                let mut reports: Vec<&str> = vec![];
+                let mut voices: Vec<String> = opened
                     .iter()
+                    .filter(|r| {
+                        let title = r["title"].as_str().unwrap_or("");
+                        let copy = reports.iter().any(|t| crate::crawl::direct::same_headline(t, title));
+                        reports.push(title);
+                        !copy
+                    })
                     .map(|r| if r["state"] == true { format!("state:{}", r["country"].as_str().unwrap_or("")) } else { r["site"].as_str().unwrap_or("").to_string() })
                     .collect();
                 voices.sort();
                 voices.dedup();
-                let primary = cited.iter().any(|r| matches!(r["type"].as_str(), Some("official" | "research")));
+                let primary = opened.iter().any(|r| matches!(r["type"].as_str(), Some("official" | "research")));
                 let fits_high = voices.len() >= 2 || primary;
                 let w = match (weight(m.get("weight").unwrap_or(&Value::Null)).as_str(), cited.is_empty()) {
                     (_, true) => "null",
@@ -629,6 +639,21 @@ mod tests {
         assert_eq!(category(&json!({"device": "false_choice"})), Some("distortion"));
         assert_eq!(category(&json!({"appeal": "reason"})), Some("logic"));
         assert_eq!(category(&json!({"appeal": "emotion", "device": "loaded_words"})), Some("diversion"));
+    }
+
+    #[test]
+    fn headlines_and_reprints_do_not_raise_a_weight() {
+        let r = |site: &str, title: &str, read: bool| json!({"site": site, "type": "news", "state": false, "title": title, "read": read});
+        let refs = vec![
+            r("a.com", "Finland buys radar against drones after a missile lands", true),
+            r("b.com", "Finland buys radar against drones after a missile lands", true),
+            r("c.com", "Helsinki orders new air defence equipment this winter", true),
+            r("d.com", "Finnish parliament debates the defence budget again", false),
+        ];
+        let mut v = json!({"happened": [{"text": "x", "refs": [1, 2], "weight": "high"}, {"text": "y", "refs": [1, 3], "weight": "high"}, {"text": "z", "refs": [3, 4], "weight": "high"}]});
+        enforce_weights(&mut v, &refs);
+        let w: Vec<&str> = v["happened"].as_array().unwrap().iter().map(|p| p["weight"].as_str().unwrap()).collect();
+        assert_eq!(w, ["prior", "high", "prior"], "one report twice is one voice, and an unread article is none");
     }
 
     #[test]

@@ -97,6 +97,8 @@ every point cites the numbers of the sources it rests on in \"refs\"; a point fr
 \"confirmed\" means reported consistently by sources that do not share a side (different countries or opposing camps), otherwise it is \"disputed\"; \
 state-owned outlets speak for their government: say so in \"by\"; \
 never invent sources, numbers or quotes. \
+A source marked \"headline only\" gives you its headline and nothing more: say only what that headline says, and never \
+guess who is quoted, how many, how much, when or why. Name a person or body as saying something only when an article that was read reports it. \
 Label every point with \"weight\", \"tone\", \"kind\", \"appeal\" (with \"emotion\") and \"device\" by the method below. \
 \"quotes\" gives up to 2 passages that the point rests on, copied word for word from the cited sources in their own language (8 to 30 words each, no translation), \
 as [{\"ref\": n, \"text\": \"...\", \"gloss\": \"...\"}], where \"gloss\" is a literal translation of that passage into the language you write in, \
@@ -119,7 +121,10 @@ pub(super) const WEIGH_B_SYS: &str = "You are moderating a debate between rival 
 Make the strongest honest case on each side, then the strongest rebuttal to each point, so a reader sees where each argument breaks. \
 Then cross-check: for each source from a rival or non-aligned country, say whether it agrees with, differs from, or contradicts the origin country's account, and how. \
 Rules: English, your own words, outside \"quotes\" at most 12 words quoted from any source; every point cites source numbers in \"refs\"; \
-a point that rests on no source gets \"refs\": []; label state-owned outlets as the government's position; never invent facts. \
+a point that rests on no source gets \"refs\": []; label state-owned outlets as the government's position; never invent facts, and leave a side with fewer arguments, or none, rather than fill it. \
+\"by\" names who argues it in the sources, else \"\": never an unnamed analyst or expert. \
+A source marked \"headline only\" gives you its headline and nothing more: say only what that headline says, and never \
+guess who is quoted, how many, how much, when or why. Name a person or body as saying something only when an article that was read reports it. \
 \"framing\" has one entry for every numbered source. Its \"tone\" is the article's own sentiment, read from its wording and emphasis, \
 toward the story's central actor or development (named in \"toward\"): -2 hostile or alarmed, -1 critical or worried, 0 neutral or matter-of-fact, \
 1 sympathetic or hopeful, 2 approving or celebratory. Tone is not truth: a calm article can be wrong and an angry one right. \
@@ -144,6 +149,8 @@ Include concrete, verifiable details from the sources: exact dates, locations, n
 Retain ONLY objective, source-backed elements: attribute every position or statement to the named party or document, avoid editorializing, loaded adjectives, speculation (e.g. 'could signal', 'raises concerns'), and unattributed claims. \
 Write in English in your own words (outside \"quotes\", never copy more than 12 words from any source). \
 Every paragraph must cite the numbers of the sources it rests on in \"refs\". Never invent facts, numbers, or quotes. \
+A source marked \"headline only\" gives you its headline and nothing more: say only what that headline says, and never \
+guess who is quoted, how many, how much, when or why. Name a person or body as saying something only when an article that was read reports it. \
 \"quotes\" gives up to 2 short verbatim passages from the cited sources in their own language (8 to 30 words each) with \"gloss\" in English when the source is in another language, or [] when none fits. Return JSON only.";
 
 pub(super) const NARRATIVE_SHAPE: &str = r#"{
