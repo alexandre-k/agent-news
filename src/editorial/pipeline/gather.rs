@@ -170,6 +170,52 @@ pub(super) struct Src {
     pub(super) angle: String,
 }
 
+/// How much of an article is read.
+pub(super) const READ_CHARS: usize = 6_000;
+/// How much article text one prompt holds, shared among the sources that were read.
+const PROMPT_CHARS: usize = 40_000;
+/// Fewer words than this is a notice (a cookie wall, a paywall), not an article.
+const ARTICLE_WORDS: f64 = 60.0;
+
+impl Src {
+    /// Whether the article itself was read, not only its headline.
+    pub(super) fn was_read(&self) -> bool {
+        (self.page.is_some() || self.from_reader) && crate::editorial::synth::words(&self.excerpt) >= ARTICLE_WORDS
+    }
+}
+
+/// Give the sources of srcs[from..] found through an aggregator the outlet's own link
+/// (crawl/direct.rs), so that the article can be read. A source whose article is already
+/// among the others goes: it would count one report twice.
+pub(super) async fn own_links(app: &App, srcs: &mut Vec<Src>, from: usize) {
+    let hits: Vec<Hit> = srcs.iter().map(|s| s.hit.clone()).collect();
+    let mut have: HashSet<String> = hits.iter().map(|h| h.url.clone()).collect();
+    let mut twice: HashSet<usize> = HashSet::new();
+    let mut found = 0;
+    let mut of = 0;
+    for (i, s) in srcs.iter_mut().enumerate().skip(from) {
+        if s.tried || !crate::crawl::direct::is_aggregator(&s.hit.url) {
+            continue;
+        }
+        of += 1;
+        let Some(url) = crate::crawl::direct::own_link(&app.search, &s.hit, &hits).await else { continue };
+        found += 1;
+        if have.insert(url.clone()) {
+            s.hit.url = url;
+        } else if !s.from_reader {
+            twice.insert(i);
+        }
+    }
+    if of > 0 {
+        tracing::info!("own links: {found} of {of} aggregator links led to the outlet's page");
+    }
+    let mut i = 0;
+    srcs.retain(|_| {
+        i += 1;
+        !twice.contains(&(i - 1))
+    });
+}
+
 /// One bucket of search results: (hits, every hit counts as rival press, how many to take
 /// per round). Country searches set false: a hit is rival by its own outlet's country.
 pub(super) type Bucket = (Vec<Hit>, bool, usize);
@@ -289,7 +335,8 @@ pub(super) async fn read_pages(app: &App, srcs: &mut [Src], from: usize, ck: &mu
         .map(move |(i, url, skip)| {
             let search = search.clone();
             async move {
-                let p = if skip { None } else { crate::crawl::polite::why("read a source", search.page(&url, 1_600)).await.ok() };
+                // An aggregator's page holds no article: its source stays a headline.
+                let p = if skip || crate::crawl::direct::is_aggregator(&url) { None } else { crate::crawl::polite::why("read a source", search.page(&url, READ_CHARS)).await.ok() };
                 (i, url, p)
             }
         })
@@ -301,7 +348,8 @@ pub(super) async fn read_pages(app: &App, srcs: &mut [Src], from: usize, ck: &mu
         srcs[i].tried = true;
         if let Some(p) = p {
             let s = &mut srcs[i];
-            if !p.text.is_empty() {
+            // A notice in the article's place doesn't replace what the search said of it.
+            if s.excerpt.is_empty() || crate::editorial::synth::words(&p.text) >= ARTICLE_WORDS {
                 s.excerpt = p.text;
             }
             if s.hit.title.is_empty() {
@@ -359,6 +407,8 @@ pub(super) async fn fetch_all(search: &search::Search, jobs: Vec<(usize, String,
 
 pub(super) fn sources_text(srcs: &[Src]) -> String {
     let mut out = String::new();
+    let read = srcs.iter().filter(|s| s.was_read()).count();
+    let each = (PROMPT_CHARS / read.max(1)).clamp(1_600, READ_CHARS);
     for (i, s) in srcs.iter().enumerate() {
         let role = if s.from_reader {
             " | the reader's link (source under review)".to_string()
@@ -370,15 +420,16 @@ pub(super) fn sources_text(srcs: &[Src]) -> String {
             String::new()
         };
         out.push_str(&format!(
-            "[{}] site: {} | country: {} | bloc: {} | language: {}{} | title: {}\n{}\n\n",
+            "[{}] site: {} | country: {} | bloc: {} | language: {}{} | {} | title: {}\n{}\n\n",
             i + 1,
             s.hit.domain(),
             if s.hit.country.is_empty() { "unknown" } else { &s.hit.country },
             if s.hit.country.is_empty() { "unknown".to_string() } else { rivals::bloc(&rivals::canon(&s.hit.country)).to_string() },
             if s.hit.lang.is_empty() { "unknown" } else { &s.hit.lang },
             role,
+            if s.was_read() { "article read" } else { "headline only, article not read" },
             s.hit.title,
-            util::clip(&s.excerpt, 1_600),
+            util::clip(&s.excerpt, each),
         ));
     }
     out

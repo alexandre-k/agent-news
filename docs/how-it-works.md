@@ -225,6 +225,17 @@ It prints the hits per language, how many outlets they came from, the time
 taken and any errors. `agent-news index` reads the feeds that are due and
 lists those that fail.
 
+### Reading the article, not the headline
+
+A Google News link opens the article only in a browser, so a server that follows it
+reads nothing. For each such result the outlet's own link is looked up by its headline
+(`src/crawl/direct.rs`): among the other results, in the local index, then by web search
+when SearXNG or Brave is set up. Up to 6,000 characters of each article are read. Every source of a
+story says whether its article was read (`refs[].read`), and `notes.read` counts them.
+
+The more outlets the local index covers, the more articles can be read, so keep `local`
+and the index (`INDEX_ENABLED`) on.
+
 ## Country rivalries
 
 The [outlet-origins](https://github.com/alexandre-k/outlet-origins) dataset
