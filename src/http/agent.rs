@@ -693,7 +693,7 @@ pub fn story_md(story: &Value, public: &str) -> String {
         }
     }
     list(&mut o, "What happened", "happened");
-    list(&mut o, "Confirmed by rival sources", "confirmed");
+    list(&mut o, "Reported by more than one side", "confirmed");
     if let Some(d) = story["disputed"].as_array().filter(|a| !a.is_empty()) {
         o.push_str("## Disputed\n\n");
         for it in d {

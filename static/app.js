@@ -4755,15 +4755,15 @@ function agentRoster(xs) {
 
 function statusBadge(s) {
   const n = s.notes || {};
-  if (s.status === "disputed") return el("span", { class: "sbadge bad", text: t("fr.disputed", { n: s.rivalRefs || 0 }) });
-  if (s.status === "verified") return el("span", { class: "sbadge ok", text: t("fr.verified", { n: typeof s.refs === "number" ? s.refs : 0 }) });
+  if (s.status === "disputed") return el("span", { class: "sbadge bad", text: t("fr.disputed") });
+  if (s.status === "verified") return el("span", { class: "sbadge ok", text: t("fr.verified") });
   if (s.status === "prior") return el("span", { class: "sbadge warn", text: t("fr.prior") });
   if (TONES.includes(s.tone)) return el("span", { class: "sbadge info", text: t("tone." + (s.tone + 2)) + (n.count ? " · " + t("fr.notes", { n: n.count }) : "") });
   return n.count ? el("span", { class: "sbadge info", text: t("fr.notes", { n: n.count }) }) : null;
 }
 function dosKick(s) {
   const n = typeof s.refs === "number" ? s.refs : (s.refs || []).length;
-  return el("span", { class: "dkick", text: [t("topic." + (s.topic || "world")), n ? t("fr.outlets", { n }) : "", s.rivalRefs ? t("fr.rival", { n: s.rivalRefs }) : ""].filter(Boolean).join(" · ") });
+  return el("span", { class: "dkick", text: [t("topic." + (s.topic || "world")), s.minutes ? t("art.minutes", { n: s.minutes }) : "", n ? t(n === 1 ? "story.source1" : "fr.outlets", { n }) : "", s.rivalRefs ? t("fr.rival", { n: s.rivalRefs }) : ""].filter(Boolean).join(" · ") });
 }
 function dosCard(s, big) {
   const n = s.notes || {};
@@ -4798,7 +4798,7 @@ async function frontStories(content, ed) {
   api("GET", "/api/agent-log?limit=200").then((r) => {
     const day = Date.now() / 1000 - 86400;
     const n = (r.changes || []).filter((c) => c.kind === "distilled" && c.at > day).length;
-    agent.querySelector("b").textContent = t("fr.agentN", { n });
+    if (n) agent.querySelector("b").textContent = t("fr.agentN", { n });
   }).catch(() => {});
   const head = el("header", { class: "pg-head front-head" },
     el("div", {}, el("p", { class: "eyebrow", text: t("fr.eyebrow", { when: date(ed.created || Date.now() / 1000) }) }),
