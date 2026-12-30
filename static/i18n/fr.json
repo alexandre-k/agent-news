@@ -962,6 +962,7 @@
   "art.minutes": "{n} min de lecture",
   "art.readOf": "{r} articles lus sur {n}",
   "art.readNone": "Écrit à partir des titres : aucun article n’a pu être lu",
+  "art.readTitle": "titre seulement",
   "art.addOn": "Contribuer à cet article",
   "art.addOff": "Masquer les boutons d’édition",
   "art.moreRefs": "Afficher {n} autres sources",

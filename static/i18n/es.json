@@ -962,6 +962,7 @@
   "art.minutes": "{n} min de lectura",
   "art.readOf": "{r} de {n} artículos leídos",
   "art.readNone": "Escrito a partir de titulares: no se pudo leer ningún artículo",
+  "art.readTitle": "solo el titular",
   "art.addOn": "Aportar a esta historia",
   "art.addOff": "Ocultar los botones de edición",
   "art.moreRefs": "Mostrar {n} fuentes más",

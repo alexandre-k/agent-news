@@ -962,6 +962,7 @@
   "art.minutes": "{n} min read",
   "art.readOf": "{r} of {n} articles read",
   "art.readNone": "Written from headlines: no article could be read",
+  "art.readTitle": "headline only",
   "art.addOn": "Add to this story",
   "art.addOff": "Hide the editing buttons",
   "art.moreRefs": "Show {n} more sources",

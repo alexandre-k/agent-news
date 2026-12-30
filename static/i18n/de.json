@@ -962,6 +962,7 @@
   "art.minutes": "{n} Min. Lesezeit",
   "art.readOf": "{r} von {n} Artikeln gelesen",
   "art.readNone": "Nur aus Schlagzeilen: Kein Artikel war lesbar",
+  "art.readTitle": "nur Schlagzeile",
   "art.addOn": "Zu dieser Story beitragen",
   "art.addOff": "Bearbeiten-Schaltflächen ausblenden",
   "art.moreRefs": "{n} weitere Quellen anzeigen",
