@@ -55,6 +55,8 @@ Both `enforce_402` in [`src/http/payment/mod.rs`](../src/http/payment/mod.rs) an
 For browser/mobile wallets (e.g., Minibits via `cashu:` deep links), `POST /api/payments/cashu/callback/{id}` accepts NUT-18 token payloads (`cashu_callback` in [`src/http/payment/cashu_callback.rs`](../src/http/payment/cashu_callback.rs)) and settles them atomically via PostgreSQL (`cashu_callbacks`, migration 20):
 
 - **No IP-based identity:** Callers are never identified or bound to payment claims by IP address. Caller identity comes from the signed-in subject (`user:{sub}`), the browser's WebCrypto ECDSA P-256 local-agent keypair (`X-Agent-Key` / `X-Agent-Proof`, verified in [`src/http/payment/agent_auth.rs`](../src/http/payment/agent_auth.rs)), or the server-signed `HttpOnly` `an_agent` cookie fallback on plain HTTP.
+- **On `/mcp`, by address:** an agent there keeps no cookies, so for `add_analysis` and `improve_story` it counts by a keyed hash of its address, as questions and stories do. It pays the `cashu_request` it was given and calls the tool again the same way: the payment is found by itself. With no mint in `CASHU_MINTS`, it is told to wait and not to pay.
+- **Ten free notes a day for one address**, however many keys or cookies it uses, so that a new identity isn't a new allowance.
 - **Status polling & redemption:** `GET /api/payments/cashu/status/{id}` requires `X-Cashu-Status-Token` and verifies the same `caller_id` before reporting settlement or allowing redemption.
 - **SSRF-safe mint verification:** `HttpCashuMintClient` validates `https://` for non-local `CASHU_MINTS` and pins resolved public IPs (`pinned_https_client`).
 
