@@ -753,6 +753,19 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
     let (kr, dr) = crate::editorial::rhetoric::verify_quotes(&mut report, &read_texts);
     tracing::info!("story quotes: {} kept, {} dropped (not found in their source)", ka + kb + kr, da + db + dr);
 
+    // The figures in the site's own text are ones a source prints (figures.rs): this says
+    // what was read, not what is true.
+    let printed = {
+        let year = util::day(crate::now()).get(..4).and_then(|y| y.parse().ok()).unwrap_or(0);
+        let shown = srcs.iter().flat_map(|s| [s.hit.title.as_str(), s.hit.snippet.as_str(), s.excerpt.as_str()]);
+        crate::editorial::figures::Printed::new(shown.chain(read_texts.iter().map(String::as_str)), year)
+    };
+    let unprinted: usize = [&mut a, &mut b, &mut report].into_iter().map(|v| crate::editorial::figures::keep_printed(v, &printed)).sum();
+    if unprinted > 0 {
+        tracing::info!("story figures: {unprinted} sentences left out, with a figure no source prints");
+    }
+    let question = if printed.covers(&question) { question } else { format!("Is the main account of \"{headline}\" right?") };
+
     // 6. normalise refs: facts from search, labels from the model.
     let meta: HashMap<u64, &Value> = a["sources"]
         .as_array()
@@ -834,13 +847,13 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
     let now = crate::now();
     let title = {
         let t = s(&a["title"]);
-        if real_text(&t) { util::clip(&t, 200) } else { headline.clone() }
+        if real_text(&t) && printed.covers(&t) { util::clip(&t, 200) } else { headline.clone() }
     };
     Ok(json!({
         "v": 2,
         "lang": lang,
         "title": title,
-        "dek": util::clip(&s(&a["dek"]), 400),
+        "dek": util::clip(&Some(s(&a["dek"])).filter(|d| real_text(d)).unwrap_or_else(|| s(&a["happened"][0]["text"])), 400),
         "topic": topic,
         "trend": seed.trend,
         "question": question,
