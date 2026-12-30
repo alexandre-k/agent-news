@@ -1,6 +1,7 @@
 //! News discovery, feeds, search backends, local index, and polite crawling.
 
 pub mod backends;
+pub mod direct;
 pub mod feeds;
 pub mod index;
 pub mod line;
