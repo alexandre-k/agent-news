@@ -454,7 +454,7 @@ function refChips(story, nums) {
   const refs = story.refs || [];
   const list = (nums || []).map((n) => [n, refs[n - 1]]).filter((x) => x[1]);
   if (!list.length) return compactRefs ? null : el("span", { class: "src gen", text: t("story.general") });
-  if (compactRefs) return el("span", { class: "refs refn" }, list.map(([n, r]) => {
+  const cite = ([n, r]) => {
     const a = ext(r.url, "[" + n + "]");
     a.classList.add("ref", "refn");
     if (r.rival) a.classList.add("rival");
@@ -463,7 +463,18 @@ function refChips(story, nums) {
     // The design's origin tag: the source's language, when it is not the story's.
     const written = story.lang || "en";
     return r.lang && r.lang.slice(0, 2) !== written.slice(0, 2) ? [a, el("sup", { class: "otag", lang: r.lang, title: nativeName(r.lang), text: langTag(r.lang) })] : a;
-  }));
+  };
+  if (compactRefs) {
+    // A long row of numbers breaks the reading: three are shown, and a tap shows the rest.
+    const box = el("span", { class: "refs refn" }, list.slice(0, list.length > 4 ? 3 : 4).map(cite));
+    if (list.length > 4) {
+      const n = list.length - 3;
+      const more = el("button", { type: "button", class: "ref-more", text: "+" + n, title: t("art.moreRefs", { n }), "aria-label": t("art.moreRefs", { n }),
+        onclick: () => more.replaceWith(...list.slice(3).map(cite).flat()) });
+      box.append(more);
+    }
+    return box;
+  }
   return el("span", { class: "refs" }, list.map(([, r]) => {
     const a = ext(r.url, r.outlet || r.site);
     a.classList.add("ref");

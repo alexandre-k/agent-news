@@ -169,7 +169,44 @@ function dosHead(st, r) {
     st.dek ? el("p", { class: "dek", "data-anchor": "dek" }, st.dek) : null);
 }
 
-// The line under the summary: sources, complexity, notes in the margin, the log.
+// Minutes to read a text at 200 words a minute; Chinese and Japanese characters count as
+// half a word each, as on the server (synth.rs).
+function readMinutes(text) {
+  const cjk = (text.match(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/gu) || []).length;
+  const words = text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+  return Math.max(1, Math.ceil((words + cjk / 2) / 200));
+}
+// How many of the sources' articles were read, in words; "" for a story built before
+// that was noted.
+function readOf(st) {
+  const refs = st.refs || [];
+  if (!refs.some((r) => typeof r.read === "boolean")) return "";
+  const r = refs.filter((x) => x.read).length;
+  return r ? t("art.readOf", { r, n: refs.length }) : t("art.readNone");
+}
+
+const ADDING = "adding";
+function addingOn() { try { return localStorage.getItem(ADDING) === "1"; } catch (_) { return false; } }
+
+// The one line between the summary and the article: how long it takes, what it rests on,
+// and the switch for the buttons that add to a paragraph, which stay out of a reader's way.
+function readLine(st) {
+  const text = ((st.narrative || []).some((x) => x && x.text) ? st.narrative : st.happened || []).map((x) => (x && x.text) || "").join(" ");
+  const label = () => t(addingOn() ? "art.addOff" : "art.addOn");
+  const btn = el("button", { type: "button", class: "lnk", "aria-pressed": String(addingOn()), text: label(), onclick: () => {
+    try { localStorage.setItem(ADDING, addingOn() ? "0" : "1"); } catch (_) {}
+    btn.textContent = label();
+    btn.setAttribute("aria-pressed", String(addingOn()));
+    const s = $("story");
+    if (s) s.classList.toggle("adding", addingOn());
+  } });
+  return el("div", { class: "read-line" },
+    text.trim() ? el("span", { text: t("art.minutes", { n: readMinutes(text) }) }) : null,
+    readOf(st) ? el("span", { text: readOf(st) }) : null,
+    el("span", { class: "dos-gap" }), btn);
+}
+
+// The line under the article: sources, complexity, notes in the margin, the log.
 function dosBar(st) {
   const refs = st.refs || [];
   const rivals = refs.filter((x) => x.rival).length;
@@ -404,7 +441,7 @@ function recordBlock(st) {
 // and method folded under it. A tab with nothing in it is left out.
 function artTabs(id, st, r, same) {
   const panes = [
-    ["research", "art.tabResearch", "research", [compact(() => likelyBlock(id, st)), st.rewrite ? compact(() => rewriteBlock(id, st)) : null, compact(() => leadBlock(st)), researchArticle(st)]],
+    ["research", "art.tabResearch", "research", [st.rewrite ? compact(() => rewriteBlock(id, st)) : null, compact(() => leadBlock(st)), compact(() => likelyBlock(id, st)), researchArticle(st)]],
     ["question", "art.tabQuestion", "chat", [compact(() => questionBlock(st))]],
     ["record", "art.tabRecord", "check", [compact(() => recordBlock(st))]],
     ["check", "art.tabCheck", "search", [deepCheckBlock(id, st),
@@ -822,15 +859,15 @@ function agentRoster(xs) {
 
 function statusBadge(s) {
   const n = s.notes || {};
-  if (s.status === "disputed") return el("span", { class: "sbadge bad", text: t("fr.disputed", { n: s.rivalRefs || 0 }) });
-  if (s.status === "verified") return el("span", { class: "sbadge ok", text: t("fr.verified", { n: typeof s.refs === "number" ? s.refs : 0 }) });
+  if (s.status === "disputed") return el("span", { class: "sbadge bad", text: t("fr.disputed") });
+  if (s.status === "verified") return el("span", { class: "sbadge ok", text: t("fr.verified") });
   if (s.status === "prior") return el("span", { class: "sbadge warn", text: t("fr.prior") });
   if (TONES.includes(s.tone)) return el("span", { class: "sbadge info", text: t("tone." + (s.tone + 2)) + (n.count ? " · " + t("fr.notes", { n: n.count }) : "") });
   return n.count ? el("span", { class: "sbadge info", text: t("fr.notes", { n: n.count }) }) : null;
 }
 function dosKick(s) {
   const n = typeof s.refs === "number" ? s.refs : (s.refs || []).length;
-  return el("span", { class: "dkick", text: [t("topic." + (s.topic || "world")), n ? t("fr.outlets", { n }) : "", s.rivalRefs ? t("fr.rival", { n: s.rivalRefs }) : ""].filter(Boolean).join(" · ") });
+  return el("span", { class: "dkick", text: [t("topic." + (s.topic || "world")), s.minutes ? t("art.minutes", { n: s.minutes }) : "", n ? t(n === 1 ? "story.source1" : "fr.outlets", { n }) : "", s.rivalRefs ? t("fr.rival", { n: s.rivalRefs }) : ""].filter(Boolean).join(" · ") });
 }
 function dosCard(s, big) {
   const n = s.notes || {};
@@ -865,7 +902,7 @@ async function frontStories(content, ed) {
   api("GET", "/api/agent-log?limit=200").then((r) => {
     const day = Date.now() / 1000 - 86400;
     const n = (r.changes || []).filter((c) => c.kind === "distilled" && c.at > day).length;
-    agent.querySelector("b").textContent = t("fr.agentN", { n });
+    if (n) agent.querySelector("b").textContent = t("fr.agentN", { n });
   }).catch(() => {});
   const head = el("header", { class: "pg-head front-head" },
     el("div", {}, el("p", { class: "eyebrow", text: t("fr.eyebrow", { when: date(ed.created || Date.now() / 1000) }) }),

@@ -24,6 +24,7 @@ pub(super) fn summary(r: &crate::storage::StoryRow, tr: Option<&(String, String)
     };
     json!({
         "id": r.id, "kind": r.kind, "title": title, "dek": dek, "topic": r.topic, "trend": r.trend,
+        "minutes": minutes(d),
         "origin": d["origin"], "refs": refs, "rivalRefs": rivals,
         // The debate's question only when there is a case against to weigh, and not
         // the stock one that only repeats the headline.
@@ -36,9 +37,16 @@ pub(super) fn summary(r: &crate::storage::StoryRow, tr: Option<&(String, String)
     })
 }
 
+/// Minutes to read the story's text; null when it has none (an older story).
+fn minutes(d: &Value) -> Value {
+    let text: Vec<&str> = d["narrative"].as_array().into_iter().flatten().filter_map(|p| p["text"].as_str()).filter(|t| !t.is_empty()).collect();
+    if text.is_empty() { Value::Null } else { json!(crate::editorial::synth::read_minutes(&text.join(" "))) }
+}
+
 /// What the evidence comes to, for a story's badge: "disputed" (sides contradict
-/// each other), "verified" (a point confirmed by high-likelihood evidence),
-/// "prior" (it rests on what the sources report), or "open".
+/// each other), "verified" (a point with high-likelihood evidence, shown as strong
+/// evidence: how far it should move a reader, not a verdict), "prior" (it rests on
+/// what one side reports), or "open".
 fn story_status(d: &Value) -> &'static str {
     let any = |k: &str| d[k].as_array().is_some_and(|a| !a.is_empty());
     let weighs = |k: &str, w: &str| d[k].as_array().into_iter().flatten().any(|x| x["weight"] == w);
@@ -713,6 +721,8 @@ mod tests {
         assert_eq!(story_status(&json!({"confirmed": [{"weight": "high"}]})), "verified");
         assert_eq!(story_status(&json!({"happened": [{"weight": "prior"}]})), "prior");
         assert_eq!(story_status(&json!({})), "open");
+        assert_eq!(minutes(&json!({"narrative": [{"text": "word ".repeat(500)}, {"text": "word ".repeat(300)}]})), json!(4));
+        assert!(minutes(&json!({"happened": [{"text": "x"}]})).is_null());
     }
 
 
