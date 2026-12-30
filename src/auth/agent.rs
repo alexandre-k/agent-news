@@ -73,7 +73,17 @@ impl Agent {
 pub fn name(id: &str) -> String {
     match id.strip_prefix("key:") {
         Some(k) => format!("key-{}", k.chars().take(10).collect::<String>()),
-        None => id.trim_start_matches("https://").to_string(),
+        None => id.trim_start_matches("https://").trim_start_matches("agent:").to_string(),
+    }
+}
+
+/// How an agent of this id proves who it is: its "address", its "key", or nothing, since it
+/// is one of this "site"'s own.
+pub fn proof(id: &str) -> &'static str {
+    match id {
+        _ if id.starts_with("https://") => "address",
+        _ if id.starts_with("key:") => "key",
+        _ => "site",
     }
 }
 

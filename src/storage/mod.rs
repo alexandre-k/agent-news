@@ -18,6 +18,7 @@ mod builds;
 mod index;
 mod migrations;
 mod notes;
+mod records;
 mod stories;
 
 use migrations::MIGRATIONS;
@@ -225,7 +226,7 @@ pub(crate) mod pg_tests {
         let db = Db::connect(&url, 4).await.expect("connect");
         let c = db.pool.get().await.unwrap();
         c.batch_execute(
-            "DROP TABLE IF EXISTS note_limits, payment_replays, x402_tips, agent_charges, story_log, oauth_grants, oauth_clients, passes, builds, analyses, fetch_cache, admin_codes, admins, news_items, outlet_feeds, claim_votes, votes, comments, usage, members, kv, translations, editions, jobs, stories, schema_version CASCADE",
+            "DROP TABLE IF EXISTS agent_record, note_limits, payment_replays, x402_tips, agent_charges, story_log, oauth_grants, oauth_clients, passes, builds, analyses, fetch_cache, admin_codes, admins, news_items, outlet_feeds, claim_votes, votes, comments, usage, members, kv, translations, editions, jobs, stories, schema_version CASCADE",
         )
         .await
         .unwrap();

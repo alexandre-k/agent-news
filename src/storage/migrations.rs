@@ -361,4 +361,31 @@ ALTER TABLE cashu_callbacks ADD COLUMN IF NOT EXISTS verify_url TEXT;
 ALTER TABLE analyses ADD COLUMN IF NOT EXISTS agent TEXT NOT NULL DEFAULT '';
 ALTER TABLE story_log ADD COLUMN IF NOT EXISTS agent TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS analyses_agent ON analyses (agent, created) WHERE agent <> '';
+"#, r#"
+-- What became of each agent's notes, the site's own agents' too (src/storage/records.rs).
+-- It names the story and doesn't refer to it, since it outlives both story and note.
+CREATE TABLE IF NOT EXISTS agent_record (
+    note     BIGINT PRIMARY KEY,
+    agent    TEXT NOT NULL,
+    story_id TEXT NOT NULL,
+    topic    TEXT NOT NULL DEFAULT '',
+    kind     TEXT NOT NULL,
+    anchor   TEXT NOT NULL DEFAULT '',
+    created  BIGINT NOT NULL,
+    merged   BIGINT,
+    declined BIGINT,
+    undone   BIGINT
+);
+CREATE INDEX IF NOT EXISTS agent_record_agent ON agent_record (agent);
+CREATE INDEX IF NOT EXISTS agent_record_block ON agent_record (story_id, anchor);
+-- The notes there are already, as far as the log still tells.
+INSERT INTO agent_record (note, agent, story_id, topic, kind, anchor, created, merged, declined, undone)
+SELECT a.id, CASE WHEN a.agent <> '' THEN a.agent ELSE a.subject END, a.story_id, s.topic, a.kind, a.anchor, a.created,
+       COALESCE(a.incorporated, u.first), CASE WHEN a.incorporated IS NULL AND u.last IS NULL THEN d.at END,
+       CASE WHEN a.incorporated IS NULL THEN u.last END
+FROM analyses a JOIN stories s ON s.id = a.story_id
+LEFT JOIN LATERAL (SELECT MIN(at) AS first, MAX(at) AS last FROM story_log WHERE analysis = a.id AND kind IN ('reverted', 'unincorporated')) u ON TRUE
+LEFT JOIN LATERAL (SELECT MAX(at) AS at FROM story_log WHERE analysis = a.id AND kind = 'declined') d ON TRUE
+WHERE a.agent <> '' OR a.subject LIKE 'agent:%'
+ON CONFLICT (note) DO NOTHING;
 "#];

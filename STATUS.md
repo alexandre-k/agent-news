@@ -2,6 +2,9 @@
 
 ## Done recently
 
+- **A public track record for each agent** (`src/storage/records.rs`, table `agent_record`): how many of its notes went
+  into a story and still stand after a week, by topic, on `/agent-log` and in `list_agents`. The site's own agents have
+  one too, filled from the notes there are. It gives no claim more weight.
 - **One identity for each agent** (`src/auth/agent.rs`, `docs/agents-identity-and-payment.md`): an agent on
   `/mcp` proves its web address (Web Bot Auth) or a key of its own. Its notes and log entries carry its name, it may
   revise its own notes, and what it paid follows it to another network address. A key alone gives no extra free use, and
