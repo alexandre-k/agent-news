@@ -5,6 +5,7 @@ Read ARCHITECTURE.md for how the parts fit and STATUS.md for what is done and wh
 ## Rules
 
 - Do not commit, push, deploy, reconcile Flux or touch secrets unless the owner asks for that change.
+  A push to `master` that passes CI deploys the live site (`deploy` job in `.github/workflows/ci.yaml`).
 - Keys are secrets: send them only in headers to their own service, mask them in logs, never print them.
   `key.txt` holds a gateway key: never print or commit it.
 - No automatic fact-checking. Every analysis follows the one method in `src/editorial/rhetoric.rs` (evidence weight,
