@@ -68,9 +68,12 @@ fn topic_query_name(t: &str) -> &'static str {
 /// How long the editor model may take to pick stories before they are picked without it.
 const EDITOR_WAIT: Duration = Duration::from_secs(90);
 
+/// Stories picked for each one wanted: a pick whose articles can't be read is passed over.
+const SPARE: usize = 2;
+
 const EDITOR_SYS: &str = "You are the editor of a balanced international front page. From the candidate items, pick the most \
 newsworthy distinct stories of the day: spread across topics and world regions, rotate countries of origin so no single country \
-(such as the US) dominates the front page, no duplicates, no gossip, sport results or adverts, \
+(such as the US) dominates the front page, no duplicates, no gossip, sport results or adverts, the strongest first, \
 favouring stories where countries or camps disagree. Return JSON only: {\"picks\": [{\"title\": \"neutral English headline\", \
 \"query\": \"3 to 6 English keywords\", \"topic\": \"world|politics|economy|security|tech|science|climate|health|society|crypto\", \
 \"country\": \"origin country in English, or empty\", \"trend\": \"the trend slug it belongs to, or empty\", \"item\": candidate number it is based on}]}";
@@ -264,14 +267,14 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
             EDITOR_SYS,
             &format!(
                 "Pick {} stories.{}\n{listing}",
-                app.cfg.edition_size,
+                app.cfg.edition_size * SPARE,
                 if from_feeds == 0 || only {
                     String::new()
                 } else {
-                    format!(" Items marked [feed] come from the feeds this edition starts from: base about {} picks on them.", app.cfg.edition_size.div_ceil(2))
+                    format!(" Items marked [feed] come from the feeds this edition starts from: base about {} picks on them.", (app.cfg.edition_size * SPARE).div_ceil(2))
                 }
             ),
-            2_500,
+            4_000,
         ))
         .await
         .unwrap_or_else(|_| Err(crate::llm::LlmErr::Failed(format!("no answer in {} s", EDITOR_WAIT.as_secs()))));
@@ -285,7 +288,7 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
                 Err(e) => e.to_string(),
             };
             run.problem(format!("editor model failed ({why}); picking stories without it"));
-            json!({"picks": fallback_picks(&cands, app.cfg.edition_size)})
+            json!({"picks": fallback_picks(&cands, app.cfg.edition_size * SPARE)})
         }
     };
 
@@ -316,8 +319,12 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
             }
         }
     };
-    let picks: Vec<Value> = picks["picks"].as_array().cloned().unwrap_or_default().into_iter().take(app.cfg.edition_size).collect();
-    for (i, p) in picks.iter().enumerate() {
+    let picks: Vec<Value> = picks["picks"].as_array().cloned().unwrap_or_default().into_iter().take(size * SPARE).collect();
+    for p in &picks {
+        // Spare picks are only for those that could not be written.
+        if ids.len() >= size {
+            break;
+        }
         let item = p["item"].as_u64().and_then(|n| cands.get((n as usize).checked_sub(1)?)).cloned().unwrap_or(Value::Null);
         let title = p["title"].as_str().or(item["title"].as_str()).unwrap_or("").to_string();
         if title.is_empty() {
@@ -332,6 +339,7 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
             context: item["about"].as_str().unwrap_or("").to_string(),
             lang: app.cfg.site_lang.clone(),
             origin_country: p["country"].as_str().or(item["country"].as_str()).unwrap_or("").to_string(),
+            min_read: app.cfg.min_read,
         };
         // A feed article is keyed by its address, like a reader's link, so the
         // feed page can show that it has been weighed.
@@ -348,7 +356,7 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
             run.update(|v| v["reused"] = json!(v["reused"].as_u64().unwrap_or(0) + 1));
             continue;
         }
-        run.set(app, "building", json!({"n": i + 1, "of": picks.len(), "title": title})).await;
+        run.set(app, "building", json!({"n": ids.len() + 1, "of": size.min(picks.len()), "title": title})).await;
         let progress = |phase: &str| {
             tracing::info!("edition:   {phase}");
             let v = run.update(|v| v["phase"] = json!(phase));
@@ -357,7 +365,7 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
         };
         let bid = format!("b-{}", &util::hash(&format!("edition{skey}{now}"))[..16]);
         let row = crate::editorial::builds::new_row(&bid, "edition", None, &seed, json!({"skey": skey, "trend": seed.trend}));
-        match crate::crawl::polite::why(format!("edition: story {} of {} \"{}\"", i + 1, picks.len(), util::clip(&title, 60)), crate::editorial::builds::run(app, &row, &Payer::House, &progress)).await {
+        match crate::crawl::polite::why(format!("edition: story {} of {} \"{}\"", ids.len() + 1, size.min(picks.len()), util::clip(&title, 60)), crate::editorial::builds::run(app, &row, &Payer::House, &progress)).await {
             Ok(crate::editorial::builds::Ended::Story(id)) | Ok(crate::editorial::builds::Ended::Kept(id, _)) => {
                 ids.push(id);
                 edition_id = Some(publish(ids.clone(), edition_id).await?);
@@ -520,7 +528,7 @@ pub async fn fetch_topic(app: &App, topic: &str, n: usize, step: &(dyn Fn(&str) 
     step("picking");
     let listing: String = cands.iter().enumerate().map(|(i, c)| format!("[{}] {} — {}\n", i + 1, c["title"].as_str().unwrap_or(""), c["about"].as_str().unwrap_or(""))).collect();
     // The editor model gets 90 seconds; after that, stories are picked without it.
-    let asked = tokio::time::timeout(EDITOR_WAIT, app.llm.json(&Payer::House, &app.cfg.model_fast, EDITOR_SYS, &format!("Pick {n} stories, all in the {topic} section.\n{listing}"), 2_000)).await;
+    let asked = tokio::time::timeout(EDITOR_WAIT, app.llm.json(&Payer::House, &app.cfg.model_fast, EDITOR_SYS, &format!("Pick {} stories, all in the {topic} section.\n{listing}", n * SPARE), 3_000)).await;
     let picks = match asked {
         Ok(Ok(v)) if v["picks"].as_array().is_some_and(|a| !a.is_empty()) => v["picks"].as_array().cloned().unwrap_or_default(),
         other => {
@@ -532,15 +540,18 @@ pub async fn fetch_topic(app: &App, topic: &str, n: usize, step: &(dyn Fn(&str) 
             crate::llm::activity::error(&format!("section {topic}: editor model"), &format!("{why}; picked without it"));
             tracing::warn!("section {topic}: editor model failed ({why}); picking without it");
             step("picked");
-            fallback_picks(&cands, n)
+            fallback_picks(&cands, n * SPARE)
         }
     };
     let now = crate::now();
-    let picks: Vec<Value> = picks.into_iter().take(n).collect();
-    let total = picks.len();
+    let picks: Vec<Value> = picks.into_iter().take(n * SPARE).collect();
+    let total = picks.len().min(n);
     let mut ids = vec![];
     let mut failed = vec![];
-    for (i, p) in picks.iter().enumerate() {
+    for p in &picks {
+        if ids.len() >= n {
+            break;
+        }
         let item = p["item"].as_u64().and_then(|k| cands.get((k as usize).checked_sub(1)?)).cloned().unwrap_or(Value::Null);
         let title = p["title"].as_str().or(item["title"].as_str()).unwrap_or("").to_string();
         if title.is_empty() {
@@ -560,12 +571,13 @@ pub async fn fetch_topic(app: &App, topic: &str, n: usize, step: &(dyn Fn(&str) 
             context: item["about"].as_str().unwrap_or("").to_string(),
             lang: app.cfg.site_lang.clone(),
             origin_country: p["country"].as_str().or(item["country"].as_str()).unwrap_or("").to_string(),
+            min_read: app.cfg.min_read,
         };
-        let progress = |phase: &str| step(&format!("{}/{total} {phase}", i + 1));
+        let progress = |phase: &str| step(&format!("{}/{total} {phase}", ids.len() + 1));
         progress("start");
         let bid = format!("b-{}", &util::hash(&format!("topic{skey}{now}"))[..16]);
         let row = crate::editorial::builds::new_row(&bid, "topic", None, &seed, json!({"skey": skey, "topic": topic}));
-        match crate::crawl::polite::why(format!("section {topic}: story {} of {total} \"{}\"", i + 1, util::clip(&title, 60)), crate::editorial::builds::run(app, &row, &Payer::House, &progress)).await {
+        match crate::crawl::polite::why(format!("section {topic}: story {} of {total} \"{}\"", ids.len() + 1, util::clip(&title, 60)), crate::editorial::builds::run(app, &row, &Payer::House, &progress)).await {
             Ok(crate::editorial::builds::Ended::Story(id)) | Ok(crate::editorial::builds::Ended::Kept(id, _)) => ids.push(id),
             Err(e) => {
                 tracing::error!("section {topic}: '{title}' failed: {e}");
