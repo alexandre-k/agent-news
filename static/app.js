@@ -454,7 +454,7 @@ function refChips(story, nums) {
   const refs = story.refs || [];
   const list = (nums || []).map((n) => [n, refs[n - 1]]).filter((x) => x[1]);
   if (!list.length) return compactRefs ? null : el("span", { class: "src gen", text: t("story.general") });
-  if (compactRefs) return el("span", { class: "refs refn" }, list.map(([n, r]) => {
+  const cite = ([n, r]) => {
     const a = ext(r.url, "[" + n + "]");
     a.classList.add("ref", "refn");
     if (r.rival) a.classList.add("rival");
@@ -463,7 +463,18 @@ function refChips(story, nums) {
     // The design's origin tag: the source's language, when it is not the story's.
     const written = story.lang || "en";
     return r.lang && r.lang.slice(0, 2) !== written.slice(0, 2) ? [a, el("sup", { class: "otag", lang: r.lang, title: nativeName(r.lang), text: langTag(r.lang) })] : a;
-  }));
+  };
+  if (compactRefs) {
+    // A long row of numbers breaks the reading: three are shown, and a tap shows the rest.
+    const box = el("span", { class: "refs refn" }, list.slice(0, list.length > 4 ? 3 : 4).map(cite));
+    if (list.length > 4) {
+      const n = list.length - 3;
+      const more = el("button", { type: "button", class: "ref-more", text: "+" + n, title: t("art.moreRefs", { n }), "aria-label": t("art.moreRefs", { n }),
+        onclick: () => more.replaceWith(...list.slice(3).map(cite).flat()) });
+      box.append(more);
+    }
+    return box;
+  }
   return el("span", { class: "refs" }, list.map(([, r]) => {
     const a = ext(r.url, r.outlet || r.site);
     a.classList.add("ref");
@@ -1722,15 +1733,17 @@ function renderStory(id, r) {
   const scroll = window.scrollY;
   // The article as the design has it: the account, the central question, the record.
   // What readers add stays beside it, in the rail, tied to the block it is about.
-  const body = el("article", { id: "story", class: "art hl-on dos-main", lang: st.lang || r.written || null },
+  const body = el("article", { id: "story", class: "art hl-on dos-main" + (addingOn() ? " adding" : ""), lang: st.lang || r.written || null },
     dosHead(st, r),
     trBar(id, r),
     archived ? el("p", { class: "warn" }, t("story.archived"), " ", recoverButton(id, recStatus), " ", recStatus) : null,
     st.notes && st.notes.thin ? el("p", { class: "warn", text: t("story.thin") }) : null,
-    complexityBox(id, st),
-    dosBar(st),
-    storyStrip(st),
+    // The article first; how it was measured, and the log, come after it.
+    readLine(st),
     artTabs(id, st, r, same),
+    storyStrip(st),
+    dosBar(st),
+    complexityBox(id, st),
     el("p", { class: "note" }, r.keptUntil ? t("story.kept", { when: date(r.keptUntil) }) : ""));
   body.dataset.id = id;
   const page = el("div", { class: "dos", "data-pane": "article" }, dosTabs(), body, rail(id, st, archived));
@@ -4053,7 +4066,44 @@ function dosHead(st, r) {
     st.dek ? el("p", { class: "dek", "data-anchor": "dek" }, st.dek) : null);
 }
 
-// The line under the summary: sources, complexity, notes in the margin, the log.
+// Minutes to read a text at 200 words a minute; Chinese and Japanese characters count as
+// half a word each, as on the server (synth.rs).
+function readMinutes(text) {
+  const cjk = (text.match(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/gu) || []).length;
+  const words = text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+  return Math.max(1, Math.ceil((words + cjk / 2) / 200));
+}
+// How many of the sources' articles were read, in words; "" for a story built before
+// that was noted.
+function readOf(st) {
+  const refs = st.refs || [];
+  if (!refs.some((r) => typeof r.read === "boolean")) return "";
+  const r = refs.filter((x) => x.read).length;
+  return r ? t("art.readOf", { r, n: refs.length }) : t("art.readNone");
+}
+
+const ADDING = "adding";
+function addingOn() { try { return localStorage.getItem(ADDING) === "1"; } catch (_) { return false; } }
+
+// The one line between the summary and the article: how long it takes, what it rests on,
+// and the switch for the buttons that add to a paragraph, which stay out of a reader's way.
+function readLine(st) {
+  const text = ((st.narrative || []).some((x) => x && x.text) ? st.narrative : st.happened || []).map((x) => (x && x.text) || "").join(" ");
+  const label = () => t(addingOn() ? "art.addOff" : "art.addOn");
+  const btn = el("button", { type: "button", class: "lnk", "aria-pressed": String(addingOn()), text: label(), onclick: () => {
+    try { localStorage.setItem(ADDING, addingOn() ? "0" : "1"); } catch (_) {}
+    btn.textContent = label();
+    btn.setAttribute("aria-pressed", String(addingOn()));
+    const s = $("story");
+    if (s) s.classList.toggle("adding", addingOn());
+  } });
+  return el("div", { class: "read-line" },
+    text.trim() ? el("span", { text: t("art.minutes", { n: readMinutes(text) }) }) : null,
+    readOf(st) ? el("span", { text: readOf(st) }) : null,
+    el("span", { class: "dos-gap" }), btn);
+}
+
+// The line under the article: sources, complexity, notes in the margin, the log.
 function dosBar(st) {
   const refs = st.refs || [];
   const rivals = refs.filter((x) => x.rival).length;
@@ -4288,7 +4338,7 @@ function recordBlock(st) {
 // and method folded under it. A tab with nothing in it is left out.
 function artTabs(id, st, r, same) {
   const panes = [
-    ["research", "art.tabResearch", "research", [compact(() => likelyBlock(id, st)), st.rewrite ? compact(() => rewriteBlock(id, st)) : null, compact(() => leadBlock(st)), researchArticle(st)]],
+    ["research", "art.tabResearch", "research", [st.rewrite ? compact(() => rewriteBlock(id, st)) : null, compact(() => leadBlock(st)), compact(() => likelyBlock(id, st)), researchArticle(st)]],
     ["question", "art.tabQuestion", "chat", [compact(() => questionBlock(st))]],
     ["record", "art.tabRecord", "check", [compact(() => recordBlock(st))]],
     ["check", "art.tabCheck", "search", [deepCheckBlock(id, st),

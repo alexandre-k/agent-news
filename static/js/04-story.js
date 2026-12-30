@@ -480,15 +480,17 @@ function renderStory(id, r) {
   const scroll = window.scrollY;
   // The article as the design has it: the account, the central question, the record.
   // What readers add stays beside it, in the rail, tied to the block it is about.
-  const body = el("article", { id: "story", class: "art hl-on dos-main", lang: st.lang || r.written || null },
+  const body = el("article", { id: "story", class: "art hl-on dos-main" + (addingOn() ? " adding" : ""), lang: st.lang || r.written || null },
     dosHead(st, r),
     trBar(id, r),
     archived ? el("p", { class: "warn" }, t("story.archived"), " ", recoverButton(id, recStatus), " ", recStatus) : null,
     st.notes && st.notes.thin ? el("p", { class: "warn", text: t("story.thin") }) : null,
-    complexityBox(id, st),
-    dosBar(st),
-    storyStrip(st),
+    // The article first; how it was measured, and the log, come after it.
+    readLine(st),
     artTabs(id, st, r, same),
+    storyStrip(st),
+    dosBar(st),
+    complexityBox(id, st),
     el("p", { class: "note" }, r.keptUntil ? t("story.kept", { when: date(r.keptUntil) }) : ""));
   body.dataset.id = id;
   const page = el("div", { class: "dos", "data-pane": "article" }, dosTabs(), body, rail(id, st, archived));

@@ -169,7 +169,44 @@ function dosHead(st, r) {
     st.dek ? el("p", { class: "dek", "data-anchor": "dek" }, st.dek) : null);
 }
 
-// The line under the summary: sources, complexity, notes in the margin, the log.
+// Minutes to read a text at 200 words a minute; Chinese and Japanese characters count as
+// half a word each, as on the server (synth.rs).
+function readMinutes(text) {
+  const cjk = (text.match(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/gu) || []).length;
+  const words = text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+  return Math.max(1, Math.ceil((words + cjk / 2) / 200));
+}
+// How many of the sources' articles were read, in words; "" for a story built before
+// that was noted.
+function readOf(st) {
+  const refs = st.refs || [];
+  if (!refs.some((r) => typeof r.read === "boolean")) return "";
+  const r = refs.filter((x) => x.read).length;
+  return r ? t("art.readOf", { r, n: refs.length }) : t("art.readNone");
+}
+
+const ADDING = "adding";
+function addingOn() { try { return localStorage.getItem(ADDING) === "1"; } catch (_) { return false; } }
+
+// The one line between the summary and the article: how long it takes, what it rests on,
+// and the switch for the buttons that add to a paragraph, which stay out of a reader's way.
+function readLine(st) {
+  const text = ((st.narrative || []).some((x) => x && x.text) ? st.narrative : st.happened || []).map((x) => (x && x.text) || "").join(" ");
+  const label = () => t(addingOn() ? "art.addOff" : "art.addOn");
+  const btn = el("button", { type: "button", class: "lnk", "aria-pressed": String(addingOn()), text: label(), onclick: () => {
+    try { localStorage.setItem(ADDING, addingOn() ? "0" : "1"); } catch (_) {}
+    btn.textContent = label();
+    btn.setAttribute("aria-pressed", String(addingOn()));
+    const s = $("story");
+    if (s) s.classList.toggle("adding", addingOn());
+  } });
+  return el("div", { class: "read-line" },
+    text.trim() ? el("span", { text: t("art.minutes", { n: readMinutes(text) }) }) : null,
+    readOf(st) ? el("span", { text: readOf(st) }) : null,
+    el("span", { class: "dos-gap" }), btn);
+}
+
+// The line under the article: sources, complexity, notes in the margin, the log.
 function dosBar(st) {
   const refs = st.refs || [];
   const rivals = refs.filter((x) => x.rival).length;
@@ -404,7 +441,7 @@ function recordBlock(st) {
 // and method folded under it. A tab with nothing in it is left out.
 function artTabs(id, st, r, same) {
   const panes = [
-    ["research", "art.tabResearch", "research", [compact(() => likelyBlock(id, st)), st.rewrite ? compact(() => rewriteBlock(id, st)) : null, compact(() => leadBlock(st)), researchArticle(st)]],
+    ["research", "art.tabResearch", "research", [st.rewrite ? compact(() => rewriteBlock(id, st)) : null, compact(() => leadBlock(st)), compact(() => likelyBlock(id, st)), researchArticle(st)]],
     ["question", "art.tabQuestion", "chat", [compact(() => questionBlock(st))]],
     ["record", "art.tabRecord", "check", [compact(() => recordBlock(st))]],
     ["check", "art.tabCheck", "search", [deepCheckBlock(id, st),

@@ -1410,6 +1410,12 @@ main.wrap:has(.dos){padding-top:32px}
 .nadd{background:none;border:0;min-height:0;padding:2px 0;font:500 13px/18px var(--sans);color:var(--mute)}
 .nadd::before{content:"+ "}
 .nadd:hover{background:none;color:var(--ink)}
+/* The buttons that add to a paragraph show when a reader asks for them (readLine). */
+.dos-main:not(.adding) .nadd{display:none}
+.dos-main:not(.adding) .blk-chips:not(.card):not(:has(.nchip)){display:none}
+.read-line{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;font-size:13px;line-height:20px;color:var(--mute)}
+.ref-more{background:none;border:0;min-height:0;padding:0 2px;font:600 12px/16px var(--sans);color:var(--mute);vertical-align:super}
+.ref-more:hover{background:none;color:var(--ink)}
 .qcard{margin:4px 0 0;background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:16px;display:flex;flex-direction:column;gap:8px}
 .qcard-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 10px;font-size:13px}
 .qcard-n{font:400 12px/16px var(--mono);color:var(--forAcc)}
