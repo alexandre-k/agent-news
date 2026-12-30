@@ -236,6 +236,11 @@ story says whether its article was read (`refs[].read`), and `notes.read` counts
 The more outlets the local index covers, the more articles can be read, so keep `local`
 and the index (`INDEX_ENABLED`) on.
 
+Before the analysis, the fast model takes out search results about something else. A
+front-page story is written only when at least `MIN_READ` articles (3 by default) were
+read; the editor picks spare stories to take the place of those passed over. A story a
+reader asks for is written from what could be found.
+
 ## Country rivalries
 
 The [outlet-origins](https://github.com/alexandre-k/outlet-origins) dataset

@@ -142,8 +142,9 @@ async fn save(app: &App, row: &BuildRow, mut story: Value) -> Result<Ended, Buil
             let count = |v: &Value| (v["refs"].as_array().map(Vec::len).unwrap_or(0), v["refs"].as_array().map(|x| x.iter().filter(|r| r["rival"] == true).count()).unwrap_or(0));
             let (n0, rv0) = count(d);
             let (n1, rv1) = count(&story);
-            if n1 <= n0 && rv1 <= rv0 {
-                let msg = format!("nothing new: {n1} sources, {rv1} from rival countries (it had {n0} and {rv0})");
+            let (read0, read1) = (articles_read(d), articles_read(&story));
+            if !better((read0, n0, rv0), (read1, n1, rv1)) {
+                let msg = format!("nothing new: {read1} articles read, {n1} sources, {rv1} from rival countries (it had {read0}, {n0} and {rv0})");
                 tracing::info!(story = %id, "refresh of {id}: {msg}; kept as it was");
                 return Ok(Ended::Kept(id, msg));
             }
@@ -158,6 +159,17 @@ async fn save(app: &App, row: &BuildRow, mut story: Value) -> Result<Ended, Buil
         }
         k => Err(BuildErr::Save(format!("unknown build kind {k}"))),
     }
+}
+
+/// How many of a story's sources had their article read; 0 for stories older than that count.
+fn articles_read(story: &Value) -> usize {
+    story["refs"].as_array().map_or(0, |a| a.iter().filter(|r| r["read"] == true).count())
+}
+
+/// Whether a refresh is worth keeping, each side as (articles read, sources, from rival
+/// countries). Articles read count first: ten headlines tell less than three articles.
+fn better(old: (usize, usize, usize), new: (usize, usize, usize)) -> bool {
+    new.0 > old.0 || (new.0 == old.0 && (new.1 > old.1 || new.2 > old.2))
 }
 
 /// A build as the page shows it: its stages (done, current, to do), what it is
@@ -201,4 +213,18 @@ pub fn view(b: &BuildRow) -> Value {
         "resumable": status == "failed" || status == "stopped",
         "countries": countries(b),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refresh_that_read_more_is_better() {
+        assert!(better((0, 16, 3), (4, 7, 1)), "fewer sources, but their articles were read");
+        assert!(!better((4, 7, 1), (0, 16, 3)));
+        assert!(better((2, 7, 1), (2, 8, 1)) && better((2, 7, 1), (2, 7, 2)));
+        assert!(!better((2, 7, 1), (2, 7, 1)));
+        assert_eq!(articles_read(&json!({"refs": [{"read": true}, {"read": false}, {}]})), 1);
+    }
 }

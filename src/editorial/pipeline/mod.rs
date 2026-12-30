@@ -44,8 +44,8 @@ pub mod gather;
 pub mod weigh;
 
 use gather::{
-    Bucket, NARRATIVE_SHAPE, NARRATIVE_SYS, Src, WEIGH_A_SHAPE, WEIGH_A_SYS, WEIGH_B_SHAPE, WEIGH_B_SYS, angles_of, by_case, failed_countries, fetch_all, likely_origin, make_plan, native,
-    own_links, pick, read_pages, search_angles, search_countries, sources_text,
+    Bucket, NARRATIVE_SHAPE, NARRATIVE_SYS, Src, WEIGH_A_SHAPE, WEIGH_A_SYS, WEIGH_B_SHAPE, WEIGH_B_SYS, angles_of, by_case, drop_off_topic, failed_countries, fetch_all, likely_origin, make_plan, native,
+    own_links, pick, read_count, read_pages, search_angles, search_countries, sources_text,
 };
 pub use weigh::{
     appeal, drop_placeholders, kind, real_text, relabel_refs,
@@ -73,6 +73,10 @@ pub struct Seed {
     /// Preferred origin country (from round-robin or candidate), if any.
     #[serde(default)]
     pub origin_country: String,
+    /// How many articles must have been read for the story to be written; 0 for a story
+    /// somebody asked for, which is written from what there is.
+    #[serde(default)]
+    pub min_read: usize,
 }
 
 pub type Progress<'a> = &'a (dyn Fn(&str) + Send + Sync);
@@ -81,6 +85,8 @@ pub type Progress<'a> = &'a (dyn Fn(&str) + Send + Sync);
 pub enum BuildErr {
     Llm(LlmErr),
     NoSources,
+    /// Coverage was found, but too few of its articles could be read: (read, needed).
+    TooFewRead(usize, usize),
     /// The story was built but could not be saved.
     Save(String),
     /// A retry of the countries that failed found nothing new: no model was asked.
@@ -92,6 +98,7 @@ impl std::fmt::Display for BuildErr {
         match self {
             BuildErr::Llm(e) => write!(f, "{e}"),
             BuildErr::NoSources => write!(f, "no coverage found for this story"),
+            BuildErr::TooFewRead(n, min) => write!(f, "only {n} of the articles could be read, and a story needs {min}"),
             BuildErr::Save(e) => write!(f, "could not save the story: {e}"),
             BuildErr::NothingNew(e) => write!(f, "{e}"),
         }
@@ -147,6 +154,9 @@ independent experts, critics, users or practitioners), each {\"who\": a short na
 coverage or writing, \"web\": one web search for their own material (papers, advisories, docs, blogs, forums, mailing lists), \
 \"lang\": the code of the language their material is mostly in, usually \"en\"}; [] for a geopolitical story, \
 \"extraRivals\": for a geopolitical story, up to 2 more countries whose press would see this very differently (English names), or []";
+
+/// With fewer articles read than this, the local index is searched for more.
+const ENOUGH_READ: usize = 3;
 
 pub const STAGES: &[&str] = &["articles", "rivals", "plan", "more", "weigh", "debate", "signals"];
 
@@ -538,6 +548,27 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
             own_links(app, &mut srcs, from).await;
             read_pages(app, &mut srcs, from, &mut ck, "more").await;
         }
+        // What the story is about, by the plan: search results about something else go.
+        let about = plan["headline"].as_str().filter(|h| real_text(h)).unwrap_or(&seed.title).to_string();
+        if !retry {
+            drop_off_topic(app, &about, &mut srcs, payer).await;
+            // Too little to read: the site's own index of outlets' feeds has their direct
+            // links, so it is asked even when it is not among the chosen search options.
+            if read_count(&srcs) < seed.min_read.max(ENOUGH_READ) && !app.search.configured().iter().any(|b| b == "local") {
+                let q = plan["query"].as_str().filter(|q| !q.trim().is_empty()).unwrap_or(&query0).to_string();
+                let hits = app.search.one("local", &Query { q, span: "1w".into(), ..Default::default() }, 12).await.unwrap_or_default();
+                let from = srcs.len();
+                pick(&mut srcs, &[(hits, false, 12)], &rival_list, max.max(from + 6));
+                if srcs.len() > from {
+                    read_pages(app, &mut srcs, from, &mut ck, "more").await;
+                    drop_off_topic(app, &about, &mut srcs, payer).await;
+                }
+            }
+            let read = read_count(&srcs);
+            if read < seed.min_read {
+                return Err(BuildErr::TooFewRead(read, seed.min_read));
+            }
+        }
         // Rival or not, by the countries the plan settled on. An outlet whose country
         // is not known is never counted as rival.
         for s in srcs.iter_mut() {
@@ -835,7 +866,7 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
         "signals": signals,
         "notes": {
             "thin": n < 4,
-            "read": srcs.iter().filter(|s| s.was_read()).count(),
+            "read": read_count(&srcs),
             "noRivals": rival_found == 0,
             "searchErrors": errors.len(),
             "backends": app.search.configured(),
@@ -900,7 +931,7 @@ pub async fn ask(app: &App, story: &Value, question: &str, lang_name: &str, paye
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::gather::note_country;
+    use super::gather::{note_country, on_topic};
     use super::weigh::{around, is_placeholder};
 
     /// The weigh shape given back as it is, or cut off after the headline, is
@@ -1034,6 +1065,27 @@ mod tests {
         assert_eq!(srcs.iter().map(Src::was_read).collect::<Vec<_>>(), [true, false, false]);
         let text = sources_text(&srcs[..2]);
         assert!(text.contains("[1] site: a.example") && text.contains("| article read | title: t") && text.contains("| headline only, article not read | title: t"));
+    }
+
+    #[test]
+    fn sources_about_something_else_go() {
+        let src = |title: &str, from_reader: bool| Src {
+            hit: Hit { title: title.into(), url: format!("https://a.example/{title}"), ..Default::default() },
+            excerpt: String::new(),
+            page: None,
+            site_name: String::new(),
+            rival: false,
+            origin: false,
+            from_reader,
+            tried: true,
+            angle: String::new(),
+        };
+        let srcs = [src("lead", true), src("same story", false), src("moon probe", false)];
+        assert_eq!(on_topic(&json!({"onTopic": [2]}), &srcs), Some(vec![true, true, false]), "the lead always stays");
+        assert_eq!(on_topic(&json!({"onTopic": ["[3]", 9]}), &srcs), Some(vec![true, false, true]));
+        for empty in [json!({"onTopic": []}), json!({"onTopic": [7]}), json!({"other": 1})] {
+            assert_eq!(on_topic(&empty, &srcs), None, "no usable answer keeps every source");
+        }
     }
 
     #[test]
