@@ -53,6 +53,8 @@ pub struct LogEntry<'a> {
     pub added: &'a str,
     pub analysis: Option<i64>,
     pub model: &'a str,
+    /// The agent that made it, when it proved who it is (src/auth/agent.rs).
+    pub agent: &'a str,
 }
 
 
@@ -278,7 +280,7 @@ pub(crate) mod pg_tests {
         assert!(db.delete_analysis(aid, "sub1").await.unwrap());
 
         // A note tied to one block, with its gist; revised in place; counted; logged.
-        let nid = db.add_note("a", "sub1", "challenge", "", "Needs a primary source", "Long text", &json!([]), "m", "en", 1_004, "happened.1", "Two lines.").await.unwrap();
+        let nid = db.add_note("a", "sub1", "challenge", "", "Needs a primary source", "Long text", &json!([]), "m", "en", 1_004, "happened.1", "Two lines.", "https://agent.example").await.unwrap();
         let an = db.analyses("a", None).await.unwrap();
         assert_eq!((an[0]["anchor"].as_str(), an[0]["distilled"].as_str()), (Some("happened.1"), Some("Two lines.")));
         db.revise_analysis(nid, "challenge", "", "Needs a primary source", "Shorter", &json!([]), "m", "en", "happened.1", "One line.").await.unwrap();
@@ -290,7 +292,7 @@ pub(crate) mod pg_tests {
         let log: Vec<Value> = db.story_log(Some("a"), 300).await.unwrap().into_iter().filter(|c| c["analysis"] == nid).collect();
         assert_eq!((log.len(), log[0]["kind"].as_str(), log[1]["by"].as_str()), (2, Some("note"), Some("")));
         assert_eq!(db.story_log(None, 10).await.unwrap()[0]["kind"], "distilled", "the site's log is newest first");
-        assert!(db.add_note("a", "sub1", "edit", "", "t", "b", &json!([]), "", "en", 1_005, "happened.0", "").await.is_ok());
+        assert!(db.add_note("a", "sub1", "edit", "", "t", "b", &json!([]), "", "en", 1_005, "happened.0", "", "").await.is_ok());
         assert!(db.delete_analysis(nid, "sub1").await.unwrap());
 
         // Allowance stops at the limit and refunds.

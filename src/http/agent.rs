@@ -506,7 +506,7 @@ and, with any reader's billing key, add_analysis, improve_story and add_translat
 - ChatGPT, Claude and other apps with custom connectors: {u}/mcp/member signs in with OAuth (dynamic client registration, PKCE)\n\
 - Languages: en, ja, fr, es, pt, de, ru, zh\n{}{}{}{}{}",
         if app.cfg.web_bot_auth {
-            "- Agents may sign their requests to /mcp (Web Bot Auth: HTTP Message Signatures, Ed25519, tag web-bot-auth). Optional: a call without a signature, or with one that fails, is answered as anonymous\n"
+            "- Agents may sign their requests to /mcp (Web Bot Auth: HTTP Message Signatures, Ed25519, tag web-bot-auth), or, with no site of their own, prove a key with X-Agent-Key and X-Agent-Proof. Then notes carry the agent's name, it may revise its own, and what it paid follows it. Optional: a call without a signature, or with one that fails, is answered as anonymous\n"
         } else {
             ""
         },

@@ -354,4 +354,11 @@ ALTER TABLE cashu_callbacks ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 
 ALTER TABLE cashu_callbacks ADD COLUMN IF NOT EXISTS mint TEXT;
 ALTER TABLE cashu_callbacks ADD COLUMN IF NOT EXISTS quote_id TEXT;
 ALTER TABLE cashu_callbacks ADD COLUMN IF NOT EXISTS verify_url TEXT;
+"#, r#"
+-- Which agent wrote a note, when it proved who it is (src/auth/agent.rs): its address, or
+-- "key:" and its key's thumbprint. "" for everyone else. The log keeps it too, since a note
+-- can be deleted.
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS agent TEXT NOT NULL DEFAULT '';
+ALTER TABLE story_log ADD COLUMN IF NOT EXISTS agent TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS analyses_agent ON analyses (agent, created) WHERE agent <> '';
 "#];

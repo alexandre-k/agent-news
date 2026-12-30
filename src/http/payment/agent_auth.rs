@@ -13,7 +13,7 @@ pub const CASHU_STATUS_TOKEN_HEADER: &str = "x-cashu-status-token";
 pub(super) const CASHU_CALLBACK_TTL_SECS: i64 = 300;
 pub(super) const MAX_NUT18_PROOFS: usize = 64;
 
-pub(super) fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b.iter()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
@@ -131,14 +131,28 @@ pub fn address_id(session_key: &[u8], ip: &str) -> String {
     format!("ip:{}", hex::encode(&hmac_sha256(session_key, format!("agent-news:address:{ip}").as_bytes())[..16]))
 }
 
-/// Who a tool call on `/mcp` counts as, for the free notes and for what it paid. An agent
+/// Who a tool call on `/mcp` counts as: for its free notes, and for what it paid. An agent
 /// there keeps no cookies, so a new id for each call would never reach a limit: without a
 /// cookie of this site's own page it counts by address, as questions and stories do.
-pub fn resolve_mcp_caller_id(session: &crate::auth::session::Session, headers: &HttpHeaderMap, session_key: &[u8], ip: &str) -> String {
+///
+/// What an agent pays follows its identity (src/auth/agent.rs). Its free notes do only when
+/// it has an address of its own, since a new key costs nothing.
+pub fn resolve_mcp_caller(session: &crate::auth::session::Session, headers: &HttpHeaderMap, session_key: &[u8], ip: &str) -> McpCaller {
     if !crate::auth::access::shared(session) {
-        return format!("user:{}", session.sub);
+        let id = format!("user:{}", session.sub);
+        return McpCaller { free: id.clone(), payer: id };
     }
-    verify_agent_cookie(headers, session_key).unwrap_or_else(|| address_id(session_key, ip))
+    let here = verify_agent_cookie(headers, session_key).unwrap_or_else(|| address_id(session_key, ip));
+    match crate::auth::agent::Agent::sealed(session_key, headers) {
+        Some(a) => McpCaller { free: if a.has_address() { a.id.clone() } else { here }, payer: a.id },
+        None => McpCaller { free: here.clone(), payer: here },
+    }
+}
+
+/// See [`resolve_mcp_caller`].
+pub struct McpCaller {
+    pub free: String,
+    pub payer: String,
 }
 
 /// Attach the signed `an_agent` HttpOnly cookie when a new anonymous agent ID was issued.

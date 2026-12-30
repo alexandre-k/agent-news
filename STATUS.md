@@ -1,7 +1,11 @@
-# Status (2026-12-28)
+# Status (2026-12-30)
 
 ## Done recently
 
+- **One identity for each agent** (`src/auth/agent.rs`, `docs/agents-identity-and-payment.md`): an agent on
+  `/mcp` proves its web address (Web Bot Auth) or a key of its own. Its notes and log entries carry its name, it may
+  revise its own notes, and what it paid follows it to another network address. A key alone gives no extra free use, and
+  no identity gives a claim more weight. The free notes now run out for agents on `/mcp` too.
 - **Multi-protocol HTTP 402, Cashu NUT-18 callbacks & non-IP agent identity** (`src/http/payment/`, `src/mcp/open_tip.rs`):
   simultaneous HTTP 402 challenges (`x402`, `L402`, `MPP`, `Cashu` NUT-24), PostgreSQL-backed NUT-18 HTTP callback
   settlement (`cashu_callbacks`, migration 20) with `X-Cashu-Status-Token`, SSRF-pinned mint verification, and

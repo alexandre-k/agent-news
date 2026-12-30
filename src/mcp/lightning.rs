@@ -586,6 +586,22 @@ mod tests {
         // What pays for questions doesn't pay for a story, which has its own invoice.
         assert!(db.charge_use("nobody", "discuss", Some(hash), crate::now()).await.unwrap().is_none());
 
+        // One with a key of its own needs no name for it: what it paid follows the key.
+        let key = crate::auth::agent::tests::Key::new();
+        let signed = |ip: &'static str| {
+            let h = key.sign("/mcp");
+            let s = &s;
+            async move { ask(s, ip, &[(h[0].0, h[0].1.as_str()), (h[1].0, h[1].1.as_str())], None, None).await }
+        };
+        for ip in ["203.0.113.20", "203.0.113.21"] {
+            assert_eq!(by(&signed(ip).await), "allowance");
+        }
+        let v = signed("203.0.113.20").await;
+        store.pay(v["result"]["structuredContent"]["invoice"].as_str().unwrap());
+        assert_eq!(by(&ask(&s, "203.0.113.20", &[], None, None).await), "", "the address didn't pay");
+        assert_eq!(by(&signed("203.0.113.21").await), "lightning");
+        assert_eq!(by(&signed("203.0.113.20").await), "lightning");
+
         // A month's allowance that all agents used up can be passed the same way.
         let mut dry = cfg.clone();
         dry.allowance_ask = 0;

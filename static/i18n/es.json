@@ -515,6 +515,7 @@
   "an.noModel": "modelo no indicado",
   "an.confirmDelete": "¿Borrar su análisis?",
   "an.by": "Lector {handle}",
+  "an.byAgent": "Agente {name}, firmado",
   "err.kind": "Ese tipo no está disponible.",
   "err.length": "Demasiado largo o demasiado corto.",
   "step.signals": "Midiendo y comprobando las señales",
