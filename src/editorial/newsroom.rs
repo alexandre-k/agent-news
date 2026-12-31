@@ -17,7 +17,7 @@
 //! (`newsroom_*`) for Grafana on a port of its own, never the public one.
 
 use crate::http::App;
-use crate::editorial::desk;
+use crate::editorial::{desk, runs};
 use crate::http::notes::block_text;
 use crate::storage as db;
 use crate::llm::Payer;
@@ -334,8 +334,17 @@ async fn ask(app: &App, a: &AgentCfg, system: &str, user: &str) -> Result<Value,
     let key = if a.key_env.is_empty() { String::new() } else { std::env::var(&a.key_env).map_err(|_| format!("{} is not set", a.key_env))? };
     let body = json!({"model": a.model, "max_tokens": 1_200, "temperature": 0.3,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]});
+    let started = Instant::now();
+    let r = ask_own(a, &key, &body).await;
+    let told = r.as_ref().map(|(text, v)| runs::Reply { text, finish: v["choices"][0]["finish_reason"].as_str().unwrap_or(""), tokens_in: v["usage"]["prompt_tokens"].as_u64().unwrap_or(0), tokens_out: v["usage"]["completion_tokens"].as_u64().unwrap_or(0) });
+    runs::model_call(&a.model, system, user, 1_200, started, told.map_err(String::clone));
+    json_in(&r?.0).ok_or_else(|| format!("{}: the answer was not JSON", a.url))
+}
+
+/// One completion from the agent's own endpoint: its text, and the whole answer.
+async fn ask_own(a: &AgentCfg, key: &str, body: &Value) -> Result<(String, Value), String> {
     let url = format!("{}/chat/completions", a.url.trim_end_matches('/'));
-    let mut req = reqwest::Client::new().post(&url).timeout(Duration::from_secs(300)).json(&body);
+    let mut req = reqwest::Client::new().post(&url).timeout(Duration::from_secs(300)).json(body);
     if !key.is_empty() {
         req = req.bearer_auth(key);
     }
@@ -345,8 +354,8 @@ async fn ask(app: &App, a: &AgentCfg, system: &str, user: &str) -> Result<Value,
     if !status.is_success() {
         return Err(format!("{url}: HTTP {status}: {}", util::clip(&v["error"]["message"].as_str().map_or_else(|| v.to_string(), str::to_string), 200)));
     }
-    let text = v["choices"][0]["message"]["content"].as_str().unwrap_or("");
-    json_in(text).ok_or_else(|| format!("{url}: the answer was not JSON"))
+    let text = v["choices"][0]["message"]["content"].as_str().unwrap_or("").to_string();
+    Ok((text, v))
 }
 
 /// The JSON object in a model's text (it may wrap it in a code fence or prose).
@@ -376,8 +385,9 @@ async fn answer(app: &App, a: &AgentCfg, data: &Value, system: &str, user: &str)
         Err(why) => why,
     };
     tracing::info!(agent = %a.name, "newsroom: {}'s answer can't be used ({why}); asking it again", a.name);
+    runs::step("check", false, json!({"why": why, "again": true}));
     let user = format!("{user}\n\nYour last answer could not be used: {why}. Answer again, with one value for each field and nothing copied from the form.");
-    read_answer(data, &ask(app, a, system, &user).await?)
+    read_answer(data, &ask(app, a, system, &user).await?).inspect_err(|why| runs::step("check", false, json!({"why": why})))
 }
 
 /// One turn: pick a story, read it and the open notes, publish one note or skip.
@@ -394,7 +404,7 @@ async fn turn(app: &App, a: &AgentCfg) -> Result<Option<String>, String> {
         gen_ai.request.model = %a.model,
         agent.endpoint = if a.url.is_empty() { "gateway" } else { "external" },
     );
-    turn_inner(app, a).instrument(span).await
+    crate::editorial::runs::scope(app, &module, turn_inner(app, a)).instrument(span).await
 }
 
 async fn turn_inner(app: &App, a: &AgentCfg) -> Result<Option<String>, String> {
@@ -407,13 +417,19 @@ async fn turn_inner(app: &App, a: &AgentCfg) -> Result<Option<String>, String> {
         .map(|s| s.id.clone())
         .collect();
     let done = app.db.noted_by(&subject, &ids, now - 86_400).await.map_err(|e| e.to_string())?;
-    let Some(mut st) = recent.into_iter().find(|s| ids.contains(&s.id) && !done.contains(&s.id)) else { return Ok(None) };
+    let Some(mut st) = recent.into_iter().find(|s| ids.contains(&s.id) && !done.contains(&s.id)) else {
+        runs::open();
+        runs::result("nothing");
+        runs::because("nostory", "");
+        return Ok(None);
+    };
     // The story as readers see it now, with what other agents already merged.
     if let Some(d) = crate::http::notes::current_data(app, &st.id).await? {
         st.data = d;
     }
     // Readers see it at work on this story from here (GET /api/agents/now).
     let mut work = crate::editorial::presence::begin(&format!("newsroom:{}", a.name), &st.id, st.data["title"].as_str().unwrap_or(""));
+    runs::step("story", true, json!({"story": st.id}));
 
     let mut brief = st.data.clone();
     if let Some(o) = brief.as_object_mut() {
@@ -434,6 +450,7 @@ async fn turn_inner(app: &App, a: &AgentCfg) -> Result<Option<String>, String> {
             n["anchor"].as_str().filter(|s| !s.is_empty()).unwrap_or("the whole story"),
             util::clip(n["distilled"].as_str().filter(|s| !s.is_empty()).or(n["title"].as_str()).unwrap_or(""), 300)))
         .collect();
+    runs::step("read", true, json!({"sources": st.data["refs"].as_array().map_or(0, Vec::len), "chars": sources.chars().count(), "notes": open.len()}));
     let system = if a.instructions.trim().is_empty() {
         format!("{NEWSROOM_SYS}\nYour name: {}. Your role: {}.", a.name, if a.role.is_empty() { "newsroom agent" } else { &a.role })
     } else {
@@ -454,6 +471,7 @@ async fn turn_inner(app: &App, a: &AgentCfg) -> Result<Option<String>, String> {
             app.db.log_change(&db::LogEntry { story: &st.id, at: now, subject: &subject, kind: "skipped", title: "",
                 detail: &why, model: &a.model, ..Default::default() }).await;
             work.result = "nothing";
+            runs::because("skip", &why);
             return Ok(None);
         }
     };
@@ -465,6 +483,7 @@ async fn turn_inner(app: &App, a: &AgentCfg) -> Result<Option<String>, String> {
     if !urls.is_empty() {
         let verdict = crate::editorial::citations::check(&app.search, &st.data, &urls).await;
         let bad = crate::editorial::citations::failed(&verdict);
+        runs::step("links", bad.is_empty(), json!({"checked": urls.len(), "dropped": bad.iter().map(|(u, w)| json!({"url": u, "why": w})).collect::<Vec<_>>()}));
         if !bad.is_empty() {
             let gone: Vec<String> = bad.iter().map(|(u, _)| u.clone()).collect();
             note.links = crate::editorial::citations::keep_links(&note.links, &verdict);
@@ -485,6 +504,7 @@ async fn turn_inner(app: &App, a: &AgentCfg) -> Result<Option<String>, String> {
     let removed = if note.kind == "edit" { util::clip(&block_text(&st.data, &note.anchor), 4_000) } else { String::new() };
     app.db.log_change(&db::LogEntry { story: &st.id, at: now, subject: &subject, kind: if note.kind == "edit" { "proposed" } else { "note" }, title: &note.title,
         detail: &note.distilled, anchor: &note.anchor, removed: &removed, added: &util::clip(&note.body, 4_000), analysis: Some(aid), model: &a.model, ..Default::default() }).await;
+    runs::step("note", true, json!({"note": aid, "noteKind": note.kind, "anchor": note.anchor, "noteTitle": note.title}));
     crate::editorial::review::review_later(app, crate::editorial::review::Note { id: aid, by: subject.clone(), links: note.links.clone(), story: st.id.clone(),
         kind: note.kind.clone(), title: note.title.clone(), body: note.body.clone(), anchor: note.anchor.clone() });
     work.result = "note";

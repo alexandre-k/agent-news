@@ -15,7 +15,7 @@
 
 use crate::editorial::figures::{Printed, sentences};
 use crate::editorial::pipeline::{Progress, TOPICS};
-use crate::editorial::{builds, edition, rhetoric, switch, synth};
+use crate::editorial::{builds, edition, rhetoric, runs, switch, synth};
 use crate::http::App;
 use crate::http::notes::strip_refs;
 use crate::llm::Payer;
@@ -238,14 +238,23 @@ async fn round(app: &App, per_day: u32) -> Result<(), String> {
         Work::Story(id) | Work::Page(id) => id.as_str(),
     };
     let title = app.db.story(story).await.ok().flatten().map(|r| r.data["title"].as_str().unwrap_or("").to_string()).unwrap_or_default();
-    let mut working = crate::editorial::presence::begin(&format!("newsroom:{NAME}"), story, &title);
-    let r = crate::crawl::polite::why(format!("{NAME}: {what}"), repair(app, &work, &job, &step)).await;
-    match &r {
-        Ok(Some(id)) => working.publishes(id),
-        Ok(None) => working.result = "nothing",
-        Err(_) => {}
-    }
-    drop(working);
+    let agent = format!("newsroom:{NAME}");
+    let r = runs::scope(app, &agent, async {
+        let mut working = crate::editorial::presence::begin(&agent, story, &title);
+        runs::open();
+        runs::step("repair", true, json!({"what": what}));
+        let r = crate::crawl::polite::why(format!("{NAME}: {what}"), repair(app, &work, &job, &step)).await;
+        match &r {
+            Ok(Some(id)) => working.publishes(id),
+            Ok(None) => {
+                working.result = "nothing";
+                runs::because("same", "");
+            }
+            Err(_) => {}
+        }
+        r
+    })
+    .await;
     let ended = match &r {
         Ok(Some(id)) => app.db.job_end(&job, Some(id), None, crate::now()).await,
         Ok(None) => app.db.job_end(&job, None, None, crate::now()).await,

@@ -228,7 +228,8 @@ pub async fn run_once(app: &App) -> Result<Value, String> {
         agent.module = "edition",
         agent.role = "edition_builder",
     );
-    let r = async {
+    let r = crate::editorial::runs::scope(app, "edition", async {
+        crate::editorial::runs::open();
         let plan = Plan::open(app).await;
         let run = match &plan {
             Some(_) => Run::again(app.db.kv_get("edition_status").await?.map(|(v, _)| v)),
@@ -240,7 +241,7 @@ pub async fn run_once(app: &App) -> Result<Value, String> {
             run.set(app, "failed", json!({"error": util::clip(e, 300)})).await;
         }
         r
-    }
+    })
     .instrument(span)
     .await;
     crate::telemetry::record_edition_run(if r.is_ok() { "ok" } else { "error" }, started.elapsed().as_secs_f64());
@@ -298,6 +299,9 @@ impl Run {
             _ => String::new(),
         };
         tracing::info!("edition: {step}{d}");
+        if step != "failed" {
+            crate::editorial::runs::step("stage", true, json!({"stage": step, "detail": detail}));
+        }
         Self::save(app, &v).await;
     }
 
@@ -305,6 +309,7 @@ impl Run {
     /// that failed. Kept to the last 12.
     fn problem(&self, what: String) {
         tracing::info!("edition: {what}");
+        crate::editorial::runs::step("problem", false, json!({"error": what}));
         self.update(|v| {
             if let Some(a) = v["problems"].as_array_mut() {
                 a.push(json!(util::clip(&what, 240)));

@@ -78,6 +78,8 @@ pub struct Config {
     pub newsroom_agents: String,
     /// Where to serve Prometheus metrics, such as 0.0.0.0:9090 (empty: none).
     pub metrics_addr: String,
+    /// GRAFANA_URL: where an administrator opens a run's log lines (docs/observability.md).
+    pub grafana_url: String,
     /// Prompt capture level for OTel spans/logs: `off`, `summary` (default), or `full`.
     pub otel_capture_prompts: String,
     pub model_translate: String,
@@ -259,6 +261,7 @@ impl Config {
                 None => s("NEWSROOM_AGENTS", ""),
             },
             metrics_addr: s("METRICS_ADDR", ""),
+            grafana_url: s("GRAFANA_URL", "").trim_end_matches('/').to_string(),
             otel_capture_prompts: s("OTEL_CAPTURE_PROMPTS", "summary"),
             // model_translate: s("MODEL_TRANSLATE", "openrouter/free"),
             model_translate: s("MODEL_TRANSLATE", "llama-swap/gemma3-4b-q4_k_m"),

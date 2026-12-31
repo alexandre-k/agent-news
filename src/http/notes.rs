@@ -7,7 +7,7 @@ use crate::storage as db;
 use crate::util;
 use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, Method, Response, StatusCode, Uri};
+use axum::http::{HeaderMap, HeaderValue, Method, Response, StatusCode, Uri, header};
 use axum::response::IntoResponse;
 use axum::Json;
 use serde::Deserialize;
@@ -922,6 +922,63 @@ pub(crate) async fn agents_status(State(app): St) -> Json<Value> {
 /// open pages ask every few seconds, so it reads no database.
 pub(crate) async fn agents_now() -> Json<Value> {
     Json(crate::editorial::presence::status())
+}
+
+#[derive(Deserialize)]
+pub(crate) struct RunsQ {
+    #[serde(default)]
+    limit: Option<i64>,
+    /// Runs that started before this, in milliseconds: the `at` of the last one shown.
+    #[serde(default)]
+    before: i64,
+    #[serde(default)]
+    agent: String,
+    #[serde(default)]
+    story: String,
+    #[serde(default)]
+    result: String,
+    /// 1: with every step of each.
+    #[serde(default)]
+    steps: u8,
+}
+
+/// The dashboard that shows a run's log lines, for administrators.
+const DASHBOARD: &str = "/d/agent-news-agents/agent-news";
+
+/// An answer that differs for administrators: never kept by a cache.
+fn private(v: Value) -> axum::response::Response {
+    let mut r = Json(v).into_response();
+    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
+}
+
+/// What the site's agents did in each run, the newest first (runs.rs): who, on which story,
+/// how it ended and why. Administrators also get the errors as they came.
+pub(crate) async fn agent_runs(State(app): St, h: HeaderMap, Query(q): Query<RunsQ>) -> R<axum::response::Response> {
+    let all = admin_of(&app, &h).await.is_ok();
+    let steps = q.steps > 0;
+    let most = if steps { 50 } else { 100 };
+    let query = crate::storage::RunQuery { all, agent: q.agent, story: q.story, result: q.result, before: q.before, limit: q.limit.unwrap_or(40).clamp(1, most), ..Default::default() };
+    let rows = app.db.runs(&query).await.map_err(dbe)?;
+    let more = rows.len() as i64 == query.limit;
+    let mut did = if steps { app.db.run_steps(&rows.iter().map(|r| r.id.clone()).collect::<Vec<_>>()).await.map_err(dbe)? } else { Default::default() };
+    let now = crate::editorial::runs::now_ms();
+    let runs: Vec<Value> = rows.iter().map(|r| crate::editorial::runs::view(r, steps.then(|| did.remove(&r.id).unwrap_or_default()), all, now)).collect();
+    let mut v = json!({"now": now, "runs": runs, "more": more, "admin": all, "keptDays": crate::editorial::runs::KEEP_DAYS});
+    if all && !app.cfg.grafana_url.is_empty() {
+        v["grafana"] = json!(format!("{}{DASHBOARD}", app.cfg.grafana_url));
+    }
+    Ok(private(v))
+}
+
+/// One run with every step it took, in order. Administrators also get what went to the model
+/// and what it answered.
+pub(crate) async fn agent_run(State(app): St, h: HeaderMap, Path(id): Path<String>) -> R<axum::response::Response> {
+    let all = admin_of(&app, &h).await.is_ok();
+    let query = crate::storage::RunQuery { all, id, limit: 1, ..Default::default() };
+    let r = app.db.runs(&query).await.map_err(dbe)?.pop().ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such run"))?;
+    let steps = app.db.run_steps(std::slice::from_ref(&r.id)).await.map_err(dbe)?.remove(&r.id).unwrap_or_default();
+    Ok(private(crate::editorial::runs::view(&r, Some(steps), all, crate::editorial::runs::now_ms())))
 }
 
 /// The latest changes on the whole site: what readers added, what their
