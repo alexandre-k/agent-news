@@ -350,9 +350,30 @@ pub(super) async fn drop_off_topic(app: &App, headline: &str, srcs: &mut Vec<Src
     tracing::info!("sources of \"{}\": {} of {before} are about the story", util::clip(headline, 80), srcs.len());
 }
 
-/// How many of the sources were read, not only their headlines.
+/// How many reports were read, not only their headlines: copies of one count once.
 pub(super) fn read_count(srcs: &[Src]) -> usize {
-    srcs.iter().filter(|s| s.was_read()).count()
+    srcs.iter().zip(copies(srcs)).filter(|(s, copy)| s.was_read() && copy.is_none()).count()
+}
+
+/// The runs of words in a text (of characters, in a script without spaces): two texts that
+/// share many were copied from one another, or from the same agency.
+fn runs(text: &str) -> HashSet<String> {
+    if crate::crawl::index::query::unspaced(text) {
+        let c: Vec<char> = text.chars().filter(|c| c.is_alphanumeric()).collect();
+        return c.windows(12).map(|w| w.iter().collect()).collect();
+    }
+    let lower = text.to_lowercase();
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    words.windows(6).map(|w| w.join(" ")).collect()
+}
+
+/// For each source, the earlier one (from 0) whose text it repeats: at least half of what was
+/// read of it stands there word for word. Newspapers often print one agency's report, and
+/// that is one report, however many carry it.
+pub(super) fn copies(srcs: &[Src]) -> Vec<Option<usize>> {
+    let texts: Vec<HashSet<String>> = srcs.iter().map(|s| if s.was_read() { runs(&s.excerpt) } else { HashSet::new() }).collect();
+    let copied = |a: &HashSet<String>, b: &HashSet<String>| a.len() >= 30 && a.intersection(b).count() * 2 >= a.len();
+    (0..srcs.len()).map(|i| (0..i).find(|&k| copied(&texts[i], &texts[k]))).collect()
 }
 
 /// One bucket of search results: (hits, every hit counts as rival press, how many to take
@@ -560,6 +581,7 @@ pub(super) fn sources_text(srcs: &[Src]) -> String {
     let mut out = String::new();
     let read = srcs.iter().filter(|s| s.was_read()).count();
     let each = (PROMPT_CHARS / read.max(1)).clamp(1_600, READ_CHARS);
+    let copies = copies(srcs);
     for (i, s) in srcs.iter().enumerate() {
         let role = if s.from_reader {
             " | the reader's link (source under review)".to_string()
@@ -578,7 +600,11 @@ pub(super) fn sources_text(srcs: &[Src]) -> String {
             if s.hit.country.is_empty() { "unknown".to_string() } else { rivals::bloc(&rivals::canon(&s.hit.country)).to_string() },
             if s.hit.lang.is_empty() { "unknown" } else { &s.hit.lang },
             role,
-            if s.was_read() { "article read" } else { "headline only, article not read" },
+            match copies[i] {
+                Some(k) => format!("article read, the same report as [{}]: together they are one source", k + 1),
+                None if s.was_read() => "article read".to_string(),
+                None => "headline only, article not read".to_string(),
+            },
             s.hit.title,
             util::clip(&s.excerpt, each),
         ));
