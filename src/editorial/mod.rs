@@ -3,6 +3,7 @@
 pub mod builds;
 pub mod citations;
 pub mod claims;
+pub mod desk;
 pub mod edition;
 pub mod figures;
 pub mod newsroom;
