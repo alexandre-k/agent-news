@@ -381,7 +381,7 @@ impl Llm {
                             text.trim().chars().count(),
                             if finish.is_empty() { "unknown" } else { &finish }
                         );
-                        crate::editorial::runs::step("check", false, json!({"reason": "nojson", "error": last, "again": attempt < 3}));
+                        crate::editorial::runs::step("check", false, json!({"reason": crate::editorial::runs::reason(&last), "error": last, "again": attempt < 3}));
                         if finish == "length" {
                             max_tokens = (max_tokens * 3).min(16_000);
                             if !nudged {
@@ -400,7 +400,7 @@ impl Llm {
                             if finish.is_empty() { "unknown" } else { &finish },
                             if shown.is_empty() { String::new() } else { format!(": {shown}") }
                         );
-                        crate::editorial::runs::step("check", false, json!({"reason": "nojson", "error": last, "again": attempt < 3}));
+                        crate::editorial::runs::step("check", false, json!({"reason": crate::editorial::runs::reason(&last), "error": last, "again": attempt < 3}));
                         if finish == "length" {
                             max_tokens = (max_tokens * 3).min(16_000);
                             if !nudged {

@@ -67,6 +67,17 @@ test("a run opens into its steps, each with its time to the second", async () =>
   assert.equal(p.copied[1], "https://news.example/agent-log#run-0a");
 });
 
+test("an answer that couldn't be used says why at once, in the list and in its step", async () => {
+  const cut = { ...failed, reason: "length", why: "the note has no title or no text" }, bad = { ...failed, id: "run-0e", at: T0 - 1000, reason: "check", why: "the story has no block dek.9" };
+  const p = await log({ runs: [cut, bad], detail: {
+    "run-0a": { steps: [{ kind: "check", ok: false, at: T0, reason: "length", why: "the note has no title or no text", again: true }] },
+    "run-0e": { steps: [{ kind: "check", ok: false, at: T0, why: "the story has no block dek.9" }, { kind: "check", ok: false, at: T0, reason: "empty" }] } } });
+  assert.match(p.rows()[0].textContent, /skepticThe model's answer was cut off at its length limit, so it couldn't be used\.Spain/);
+  assert.match(p.rows()[1].textContent, /skepticThe answer couldn't be used: the story has no block dek\.9Spain/);
+  assert.match((await p.open("run-0a")).querySelector(".run-steps").textContent, /The model's answer was cut off at its length limit, so it couldn't be used\.the note has no title or no textIt asked again\./);
+  assert.match((await p.open("run-0e")).querySelector(".run-steps").textContent, /The answer couldn't be used: the story has no block dek\.9.*The model sent back an empty answer\./);
+});
+
 test("an administrator gets the prompt, the answer, the raw error, and the way to Grafana", async () => {
   const p = await log({ admin: { admin: true, grafana: "http://grafana.home/d/agent-news-agents/agent-news" },
     detail: { "run-0a": { error: "llm 524: gateway", steps: [{ kind: "model", ok: false, at: T0, ms: 1000, model: "m", reason: "timeout", system: "Be brief.", prompt: "The story", answer: "", error: "llm 524" }] } } });

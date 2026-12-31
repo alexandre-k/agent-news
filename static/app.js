@@ -6645,7 +6645,7 @@ function placeJobs() {
   function outcome(r) {
     if (r.result === "working") return t("run.s.working");
     if (r.result === "cut") return t("run.e.cut");
-    if (r.result === "failed") return reason(r.reason || "other");
+    if (r.result === "failed") return r.reason === "check" && r.why ? t("run.k.unusable", { why: r.why }) : reason(r.reason || "other");
     return t("run.r." + r.result);
   }
   const badge = (r) => P().badge(r.result === "working" ? "working" : r.result === "failed" ? "failed" : r.result === "cut" ? "stopped" : "done");
@@ -6662,7 +6662,8 @@ function placeJobs() {
       case "slot": return [t("run.k.slot", { time: P().span(s.ms) })];
       case "model": return [t("run.k.asked", { model: s.model }), why || (s.finish === "length" ? t("run.k.short") : ""),
         s.ok ? t("run.k.size", { sent: s.sent || 0, got: s.got || 0 }) + (s.tokensOut ? " · " + t("run.k.tokens", { in: s.tokensIn, out: s.tokensOut }) : "") : ""];
-      case "check": return [t("run.k.check"), s.why || why, again];
+      // Why it couldn't be used comes first: that is what the reader looks for.
+      case "check": return why ? [why, s.why, again] : [s.why ? t("run.k.unusable", { why: s.why }) : t("run.k.check"), again];
       case "links": return [t("run.k.links", { n: s.checked || 0 }), (s.dropped || []).length ? t("run.k.dropped", { n: s.dropped.length }) : "", ...(s.dropped || []).map((d) => [link(d.url), " " + d.why])];
       case "decision": return [t(s.merged ? "run.r.merged" : "run.r.declined"), s.why];
       case "note": return [t("run.k.published", { title: s.noteTitle || "" })];
@@ -6736,7 +6737,7 @@ function placeJobs() {
     const share = async (what, done) => { try { await copy(await what(), status, done); } catch (e) { status.textContent = why(e); } };
     return el("div", { class: "run-body" },
       r.story || r.title ? el("p", {}, P().storyLink({ id: r.story, title: r.title })) : null,
-      r.why ? el("p", { text: r.why }) : null,
+      r.why && r.result !== "failed" ? el("p", { text: r.why }) : null,
       r.error ? el("pre", { class: "run-error", text: r.error }) : null,
       !r.steps ? el("p", { class: "note", text: t("loading") }) : r.steps.length ? el("ol", { class: "run-steps" }, r.steps.map(stepRow)) : el("p", { class: "note", text: t("run.noSteps") }),
       el("div", { class: "row tight wrap" },
