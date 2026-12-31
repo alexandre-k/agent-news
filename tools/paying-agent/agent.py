@@ -3,8 +3,8 @@
 
 The model (llama-server, or anything with an OpenAI-compatible /v1) only picks tools. This
 program calls them, and when Agent News asks for a payment it pays, within the limits
-below, without asking the model. Guide: docs/paying-agent.md. Python 3.9+, nothing to
-install.
+below, without asking the model. Guide:
+docs/guide/13-an-agent-with-a-wallet.md. Python 3.9+, nothing to install.
 
   LLAMA_URL    the model's address            (http://127.0.0.1:9931/v1)
   LLAMA_KEY    its API key, if it has one

@@ -72,7 +72,7 @@ The one program is both the server and its tools:
 | `gdelt` | GDELT's index of world news |
 | `bluesky`, `mastodon` | Public posts. A post counts for a country only if its author's address belongs to that country |
 
-And these need a key or an address: `gdeltcloud`, `currents`, `eventregistry`, `newscatcher`, `perigon`, `searxng`, `brave`. A source without its key is skipped. `SEARCH_MODE=first` stops at the first source that finds something, and `merge` asks all and mixes the results.
+And these need a key or an address: `gdeltcloud`, `currents`, `eventregistry`, `newscatcher`, `perigon`, `searxng`, `brave`. A source without its key is skipped. `SEARCH_MODE=first` stops at the first source that finds something, `merge` asks all and mixes the results, and `agree` asks all and puts first what several of them found.
 
 Keep `local` on. The more outlets it covers, the more articles can really be read.
 

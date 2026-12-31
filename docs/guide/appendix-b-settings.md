@@ -50,7 +50,7 @@ Settings are environment variables, read once at the start by [`src/config.rs`](
 | Variable | What it does | Default |
 | --- | --- | --- |
 | `SEARCH_BACKENDS` | Sources, in order | `gdeltcloud,currents,local,` `googlenews,eventregistry,` `newscatcher,perigon,` `searxng,brave` |
-| `SEARCH_MODE` | `first` or `merge`. An administrator can also choose `agree` on the site | `first` |
+| `SEARCH_MODE` | `first`, `merge` or `agree`. An administrator can also choose it on the site | `first` |
 | `SEARCH_LANGS` | Languages to search in | `en,fr,ja,zh,pt,ar,hi,es` |
 | `GDELTCLOUD_API_KEY`, `CURRENTS_API_KEY`, `EVENTREGISTRY_API_KEY`, `NEWSCATCHER_API_KEY`, `PERIGON_API_KEY`, `BRAVE_API_KEY`, `NEWSDATA_API_KEY` | Keys for those services. **Secret** | |
 | `SEARXNG_URL` | The address of a SearXNG server | |
