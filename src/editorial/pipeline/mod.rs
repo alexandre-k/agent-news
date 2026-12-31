@@ -222,6 +222,21 @@ impl<'a> Ck<'a> {
     /// Run `stage`, and those after it, again.
     fn redo(&mut self, stage: &str) {
         self.done = self.done.min(stage_no(stage).saturating_sub(1));
+        if let Some(o) = self.state.as_object_mut() {
+            o.remove("argued");
+        }
+    }
+
+    /// Keep both cases before the article is written, without marking the debate done: a
+    /// build that finds no model for the article goes on from there.
+    async fn keep_cases(&mut self, b: &Value, read: &Value) {
+        self.state["argued"] = json!({"b": b, "read": read});
+        let last = if self.done > 0 { STAGES[self.done - 1] } else { "" };
+        if let Some(id) = &self.id
+            && let Err(e) = self.app.db.build_stage(id, last, &self.state, crate::now()).await
+        {
+            tracing::error!("build {id}: could not keep the debate: {e}");
+        }
     }
 
     /// The sources of a stage in progress, kept so a resumed build goes on from them.
@@ -244,6 +259,7 @@ impl<'a> Ck<'a> {
     async fn save(&mut self, stage: &str) {
         if let Some(o) = self.state.as_object_mut() {
             o.remove("partial");
+            o.remove("argued");
         }
         self.done = stage_no(stage);
         if let Some(id) = &self.id
@@ -730,7 +746,11 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
             }
             let user = format!("{frame}\nMeasurements taken from the pages:\n{}\nReturn JSON with this shape:\n{}", signals::brief(&measured), signals::READ_SHAPE);
             match app.llm.json(payer, &cfg.model_analysis, signals::READ_SYS, &user, 3_600).await {
-                Ok(v) => Some(v),
+                Ok(mut v) => {
+                    // The Sudan story of 31 December printed the shape's own examples as claims.
+                    drop_placeholders(&mut v);
+                    Some(v)
+                }
                 Err(e) => {
                     tracing::warn!("signals: the model's reading failed, keeping the measurements only: {e}");
                     None
@@ -751,17 +771,37 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
         let weigh_b = app.llm.json_with(payer, &cfg.model_analysis, &sys_b, &prompt_b, 4_800, Some(&usable as &(dyn Fn(&Value) -> bool + Sync)));
         progress("debate");
         ck.doing(json!({"what": "model", "pass": "debate", "model": app.llm.route(&cfg.model_analysis), "sources": n}));
-        let (b, read) = tokio::join!(weigh_b, read);
-        let mut b = match b {
-            Ok(b) => clean(&b, n),
-            // Nobody argues either side: the first pass still makes a story.
-            Err(LlmErr::Failed(e)) if e.contains("nothing usable") => {
-                tracing::warn!("the debate of \"{}\" stayed empty: {e}", util::clip(&headline, 80));
-                json!({})
+        let kept = ck.state["argued"].clone();
+        let (b, read) = if kept.is_object() {
+            (kept["b"].clone(), kept["read"].clone())
+        } else {
+            let (b, read) = tokio::join!(weigh_b, read);
+            let mut b = match b {
+                Ok(b) => clean(&b, n),
+                // Nobody argues either side: the first pass still makes a story.
+                Err(LlmErr::Failed(e)) if e.contains("nothing usable") => {
+                    tracing::warn!("the debate of \"{}\" stayed empty: {e}", util::clip(&headline, 80));
+                    json!({})
+                }
+                Err(e) => return Err(e.into()),
+            };
+            drop_placeholders(&mut b);
+            // One side only: the other is asked for once, by name. It may stay empty.
+            if let Some(side) = weigh::missing_side(&b, n) {
+                let prompt = format!("{prompt_b}\n\n{}", weigh::ask_side(side, &b));
+                match app.llm.json(payer, &cfg.model_analysis, &sys_b, &prompt, 2_400).await {
+                    Ok(v) => {
+                        let mut v = clean(&v, n);
+                        drop_placeholders(&mut v);
+                        weigh::take_side(&mut b, &v, side);
+                    }
+                    Err(e) => tracing::warn!("the debate of \"{}\" keeps one side: {e}", util::clip(&headline, 80)),
+                }
             }
-            Err(e) => return Err(e.into()),
+            let read = read.unwrap_or(Value::Null);
+            ck.keep_cases(&b, &read).await;
+            (b, read)
         };
-        drop_placeholders(&mut b);
         // The essay comes last: it reasons from the weighed points and both cases.
         let enough = read_count(&srcs) >= ENOUGH_READ;
         let mut analysis = json!({
@@ -794,8 +834,10 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
             r
         };
         // An answer with next to no paragraphs is asked again. When no model writes an essay,
-        // the story gets a brief: it always says something of its own.
+        // the story gets a brief. With neither it is no story: the build fails, and the front
+        // page waits for a model or takes a spare.
         let mut report = Value::Null;
+        let mut unwritten = None;
         for long in [true, false].into_iter().skip(usize::from(!enough)) {
             let (sys_n, ask_n, room, least) = if long {
                 (format!("{ESSAY_SYS}\n\n{method}"), "Write the essay: 900 to 1,400 words, fewer when the articles don't hold more.", 6_000, 4)
@@ -810,6 +852,11 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
                 Ok(v) => tidy(&v),
                 Err(e) => {
                     tracing::warn!("the {} failed: {e}", if long { "essay" } else { "brief" });
+                    let stop = weigh::no_use_asking(&e);
+                    unwritten = Some(e);
+                    if stop {
+                        break;
+                    }
                     continue;
                 }
             };
@@ -830,10 +877,14 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
                 tracing::info!("{theirs} sentences of the essay are its sources' own: they stand in quotation marks");
             }
             report["format"] = json!(if long { "essay" } else { "brief" });
+            unwritten = None;
             break;
         }
+        if let Some(e) = unwritten {
+            return Err(e.into());
+        }
         ck.state["b"] = b;
-        ck.state["read"] = read.unwrap_or(Value::Null);
+        ck.state["read"] = read;
         ck.state["report"] = report;
         ck.save("debate").await;
     }
@@ -1050,13 +1101,44 @@ mod tests {
     use super::gather::{documents, note_country, on_topic};
     use super::weigh::{around, is_placeholder};
 
+    /// Three of the four stories of 31 December came out with no article, on a night when
+    /// the model was away for long stretches: the build only noted that none was written.
+    #[test]
+    fn a_story_waits_for_a_model_instead_of_going_out_without_its_article() {
+        assert!(weigh::no_use_asking(&LlmErr::Failed("llm 429: litellm.InternalServerError: Connection error.".into())));
+        assert!(weigh::no_use_asking(&LlmErr::Funds));
+        assert!(!weigh::no_use_asking(&LlmErr::Failed("model returned no JSON (0 characters, finish stop)".into())), "a brief is shorter: it may still come");
+        assert!(!weigh::no_use_asking(&LlmErr::Failed("the model did not answer in time (LLM_TIMEOUT_SECS): timeout".into())));
+    }
+
+    #[test]
+    fn the_signals_never_print_their_own_example() {
+        let mut v: Value = serde_json::from_str(signals::READ_SHAPE).unwrap();
+        drop_placeholders(&mut v);
+        assert_eq!((v["claims"].as_array().unwrap().len(), v["quotes"].as_array().unwrap().len()), (0, 0));
+        assert_eq!(v["centralClaim"], "");
+    }
+
     /// The Strategy story of 31 December had no argument for either side, and a German
     /// translation of an English passage in an English story.
     #[test]
     fn an_empty_debate_and_a_needless_translation() {
         let shape: Value = serde_json::from_str(WEIGH_B_SHAPE).unwrap();
         assert!(!argued(&shape, 3) && !argued(&json!({"caseFor": [], "caseAgainst": [], "crossVerdict": "Open."}), 3));
-        assert!(argued(&json!({"caseFor": [], "caseAgainst": [{"text": "Selling shares dilutes those who hold them.", "refs": [1]}]}), 3));
+        let one = json!({"caseFor": [], "caseAgainst": [{"text": "Selling shares dilutes those who hold them.", "refs": [1]}]});
+        assert!(argued(&one, 3));
+
+        // The car tariff story of 31 December gave one side only: the other is asked for.
+        assert_eq!(weigh::missing_side(&one, 3), Some("caseFor"));
+        assert_eq!(weigh::missing_side(&json!({}), 3), None);
+        assert!(weigh::ask_side("caseFor", &one).contains("dilutes those who hold them"));
+        let mut b = one.clone();
+        weigh::take_side(&mut b, &json!({"caseFor": [{"text": "..."}], "caseAgainst": []}), "caseFor");
+        assert_eq!(b, one, "an empty answer changes nothing");
+        weigh::take_side(&mut b, &json!({"caseFor": [{"text": "The cash buys time.", "refs": [2]}], "caseAgainst": []}), "caseFor");
+        assert_eq!(b["caseFor"][0]["text"], "The cash buys time.");
+        assert_eq!(b["caseAgainst"], one["caseAgainst"]);
+        assert_eq!(weigh::missing_side(&b, 3), None);
 
         let mut v = json!({"happened": [{"quotes": [{"ref": 1, "text": "bought no Bitcoin", "gloss": "kaufte kein Bitcoin"}, {"ref": 2, "text": "ne céderont pas", "gloss": "will not yield"}, {"ref": 9, "text": "x", "gloss": "y"}]}]});
         weigh::drop_needless_gloss(&mut v, &["en".into(), "fr".into()], "en");
