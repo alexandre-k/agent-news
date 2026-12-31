@@ -122,6 +122,7 @@ pub(super) const WEIGH_A_SHAPE: &str = r#"{
 }"#;
 
 pub(super) const WEIGH_B_SYS: &str = "You are moderating a debate between rival camps about a news story, using only the numbered sources. \
+Every point of \"caseFor\" is by itself a reason to answer yes to the motion, and every point of \"caseAgainst\" a reason to answer no. \
 Make the strongest honest case on each side, then the strongest rebuttal to each point, so a reader sees where each argument breaks. \
 Then cross-check: for each source from a rival or non-aligned country, say whether it agrees with, differs from, or contradicts the origin country's account, and how. \
 Rules: English, your own words, outside \"quotes\" at most 12 words quoted from any source; every point cites source numbers in \"refs\"; \

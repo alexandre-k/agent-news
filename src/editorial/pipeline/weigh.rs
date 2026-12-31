@@ -282,6 +282,45 @@ pub(super) fn argued(b: &Value, n: usize) -> bool {
     ["caseFor", "caseAgainst"].iter().any(|k| b[k].as_array().is_some_and(|x| x.iter().any(|p| real_text(&s(&p["text"])))))
 }
 
+/// The side with no argument, when the other has one.
+pub(super) fn missing_side(b: &Value, n: usize) -> Option<&'static str> {
+    let b = weigh_points(b, n);
+    let has = |k: &str| b[k].as_array().is_some_and(|x| x.iter().any(|p| real_text(&s(&p["text"]))));
+    match (has("caseFor"), has("caseAgainst")) {
+        (false, true) => Some("caseFor"),
+        (true, false) => Some("caseAgainst"),
+        _ => None,
+    }
+}
+
+/// What the model is asked when it argued one side only.
+pub(super) fn ask_side(side: &str, b: &Value) -> String {
+    let (other, answer) = if side == "caseFor" { ("caseAgainst", "yes") } else { ("caseFor", "no") };
+    let said: Vec<String> = b[other].as_array().into_iter().flatten().map(|p| format!("- {}", s(&p["text"]))).collect();
+    format!(
+        "You have argued one side only:\n{}\nNow give \"{side}\": 1 to 3 reasons to answer {answer} to the motion, each with its rebuttal, \
+from what people in these sources say or from the facts they report. Return the same shape with only \"{side}\" filled. \
+If the sources hold no such reason, return it as [].",
+        said.join("\n")
+    )
+}
+
+/// Put the side that was missing into the debate, if the second answer holds it.
+pub(super) fn take_side(b: &mut Value, second: &Value, side: &str) {
+    if second[side].as_array().is_some_and(|x| x.iter().any(|p| real_text(&s(&p["text"])))) {
+        b[side] = second[side].clone();
+    }
+}
+
+/// Whether a shorter text would fail as the long one did: no model answers just now, or
+/// the payer can't pay.
+pub(super) fn no_use_asking(e: &crate::llm::LlmErr) -> bool {
+    match e {
+        crate::llm::LlmErr::Failed(why) => crate::llm::away(why),
+        _ => true,
+    }
+}
+
 /// A passage already in the story's language needs no translation: some models give one
 /// anyway, and in a third language.
 pub(super) fn drop_needless_gloss(v: &mut Value, langs: &[String], lang: &str) {
