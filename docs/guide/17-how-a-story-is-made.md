@@ -20,7 +20,7 @@ Three ways:
 
 **Plan.** A model names the event's origin, the parties in it and better words to search with.
 
-**More.** Another round of searching fills the gaps. A quick model then sorts out results that are about something else.
+**More.** Another round of searching fills the gaps. A quick model then sorts out results that are about something else. Then the site opens up to two documents that the articles link to, such as a central bank's minutes, a ministry's page, a ruling or a study, and takes the passages closest to the story. A story can then start from what was said, not only from what newspapers say of it. A document published as a PDF can't be read yet.
 
 **Weigh.** A model states what happened, what is confirmed, what is disputed and by whom, what nobody knows, and why it matters. Every point carries the numbers of its sources.
 

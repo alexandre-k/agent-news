@@ -64,6 +64,16 @@ fn words(text: &str) -> HashSet<String> {
     text.split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 4).map(str::to_lowercase).collect()
 }
 
+/// The opening of a long text and its passages closest to `about`, in about `room` characters.
+pub fn closest(text: &str, about: &str, room: usize) -> String {
+    passages(text, &words(about), room)
+}
+
+/// Whether a text is about the same thing: it holds at least three of the words of `about`.
+pub fn speaks_of(text: &str, about: &str) -> bool {
+    words(text).intersection(&words(about)).count() >= 3
+}
+
 /// The opening of a text and its passages closest to `about`, in their order, in `room`
 /// characters.
 fn passages(text: &str, about: &HashSet<String>, room: usize) -> String {
@@ -133,6 +143,18 @@ mod tests {
         let shown = articles(&data, &texts, "", &[], 4_000);
         assert!(shown.starts_with("[1] A (france): Truce\nThe truce holds until Sunday."));
         assert!(shown.contains("[2] B: Drones\nOnly this headline is known") && !shown.contains("snippet"));
+    }
+
+    /// The minutes of a meeting open on who was there.
+    #[test]
+    fn a_document_gives_what_it_says_of_the_story() {
+        let who = "Present were the members of the board and the staff who prepare its meetings, named in order. ".repeat(80);
+        let said = "Almost all participants expected further increases in the federal funds rate in 2027.";
+        let text = format!("Minutes of the committee. {who}{said} {who}");
+        let about = "Federal Reserve officials expect further rate increases";
+        assert!(speaks_of(&text, about) && !speaks_of(&who, about));
+        let shown = closest(&text, about, 1_200);
+        assert!(shown.starts_with("Minutes of the committee.") && shown.contains(said) && shown.chars().count() < 2_000, "{shown}");
     }
 
     #[test]
