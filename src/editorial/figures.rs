@@ -206,7 +206,7 @@ const TITLES: &[&str] = &["Mr", "Mrs", "Ms", "Dr", "St", "Gen", "Gov", "Sen", "R
 
 /// A text's sentences, each with the space after it, so that joined they give the text
 /// back. An abbreviation ("U.S.", "Gen.") doesn't end one.
-fn sentences(text: &str) -> Vec<&str> {
+pub(crate) fn sentences(text: &str) -> Vec<&str> {
     let mut out = vec![];
     let mut from = 0;
     let mut chars = text.char_indices().peekable();

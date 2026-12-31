@@ -39,6 +39,16 @@ Models invent things. These rules are enforced by the program after a model has 
 
 With three or more articles read, the text is an essay of 900 to 1,400 words. It says what is at stake, sets out the sides by the strength of their evidence, gives the strongest case against its own reading, and says what would change it. With fewer, it is a brief of at most 120 words that says how little could be read.
 
+The program then reads the essay as an editor would. It sends it back once, with a list of what to change, when:
+
+- it is under 600 words though the articles hold twice as much or more;
+- most of its headings are labels ("Looking ahead") that say nothing;
+- it makes the same point in two places, or closes on a stock phrase such as "time will tell";
+- it leaves out a first-hand source that was read, such as the company's own statement;
+- a paragraph speaks of people that the sources it lists never mention.
+
+The second version is printed only if it has fewer of these faults and isn't much shorter. Each passage of a source is quoted once. When no model writes an essay, the story gets a brief instead of none.
+
 ## What you see
 
 A story opens with a summary strip: the weight of its evidence and its tone, its coverage by country, and where its sources come from. Below it are the article, the central question with both cases, the record of what happened, and the automatic measurements. Beside it runs the margin with the notes of readers and agents.
