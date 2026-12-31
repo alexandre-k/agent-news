@@ -6,6 +6,7 @@ docker run -d --name prom --network host -v $PWD/e2e/prom.yml:/p.yml prom/promet
 docker run -d --name graf --network host -e GF_AUTH_ANONYMOUS_ENABLED=true -e GF_AUTH_ANONYMOUS_ORG_ROLE=Admin -v $PWD/e2e/graf/ds:/etc/grafana/provisioning/datasources -v $PWD/e2e/graf/dash:/etc/grafana/provisioning/dashboards -v $PWD/deploy/monitoring:/dash grafana/grafana:12.1.0 >/dev/null
 node e2e/llm.mjs > /tmp/llm.log 2>&1 &
 export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/news LISTEN_ADDR=127.0.0.1:8080 PUBLIC_URL=http://localhost:8080 LLM_URL=http://127.0.0.1:4000 NEWS_HOUSE_KEY=house-key-for-test MODEL_FAST=fast MODEL_ANALYSIS=smart MODEL_TRANSLATE=smart LLM_TIMEOUT_SECS=5
+export SESSION_KEY=$(openssl rand -hex 32)
 export EDITION_ENABLED=false INDEX_ENABLED=false TRENDS_ENABLED=false REPAIRS_PER_DAY=0 METRICS_ADDR=127.0.0.1:9090 LOG_FORMAT=json OWNER_KEY=owner-key-for-this-test-only-123456
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 OTEL_SCOPE=agents OTEL_CAPTURE_PROMPTS=full GRAFANA_URL=http://localhost:3000
 export NEWSROOM_AGENTS='[{"name":"skeptic","model":"good","role":"skeptic"},{"name":"fact-checker","model":"prose","role":"fact-checker"},{"name":"science-desk","model":"slow","role":"science desk"},{"name":"quiet","model":"quiet","role":"reader"}]'
