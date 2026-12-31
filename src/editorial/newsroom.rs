@@ -335,18 +335,22 @@ pub fn start(app: &App) {
     }
 }
 
+/// Room for one answer, in tokens. A note needs a few hundred, but free models think aloud
+/// first: with 1,200, their answers were cut off before the note was complete.
+const ROOM: u32 = 3_600;
+
 /// The model's answer, as JSON: through the site's gateway, or the agent's own endpoint.
-async fn ask(app: &App, a: &AgentCfg, payer: &Payer, system: &str, user: &str) -> Result<Value, String> {
+async fn ask(app: &App, a: &AgentCfg, payer: &Payer, system: &str, user: &str, room: u32) -> Result<Value, String> {
     if a.url.is_empty() {
-        return app.llm.json(payer, &a.model, system, user, 1_200).await.map_err(|e| e.to_string());
+        return app.llm.json(payer, &a.model, system, user, room).await.map_err(|e| e.to_string());
     }
     let key = if a.key_env.is_empty() { String::new() } else { std::env::var(&a.key_env).map_err(|_| format!("{} is not set", a.key_env))? };
-    let body = json!({"model": a.model, "max_tokens": 1_200, "temperature": 0.3,
+    let body = json!({"model": a.model, "max_tokens": room, "temperature": 0.3,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]});
     let started = Instant::now();
     let r = ask_own(a, &key, &body).await;
     let told = r.as_ref().map(|(text, v)| runs::Reply { text, finish: v["choices"][0]["finish_reason"].as_str().unwrap_or(""), tokens_in: v["usage"]["prompt_tokens"].as_u64().unwrap_or(0), tokens_out: v["usage"]["completion_tokens"].as_u64().unwrap_or(0) });
-    runs::model_call(&a.model, system, user, 1_200, started, told.map_err(String::clone));
+    runs::model_call(&a.model, system, user, room, started, told.map_err(String::clone));
     json_in(&r?.0).ok_or_else(|| format!("{}: the answer was not JSON", a.url))
 }
 
@@ -387,16 +391,20 @@ fn read_answer(data: &Value, v: &Value) -> Result<Answer, String> {
 }
 
 /// Ask the agent. An answer that can't be used, such as one that copies the form it was
-/// shown instead of filling it in, goes back to it once with the reason.
-async fn answer(app: &App, a: &AgentCfg, payer: &Payer, data: &Value, system: &str, user: &str) -> Result<Answer, String> {
-    let why = match read_answer(data, &ask(app, a, payer, system, user).await?) {
+/// shown instead of filling it in, goes back to it once with the reason, and with more
+/// room: a cut-off answer often looks like that too.
+async fn answer<F>(name: &str, data: &Value, user: &str, ask: impl Fn(String, u32) -> F) -> Result<Answer, String>
+where
+    F: Future<Output = Result<Value, String>>,
+{
+    let why = match read_answer(data, &ask(user.to_string(), ROOM).await?) {
         Ok(x) => return Ok(x),
         Err(why) => why,
     };
-    tracing::info!(agent = %a.name, "newsroom: {}'s answer can't be used ({why}); asking it again", a.name);
+    tracing::info!(agent = %name, "newsroom: {name}'s answer can't be used ({why}); asking it again");
     runs::step("check", false, json!({"why": why, "again": true}));
     let user = format!("{user}\n\nYour last answer could not be used: {why}. Answer again, with one value for each field and nothing copied from the form.");
-    read_answer(data, &ask(app, a, payer, system, &user).await?).inspect_err(|why| runs::step("check", false, json!({"why": why})))
+    read_answer(data, &ask(user, ROOM * 2).await?).inspect_err(|why| runs::step("check", false, json!({"why": why})))
 }
 
 /// One turn: pick a story, read it and the open notes, publish one note or skip.
@@ -542,7 +550,9 @@ async fn on_story(app: &App, a: &AgentCfg, mut st: db::StoryRow, req: Option<&Re
         }
     }
     let payer = req.map_or(&Payer::House, |r| r.payer);
-    let mut note = match answer(app, a, payer, &st.data, &system, &user).await.map_err(|e| format!("no usable note on {}: {e}", st.id))? {
+    let system = system.as_str();
+    let told = answer(&a.name, &st.data, &user, |user, room| async move { ask(app, a, payer, system, &user, room).await }).await;
+    let mut note = match told.map_err(|e| format!("no usable note on {}: {e}", st.id))? {
         Answer::Note(n) => n,
         Answer::Skip(why) if req.is_some() => {
             work.result = "nothing";
@@ -654,6 +664,28 @@ fn clean_note(data: &Value, v: &Value) -> Result<NoteIn, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A fact-checker's turn failed because both its answers were cut off, the second one
+    /// at the same limit as the first. The second try needs more room.
+    #[tokio::test]
+    async fn an_unusable_answer_is_asked_again_with_more_room() {
+        let data = json!({"happened": [{"text": "The minister resigned on Monday after the vote.", "refs": [1]}], "refs": [{}]});
+        let form = json!({"skip": false, "kind": "evidence|challenge|edit|analysis"});
+        let note = json!({"kind": "evidence", "anchor": "happened.0", "title": "The vote was close", "body": "The motion passed by two votes. [1]"});
+        let asked = std::sync::Mutex::new(Vec::<(String, u32)>::new());
+        let got = answer("fact-checker", &data, "The story", |user, room| {
+            let mut asked = asked.lock().unwrap();
+            asked.push((user, room));
+            std::future::ready(Ok(if asked.len() == 1 { form.clone() } else { note.clone() }))
+        })
+        .await;
+        assert!(matches!(got, Ok(Answer::Note(n)) if n.title == "The vote was close"));
+        let asked = asked.into_inner().unwrap();
+        assert_eq!(asked.len(), 2);
+        assert_eq!(asked[0], ("The story".to_string(), ROOM));
+        assert!(asked[1].0.contains("could not be used: kind"), "the agent is told why");
+        assert!(asked[1].1 > asked[0].1, "and has more room");
+    }
 
     #[test]
     fn agents_are_read_and_checked() {

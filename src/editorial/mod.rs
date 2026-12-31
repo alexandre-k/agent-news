@@ -19,3 +19,4 @@ pub mod signals;
 pub mod switch;
 pub mod synth;
 pub mod translate;
+pub mod voices;

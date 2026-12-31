@@ -112,7 +112,7 @@ pub(super) const WEIGH_A_SHAPE: &str = r#"{
  "title": "neutral headline",
  "dek": "one-sentence summary",
  "question": "the debatable motion at the heart of the story, as a yes/no question",
- "sources": [{"n": 1, "outlet": "outlet name", "type": "news|official|blog|social|forum|research", "state": false}],
+ "sources": [{"n": 1, "outlet": "outlet name", "type": "news|official|blog|social|forum|research"}],
  "happened": [{"text": "", "refs": [1], "weight": "high|prior|null", "tone": 0, "kind": "fact|claim|opinion", "device": "", "quotes": [{"ref": 1, "text": "the source's own words, in its language"}]}],
  "confirmed": [{"text": "", "refs": [1, 4], "weight": "high", "tone": 0, "kind": "fact"}],
  "disputed": [{"text": "the contested claim", "tone": 0, "kind": "claim", "claims": [{"by": "who", "says": "their version", "refs": [2], "weight": "prior", "appeal": "reason|emotion|both", "emotion": "", "tone": -1, "kind": "claim", "device": "loaded_words", "quotes": [{"ref": 2, "text": "their words as printed"}]}]}],
@@ -156,7 +156,8 @@ pub(super) const WEIGH_B_SHAPE: &str = r#"{
 pub(super) const ESSAY_SYS: &str = "You write essays on the news for a curious general reader, the way the best independent newsletters do: \
 one question worth asking, explained and reasoned through, so that the reader leaves understanding something. \
 You are given numbered sources and an analysis of them, where each point has a weight: \"high\" (independent sources or a primary one stand behind it), \
-\"prior\" (it is worth what one already trusts that source) or \"null\" (asserted without evidence). \
+\"prior\" (it is worth what one already trusts that source) or \"null\" (asserted without evidence), \
+and \"independent\" counts the sources behind it that are independent of each other: papers that print one agency's report, and one government's outlets, are one. \
 How to write it: \
 open on what is puzzling, surprising or at stake in the facts, in two to four sentences, with no throat-clearing; \
 tell what happened only as far as the reader needs it; \
@@ -251,6 +252,18 @@ impl Src {
     /// is comes from its address, never from a model.
     pub(super) fn document(&self) -> Option<&'static str> {
         (self.hit.backend == DOCUMENT).then(|| if news_forensics::primary_kind(&self.hit.url) == Some("research") { "research" } else { "official" })
+    }
+
+    /// What the program knows of this source (voices.rs); `claimed` is the model's label for
+    /// its type, used only where the address does not tell.
+    pub(super) fn facts(&self, claimed: &str) -> Value {
+        let (text, author) = self.page.as_ref().map_or((self.excerpt.as_str(), ""), |p| (if p.full.is_empty() { self.excerpt.as_str() } else { p.full.as_str() }, p.author.as_str()));
+        let mut v = crate::editorial::voices::facts(&self.hit.url, &self.hit.domain(), &rivals::canon(&self.hit.country), text, author, claimed);
+        if let Some(d) = self.document() {
+            v["type"] = json!(d);
+            v["primary"] = json!(true);
+        }
+        v
     }
 }
 
@@ -720,9 +733,10 @@ pub(super) fn sources_text(srcs: &[Src]) -> String {
             String::new()
         };
         out.push_str(&format!(
-            "[{}] site: {} | country: {} | bloc: {} | language: {}{} | {} | title: {}\n{}\n\n",
+            "[{}] site: {}{} | country: {} | bloc: {} | language: {}{} | {} | title: {}\n{}\n\n",
             i + 1,
             s.hit.domain(),
+            if crate::editorial::voices::state_of(&s.hit.domain()).is_some() { " (state-owned)" } else { "" },
             if s.hit.country.is_empty() { "unknown" } else { &s.hit.country },
             if s.hit.country.is_empty() { "unknown".to_string() } else { rivals::bloc(&rivals::canon(&s.hit.country)).to_string() },
             if s.hit.lang.is_empty() { "unknown" } else { &s.hit.lang },

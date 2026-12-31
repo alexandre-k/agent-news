@@ -791,7 +791,7 @@ button:has(>.bico){display:inline-flex;align-items:center;justify-content:center
 .pills{display:inline-flex;flex-wrap:wrap;gap:6px;vertical-align:middle}
 .pill{display:inline-flex;align-items:center;gap:6px;padding:1px 10px;border-radius:999px;border:1px solid currentColor;background:var(--s2,var(--s1));font:600 12px/18px var(--sans);white-space:nowrap;cursor:help}
 .pill i{width:8px;height:8px;border-radius:50%;background:currentColor}
-.p-w-high{color:var(--w-high)}.p-w-prior{color:var(--w-prior)}.p-w-null{color:var(--mute)}.p-w-null i{background:transparent;border:1.5px dotted currentColor}
+.p-src{color:var(--mute)}.p-w-high{color:var(--w-high)}.p-w-prior{color:var(--w-prior)}.p-w-null{color:var(--mute)}.p-w-null i{background:transparent;border:1.5px dotted currentColor}
 .p-c-logic{color:var(--c-logic)}.p-c-distortion{color:var(--c-distortion)}.p-c-authority{color:var(--c-authority)}.p-c-diversion{color:var(--c-diversion)}
 .argb.c-logic{border-left-color:var(--c-logic)}.argb.c-distortion{border-left-color:var(--c-distortion)}
 .argb.c-authority{border-left-color:var(--c-authority)}.argb.c-diversion{border-left-color:var(--c-diversion)}

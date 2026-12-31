@@ -745,7 +745,9 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
                 return None;
             }
             let user = format!("{frame}\nMeasurements taken from the pages:\n{}\nReturn JSON with this shape:\n{}", signals::brief(&measured), signals::READ_SHAPE);
-            match app.llm.json(payer, &cfg.model_analysis, signals::READ_SYS, &user, 3_600).await {
+            // The shape given back as the answer is no reading: ask again, then the fallback models.
+            let own = |v: &Value| !weigh::is_example(v);
+            match app.llm.json_with(payer, &cfg.model_analysis, signals::READ_SYS, &user, 3_600, Some(&own as &(dyn Fn(&Value) -> bool + Sync))).await {
                 Ok(mut v) => {
                     // The Sudan story of 31 December printed the shape's own examples as claims.
                     drop_placeholders(&mut v);
@@ -810,10 +812,19 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
         });
         // With the weights the page will show, not the ones the model asked for.
         let known = |i: usize| a["sources"].as_array().into_iter().flatten().find(|m| m["n"].as_u64() == Some(i as u64 + 1)).cloned().unwrap_or_default();
+        let copy_of = copies(&srcs);
         let cited: Vec<Value> = srcs
             .iter()
             .enumerate()
-            .map(|(i, s)| json!({"site": s.hit.domain(), "country": rivals::canon(&s.hit.country), "title": s.hit.title, "read": s.was_read(), "state": known(i)["state"] == true, "type": s.document().map(Value::from).unwrap_or_else(|| known(i)["type"].clone())}))
+            .map(|(i, src)| {
+                let mut v = src.facts(&s(&known(i)["type"]));
+                v["site"] = json!(src.hit.domain());
+                v["url"] = json!(src.hit.url);
+                v["title"] = json!(src.hit.title);
+                v["read"] = json!(src.was_read());
+                v["copyOf"] = json!(copy_of[i].map(|k| k + 1));
+                v
+            })
             .collect();
         crate::editorial::rhetoric::enforce_weights(&mut analysis, &cited);
         let articles: Vec<Article> = srcs
@@ -938,9 +949,8 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
         .enumerate()
         .map(|(i, src)| {
             let m = meta.get(&(i as u64 + 1)).copied().unwrap_or(&Value::Null);
-            let country = if src.hit.country.is_empty() { String::new() } else { rivals::canon(&src.hit.country) };
-            let ty = src.document().map(str::to_string).unwrap_or_else(|| s(&m["type"]));
-            let ty = if ["news", "official", "blog", "social", "forum", "research"].contains(&ty.as_str()) { ty } else { "news".into() };
+            let facts = src.facts(&s(&m["type"]));
+            let country = s(&facts["country"]);
             let outlet = {
                 let o = s(&m["outlet"]);
                 if o.is_empty() { src.hit.domain() } else { util::clip(&o, 60) }
@@ -957,8 +967,10 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
                 "read": src.was_read(),
                 "copyOf": copy_of[i].map(|k| k + 1),
                 "angle": src.angle,
-                "type": ty,
-                "state": m["state"].as_bool().unwrap_or(false),
+                "type": facts["type"],
+                "primary": facts["primary"],
+                "state": facts["state"],
+                "agency": facts["agency"],
                 "tone": tones.get(&(i as u64 + 1)).cloned().unwrap_or(Value::Null),
                 "lang": lang_code(&src.hit.lang),
                 "title": src.hit.title,
@@ -1117,6 +1129,17 @@ mod tests {
         drop_placeholders(&mut v);
         assert_eq!((v["claims"].as_array().unwrap().len(), v["quotes"].as_array().unwrap().len()), (0, 0));
         assert_eq!(v["centralClaim"], "");
+
+        // The Cuba story of 31 December came with the whole example. Short values of it ("who",
+        // "fear") can't be told from an answer, so such a reading is not used at all.
+        let mut echo: Value = serde_json::from_str(signals::READ_SHAPE).unwrap();
+        echo["centralClaim"] = json!("...");
+        assert!(weigh::is_example(&echo));
+        assert!(!weigh::is_example(&json!({
+            "centralClaim": "Cuba was storing attack drones in Havana.",
+            "sentiment": {"overall": -1, "emotions": [{"emotion": "fear", "refs": [1]}], "toward": [{"entity": "Washington", "tone": -1, "refs": [2]}]},
+            "language": {"note": "hedging versus certainty across sources"}
+        })), "one example left in is dropped, the rest is kept");
     }
 
     /// The Strategy story of 31 December had no argument for either side, and a German

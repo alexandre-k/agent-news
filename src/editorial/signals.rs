@@ -434,6 +434,10 @@ pub async fn finish(deps: &SignalsDeps<'_>, inputs: &[Input<'_>], mut m: Value, 
     let outlets = m["provenance"]["outlets"].as_array().cloned().unwrap_or_default();
     for (i, a) in outlets.iter().enumerate() {
         for b in &outlets[i + 1..] {
+            // A link through Google News hides whose article it is: it joins nothing.
+            if a["registrable"] == "google.com" || b["registrable"] == "google.com" {
+                continue;
+            }
             let same_dom = a["registrable"] == b["registrable"];
             let owner = |o: &Value| o["wikidata"]["owners"].as_array().cloned().unwrap_or_default().into_iter().filter_map(|x| x["id"].as_str().map(str::to_string)).collect::<Vec<_>>();
             let shared_owner = owner(a).iter().any(|x| owner(b).contains(x));
@@ -531,7 +535,7 @@ pub async fn finish(deps: &SignalsDeps<'_>, inputs: &[Input<'_>], mut m: Value, 
 mod tests {
     use super::*;
     use crate::util::days_from_civil;
-    use news_forensics::{lookalike, primary_kind, quotes, wire_credits, wording};
+    use news_forensics::{lookalike, primary_kind, quotes, wire_credits, wire_report, wording};
 
     #[test]
     fn wording_counts_markers_as_words() {
@@ -558,6 +562,12 @@ mod tests {
     fn wires_domains_and_links() {
         assert_eq!(wire_credits("WASHINGTON (Reuters) - The bill passed.", ""), vec!["Reuters"]);
         assert_eq!(wire_credits("Some text", "AFP"), vec!["AFP"]);
+        // Whose report it is, not who is named in it.
+        assert_eq!(wire_report("npr.org", "Russia and Ukraine have entered a ceasefire.", "The Associated Press"), Some("AP"));
+        assert_eq!(wire_report("rappler.com", "VATICAN CITY (Reuters) - The pope called for talks.", ""), Some("Reuters"));
+        assert_eq!(wire_report("example.cn", "（路透社北京电）央行周二宣布降息。", ""), Some("Reuters"));
+        assert_eq!(wire_report("reuters.com", "", ""), Some("Reuters"));
+        assert_eq!(wire_report("aljazeera.com", "The minister told Reuters that talks go on.", "Nils Adler"), None);
         assert!(wire_credits("The Antarctic APs and capital", "").is_empty(), "no partial words");
         assert_eq!(registrable("news.bbc.co.uk"), "bbc.co.uk");
         assert_eq!(registrable("www.lemonde.fr"), "lemonde.fr");

@@ -282,6 +282,12 @@ pub(super) fn argued(b: &Value, n: usize) -> bool {
     ["caseFor", "caseAgainst"].iter().any(|k| b[k].as_array().is_some_and(|x| x.iter().any(|p| real_text(&s(&p["text"])))))
 }
 
+/// Whether an answer is the shape's example given back, rather than an answer that left an
+/// example or two in it.
+pub(super) fn is_example(v: &Value) -> bool {
+    drop_placeholders(&mut v.clone()) >= 3
+}
+
 /// The side with no argument, when the other has one.
 pub(super) fn missing_side(b: &Value, n: usize) -> Option<&'static str> {
     let b = weigh_points(b, n);

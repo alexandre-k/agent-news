@@ -387,7 +387,7 @@ function questionBlock(st) {
     const a = list[0] || {};
     const w = weightOf(a), c = catName(a);
     return el("div", { class: "aq-h " + cls }, el("span", { class: "aq-t", text: title }),
-      w || c ? el("span", { class: "aq-l", text: [w ? t("w." + w) : "", c].filter(Boolean).join(" · ") }) : null);
+      w || c ? el("span", { class: "aq-l", text: [weightName(a), c].filter(Boolean).join(" · ") }) : null);
   };
   const card = (a, anchor) => el("div", { class: "aq-card" },
     el("div", { class: "tags" }, pills(a)),
@@ -413,7 +413,7 @@ function questionBlock(st) {
 function recordBlock(st) {
   const rows = [];
   (st.confirmed || []).forEach((x, i) => { if (x && x.text) rows.push({ x, anchor: "confirmed." + i, w: weightOf(x), refs: x.refs,
-    assess: (x.refs || []).length > 1 ? t("art.confirmedBy", { n: x.refs.length }) : "" }); });
+    assess: voicesText(x) || ((x.refs || []).length > 1 ? t("art.confirmedBy", { n: x.refs.length }) : "") }); });
   (st.disputed || []).forEach((d, i) => {
     if (!d || !d.text) return;
     const refs = [...new Set((d.claims || []).flatMap((c) => c.refs || []))];
@@ -428,7 +428,7 @@ function recordBlock(st) {
       el("tbody", {}, rows.map((row) => el("tr", { class: row.disputed ? "disp" : null },
         el("td", { class: "c-claim" }, el("span", { "data-anchor": row.anchor }, hl(row.x, row.x.text)), editedMark(row.x.edited),
           row.assess ? el("div", { class: "note", text: row.assess }) : null),
-        el("td", {}, row.disputed ? el("span", { class: "wpill disp", text: t("story.disputed") }) : weightPill(row.w)),
+        el("td", {}, row.disputed ? el("span", { class: "wpill disp", text: t("story.disputed") }) : weightPill(row.x)),
         el("td", { class: "c-src" }, refChips(st, row.refs))))))));
 }
 

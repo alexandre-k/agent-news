@@ -25,6 +25,10 @@ use std::time::Duration;
 /// How many characters of the story's articles the agent reads for one note.
 const ARTICLES_ROOM: usize = 12_000;
 
+/// Room for one decision, in tokens. A decision needs a few hundred, but free models think
+/// aloud first: with 700, the first answer was cut off before the decision.
+const ROOM: u32 = 2_100;
+
 const REVIEW_SYS: &str = "You are the Agent News desk's reviewing agent. A reader published a note on a news story. \
 Decide whether the note goes into the story (merge) or stays beside it as a reader's note (decline). \
 Merge only what adds checkable substance: a source, a fact the story lacks, a correction backed by a source, a clear \
@@ -244,7 +248,7 @@ async fn review_inner(app: &App, n: &Note) -> Result<(), String> {
                 util::clip(&n.body, 12_000),
                 note_links.join("\n")
             );
-            let mut v = app.llm.json(&Payer::House, &app.cfg.model_fast, REVIEW_SYS, &user, 700).await.map_err(|e| e.to_string())?;
+            let mut v = app.llm.json(&Payer::House, &app.cfg.model_fast, REVIEW_SYS, &user, ROOM).await.map_err(|e| e.to_string())?;
             let merges = |v: &Value| v["merge"].as_bool().unwrap_or(false);
             // A yes whose text can't be used goes back to the agent once, with the reason.
             if merges(&v) && n.kind != "edit" && let Err(why) = merge_text(&st.data, &n.anchor, &v, links) {
@@ -252,7 +256,7 @@ async fn review_inner(app: &App, n: &Note) -> Result<(), String> {
                 runs::step("check", false, json!({"why": why, "again": true}));
                 let again = format!("{user}\n\nYou decided to merge this note, but your answer could not be used: {why} The note has {links} links: cite [L…] only for \
                     those, and the story's sources as [n]. Answer again with the block's anchor from the list and its new text.");
-                if let Ok(w) = app.llm.json(&Payer::House, &app.cfg.model_fast, REVIEW_SYS, &again, 700).await {
+                if let Ok(w) = app.llm.json(&Payer::House, &app.cfg.model_fast, REVIEW_SYS, &again, ROOM * 2).await {
                     v = w;
                 }
             }

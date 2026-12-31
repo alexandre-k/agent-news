@@ -35,7 +35,9 @@ Models invent things. These rules are enforced by the program after a model has 
 - A front-page story needs at least three articles that were really read. A headline doesn't count, because it shows a claim and not what supports it. Newspapers that print the same agency text count as one article. Otherwise a spare takes its place.
 - A quote is kept only if those words are found in the text of its source.
 - A sentence with a figure that no source prints is left out.
-- A point without sources has the weight `null`, whatever the model said. `high` needs two outlets that don't share a side, or an original document. A country's state outlets count as one voice, and so do outlets that carry the same headline or the same text.
+- A point without sources has the weight `null`, whatever the model said. `high` needs two outlets that don't share a side, or an original document.
+- The program counts the independent sources of each point, and the page shows the number. Outlets that print one agency's report count as one, and so do those that carry the same headline or text, and the outlets that one government runs. An article that couldn't be opened doesn't count, and neither does an encyclopedia beside the reports it retells.
+- Who runs an outlet is never asked of a model. It comes from a list in the code, `src/editorial/state_media.tsv`, which anyone can correct. Whether a page is an original record is read from its address.
 
 With three or more articles read, the text is an essay of 900 to 1,400 words. It says what is at stake, sets out the sides by the strength of their evidence, gives the strongest case against its own reading, and says what would change it. With fewer, it is a brief of at most 120 words that says how little could be read.
 
