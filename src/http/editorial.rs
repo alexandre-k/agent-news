@@ -86,6 +86,7 @@ pub(super) async fn refresh_sources(State(app): St, h: HeaderMap, Path(id): Path
             topic: r.topic.clone(),
             trend: r.trend.clone(),
             context: d["dek"].as_str().unwrap_or("").to_string(),
+            link_title: d["seed"]["linkTitle"].as_str().unwrap_or("").to_string(),
             lang: story_lang(d),
             ..Default::default()
         };

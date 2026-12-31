@@ -235,6 +235,36 @@ impl Src {
     }
 }
 
+/// The pages a story starts from: the one it was given, then the others that suggested it.
+/// Each has its outlet's own headline, and only text read from that outlet.
+pub(super) fn leads(seed: &Seed, url: &str, site: String) -> Vec<Src> {
+    let src = |title: &str, url: &str, site: String, lead: bool| Src {
+        hit: Hit {
+            title: title.trim().to_string(),
+            url: url.to_string(),
+            backend: if lead { "reader" } else { "trend" }.into(),
+            country: crate::crawl::index::country_of_host(&if site.is_empty() { search::domain(url) } else { site.clone() }),
+            site,
+            ..Default::default()
+        },
+        excerpt: if lead { seed.link_text.clone() } else { String::new() },
+        page: None,
+        site_name: String::new(),
+        rival: false,
+        origin: lead,
+        from_reader: lead,
+        tried: false,
+        angle: String::new(),
+    };
+    let mut out = vec![src(&seed.link_title, url, site, true)];
+    for l in seed.also.iter().take(5) {
+        if !out.iter().any(|s| s.hit.url == l.url) {
+            out.push(src(&l.title, &l.url, String::new(), false));
+        }
+    }
+    out
+}
+
 /// Give the sources of srcs[from..] found through an aggregator the outlet's own link
 /// (crawl/direct.rs), so that the article can be read. A source whose article is already
 /// among the others goes: it would count one report twice.

@@ -7,7 +7,7 @@
 
 use crate::http::App;
 use crate::llm::Payer;
-use crate::editorial::pipeline::{Seed, TOPICS};
+use crate::editorial::pipeline::{Link, Seed, TOPICS};
 use crate::crawl::search::Query;
 use crate::util;
 use serde_json::{Value, json};
@@ -100,6 +100,30 @@ fn told_note(told: &[(String, String, i64)]) -> String {
 /// A story of the last 18 hours under nearly the same headline: it is shown again, not written twice.
 fn told_already<'a>(told: &'a [(String, String, i64)], title: &str, now: i64) -> Option<&'a str> {
     told.iter().find(|(_, t, at)| *at >= now - 18 * 3_600 && crate::crawl::direct::same_headline(t, title)).map(|(id, _, _)| id.as_str())
+}
+
+/// Where a candidate came from: the outlet's own headline and site, and, for a trend, the
+/// other articles behind it. Posts on social networks are left out: they are no report.
+fn started_from(item: &Value) -> Seed {
+    let text = |v: &Value| v.as_str().unwrap_or("").trim().to_string();
+    let Some(signals) = item["signals"].as_array() else {
+        return Seed {
+            url: Some(text(&item["url"])).filter(|u| u.starts_with("http") && !u.contains("trends.google.")),
+            link_title: text(&item["title"]),
+            link_site: text(&item["site"]),
+            ..Default::default()
+        };
+    };
+    let mut pages = signals.iter().filter_map(|s| {
+        let url = text(&s["url"]);
+        // Google Trends gives the words searched for, not a headline: the page has its own.
+        let title = if text(&s["source"]).starts_with("Google Trends") { String::new() } else { text(&s["title"]) };
+        (url.starts_with("http") && !url.contains("trends.google.") && !crate::http::stories::social_url(&url)).then_some(Link { title, url })
+    });
+    match pages.next() {
+        Some(first) => Seed { url: Some(first.url), link_title: first.title, also: pages.collect(), ..Default::default() },
+        None => Seed { url: signals.first().map(|s| text(&s["url"])).filter(|u| u.starts_with("http") && !u.contains("trends.google.")), ..Default::default() },
+    }
 }
 
 const EDITOR_SYS: &str = "You are the editor of a balanced international front page. From the candidate items, pick the most \
@@ -206,7 +230,7 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
         run.set(app, "candidates", json!({})).await;
         for t in trends["trends"].as_array().into_iter().flatten() {
             cands.push(json!({"title": t["name"], "about": t["summary"], "query": t["query"], "topic": t["topic"], "trend": t["slug"],
-                              "url": t["signals"][0]["url"]}));
+                              "url": t["signals"][0]["url"], "signals": t["signals"]}));
         }
         // Topics are searched a few at a time (the admin page's "topics per
         // search"), their words joined with OR, so Google News is asked twice
@@ -240,7 +264,7 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
             for h in hits {
                 let topic = topic_of(&h.title, group);
                 let country = if h.country.is_empty() { used_country.clone() } else { h.country.clone() };
-                cands.push(json!({"title": h.title, "about": format!("{} ({})", h.domain(), country), "country": country, "query": "", "topic": topic, "trend": "", "url": h.url}));
+                cands.push(json!({"title": h.title, "about": format!("{} ({})", h.domain(), country), "country": country, "query": "", "topic": topic, "trend": "", "url": h.url, "site": h.domain()}));
             }
         }
         // What the press in each search language leads with today, rotating countries
@@ -261,7 +285,7 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
                 Ok(hits) => {
                     for h in hits {
                         let country = if h.country.is_empty() { ed_country.clone() } else { h.country.clone() };
-                        cands.push(json!({"title": h.title, "about": format!("{} ({}, top story in {l})", h.domain(), country), "country": country, "query": "", "topic": "", "trend": "", "url": h.url}));
+                        cands.push(json!({"title": h.title, "about": format!("{} ({}, top story in {l})", h.domain(), country), "country": country, "query": "", "topic": "", "trend": "", "url": h.url, "site": h.domain()}));
                     }
                 }
                 Err(e) => run.problem(format!("Google News {l}: {e}")),
@@ -365,7 +389,6 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
         }
         let seed = Seed {
             title: title.clone(),
-            url: item["url"].as_str().filter(|u| u.starts_with("http") && !u.contains("trends.google.")).map(String::from),
             query: p["query"].as_str().or(item["query"].as_str()).unwrap_or("").to_string(),
             topic: p["topic"].as_str().unwrap_or("world").to_string(),
             trend: p["trend"].as_str().or(item["trend"].as_str()).unwrap_or("").to_string(),
@@ -373,6 +396,7 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
             lang: app.cfg.site_lang.clone(),
             origin_country: p["country"].as_str().or(item["country"].as_str()).unwrap_or("").to_string(),
             min_read: app.cfg.min_read,
+            ..started_from(&item)
         };
         // A feed article is keyed by its address, like a reader's link, so the
         // feed page can show that it has been weighed.
@@ -565,7 +589,7 @@ pub async fn fetch_topic(app: &App, topic: &str, n: usize, step: &(dyn Fn(&str) 
     if hits.is_empty() {
         return Err("no coverage found for this section in the last three days".into());
     }
-    let cands: Vec<Value> = hits.iter().take(30).map(|h| json!({"title": h.title, "about": format!("{} ({})", h.domain(), h.country), "country": h.country, "query": "", "topic": topic, "trend": "", "url": h.url})).collect();
+    let cands: Vec<Value> = hits.iter().take(30).map(|h| json!({"title": h.title, "about": format!("{} ({})", h.domain(), h.country), "country": h.country, "query": "", "topic": topic, "trend": "", "url": h.url, "site": h.domain()})).collect();
     step("picking");
     let listing: String = cands.iter().enumerate().map(|(i, c)| format!("[{}] {} — {}\n", i + 1, c["title"].as_str().unwrap_or(""), c["about"].as_str().unwrap_or(""))).collect();
     let told = told(app, crate::now()).await;
@@ -612,7 +636,6 @@ pub async fn fetch_topic(app: &App, topic: &str, n: usize, step: &(dyn Fn(&str) 
         }
         let seed = Seed {
             title: title.clone(),
-            url: item["url"].as_str().filter(|u| u.starts_with("http")).map(String::from),
             query: p["query"].as_str().unwrap_or("").to_string(),
             topic: topic.to_string(),
             trend: String::new(),
@@ -620,6 +643,7 @@ pub async fn fetch_topic(app: &App, topic: &str, n: usize, step: &(dyn Fn(&str) 
             lang: app.cfg.site_lang.clone(),
             origin_country: p["country"].as_str().or(item["country"].as_str()).unwrap_or("").to_string(),
             min_read: app.cfg.min_read,
+            ..started_from(&item)
         };
         let progress = |phase: &str| step(&format!("{}/{total} {phase}", ids.len() + 1));
         progress("start");
@@ -731,7 +755,7 @@ pub async fn retention_loop(app: App) {
 
 #[cfg(test)]
 mod tests {
-    use super::{describe, fallback_picks, told_already, told_note};
+    use super::{describe, fallback_picks, started_from, told_already, told_note};
     use serde_json::json;
 
     #[test]
@@ -762,6 +786,22 @@ mod tests {
         assert_eq!(p[0]["topic"], "world");
         assert_eq!(p[2]["item"], 4);
         assert_eq!(fallback_picks(&cands, 9).len(), 4, "the same headline from another outlet is skipped");
+    }
+
+    #[test]
+    fn a_trend_starts_from_the_articles_behind_it() {
+        let s = started_from(&json!({"title": "US Strikes Cuba", "about": "A summary.", "signals": [
+            {"source": "Bluesky", "title": "a post", "url": "https://bsky.app/profile/x/post/1"},
+            {"source": "Mastodon (USA TODAY)", "title": "When talks failed", "url": "https://eu.usatoday.com/story/1"},
+            {"source": "Google Trends ES", "title": "casablanca — Miedo (EL PAÍS) https://elpais.com/a…", "url": "https://elpais.com/a.html"}]}));
+        assert_eq!((s.url.as_deref(), s.link_title.as_str()), (Some("https://eu.usatoday.com/story/1"), "When talks failed"));
+        assert_eq!((s.also.len(), s.also[0].url.as_str(), s.also[0].title.as_str()), (1, "https://elpais.com/a.html", ""));
+        // Only posts: the first is still where it starts.
+        let s = started_from(&json!({"signals": [{"source": "Bluesky", "title": "a post", "url": "https://bsky.app/profile/x/post/1"}]}));
+        assert!(s.url.is_some() && s.also.is_empty() && s.link_title.is_empty());
+        // A search result: the outlet's headline and site, whatever the editor called the story.
+        let s = started_from(&json!({"title": "Seguro promulga aumento", "url": "https://news.google.com/rss/articles/x", "site": "observador.pt"}));
+        assert_eq!((s.link_title.as_str(), s.link_site.as_str()), ("Seguro promulga aumento", "observador.pt"));
     }
 
     #[test]

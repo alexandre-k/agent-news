@@ -147,6 +147,7 @@ pub async fn refresh(app: &App, ids: &[String]) -> Result<(), String> {
             topic: r.topic.clone(),
             trend: r.trend.clone(),
             context: d["dek"].as_str().unwrap_or("").to_string(),
+            link_title: d["seed"]["linkTitle"].as_str().unwrap_or("").to_string(),
             lang: crate::http::stories::story_lang(d),
             ..Default::default()
         };
