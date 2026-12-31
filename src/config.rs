@@ -159,6 +159,8 @@ pub struct Config {
     pub edition_enabled: bool,
     pub edition_interval_min: u64,
     pub edition_size: usize,
+    /// Repairs the repair desk may start in a day (editorial/repair.rs); 0 = none.
+    pub repairs_per_day: u32,
     pub trends_enabled: bool,
     pub trends_geos: Vec<String>,
     /// RSS/Atom feeds (or sites) the edition starts from; empty = none.
@@ -365,6 +367,7 @@ impl Config {
             edition_enabled: b("EDITION_ENABLED", true),
             edition_interval_min: n("EDITION_INTERVAL_MIN", 360),
             edition_size: n("EDITION_SIZE", 8),
+            repairs_per_day: n("REPAIRS_PER_DAY", 6),
             trends_enabled: b("TRENDS_ENABLED", true),
             trends_geos: list("TRENDS_GEOS", "US,GB,FR,DE,JP,BR,ES,IN"),
             feeds: list("FEEDS", ""),

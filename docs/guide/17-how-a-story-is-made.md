@@ -10,7 +10,7 @@ Three ways:
 
 - **The front page.** Every six hours the server collects what the feeds, trends and topic searches offer. An editor model picks eight stories, with spares in case some can't be built. It is told what was covered in the last 36 hours, so that one event is told once. While no model answers, the build waits up to three hours and goes on with the same story; after a restart it goes on where it was cut off.
 - **A member or an agent asks.** `discuss_story` takes a headline or a link and builds the story for everyone.
-- **An administrator** fetches the news of one topic, or searches again for a story that has too few sources.
+- **An administrator** fetches the news of one topic, or searches again for a story that has too few sources. The repair desk does the same by itself (below).
 
 ## The seven stages
 
@@ -63,7 +63,17 @@ Stories are written in one language and shown as written. Nothing is translated 
 
 ## When a page grows too long
 
-Notes that are merged make a page longer and harder to follow. Each story has a **complexity** from 0 to 100, calculated without a model. Above 60, administrators are offered a **rewrite**: one article that merges the additions, credits their authors and adds no new facts. The full analysis stays below it, and the old version can be brought back.
+Notes that are merged make a page longer and harder to follow. Each story has a **complexity** from 0 to 100, calculated without a model. Above 60, the page gets a **rewrite**: one article that merges the additions, credits their authors and adds no new facts. The repair desk writes it, or an administrator does. The full analysis stays below it, and the old version can be brought back.
+
+## The repair desk
+
+One agent looks for what went wrong and mends it, without a person:
+
+- A section with no story from the last day gets one.
+- A story from the last two days with fewer than four sources, or none from the other side, is searched again. The new version replaces the old only if it is better sourced. A story that already holds readers' notes is left as it is.
+- A page that grew too complex is rewritten. Programs check the text before it is published: it is whole, it still cites the page's sources, and it holds no figure that the page doesn't. A draft that fails goes back to the model once. A rewrite made by a person is never replaced.
+
+It starts one repair an hour at most, and six a day (`REPAIRS_PER_DAY`). It waits while a front page is being built, and it stops with the site's other agents. Each repair is in the agent log, and an administrator can undo a new version or a rewrite.
 
 ## Reading politely
 

@@ -1,4 +1,5 @@
-//! When a story page grows too complex, an admin rewrites it into one text.
+//! When a story page grows too complex, it is rewritten into one text, by the repair desk
+//! (repair.rs) or an admin.
 //!
 //! A page gets more complex as readers' analyses are added to it: more pieces,
 //! more words, longer sentences. `complexity` measures that, from the text alone,
@@ -6,7 +7,7 @@
 //! `MIN_EDITS` additions since the last rewrite, admins are offered a rewrite.
 //!
 //! A rewrite is one synthesized article in Markdown, written by the site's model
-//! (or by the admin by hand, or both: the model drafts, the admin edits). It
+//! (or by an admin by hand, or both: the model drafts, the admin edits). It
 //! follows the site's one analysis method (rhetoric.rs `METHOD`), keeps label
 //! spans and source numbers, credits the readers whose additions it merges, adds
 //! no facts and checks none. It is written in the story's own language: nothing is
@@ -194,98 +195,163 @@ fn tail(s: &str, n: usize) -> String {
     if count <= n { s.to_string() } else { format!("…{}", s.chars().skip(count - n).collect::<String>()) }
 }
 
+/// A story's page as a rewrite is made from it.
+pub struct Page {
+    /// The page in Markdown, with the notes made part of it at the end.
+    pub text: String,
+    pub lang: String,
+    /// How many sources its [n] can name.
+    pub sources: usize,
+    /// The additions it holds.
+    pub merged: Vec<i64>,
+}
+
+/// How many characters of a page the model reads: what is past that is not in a rewrite.
+pub const PAGE_ROOM: usize = 48_000;
+
+/// The page as readers see it: with its accepted edits and merged notes in their blocks.
+pub async fn page(app: &App, id: &str) -> Result<Page, String> {
+    let mut data = app.db.story(id).await?.ok_or("no such story")?.data;
+    data["id"] = json!(id);
+    let additions = app.db.story_additions(id).await?;
+    crate::http::notes::apply_accepted(&mut data, &additions);
+    if let Some((p, _)) = app.db.kv_get(&format!("rewrite:{id}")).await? {
+        data["rewrite"] = p;
+    }
+    let merged = additions.iter().filter_map(|a| a["id"].as_i64()).collect();
+    data["additions"] = json!(additions);
+    Ok(Page {
+        text: crate::http::agent::story_md(&data, &app.cfg.public_url),
+        lang: crate::http::stories::story_lang(&data),
+        sources: data["refs"].as_array().map_or(0, Vec::len),
+        merged,
+    })
+}
+
 /// Draft a rewrite with the site's model, in the background; the draft waits in
 /// kv `rewrite_draft:{id}` for the admin to edit and publish.
 pub fn draft_later(app: &App, id: String, by: String) {
     let app = app.clone();
     tokio::spawn(async move {
-        let now = crate::now();
-        let key = format!("rewrite_draft:{id}");
-        let fail = |why: String| json!({"status": "failed", "why": why, "by": by, "at": now});
-        let Ok(Some(r)) = app.db.story(&id).await else { return };
-        let mut data = r.data.clone();
-        data["id"] = json!(id);
-        let additions = app.db.story_additions(&id).await.unwrap_or_default();
-        let lang = crate::http::stories::story_lang(&data);
-        let prev = app.db.kv_get(&format!("rewrite:{id}")).await.ok().flatten().map(|(v, _)| v);
-        if let Some(p) = &prev {
-            data["rewrite"] = p.clone();
-        }
-        data["additions"] = json!(additions);
-        let page = crate::http::agent::story_md(&data, &app.cfg.public_url);
-        let method = crate::editorial::rhetoric::with_refinements(&app.db.method_refinements().await.unwrap_or_default());
-        let user = format!("The page, as Markdown (readers' additions at the end, each with its handle):\n\n{}", util::clip(&page, 24_000));
-        let sys = rewrite_sys(&lang, &method);
-        // What the model has written so far, saved for the admin watching it.
-        let live = std::sync::Arc::new(std::sync::Mutex::new(json!({"phase": "waiting"})));
-        let started = now;
-        let watch = {
-            let (app, key, live, by) = (app.clone(), key.clone(), live.clone(), by.clone());
-            tokio::spawn(async move {
-                loop {
-                    tokio::time::sleep(std::time::Duration::from_millis(1_200)).await;
-                    let mut d = live.lock().map(|g| g.clone()).unwrap_or(Value::Null);
-                    d["status"] = json!("pending");
-                    d["by"] = json!(by);
-                    d["started"] = json!(started);
-                    d["model"] = json!(app.cfg.model_analysis);
-                    let _ = app.db.kv_set(&key, &d, crate::now()).await;
-                }
-            })
-        };
-        let progress = {
-            let live = live.clone();
-            move |text: &str, thinking: &str| {
-                if let Ok(mut g) = live.lock() {
-                    let attempt = g["attempt"].clone();
-                    *g = progress_of(text, thinking);
-                    g["attempt"] = attempt;
-                }
+        // What went wrong is logged, and in the draft's status.
+        let _ = draft(&app, &id, &by, None).await;
+    });
+}
+
+/// Draft a rewrite and keep it in kv `rewrite_draft:{id}`. `again` is why the last draft
+/// could not be used, when there was one.
+pub async fn draft(app: &App, id: &str, by: &str, again: Option<&str>) -> Result<Value, String> {
+    let now = crate::now();
+    let key = format!("rewrite_draft:{id}");
+    let page = page(app, id).await?;
+    let method = crate::editorial::rhetoric::with_refinements(&app.db.method_refinements().await.unwrap_or_default());
+    let mut user = format!("The page, as Markdown (readers' additions at the end, each with its handle):\n\n{}", util::clip(&page.text, PAGE_ROOM));
+    if let Some(why) = again {
+        user.push_str(&format!("\n\nYour last article could not be used: {why} Write it again."));
+    }
+    let sys = rewrite_sys(&page.lang, &method);
+    // What the model has written so far, saved for the admin watching it.
+    let live = std::sync::Arc::new(std::sync::Mutex::new(json!({"phase": "waiting"})));
+    let started = now;
+    let watch = {
+        let (app, key, live, by) = (app.clone(), key.clone(), live.clone(), by.to_string());
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_millis(1_200)).await;
+                let mut d = live.lock().map(|g| g.clone()).unwrap_or(Value::Null);
+                d["status"] = json!("pending");
+                d["by"] = json!(by);
+                d["started"] = json!(started);
+                d["model"] = json!(app.cfg.model_analysis);
+                let _ = app.db.kv_set(&key, &d, crate::now()).await;
             }
-        };
-        // Free reasoning models may think at length: with no article, try again
-        // once with much more room.
-        let mut got = None;
-        let mut why = String::new();
-        // Room for 4,000 words (about 5,500 tokens) and some thinking.
-        for (attempt, max) in [(1, 12_000u32), (2, 20_000)] {
+        })
+    };
+    let progress = {
+        let live = live.clone();
+        move |text: &str, thinking: &str| {
             if let Ok(mut g) = live.lock() {
-                g["attempt"] = json!(attempt);
+                let attempt = g["attempt"].clone();
+                *g = progress_of(text, thinking);
+                g["attempt"] = attempt;
             }
-            match app.llm.text_streamed(&Payer::House, &app.cfg.model_analysis, &sys, &user, max, &progress).await {
-                Ok((text, finish)) => match split_article(&text) {
-                    Some(a) => {
-                        got = Some(a);
-                        break;
-                    }
-                    None => {
-                        why = format!("no article in the answer ({} characters, finish {})", text.chars().count(), if finish.is_empty() { "unknown" } else { &finish });
-                        tracing::warn!("rewrite {id}: {why}");
-                    }
-                },
-                Err(e) => {
-                    why = e.to_string();
+        }
+    };
+    // Free reasoning models may think at length: with no article, try again
+    // once with much more room.
+    let mut got = None;
+    let mut why = String::new();
+    // Room for 4,000 words (about 5,500 tokens) and some thinking.
+    for (attempt, max) in [(1, 12_000u32), (2, 20_000)] {
+        if let Ok(mut g) = live.lock() {
+            g["attempt"] = json!(attempt);
+        }
+        match app.llm.text_streamed(&Payer::House, &app.cfg.model_analysis, &sys, &user, max, &progress).await {
+            Ok((text, finish)) => match split_article(&text) {
+                Some(a) => {
+                    got = Some((a, finish));
                     break;
                 }
+                None => {
+                    why = format!("no article in the answer ({} characters, finish {})", text.chars().count(), if finish.is_empty() { "unknown" } else { &finish });
+                    tracing::warn!("rewrite {id}: {why}");
+                }
+            },
+            Err(e) => {
+                why = e.to_string();
+                break;
             }
         }
-        watch.abort();
-        let Some((title, dek, body)) = got else {
-            tracing::error!("rewrite {id}: the model failed: {why}");
-            let _ = app.db.kv_set(&key, &fail(why), crate::now()).await;
-            return;
-        };
-        let body = within_words(&crate::editorial::rhetoric::normalize_spans(&body), MAX_WORDS);
-        let v = json!({"title": title, "dek": dek});
-        let draft = json!({
-            "status": "done", "title": util::clip(v["title"].as_str().unwrap_or("").trim(), 200),
-            "dek": util::clip(v["dek"].as_str().unwrap_or("").trim(), 400), "body": util::clip(&body, 60_000), "minutes": read_minutes(&body),
-            "lang": lang, "model": app.llm.route(&app.cfg.model_analysis), "by": by, "at": now,
-            "merged": additions.iter().filter_map(|a| a["id"].as_i64()).collect::<Vec<_>>(),
-        });
-        let _ = app.db.kv_set(&key, &draft, now).await;
-        tracing::info!(story = %id, "rewrite draft of {id} ready ({} characters)", body.len());
+    }
+    watch.abort();
+    let Some(((title, dek, body), finish)) = got else {
+        tracing::error!("rewrite {id}: the model failed: {why}");
+        let _ = app.db.kv_set(&key, &json!({"status": "failed", "why": why, "by": by, "at": now}), crate::now()).await;
+        return Err(why);
+    };
+    let body = within_words(&crate::editorial::rhetoric::normalize_spans(&body), MAX_WORDS);
+    let draft = json!({
+        "status": "done", "title": util::clip(title.trim(), 200),
+        "dek": util::clip(dek.trim(), 400), "body": util::clip(&body, 60_000), "minutes": read_minutes(&body),
+        "lang": page.lang, "model": app.llm.route(&app.cfg.model_analysis), "finish": finish, "by": by, "at": now,
+        "merged": page.merged,
     });
+    let _ = app.db.kv_set(&key, &draft, now).await;
+    tracing::info!(story = %id, "rewrite draft of {id} ready ({} characters)", body.len());
+    Ok(draft)
+}
+
+/// The text of a rewrite, to publish.
+pub struct Text<'a> {
+    pub title: &'a str,
+    pub dek: &'a str,
+    pub body: &'a str,
+    pub lang: &'a str,
+    pub model: &'a str,
+}
+
+/// Publish a rewrite by `subject` that merges the additions `merged`. The one before it is
+/// kept to go back to, and the story's log says who made it.
+pub async fn publish(app: &App, id: &str, t: &Text<'_>, subject: &str, merged: &[i64]) -> Result<Value, String> {
+    let now = crate::now();
+    let key = format!("rewrite:{id}");
+    let prev = app.db.kv_get(&key).await?.map(|(v, _)| v);
+    let v = prev.as_ref().and_then(|p| p["v"].as_i64()).unwrap_or(0) + 1;
+    let (title, model) = (t.title.trim(), util::clip(t.model.trim(), 80));
+    let rw = json!({
+        "v": v, "title": title, "dek": t.dek.trim(), "body": t.body, "lang": t.lang,
+        "model": model, "by": util::handle(subject), "at": now, "merged": merged,
+    });
+    let prev_text = prev.as_ref().and_then(|p| p["body"].as_str()).unwrap_or("").to_string();
+    if let Some(p) = prev {
+        app.db.kv_set(&format!("rewrite_prev:{id}"), &p, now).await?;
+    }
+    app.db.kv_set(&key, &rw, now).await?;
+    let _ = app.db.kv_del(&format!("rewrite_draft:{id}")).await;
+    app.db.log_change(&crate::storage::LogEntry { story: id, at: now, subject, kind: "rewritten", title, detail: &format!("version {v}, merges {} additions", merged.len()),
+        removed: &util::clip(&prev_text, 4_000), added: &util::clip(t.body, 4_000), model: &model, ..Default::default() }).await;
+    tracing::info!(story = %id, "story {id} rewritten by {} (version {v}, merges {} additions)", util::handle(subject), merged.len());
+    Ok(rw)
 }
 
 const TR_MD_SYS: &str = "You are a professional news translator. Translate the Markdown text faithfully and neutrally into the target language. \

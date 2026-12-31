@@ -5,8 +5,7 @@ use super::discuss::end_build_job;
 use super::notes::{TextTrB, keep_translation};
 use super::stories::story_lang;
 use super::{ApiError, App, From, R, St, build_err, busy_wait, dbe, err, lang_of, member, pay_for, session_of};
-use crate::storage as db;
-use crate::editorial::{pipeline::{self, BuildErr, Seed, TOPICS}, translate::{self, LANGS}};
+use crate::editorial::{pipeline::{self, BuildErr, TOPICS}, translate::{self, LANGS}};
 use crate::llm::{LlmErr, Payer};
 use crate::util;
 use axum::extract::{Path, State};
@@ -78,18 +77,8 @@ pub(super) async fn refresh_sources(State(app): St, h: HeaderMap, Path(id): Path
         let d = &r.data;
         let count = |v: &Value| (v["refs"].as_array().map(Vec::len).unwrap_or(0), v["refs"].as_array().map(|x| x.iter().filter(|r| r["rival"] == true).count()).unwrap_or(0));
         let (n0, rv0) = count(d);
-        let title = d["seed"]["title"].as_str().filter(|t| !t.is_empty()).or(d["title"].as_str()).unwrap_or("").to_string();
-        let seed = Seed {
-            title: title.clone(),
-            url: d["seed"]["url"].as_str().filter(|u| !u.is_empty()).map(str::to_string),
-            query: String::new(),
-            topic: r.topic.clone(),
-            trend: r.trend.clone(),
-            context: d["dek"].as_str().unwrap_or("").to_string(),
-            link_title: d["seed"]["linkTitle"].as_str().unwrap_or("").to_string(),
-            lang: story_lang(d),
-            ..Default::default()
-        };
+        let seed = crate::editorial::builds::refresh_seed(&r);
+        let title = seed.title.clone();
         let db = a.db.clone();
         let j2 = jid.clone();
         let progress = move |step: &str| {
@@ -228,24 +217,10 @@ pub(crate) async fn rewrite_publish(State(app): St, h: HeaderMap, Path(id): Path
     if body.chars().count() < 40 || body.chars().count() > 60_000 || crate::editorial::synth::read_minutes(&body) > 20 || b.title.chars().count() > 200 || b.dek.chars().count() > 400 {
         return Err(err(StatusCode::BAD_REQUEST, "length", "a text of 40 characters to a 20-minute read (about 4,000 words)"));
     }
-    let now = crate::now();
-    let key = format!("rewrite:{id}");
-    let prev = app.db.kv_get(&key).await.map_err(dbe)?.map(|(v, _)| v);
-    let v = prev.as_ref().and_then(|p| p["v"].as_i64()).unwrap_or(0) + 1;
     let merged: Vec<i64> = app.db.story_additions(&id).await.map_err(dbe)?.iter().filter_map(|a| a["id"].as_i64()).collect();
-    let rw = json!({
-        "v": v, "title": b.title.trim(), "dek": b.dek.trim(), "body": body, "lang": story_lang(&r.data),
-        "model": util::clip(b.model.trim(), 80), "by": util::handle(&s.sub), "at": now, "merged": merged,
-    });
-    let prev_text = prev.as_ref().and_then(|p| p["body"].as_str()).unwrap_or("").to_string();
-    if let Some(p) = prev {
-        app.db.kv_set(&format!("rewrite_prev:{id}"), &p, now).await.map_err(dbe)?;
-    }
-    app.db.kv_set(&key, &rw, now).await.map_err(dbe)?;
-    let _ = app.db.kv_del(&format!("rewrite_draft:{id}")).await;
-    app.db.log_change(&db::LogEntry { story: &id, at: now, subject: &s.sub, kind: "rewritten", title: b.title.trim(), detail: &format!("version {v}, merges {} additions", merged.len()),
-        removed: &util::clip(&prev_text, 4000), added: &util::clip(&body, 4000), model: &util::clip(b.model.trim(), 80), ..Default::default() }).await;
-    tracing::info!(story = %id, "story {id} rewritten by admin {} (version {v}, merges {} additions)", util::handle(&s.sub), merged.len());
+    let lang = story_lang(&r.data);
+    let text = crate::editorial::synth::Text { title: &b.title, dek: &b.dek, body: &body, lang: &lang, model: &b.model };
+    let rw = crate::editorial::synth::publish(&app, &id, &text, &s.sub, &merged).await.map_err(dbe)?;
     Ok(Json(rw))
 }
 

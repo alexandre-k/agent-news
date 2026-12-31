@@ -756,7 +756,11 @@ pub fn story_md(story: &Value, public: &str) -> String {
     if let Some(body) = story["rewrite"]["body"].as_str().filter(|b| !b.trim().is_empty()) {
         let rw = &story["rewrite"];
         let model = rw["model"].as_str().filter(|m| !m.is_empty()).map(|m| format!(", with {m}")).unwrap_or_default();
-        o.push_str(&format!("## Edited synthesis\n\n*Rewritten by editor {}{model}; the full analysis follows.*\n\n", md_escape(rw["by"].as_str().unwrap_or(""))));
+        let by = match rw["by"].as_str().unwrap_or("") {
+            crate::editorial::repair::NAME => "the site's repair desk".to_string(),
+            by => format!("editor {}", md_escape(by)),
+        };
+        o.push_str(&format!("## Edited synthesis\n\n*Rewritten by {by}{model}; the full analysis follows.*\n\n"));
         for line in body.lines() {
             if line.trim_start().starts_with('#') { o.push_str("##"); }
             o.push_str(line);

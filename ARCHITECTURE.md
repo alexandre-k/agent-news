@@ -99,6 +99,12 @@ the configured model group (30 minutes when unusable or no healthy deployment, 5
 then to `MODEL_LAST` if configured. Reasoning models that think aloud are handled: JSON is extracted or
 repaired, and long writing (rewrites) streams plain Markdown after a marker line (`synth::MARK`).
 
+`repair.rs` is the repair desk: an agent that does, by itself, what an admin can also start: a story for a
+section with none from the last day (`edition::fetch_topic`), a new search for a thin story (a `refresh`
+build), and a rewrite of a page whose complexity is over the threshold (`synth::draft`, checked by `fits`,
+then `synth::publish`). One repair an hour and `REPAIRS_PER_DAY` a day over all servers, counted when it
+starts (kv `repairs`); none while a front page is being built or the agents are stopped (`switch.rs`).
+
 Rewrites (`synth.rs`) aim for 1,500–3,000 words and cap at `MAX_WORDS` (4,000 words, a 20-minute read at
 `READ_WPM` = 200 wpm), keeping the draft and previous version alongside the story.
 

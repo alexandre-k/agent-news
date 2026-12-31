@@ -1,5 +1,6 @@
-//! One switch for the site's own agents: the front page, the newsroom and the reviewing
-//! agent. An administrator turns it at /admin; it is kept in kv "agents", so it holds for
+//! One switch for the site's own agents: the front page, the newsroom, the reviewing agent
+//! and the repair desk.
+//! An administrator turns it at /admin; it is kept in kv "agents", so it holds for
 //! every server and over a restart, and each agent reads it before it starts something.
 //! What is under way is finished first. Readers' own requests are not part of it: they have
 //! limits of their own.

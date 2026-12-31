@@ -4,7 +4,7 @@
 //! finished (pipeline::build_staged), by the same rules, and ends the same way.
 
 use crate::http::App;
-use crate::storage::{BuildRow, NewStory};
+use crate::storage::{BuildRow, NewStory, StoryRow};
 use crate::llm::Payer;
 use crate::editorial::pipeline::{self, BuildErr, Seed};
 use crate::util;
@@ -33,6 +33,21 @@ pub fn new_row(id: &str, kind: &str, subject: Option<&str>, seed: &Seed, finish:
         status: "running".into(),
         created: crate::now(),
         updated: crate::now(),
+        ..Default::default()
+    }
+}
+
+/// What a finished story is built from again, to search anew for its sources.
+pub fn refresh_seed(r: &StoryRow) -> Seed {
+    let d = &r.data;
+    Seed {
+        title: d["seed"]["title"].as_str().filter(|t| !t.is_empty()).or(d["title"].as_str()).unwrap_or("").to_string(),
+        url: d["seed"]["url"].as_str().filter(|u| !u.is_empty()).map(str::to_string),
+        topic: r.topic.clone(),
+        trend: r.trend.clone(),
+        context: d["dek"].as_str().unwrap_or("").to_string(),
+        link_title: d["seed"]["linkTitle"].as_str().unwrap_or("").to_string(),
+        lang: crate::http::stories::story_lang(d),
         ..Default::default()
     }
 }

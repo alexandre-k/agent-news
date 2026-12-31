@@ -172,7 +172,7 @@ function rewriteBlock(id, st) {
     el("p", { class: "rw-kick", text: t("rw.title") }),
     textLang({ lang: rw.lang, translation: rw.translation, url: "/api/stories/" + encodeURIComponent(id) + "/rewrite/translations", title: rw.title, dek: rw.dek, body: rw.body }, text, head),
     head, text,
-    el("p", { class: "byline" }, memberPic(rw.by, 18), " ", t("rw.byline", { by: rw.by, when: date(rw.at, true) }),
+    el("p", { class: "byline" }, memberPic(rw.by, 18), " ", t(rw.by === "repair-desk" ? "rw.bylineAgent" : "rw.byline", { by: rw.by, when: date(rw.at, true) }),
       " · " + t("rw.minutes", { n: rw.minutes || readMinutes(rw.body) }),
       rw.model ? " · " + t("an.model", { m: rw.model }) : "",
       who.length ? " · " + t("rw.merges", { n: merged.length, who: who.join(", ") }) : "",

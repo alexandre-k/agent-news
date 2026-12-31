@@ -306,6 +306,11 @@ pub(crate) mod pg_tests {
         assert!(waiting(1_105).await.is_empty(), "too fresh");
         db.incorporate(q, Some("agent"), 1_120).await.unwrap();
         assert!(waiting(1_200).await.is_empty(), "in the story");
+        // The story is rebuilt: its blocks are others now, so the note stands beside all of it.
+        assert!(db.story_additions("a").await.unwrap().iter().any(|n| n["id"] == q));
+        db.loosen_notes("a").await.unwrap();
+        assert!(!db.story_additions("a").await.unwrap().iter().any(|n| n["id"] == q));
+        assert!(db.analyses("a", None).await.unwrap().iter().any(|n| n["id"] == q && n["anchor"] == ""));
         assert!(db.delete_analysis(q, "sub1").await.unwrap());
         // Only an editor adopts a refinement of the method, never the agent that reviews notes.
         let m = db.add_note("a", "sub1", "method", "", "A test", "Ask who gains.", &json!([]), "m", "en", 1_130, "", "", "").await.unwrap();

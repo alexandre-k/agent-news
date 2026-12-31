@@ -139,18 +139,7 @@ pub async fn refresh(app: &App, ids: &[String]) -> Result<(), String> {
             continue;
         };
         let (n0, rv0) = count(&r.data);
-        let d = &r.data;
-        let seed = crate::editorial::pipeline::Seed {
-            title: d["seed"]["title"].as_str().filter(|t| !t.is_empty()).or(d["title"].as_str()).unwrap_or("").to_string(),
-            url: d["seed"]["url"].as_str().filter(|u| !u.is_empty()).map(str::to_string),
-            query: String::new(),
-            topic: r.topic.clone(),
-            trend: r.trend.clone(),
-            context: d["dek"].as_str().unwrap_or("").to_string(),
-            link_title: d["seed"]["linkTitle"].as_str().unwrap_or("").to_string(),
-            lang: crate::http::stories::story_lang(d),
-            ..Default::default()
-        };
+        let seed = crate::editorial::builds::refresh_seed(&r);
         let job = format!("j-{}", &crate::util::hash(&format!("refresh{id}{}", crate::now()))[..16]);
         let row = crate::editorial::builds::new_row(&job, "refresh", None, &seed, json!({"story": id, "by": "command line"}));
         let progress = |_: &str| {};
