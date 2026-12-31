@@ -550,7 +550,7 @@ const DOCUMENT_CHARS: usize = 80_000;
 /// cookies. A PDF or a table can't be read here.
 fn is_one_document(url: &str) -> bool {
     let Ok(u) = reqwest::Url::parse(url) else { return false };
-    let last = u.path_segments().and_then(|s| s.filter(|p| !p.is_empty()).next_back()).unwrap_or("").to_lowercase();
+    let last = u.path_segments().and_then(|mut s| s.rfind(|p| !p.is_empty())).unwrap_or("").to_lowercase();
     if [".pdf", ".doc", ".docx", ".xls", ".xlsx", ".csv", ".zip"].iter().any(|e| last.ends_with(e)) {
         return false;
     }
