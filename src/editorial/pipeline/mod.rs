@@ -46,7 +46,7 @@ pub mod gather;
 pub mod weigh;
 
 use gather::{
-    BRIEF_SYS, Bucket, ESSAY_SYS, NARRATIVE_SHAPE, PARAGRAPHS, Src, WEIGH_A_SHAPE, WEIGH_A_SYS, WEIGH_B_SHAPE, WEIGH_B_SYS, angles_of, by_case, drop_off_topic, drop_step_headings, failed_countries, fetch_all, make_plan, native, origin_of,
+    BRIEF_SYS, Bucket, ESSAY_SYS, NARRATIVE_SHAPE, PARAGRAPHS, Src, WEIGH_A_SHAPE, WEIGH_A_SYS, WEIGH_B_SHAPE, WEIGH_B_SYS, angles_of, by_case, drop_off_topic, drop_step_headings, failed_countries, fetch_all, likely_origin, make_plan, native,
     own_links, pick, read_count, read_pages, search_angles, search_countries, sources_text,
 };
 pub use weigh::{
@@ -393,7 +393,7 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
         }
         let plan = ck.state["plan"].clone();
         let case = by_case(&plan);
-        let origin = origin_of(&plan, &srcs);
+        let origin = likely_origin(&plan, &srcs);
         let topic = if TOPICS.contains(&seed.topic.as_str()) { seed.topic.clone() } else { "world".into() };
         let rival_list = if case { vec![] } else { rivals::rivals(&origin, &topic, 3) };
         let from = if let Some(p) = ck.resumed("rivals") {
@@ -457,7 +457,7 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
         } else {
             "world".into()
         };
-        let origin = origin_of(&plan, &srcs);
+        let origin = likely_origin(&plan, &srcs);
         // A story researched case by case has no rival countries: its sides are not nations.
         let case = ck.state["lens"] == "case";
         let mut rival_list = if case { vec![] } else { rivals::rivals(&origin, &topic, 3) };
@@ -578,7 +578,7 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
         for s in srcs.iter_mut() {
             let c = rivals::canon(&s.hit.country);
             if !s.from_reader {
-                s.rival = !c.is_empty() && rival_list.contains(&c);
+                s.rival = !origin.is_empty() && !c.is_empty() && rival_list.contains(&c);
             }
         }
         if retry && srcs.len() <= from0 {
@@ -598,7 +598,9 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
     let plan = ck.state["plan"].clone();
     let topic = s(&ck.state["topic"]);
     let origin = s(&ck.state["origin"]);
-    let rival_list: Vec<String> = from_state(&ck.state["rivals"]);
+    // The countries whose press was searched. Without a home country none of them is a rival.
+    let searched: Vec<String> = from_state(&ck.state["rivals"]);
+    let rival_list = if origin.is_empty() { vec![] } else { searched.clone() };
     let n = srcs.len();
     let text = sources_text(&srcs);
     let headline = {
@@ -617,6 +619,12 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
 judge independence by who the sources are (the parties themselves, independent researchers, critics, practitioners), and \
 read \"rival\" below as a source from another perspective.",
             angle_names.join(", ")
+        )
+    } else if origin.is_empty() {
+        format!(
+            "The story has no home country. Press of other countries checked: {}. None of it is rival press: \
+read \"rival\" below as an outlet from another country, and judge independence by who the sources are.",
+            searched.join(", ")
         )
     } else {
         format!("Rival / non-aligned countries checked: {}", rival_list.join(", "))
@@ -1146,11 +1154,11 @@ mod tests {
         };
         let srcs = [src("switzerland"), src("switzerland"), src("switzerland"), src("france"), src("")];
         let plan = |c: &str| json!({"origin": {"country": c}});
-        assert_eq!(origin_of(&plan("Global"), &srcs), "");
-        assert_eq!(origin_of(&plan("Iran"), &srcs), "Iran");
-        assert_eq!(origin_of(&Value::Null, &srcs), "switzerland", "without a plan, most of the coverage says it");
-        assert_eq!(origin_of(&Value::Null, &srcs[2..]), "", "a tie says nothing");
-        assert!(rivals::rivals("", "tech", 3).is_empty());
+        assert_eq!(likely_origin(&plan("Global"), &srcs), "");
+        assert_eq!(likely_origin(&plan("Iran"), &srcs), "Iran");
+        assert_eq!(likely_origin(&Value::Null, &srcs), "switzerland", "without a plan, most of the coverage says it");
+        assert_eq!(likely_origin(&Value::Null, &srcs[2..]), "", "a tie says nothing");
+        assert!(!rivals::rivals("", "tech", 3).is_empty(), "the press of several countries is still searched");
     }
 
     #[test]

@@ -476,7 +476,7 @@ pub(super) async fn read_pages(app: &App, srcs: &mut [Src], from: usize, ck: &mu
 }
 
 /// The country most of the sources come from, before any model has looked.
-pub(super) fn likely_origin(srcs: &[Src]) -> String {
+fn most_covered(srcs: &[Src]) -> String {
     let mut n: HashMap<String, usize> = HashMap::new();
     let mut known = 0;
     for s in srcs {
@@ -490,11 +490,12 @@ pub(super) fn likely_origin(srcs: &[Src]) -> String {
 }
 
 /// Where a story comes from: what the plan says, and only without a plan, the coverage. A
-/// story the plan calls global has no country, so no outlet is a rival to it.
-pub(super) fn origin_of(plan: &Value, srcs: &[Src]) -> String {
+/// story the plan calls global has none: the press of several countries is still searched, and
+/// no outlet is a rival to it.
+pub(super) fn likely_origin(plan: &Value, srcs: &[Src]) -> String {
     let o = s(&plan["origin"]["country"]);
     match o.to_lowercase().as_str() {
-        "" | "unknown" | "unclear" => likely_origin(srcs),
+        "" | "unknown" | "unclear" => most_covered(srcs),
         "global" | "world" | "worldwide" | "international" | "multiple" | "various" | "none" => String::new(),
         _ => o,
     }
