@@ -344,6 +344,21 @@ fn wire_site(domain: &str) -> Option<&'static str> {
     WIRES.iter().find(|(_, _, sites)| sites.contains(&d.as_str())).map(|w| w.0)
 }
 
+/// The agency whose report this page is: its own site, or an article signed by it, in the
+/// byline or where the text starts ("KYIV (Reuters)"). Naming an agency further down ("the
+/// minister told Reuters") does not make an article the agency's.
+pub fn wire_report(domain: &str, text: &str, author: &str) -> Option<&'static str> {
+    if let Some(own) = wire_site(domain) {
+        return Some(own);
+    }
+    let start: String = text.chars().take(400).collect();
+    let signed = |p: &str| {
+        let p = p.trim_matches(['(', ')']).trim_end_matches(['—', ' ']);
+        has_word(author, p) || [format!("({p})"), format!("（{p}）"), format!("({p}/"), format!("（{p}")].iter().any(|s| start.contains(s.as_str()))
+    };
+    WIRES.iter().find(|(_, pats, _)| pats.iter().any(|p| signed(p))).map(|w| w.0)
+}
+
 /// The registered domain (bbc.co.uk, not news.bbc.co.uk), by a short list of
 /// two-part public suffixes.
 pub fn registrable(host: &str) -> String {

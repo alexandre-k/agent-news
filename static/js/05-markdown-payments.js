@@ -686,6 +686,8 @@ function sourcesBlock(st) {
     const tt = shownTitle(r);
     const tags = [r.country ? country(r.country) : r.reader ? "" : t("src.noCountry"), t("type." + (r.type || "news")),
       r.state ? t("src.state") : "", r.origin ? t("src.origin") : "",
+      // Its own name says it when the source is the agency itself.
+      r.agency && !(r.outlet || r.site || "").toLowerCase().includes(r.agency.toLowerCase()) ? t("src.agency", { agency: r.agency }) : "",
       r.reader ? t("src.reader") : "", r.lang ? nativeName(r.lang) : "",
       // Its tone and words are the headline's, not the article's.
       r.read === false ? t("art.readTitle") : ""].filter(Boolean);

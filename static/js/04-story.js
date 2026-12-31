@@ -262,7 +262,7 @@ async function browserTranslate(from, to, status) {
 // provenance). The detailed signals fold under "How it was checked".
 
 
-function weightPill(w) { return w ? el("span", { class: "wpill p-w-" + w, title: t("w." + w + ".what"), text: t("w." + w) }) : null; }
+function weightPill(x) { const w = weightOf(x); return w ? el("span", { class: "wpill p-w-" + w, title: t("w." + w + ".what"), text: weightName(x) }) : null; }
 
 function toneDots(v) {
   if (!TONES.includes(v)) return el("span", { class: "note", text: "–" });
@@ -313,7 +313,7 @@ function storyStrip(st) {
     const ws = (d.claims || []).map(weightOf).filter(Boolean);
     pts.push({ text: d.text, w: ws.includes("high") ? "high" : ws.includes("prior") ? "prior" : ws.length ? "null" : weightOf(d) });
   }
-  for (const x of (st.confirmed || []).concat(st.happened || [])) if (x && x.text) pts.push({ text: x.text, w: weightOf(x) });
+  for (const x of (st.confirmed || []).concat(st.happened || [])) if (x && x.text) pts.push({ text: x.text, w: weightOf(x), name: weightName(x), from: voicesText(x) });
   const shown = pts.filter((p) => p.w).slice(0, 3);
   const sg = (st.signals || {}).sentiment || {};
   const toned = refs.map((x) => x.tone).filter((v) => TONES.includes(v));
@@ -321,7 +321,7 @@ function storyStrip(st) {
   if (shown.length || overall !== null) cols.push(el("div", { class: "strip-c" }, head("info", t("art.railWeight")),
     shown.map((p) => el("div", { class: "meter" },
       el("div", { class: "meter-h" }, el("span", { class: "meter-t", text: p.text.length > 60 ? p.text.slice(0, 58) + "…" : p.text, title: p.text }),
-        el("span", { class: "p-w-" + p.w, text: t("w." + p.w) })),
+        el("span", { class: "p-w-" + p.w, title: p.from || null, text: p.name || t("w." + p.w) })),
       el("div", { class: "meter-bar w-" + p.w, role: "img", "aria-label": t("w." + p.w) }, ["high", "prior", "null"].map((k, i) =>
         el("i", { class: i < ({ high: 3, prior: 2, null: 1 })[p.w] ? "on" : null }))))),
     overall !== null ? el("div", { class: "meter-h strip-tone" }, el("span", { class: "note", text: t("art.railTone") }),
