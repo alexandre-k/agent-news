@@ -106,6 +106,30 @@ test("agents still at work when the turn breaks off are stopped, not done", () =
   assert.deepEqual(rec.agents.map((a) => a.state), ["stopped", "stopped"]);
 });
 
+test("the steps are in the order they happened, with what a tool was given and gave back, and no key", () => {
+  const { start, end, rec } = turn();
+  const desk = start("agent", "s0", { agent: "agent_desk" });
+  end(start("model_call", desk, model));
+  const slow = start("tool", desk, { tool: "website_get_story", toolKind: "website", args: { id: "x" } });
+  end(start("tool", desk, { tool: "mcp_read_page", toolKind: "MCP", args: { url: "https://a.example/?token=abc123", headers: { authorization: "Bearer zzz.yyy" } } }), { status: "error", error: "HTTP 503", resultPreview: "Error" });
+  end(slow, { resultPreview: '{"status":"succeeded","result":{"ok":true' });
+  end(desk); end("s0");
+  assert.deepEqual(rec.steps.map((s) => [s.k, s.t || s.m || s.state || "", s.ok]),
+    [["start", "", undefined], ["model", model.model, true], ["tool", "website_get_story", true], ["tool", "mcp_read_page", false], ["end", "done", undefined]]);
+  assert.ok(rec.steps.every((s, i) => !i || s.at >= rec.steps[i - 1].at), "in the order of time");
+  assert.deepEqual([rec.steps[2].in, rec.steps[2].ms, rec.steps[3].why], ['{"id":"x"}', 3000, "HTTP 503"]);
+  assert.doesNotMatch(JSON.stringify(rec), /abc123|zzz/);
+  assert.deepEqual(JSON.parse(JSON.stringify(rec)), rec);
+});
+
+test("a turn that never stops calling tools keeps a list of a fixed length", () => {
+  const { start, end, rec } = turn();
+  const desk = start("agent", "s0", { agent: "agent_desk" });
+  for (let i = 0; i < 200; i++) end(start("tool", desk, { tool: "website_get_story", toolKind: "website" }));
+  assert.equal(rec.steps.length, 80);
+  assert.equal(rec.agents[0].did[0].n, 200);
+});
+
 test("another turn's events, such as a translation asked beside it, are not its own", () => {
   const { run, rec } = turn();
   assert.equal(run.handle({ phase: "start", kind: "agent", id: "z1", parent: "other", agent: "skeptic", origin: site }), false);

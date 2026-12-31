@@ -4,7 +4,8 @@
 // - a small bar with the faces of every agent at work: in the corner of the page, and at
 //   the top of the assistant while that is open, so it is always in view;
 // - under each question in the assistant, a card with every agent that took part, what each
-//   did and what failed. The Agent Log and the story keep it to look at later.
+//   did, step by step, and what failed. The Agent Log (12-agent-runs.js) and the story keep it
+//   to look at later.
 //
 // The agents of a call run in this browser: their work comes from the assistant's trace
 // (static/agent/agent-run.js) and is kept in this browser only. The site's own agents run on
@@ -115,6 +116,8 @@
   const clock = (since) => el("span", { class: "ag-time", "data-since": since, "aria-hidden": "true", text: span(Date.now() - since) });
   /** When, short: the time alone for the last day. */
   const when = (secs) => Date.now() / 1000 - secs < 86400 ? new Date(secs * 1000).toLocaleTimeString(S.lang, { hour: "numeric", minute: "2-digit" }) : date(secs, true);
+  /** The same to the second, to put things in order by. */
+  const stamp = (ms, day = true) => new Date(ms).toLocaleString(S.lang, { ...(day ? { month: "short", day: "numeric" } : {}), hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const storyLink = (s) => !s ? null : s.id ? nav("/story/" + encodeURIComponent(s.id), s.title || t("run.aStory")) : s.title ? el("span", { text: s.title }) : null;
   const badge = (state) => el("span", { class: "lbadge " + ({ working: "info", asking: "warn", done: "ok", failed: "bad", stopped: "warn", declined: "", skipped: "" }[state] || ""), text: t("run.s." + state) });
 
@@ -128,6 +131,30 @@
     }
     return [...by].map(([what, x]) => el("li", { class: x.failed ? "bad" : null }, what + (x.n > 1 ? " ×" + x.n : ""),
       x.failed ? " · " + t("run.toolFailed", { n: x.failed }) + (x.why ? " (" + x.why + ")" : "") : null, x.declined ? " · " + t("run.toolDeclined") : null));
+  }
+  // ── what happened, in order ──
+  /** One step: {at, ok, ms}, what it was, and what is under it. */
+  const stepRow = (s, head, ...more) => el("li", { class: s.ok === false ? "bad" : null }, el("time", { class: "ag-time", datetime: new Date(s.at).toISOString(), text: stamp(s.at, false) }),
+    el("div", {}, el("p", {}, head, s.ms ? el("span", { class: "ag-time", text: " " + span(s.ms) }) : null), ...more));
+  /** Every step of a call. */
+  function steps(r) {
+    const text = (s) => {
+      const name = r.agents[s.a] ? nameOf(r.agents[s.a]) : "";
+      if (s.k === "start") return t("run.k.start", { name });
+      if (s.k === "end") return name + ": " + t("run.s." + s.state);
+      return name + ": " + (s.k === "model" ? t("run.k.asked", { model: s.m }) : toolText(s.t));
+    };
+    const raw = (k, x) => x ? el("p", { class: "note run-io" }, t(k) + " ", el("code", { text: x })) : null;
+    return (r.steps || []).filter((s) => !HIDDEN.includes(s.t)).map((s) => stepRow({ at: s.at, ok: s.no ? true : s.k === "end" ? s.state === "done" : s.ok, ms: s.ms }, text(s),
+      s.why ? el("p", { class: "run-err", text: s.why }) : s.no ? el("p", { class: "note", text: t("run.toolDeclined") }) : null, raw("run.k.in", s.in), raw("run.k.out", s.out)));
+  }
+  /** A call's steps, closed until the reader wants them, and the call as JSON. */
+  function record(r, isOpen) {
+    const status = el("span", { class: "note", "aria-live": "polite" });
+    const xs = steps(r);
+    return [xs.length ? el("details", { class: "run-raw run-all", open: isOpen }, el("summary", { text: t("run.steps") }), el("ol", { class: "run-steps" }, xs)) : null,
+      r.state === "working" ? null : el("div", { class: "row tight wrap" }, el("button", { type: "button", class: "btn-t", "data-icon": "copy", text: t("run.copyJson"),
+        onclick: () => copy(JSON.stringify(r, null, 2), status, t("run.copied")) }), status)];
   }
   function agentRow(a, r) {
     let depth = 0;
@@ -162,6 +189,7 @@
   /** What a call's card says, drawn again whenever the call moves on. The card itself stays, open or closed as the reader left it. */
   function fill(card, r, where) {
     const failed = r.agents.filter((a) => a.state === "failed").length + r.agents.reduce((n, a) => n + a.did.reduce((m, d) => m + d.failed, 0), 0);
+    const all = card.querySelector(".run-all");
     card.replaceChildren(
       el("summary", {},
         el("span", { class: "ag-stack" }, took(r).slice(0, 4).map((a) => face(faceOf(a), a.ms === null ? "on" : ""))),
@@ -175,10 +203,11 @@
         r.state === "failed" ? el("p", { class: "run-err", text: t("run.failed") + (r.error && !r.agents.some((a) => a.error === r.error) ? " " + r.error : "") }) : null,
         r.state === "cut" ? el("p", { class: "run-err", text: t("run.cut") }) : null,
         r.agents.length === 1 && r.state === "done" ? el("p", { class: "note", text: t("run.alone", { name: nameOf(r.agents[0]) }) }) : null,
-        r.models.length ? el("p", { class: "note", text: t("run.model", { list: r.models.map((m) => m.m + " (" + t("run.calls", { n: m.n }) + ")").join(", ") }) }) : null));
+        r.models.length ? el("p", { class: "note", text: t("run.model", { list: r.models.map((m) => m.m + " (" + t("run.calls", { n: m.n }) + ")").join(", ") }) }) : null,
+        record(r, !!(all && all.open))));
   }
   const cards = new Map(); // element → {id, where, was: what it shows}
-  const sign = (r) => JSON.stringify([r.state, r.agents, r.notes, S.lang, dark()]);
+  const sign = (r) => JSON.stringify([r.state, r.agents, r.notes, (r.steps || []).length, S.lang, dark()]);
   function card(r, where, isOpen) {
     const c = el("details", { class: "run-card", "data-run": r.id, open: !!isOpen });
     fill(c, r, where);
@@ -231,9 +260,10 @@
         : el("p", { class: "note", text: t("pill.none") }),
       last || site.last.length ? el("p", { class: "agent-pill-sub", text: t("pill.recent") }) : null,
       last ? el("ul", { class: "ag-now" }, el("li", {}, el("span", { class: "ag-stack" }, took(last).slice(0, 3).map((a) => face(faceOf(a)))),
-        el("div", {}, el("p", { class: "run-h" }, el("b", { text: title(last) }), ended({ at: last.at / 1000 })), el("p", {}, nav("/agent-log#myRuns", t("run.see")))))) : null,
+        el("div", {}, el("p", { class: "run-h" }, el("b", { text: title(last) }), ended({ at: last.at / 1000 })), el("p", {}, nav("/agent-log#calls", t("run.see")))))) : null,
       site.last.length ? el("ul", { class: "ag-now" }, site.last.slice(0, 5).map((l) => row(mapAgent(l.agent), siteName(l.agent),
-        el("p", {}, t("run.r." + l.result), l.story || l.title ? ": " : null, storyLink(l.story || l.title ? { id: l.story, title: l.title } : null)), ended(l)))) : null,
+        [el("p", {}, t("run.r." + l.result), l.story || l.title ? ": " : null, storyLink(l.story || l.title ? { id: l.story, title: l.title } : null)),
+          l.reason || l.run ? el("p", { class: "note" }, l.reason ? globalThis.ANAgentRuns.reason(l.reason) + " " : null, l.run ? nav("/agent-log#" + l.run, t("run.steps")) : null) : null], ended(l)))) : null,
       el("p", {}, nav("/agent-log", t("pill.log"))),
     ].filter(Boolean);
   }
@@ -283,24 +313,8 @@
     box.hidden = !box.firstChild;
   }
 
-  /** The Agent Log's part on the reader's own calls. */
-  function mine() {
-    const box = el("section", { class: "ag", id: "myRuns", "aria-label": t("run.mine") });
-    let n = 5;
-    const show = () => {
-      const xs = [...runs].reverse();
-      box.replaceChildren(...[
-        el("h2", { class: "rail-h3", text: t("run.mine") }),
-        el("p", { class: "note", text: t(xs.length ? "run.mineNote" : "run.mineNone") }),
-        ...xs.slice(0, n).map((r, i) => card(r, "log", i === 0)),
-        xs.length ? el("div", { class: "row tight wrap" },
-          xs.length > n ? el("button", { type: "button", class: "btn-t", "data-icon": "eye", text: t("run.more"), onclick: () => { n += 10; show(); } }) : null,
-          el("button", { type: "button", class: "btn-t", "data-icon": "trash", text: t("run.forget"), onclick: () => { runs = runs.filter((r) => live && !live.done && r === live.record); save(true); show(); draw(); } })) : null,
-      ].filter(Boolean));
-    };
-    show();
-    return box;
-  }
+  /** Delete the calls kept here, but one still running. */
+  function forget() { runs = runs.filter((r) => live && !live.done && r === live.record); save(true); draw(); }
 
   // ── following ──
   /** Follow every call the assistant's engine makes, with AgentRun (static/agent/agent-run.js). */
@@ -420,5 +434,5 @@
 
   /** The site's agent `raw` at work now, or undefined. */
   const at = (raw) => site.working.find((w) => w.agent === raw);
-  globalThis.ANAgentPill = { mount, follow, turned, place, draw, mine, at, look, mapAgent, storyLink, face, TOOL_KEY, HIDDEN };
+  globalThis.ANAgentPill = { mount, follow, turned, place, draw, forget, calls: () => runs, card, at, look, mapAgent, siteName, storyLink, face, badge, clock, span, stamp, stepRow, TOOL_KEY, HIDDEN };
 })();

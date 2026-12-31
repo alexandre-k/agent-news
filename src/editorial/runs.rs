@@ -176,7 +176,7 @@ impl Run {
         let Some(o) = data.as_object_mut() else { return };
         o.insert("kind".into(), json!(kind));
         o.insert("ok".into(), json!(ok));
-        o.insert("at".into(), json!(now_ms()));
+        o.entry("at").or_insert_with(|| json!(now_ms()));
         for (k, v) in o.iter_mut() {
             if let Some(s) = v.as_str() {
                 let room = match k.as_str() {
@@ -336,7 +336,8 @@ pub struct Reply<'a> {
 /// A model was asked: what, and what it answered or why it didn't.
 pub fn model_call(model: &str, system: &str, prompt: &str, max_tokens: u32, started: Instant, r: Result<Reply<'_>, String>) {
     with(|run| {
-        let mut d = json!({"model": model, "ms": started.elapsed().as_millis() as u64, "maxTokens": max_tokens, "system": system, "prompt": prompt, "sent": system.chars().count() + prompt.chars().count()});
+        // Its place in the run is where it was asked, not where it answered.
+        let mut d = json!({"at": now_ms() - started.elapsed().as_millis() as i64, "model": model, "ms": started.elapsed().as_millis() as u64, "maxTokens": max_tokens, "system": system, "prompt": prompt, "sent": system.chars().count() + prompt.chars().count()});
         let ok = r.is_ok();
         match r {
             Ok(a) => {
@@ -395,6 +396,7 @@ pub fn view(r: &Row, steps: Option<Vec<Value>>, all: bool, now: i64) -> Value {
         v["public"] = json!(r.open);
     }
     if let Some(mut steps) = steps {
+        steps.sort_by_key(|s| s["at"].as_i64());
         if !all {
             for s in steps.iter_mut().filter_map(Value::as_object_mut) {
                 s.retain(|k, _| !PRIVATE.contains(&k.as_str()));

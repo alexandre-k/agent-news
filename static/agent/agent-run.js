@@ -7,21 +7,36 @@
 // failed. A partner site is one row, whatever agents it runs inside. An agent that never
 // started gets no row, so the page can't suggest that it took part.
 //
+// Beside the rows, `steps` has everything in the order it happened, each step with its time:
+// an agent started or ended, a model was asked, a tool was used with what, and what came back.
+//
 // The record is plain JSON (AgentRun#record), kept in this browser by the page
-// (static/js/09-agent-pill.js). It holds no keys, no tool arguments and no model text but
-// the start of a helper's reply.
+// (static/js/09-agent-pill.js). It holds no keys, and of what a tool was given and gave back,
+// and of a helper's reply, only the start.
 
 const REMOTE = new Set(["remote network", "linked network"]);
 const clip = (s, n) => { const t = String(s ?? "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
 
+/** Steps kept of one turn. */
+const STEPS = 80;
+
+/** A text with anything like a key masked. */
+const masked = (s) => String(s ?? "")
+  .replace(/\b(Bearer|Basic)\s+\S+/gi, "$1 [hidden]")
+  .replace(/\b(sk|pk|rk|bk|ghp|gho)[-_][A-Za-z0-9_-]{6,}/g, "[hidden]")
+  .replace(/([?&](?:key|api_key|apikey|token|access_token|sig|signature)=)[^&\s]+/gi, "$1[hidden]")
+  .replace(/("(?:key|api_?key|token|access_token|password|secret|authorization)"\s*:\s*")[^"]+/gi, "$1[hidden]");
+
 /** An error as a reader may see it: its first words, with anything like a key masked. */
 export function plainError(e) {
-  const text = String((e && e.message) || e || "").split(/\n|\s*\{\s*"/)[0]
-    .replace(/\b(Bearer|Basic)\s+\S+/gi, "$1 [hidden]")
-    .replace(/\b(sk|pk|rk|bk|ghp|gho)[-_][A-Za-z0-9_-]{6,}/g, "[hidden]")
-    .replace(/([?&](?:key|api_key|apikey|token|access_token|sig|signature)=)[^&\s]+/gi, "$1[hidden]");
-  return clip(text, 220);
+  return clip(masked(String((e && e.message) || e || "").split(/\n|\s*\{\s*"/)[0]), 220);
 }
+
+/** What a tool was given, short. */
+const given = (args) => {
+  if (args == null) return "";
+  try { const s = typeof args === "string" ? args : JSON.stringify(args); return s === "{}" ? "" : clip(masked(s), 240); } catch (_) { return ""; }
+};
 
 /** "🌐 Lingo Bridge" as "Lingo Bridge". */
 const brandName = (b) => String((b && b.name) || b || "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
@@ -37,7 +52,14 @@ export class AgentRun {
     this.spans = new Map([[start.id, { row: -1 }]]);
     const at = start.wall || Date.now();
     this.record = { v: 1, id: "r" + at.toString(36) + "-" + start.id, q: clip(question || start.input, 300), story, path, at, ms: null,
-      state: "working", error: "", agents: [], models: [], notes: [] };
+      state: "working", error: "", agents: [], models: [], notes: [], steps: [] };
+  }
+
+  /** A step of the turn, for its span to fill in when it ends. Past STEPS it is not kept. */
+  step(at, k, a, more) {
+    const s = { at, k, a, ...more };
+    if (this.record.steps.length < STEPS) this.record.steps.push(s);
+    return s;
   }
 
   get done() { return this.record.state !== "working"; }
@@ -55,6 +77,7 @@ export class AgentRun {
     row.ms = Math.max(0, at - row.at);
     row.now = "";
     row.error = state === "done" ? "" : plainError(error) || row.error;
+    this.step(at, "end", this.record.agents.indexOf(row), { state, ms: row.ms, ...(row.error ? { why: row.error } : {}) });
   }
 
   /**
@@ -80,11 +103,13 @@ export class AgentRun {
     if (ev.kind === "agent") {
       if (row && row.kind === "partner") return false;
       span.row = this.add({ a: ev.agent, by: parent.row, inv: ev.invocation }, at);
+      this.step(at, "start", span.row);
       return true;
     }
     if (ev.kind === "tool" && row?.kind !== "partner" && REMOTE.has(ev.toolKind)) {
       span.row = this.add({ a: ev.tool, kind: "partner", name: String(ev.tool || "").replace(/_/g, " "), by: parent.row, state: "asking" }, at);
       span.partner = true;
+      this.step(at, "start", span.row);
       return true;
     }
     if (ev.kind === "tool" && ev.toolKind === "agent") { span.kind = "ask"; return false; }
@@ -93,14 +118,18 @@ export class AgentRun {
       return true;
     }
     if (!row || row.kind === "partner") return false;
-    if (ev.kind === "tool") { row.now = ev.tool || ""; return true; }
-    if (ev.kind === "model_call") { row.now = "model"; return true; }
+    if (ev.kind === "tool") { row.now = ev.tool || ""; span.step = this.step(at, "tool", parent.row, { t: ev.tool || "", in: given(ev.args) }); return true; }
+    if (ev.kind === "model_call") { row.now = "model"; span.step = this.step(at, "model", parent.row, { m: ev.model || "" }); return true; }
     return false;
   }
 
   ended(ev, span, at) {
     const row = this.record.agents[span.row];
     const failed = ev.status === "error";
+    if (span.step) {
+      Object.assign(span.step, { ms: Math.max(0, at - span.step.at), ok: !failed }, failed ? { why: plainError(ev.error) } : {});
+      if (ev.kind === "model_call" && ev.model) span.step.m = ev.model;
+    }
     if (ev.kind === "model_call") {
       if (!failed && !ev.mock && ev.model) {
         const m = this.record.models.find((x) => x.m === ev.model && x.h === (ev.routerHost || ""));
@@ -132,6 +161,7 @@ export class AgentRun {
     if (no) d.declined += 1;
     else if (bad) { d.failed += 1; d.why = plainError(ev.error || /"(?:reason|error)":"([^"]+)/.exec(preview)?.[1]); }
     if (row.now === ev.tool) row.now = "";
+    if (span.step) Object.assign(span.step, { ok: !bad && !no, out: clip(masked(preview), 240) }, no ? { no: true } : bad ? { why: d.why } : {});
     return true;
   }
 
