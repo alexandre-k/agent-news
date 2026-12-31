@@ -38,7 +38,7 @@ The site doesn't put numbers on its points, since any number would pretend to a 
 | `prior` | Prior-dependent | One source or one camp, second-hand or circumstantial. Worth as much as you already trust that source |
 | `null` | No shift | Asserted, with nothing independent behind it |
 
-Three rules follow from the same thinking. Ten copies of one report are one source. Someone's word is not evidence for itself. And the further a claim departs from what usually happens, the more it needs.
+Four rules follow from the same thinking. Ten copies of one report are one source. Someone's word is not evidence for itself. The further a claim departs from what usually happens, the more it needs. And silence is no evidence for either side: a company that hasn't said whether data was taken has not said that it wasn't.
 
 This axis isn't left to a model. After the model has given its weights, the program counts the independent sources of each point and corrects what doesn't fit (Chapter 17).
 

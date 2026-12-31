@@ -39,7 +39,9 @@ Label every point on three axes. \
 \"weight\" is \"high\" (high likelihood ratio: primary records, data or documents, or two or more independent sources that do not share a side), \
 \"prior\" (prior-dependent: one source or one camp, second-hand or circumstantial; it counts only as much as one already trusts that source), \
 or \"null\" (asserted without independent evidence: near-zero shift). Copies, rewrites and one government's outlets count as one source; \
-a claimant is not evidence for itself; the more a claim departs from base rates, the more evidence it needs. Weigh, do not rule. \
+a claimant is not evidence for itself; the more a claim departs from base rates, the more evidence it needs. \
+Silence is no evidence for either side: a party that has not answered, or a source that does not mention something, barely moves the odds \
+(likelihood ratio near 1), unless it would surely have said so. Write that it has not said, never that it did not happen. Weigh, do not rule. \
 (2) Sentiment: \"tone\" is the wording's sentiment toward the story's central actor or development, \
 -2 hostile or alarmed, -1 critical or worried, 0 neutral or matter-of-fact, 1 sympathetic or hopeful, 2 approving or celebratory; \
 \"appeal\" is how it persuades (Aristotle): \"reason\" (evidence, data, documents, logic: logos), \"emotion\" (fear, anger, pride, pity, outrage, hope, \
@@ -661,6 +663,7 @@ mod tests {
         let md = "[We live on Mars]{.claim weight=High device=straw_man vibes=9} and [x](https://a.example) [plain]{.nothing} [a] b";
         assert_eq!(normalize_spans(md), "[We live on Mars]{.claim weight=high device=extension} and [x](https://a.example) plain [a] b");
         assert!(METHOD.contains("No fact-checking") && METHOD.contains("Authenticity") && METHOD.contains("Bayesian"));
+        assert!(METHOD.contains("Silence is no evidence for either side"));
         assert!(with_refinements(&["Treat leaked memos as prior".into()]).ends_with("- Treat leaked memos as prior"));
     }
 

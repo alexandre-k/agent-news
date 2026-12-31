@@ -46,7 +46,7 @@ pub mod gather;
 pub mod weigh;
 
 use gather::{
-    BRIEF_SYS, Bucket, ESSAY_SYS, NARRATIVE_SHAPE, PARAGRAPHS, Src, WEIGH_A_SHAPE, WEIGH_A_SYS, WEIGH_B_SHAPE, WEIGH_B_SYS, angles_of, by_case, drop_off_topic, drop_step_headings, failed_countries, fetch_all, likely_origin, make_plan, native,
+    BRIEF_SYS, Bucket, ESSAY_SYS, NARRATIVE_SHAPE, PARAGRAPHS, Src, WEIGH_A_SHAPE, WEIGH_A_SYS, WEIGH_B_SHAPE, WEIGH_B_SYS, angles_of, by_case, drop_off_topic, drop_step_headings, failed_countries, fetch_all, make_plan, native, origin_of,
     own_links, pick, read_count, read_pages, search_angles, search_countries, sources_text,
 };
 pub use weigh::{
@@ -267,6 +267,12 @@ impl Drop for Beat {
     }
 }
 
+/// The question a story debates: the one the first pass asked, else the one the debate chose.
+fn question_of(a: &Value, b: &Value, headline: &str) -> String {
+    let asked = [a, b].into_iter().map(|v| s(&v["question"])).find(|q| real_text(q) && !weigh::is_placeholder(q));
+    asked.unwrap_or_else(|| format!("Is the main account of \"{headline}\" right?"))
+}
+
 fn from_state<T: serde::de::DeserializeOwned + Default>(v: &Value) -> T {
     serde_json::from_value(v.clone()).unwrap_or_default()
 }
@@ -387,7 +393,7 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
         }
         let plan = ck.state["plan"].clone();
         let case = by_case(&plan);
-        let origin = likely_origin(&srcs);
+        let origin = origin_of(&plan, &srcs);
         let topic = if TOPICS.contains(&seed.topic.as_str()) { seed.topic.clone() } else { "world".into() };
         let rival_list = if case { vec![] } else { rivals::rivals(&origin, &topic, 3) };
         let from = if let Some(p) = ck.resumed("rivals") {
@@ -451,11 +457,7 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
         } else {
             "world".into()
         };
-        let guessed = s(&ck.state["origin"]);
-        let origin = {
-            let o = s(&plan["origin"]["country"]);
-            if o.is_empty() || o.eq_ignore_ascii_case("global") && !guessed.is_empty() { guessed.clone() } else { o }
-        };
+        let origin = origin_of(&plan, &srcs);
         // A story researched case by case has no rival countries: its sides are not nations.
         let case = ck.state["lens"] == "case";
         let mut rival_list = if case { vec![] } else { rivals::rivals(&origin, &topic, 3) };
@@ -687,10 +689,7 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
         ck.save("weigh").await;
     }
     let a = ck.state["a"].clone();
-    let question = {
-        let q = s(&a["question"]);
-        if real_text(&q) { q } else { format!("Is the main account of \"{headline}\" right?") }
-    };
+    let asked = s(&a["question"]);
 
     // 5. debate: the case for and against, and the model's reading of the signals.
     if !ck.has("debate") {
@@ -707,8 +706,13 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
                 }
             }
         };
+        let motion = if real_text(&asked) {
+            asked.clone()
+        } else {
+            "none was given. Choose one yes/no question that informed people answer differently for reasons they can give, and return it too, as \"question\"".to_string()
+        };
         let prompt_b = format!(
-                    "{frame}\nMotion: {question}\nWhat happened (from the first pass): {}\nReturn JSON with this shape (2 to 4 arguments per side):\n{WEIGH_B_SHAPE}",
+                    "{frame}\nMotion: {motion}\nWhat happened (from the first pass): {}\nReturn JSON with this shape (2 to 4 arguments per side):\n{WEIGH_B_SHAPE}",
                     a["happened"]
         );
         let weigh_b = app
@@ -728,7 +732,7 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
         // The essay comes last: it reasons from the weighed points and both cases.
         let essay = read_count(&srcs) >= ENOUGH_READ;
         let mut analysis = json!({
-            "question": question, "happened": a["happened"], "disputed": a["disputed"], "perspectives": a["perspectives"], "unknowns": a["unknowns"], "why": a["why"],
+            "question": question_of(&a, &b, &headline), "happened": a["happened"], "disputed": a["disputed"], "perspectives": a["perspectives"], "unknowns": a["unknowns"], "why": a["why"],
             "caseFor": b["caseFor"], "caseAgainst": b["caseAgainst"], "crossVerdict": b["crossVerdict"], "blindSpots": b["blindSpots"], "framing": b["framing"],
         });
         // With the weights the page will show, not the ones the model asked for.
@@ -766,6 +770,7 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
     let mut b = ck.state["b"].clone();
     let mut report = ck.state["report"].clone();
     let read = Some(ck.state["read"].clone()).filter(|v| !v.is_null());
+    let question = question_of(&a, &b, &headline);
     // The sources' own words, kept only when they are really in what was read.
     let mut a = a;
     let read_texts: Vec<String> = srcs.iter().map(|s| s.page.as_ref().filter(|m| m.full.len() > s.excerpt.len()).map(|m| m.full.clone()).unwrap_or_else(|| s.excerpt.clone())).collect();
@@ -1121,6 +1126,39 @@ mod tests {
         for empty in [json!({"onTopic": []}), json!({"onTopic": [7]}), json!({"other": 1})] {
             assert_eq!(on_topic(&empty, &srcs), None, "no usable answer keeps every source");
         }
+    }
+
+    /// The search goes round the countries, so the coverage found says little about where a
+    /// story comes from: a leak at a Californian company was once Swiss, and every American
+    /// outlet its rival.
+    #[test]
+    fn a_global_story_has_no_country() {
+        let src = |country: &str| Src {
+            hit: Hit { country: country.into(), ..Default::default() },
+            excerpt: String::new(),
+            page: None,
+            site_name: String::new(),
+            rival: false,
+            origin: false,
+            from_reader: false,
+            tried: true,
+            angle: String::new(),
+        };
+        let srcs = [src("switzerland"), src("switzerland"), src("switzerland"), src("france"), src("")];
+        let plan = |c: &str| json!({"origin": {"country": c}});
+        assert_eq!(origin_of(&plan("Global"), &srcs), "");
+        assert_eq!(origin_of(&plan("Iran"), &srcs), "Iran");
+        assert_eq!(origin_of(&Value::Null, &srcs), "switzerland", "without a plan, most of the coverage says it");
+        assert_eq!(origin_of(&Value::Null, &srcs[2..]), "", "a tie says nothing");
+        assert!(rivals::rivals("", "tech", 3).is_empty());
+    }
+
+    #[test]
+    fn a_story_keeps_the_question_that_was_asked() {
+        let (a, b) = (json!({"question": "Should the truce be signed?"}), json!({"question": "Will it hold?"}));
+        assert_eq!(question_of(&a, &b, "H"), "Should the truce be signed?");
+        assert_eq!(question_of(&json!({"question": ""}), &b, "H"), "Will it hold?");
+        assert!(question_of(&Value::Null, &Value::Null, "H").contains("\"H\""));
     }
 
     #[test]
