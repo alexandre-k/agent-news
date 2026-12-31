@@ -1,0 +1,24 @@
+name: runs-e2e
+on: { push: { branches: [runs-e2e] } }
+permissions: { contents: read }
+jobs:
+  real:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: news }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: |
+          (docker pull -q grafana/loki:3.5.0; docker pull -q otel/opentelemetry-collector-contrib:0.130.0; docker pull -q prom/prometheus:v3.5.0; docker pull -q grafana/grafana:12.1.0) > /tmp/pull.log 2>&1 &
+          cargo build --locked 2>&1 | tail -3
+          wait; cat /tmp/pull.log
+      - run: bash e2e/up.sh
+      - run: node e2e/check.mjs
+      - if: always()
+        run: tail -40 /tmp/server.log | cut -c1-400; docker logs col 2>&1 | tail -15

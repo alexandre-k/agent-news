@@ -1,0 +1,9 @@
+receivers: { otlp: { protocols: { http: { endpoint: 0.0.0.0:4318 } } } }
+processors: { batch: {} }
+exporters:
+  otlphttp/loki: { endpoint: http://localhost:3100/otlp }
+  file: { path: /out/traces.json }
+service:
+  pipelines:
+    traces: { receivers: [otlp], processors: [batch], exporters: [file] }
+    logs: { receivers: [otlp], processors: [batch], exporters: [otlphttp/loki] }
