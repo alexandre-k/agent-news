@@ -7,7 +7,7 @@
 
 use crate::http::App;
 use crate::llm::Payer;
-use crate::editorial::pipeline::{Link, Seed, TOPICS};
+use crate::editorial::pipeline::{Seed, TOPICS};
 use crate::crawl::search::Query;
 use crate::util;
 use serde_json::{Value, json};
@@ -118,7 +118,7 @@ fn started_from(item: &Value) -> Seed {
         let url = text(&s["url"]);
         // Google Trends gives the words searched for, not a headline: the page has its own.
         let title = if text(&s["source"]).starts_with("Google Trends") { String::new() } else { text(&s["title"]) };
-        (url.starts_with("http") && !url.contains("trends.google.") && !crate::http::stories::social_url(&url)).then_some(Link { title, url })
+        (url.starts_with("http") && !url.contains("trends.google.") && !crate::http::stories::social_url(&url)).then_some(crate::editorial::pipeline::Link { title, url })
     });
     match pages.next() {
         Some(first) => Seed { url: Some(first.url), link_title: first.title, also: pages.collect(), ..Default::default() },
@@ -755,7 +755,7 @@ pub async fn retention_loop(app: App) {
 
 #[cfg(test)]
 mod tests {
-    use super::{describe, fallback_picks, started_from, told_already, told_note};
+    use super::{describe, fallback_picks, told_already, told_note};
     use serde_json::json;
 
     #[test]
@@ -790,17 +790,17 @@ mod tests {
 
     #[test]
     fn a_trend_starts_from_the_articles_behind_it() {
-        let s = started_from(&json!({"title": "US Strikes Cuba", "about": "A summary.", "signals": [
+        let s = super::started_from(&json!({"title": "US Strikes Cuba", "about": "A summary.", "signals": [
             {"source": "Bluesky", "title": "a post", "url": "https://bsky.app/profile/x/post/1"},
             {"source": "Mastodon (USA TODAY)", "title": "When talks failed", "url": "https://eu.usatoday.com/story/1"},
             {"source": "Google Trends ES", "title": "casablanca — Miedo (EL PAÍS) https://elpais.com/a…", "url": "https://elpais.com/a.html"}]}));
         assert_eq!((s.url.as_deref(), s.link_title.as_str()), (Some("https://eu.usatoday.com/story/1"), "When talks failed"));
         assert_eq!((s.also.len(), s.also[0].url.as_str(), s.also[0].title.as_str()), (1, "https://elpais.com/a.html", ""));
         // Only posts: the first is still where it starts.
-        let s = started_from(&json!({"signals": [{"source": "Bluesky", "title": "a post", "url": "https://bsky.app/profile/x/post/1"}]}));
+        let s = super::started_from(&json!({"signals": [{"source": "Bluesky", "title": "a post", "url": "https://bsky.app/profile/x/post/1"}]}));
         assert!(s.url.is_some() && s.also.is_empty() && s.link_title.is_empty());
         // A search result: the outlet's headline and site, whatever the editor called the story.
-        let s = started_from(&json!({"title": "Seguro promulga aumento", "url": "https://news.google.com/rss/articles/x", "site": "observador.pt"}));
+        let s = super::started_from(&json!({"title": "Seguro promulga aumento", "url": "https://news.google.com/rss/articles/x", "site": "observador.pt"}));
         assert_eq!((s.link_title.as_str(), s.link_site.as_str()), ("Seguro promulga aumento", "observador.pt"));
     }
 
