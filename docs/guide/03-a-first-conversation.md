@@ -33,6 +33,8 @@ curl -s "$SITE/mcp" -H 'content-type: application/json' -d '{
 
 Three things were settled. The **version**: if the client asks for one that the server doesn't know, the server names the newest it does speak, and the client decides whether to go on. The **capabilities**: this server has tools and prompts, and won't announce changes to either. And the **instructions**, a text that the client may show to its model: how the site labels its points, what the labels mean, and that a summary should be checked against its sources before anyone treats it as fact.
 
+A client of MCP's newest version, 2026-07-28, skips this step: each of its requests brings the version and the client's abilities along. It can still ask who it talks to, with the method `server/discover`.
+
 Notice what was *not* settled: who the client is. `"name": "my-first-agent"` is a label that anyone can write. Chapter 4 begins there.
 
 ## What can you do?

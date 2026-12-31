@@ -18,7 +18,7 @@ What this book relies on, as each stood on 30 December 2026. "Draft" means that 
 
 | What | State | Used for |
 | --- | --- | --- |
-| [Model Context Protocol](https://modelcontextprotocol.io) | Published. Newest version 2026-07-28; the site speaks 2025-06-18 and two older ones | The tools |
+| [Model Context Protocol](https://modelcontextprotocol.io) | Published. The site speaks its newest version, 2026-07-28, and three older ones | The tools |
 | [A2A](https://a2a-protocol.org), version 1.0 | Published | Only its Agent Card, as an introduction |
 | [Open Agentic Web](https://github.com/cognizant-ai-labs/agentic-web), Profile 0.3 | A published specification of one company, November 2026 | Agents of different sites consulting each other |
 | `llms.txt` | A convention | Explaining the site to models |
