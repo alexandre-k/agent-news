@@ -194,6 +194,29 @@ impl Db {
         Ok(id)
     }
 
+    /// Notes last written between `from` and `to` that nobody has decided on since, oldest
+    /// first: not the reviewing agent, nor an administrator.
+    pub async fn unreviewed_notes(&self, from: i64, to: i64) -> Result<Vec<crate::editorial::review::Note>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let rows = c
+            .query(
+                "SELECT a.id, a.subject, a.links, a.story_id, a.kind, a.title, a.body, a.anchor
+                 FROM analyses a JOIN stories s ON s.id = a.story_id
+                 LEFT JOIN LATERAL (SELECT MAX(at) AS at FROM story_log WHERE story_id = a.story_id AND analysis = a.id AND kind = 'revised') r ON TRUE
+                 WHERE a.incorporated IS NULL AND s.archived IS NULL AND GREATEST(a.created, r.at) BETWEEN $1 AND $2
+                   AND NOT EXISTS (SELECT 1 FROM story_log d WHERE d.story_id = a.story_id AND d.analysis = a.id
+                                   AND d.kind IN ('merged', 'declined', 'reverted', 'unincorporated') AND d.at >= GREATEST(a.created, r.at))
+                 ORDER BY a.created LIMIT 50",
+                &[&from, &to],
+            )
+            .await
+            .map_err(e)?;
+        Ok(rows
+            .iter()
+            .map(|r| crate::editorial::review::Note { id: r.get(0), by: r.get(1), links: r.get(2), story: r.get(3), kind: r.get(4), title: r.get(5), body: r.get(6), anchor: r.get(7) })
+            .collect())
+    }
+
     /// Readers' notes on each story: how many, how many their assistant distilled
     /// to the margin, how many challenge a block.
     pub async fn note_counts(&self, ids: &[String]) -> Result<std::collections::HashMap<String, (i64, i64, i64)>> {
@@ -337,7 +360,7 @@ impl Db {
     pub async fn method_refinements(&self) -> Result<Vec<String>> {
         let c = self.pool.get().await.map_err(e)?;
         let rows = c
-            .query("SELECT title, body FROM analyses WHERE kind = 'method' AND incorporated IS NOT NULL ORDER BY incorporated DESC LIMIT 8", &[])
+            .query("SELECT title, body FROM analyses WHERE kind = 'method' AND incorporated IS NOT NULL AND incorporated_by NOT IN ('agent', 'author') ORDER BY incorporated DESC LIMIT 8", &[])
             .await
             .map_err(e)?;
         Ok(rows.iter().map(|r| format!("{}: {}", r.get::<_, String>(0), crate::editorial::rhetoric::plain(&r.get::<_, String>(1)))).collect())

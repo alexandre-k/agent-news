@@ -546,11 +546,23 @@ async fn save_analysis(app: &App, caller_id: &str, agent: &str, id: &str, b: &An
     // A revision of the reader's own earlier note keeps its place and its id.
     if let Some(old) = b.replaces {
         let (_, _, okind, _, before) = app.db.analysis_meta(old).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such analysis"))?;
+        // What was agreed to was the earlier text: the new one is out of the story until the
+        // reviewing agent has read it. An admin's refinement of the method keeps its place.
+        let again = app.llm.house_configured() && !(kind == "method" && okind == "method" && app.db.is_admin(&s.sub).await.map_err(dbe)?);
+        if again {
+            app.db.incorporate(old, None, now).await.map_err(dbe)?;
+            app.db.set_merged_text(old, "").await.map_err(dbe)?;
+            app.db.record_undone(old, now).await.map_err(dbe)?;
+        }
         app.db.revise_analysis(old, &kind, &section, &title, &body, &links, &model, &lang, &anchor, &distilled).await.map_err(dbe)?;
         app.db.log_change(&db::LogEntry { story: id, at: now, subject: &s.sub, kind: "revised", title: &title, detail: &distilled, anchor: &anchor,
             removed: &util::clip(&before, 4000), added: &util::clip(&body, 4000), analysis: Some(old), model: &model, agent }).await;
+        // Past three times a day it waits for the agent's next round (review.rs).
+        if again && app.allow(&format!("rereview:{old}"), 3, 86_400) {
+            crate::editorial::review::review_later(app, crate::editorial::review::Note { id: old, by: s.sub.clone(), links: links.clone(), story: id.to_string(), kind: kind.clone(), title: title.clone(), body: body.clone(), anchor: anchor.clone() });
+        }
         tracing::info!(story = %id, "analysis {old} ({okind}) revised by {}", util::handle(&s.sub));
-        return Ok(Json(json!({"id": old, "revised": true, "link": format!("{}/story/{}#note-{old}", app.cfg.public_url, id)})));
+        return Ok(Json(json!({"id": old, "revised": true, "review": again, "link": format!("{}/story/{}#note-{old}", app.cfg.public_url, id)})));
     }
     let aid = app
         .db
@@ -565,12 +577,14 @@ async fn save_analysis(app: &App, caller_id: &str, agent: &str, id: &str, b: &An
             analysis: Some(aid), model: &model, ..Default::default() }).await;
     }
     tracing::info!(story = %id, kind = %kind, section = %section, model = %model, "analysis {aid} added to {id} by {} ({kind} {section}, model {model:?})", util::handle(&s.sub));
-    // The story's own author, or an admin, adds to the story itself, not beside it.
+    // The reviewing agent decides on everyone's notes. Only two go into the story at once: an
+    // admin's refinement of the method, and, on a site with no model to review them, the
+    // story's own author's and an admin's notes.
     let author = app.db.story_author(id).await.map_err(dbe)?.is_some_and(|by| by == s.sub);
-    let admin = !author && app.db.is_admin(&s.sub).await.map_err(dbe)?;
-    let own = author || admin;
+    let admin = app.db.is_admin(&s.sub).await.map_err(dbe)?;
+    let own = if app.llm.house_configured() { admin && kind == "method" } else { author || admin };
     if own {
-        app.db.incorporate(aid, Some(if author { "author" } else { &s.sub }), now).await.map_err(dbe)?;
+        app.db.incorporate(aid, Some(if admin { s.sub.as_str() } else { "author" }), now).await.map_err(dbe)?;
         if kind == "edit" {
             app.db.log_change(&db::LogEntry { story: id, at: now, subject: &s.sub, kind: "edited", title: &title, anchor: &anchor, removed: &removed,
                 added: &util::clip(&body, 4000), analysis: Some(aid), model: &model, agent, ..Default::default() }).await;
@@ -578,12 +592,11 @@ async fn save_analysis(app: &App, caller_id: &str, agent: &str, id: &str, b: &An
         if kind != "method" && kind != "edit" {
             crate::editorial::rhetoric::label_later(app, aid);
         }
-        tracing::info!(story = %id, "analysis {aid} is part of story {id}: written by its {}", if author { "author" } else { "admin" });
+        tracing::info!(story = %id, "analysis {aid} is part of story {id}: written by its {}", if admin { "admin" } else { "author" });
     }
-    // The reviewing agent merges the note into the text (or keeps it beside the
-    // article). An own note is in the story already: the agent works it into its block.
-    if !(own && kind == "edit") {
-        crate::editorial::review::review_later(app, crate::editorial::review::Note { id: aid, own, by: s.sub.clone(), links: links.clone(), story: id.to_string(), kind: kind.clone(), title: title.clone(), body: body.clone(), anchor: anchor.clone() });
+    // The reviewing agent merges the note into the text (or keeps it beside the article).
+    if !own {
+        crate::editorial::review::review_later(app, crate::editorial::review::Note { id: aid, by: s.sub.clone(), links: links.clone(), story: id.to_string(), kind: kind.clone(), title: title.clone(), body: body.clone(), anchor: anchor.clone() });
     }
     let quota = note_quota_info(app, &s, caller_id, now).await;
     Ok(Json(json!({"id": aid, "incorporated": own, "review": !own && app.llm.house_configured(), "link": format!("{}/story/{}#note-{aid}", app.cfg.public_url, id), "quota": quota})))
@@ -824,7 +837,7 @@ pub(crate) async fn reopen_debate(State(app): St, h: HeaderMap, Path(id): Path<S
     app.db.log_change(&db::LogEntry { story: &id, at: now, subject: &s.sub, kind: "reopened", title: &title, detail: &util::clip(reason, 600),
         anchor: &anchor, added: &util::clip(&body, 4000), analysis: Some(aid), model: &model, agent: &agent, ..Default::default() }).await;
     tracing::info!(story = %id, "log entry {} reopened as challenge {aid} by {}", b.log_id, util::handle(&s.sub));
-    crate::editorial::review::review_later(&app, crate::editorial::review::Note { id: aid, own: false, by: s.sub.clone(), links: links.clone(), story: id.clone(), kind: "challenge".into(), title: title.clone(), body, anchor: anchor.clone() });
+    crate::editorial::review::review_later(&app, crate::editorial::review::Note { id: aid, by: s.sub.clone(), links: links.clone(), story: id.clone(), kind: "challenge".into(), title: title.clone(), body, anchor: anchor.clone() });
     Ok(Json(json!({"id": aid, "reopens": b.log_id, "anchor": anchor, "review": app.llm.house_configured(), "link": format!("{}/story/{}#note-{aid}", app.cfg.public_url, id)})))
 }
 

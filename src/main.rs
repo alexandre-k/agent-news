@@ -114,6 +114,7 @@ async fn serve(app: http::App) -> Result<(), String> {
         tokio::spawn(crawl::newsdata::run_loop(app.clone()));
     }
     editorial::newsroom::start(&app);
+    tokio::spawn(editorial::review::run_loop(app.clone()));
     if !app.cfg.metrics_addr.is_empty() {
         let addr = app.cfg.metrics_addr.clone();
         tokio::spawn(async move {
