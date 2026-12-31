@@ -157,6 +157,10 @@ for its turn (`INDEX_CONNECTS_PER_SEC`) and pauses while the line refuses everyo
 recorded once another site was reached, so an outage of the line does not push outlets back. Everything else is
 counted but never held.
 
+A story does not wait for that reader: `index::read_for_story` reads at once the feeds of the outlets its articles come
+from (12 a step at most, 75 s at most, not one read within the hour), in the same turns on the line, and keeps what they
+hold in the index. So an article found through Google News can be opened with the reader hours behind or turned off.
+
 ## Storage (src/storage/)
 
 Migrations are a list applied in order; the database records how many ran (`schema_version`). Never insert

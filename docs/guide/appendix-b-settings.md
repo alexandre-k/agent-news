@@ -56,7 +56,7 @@ Settings are environment variables, read once at the start by [`src/config.rs`](
 | `GDELTCLOUD_API_KEY`, `CURRENTS_API_KEY`, `EVENTREGISTRY_API_KEY`, `NEWSCATCHER_API_KEY`, `PERIGON_API_KEY`, `BRAVE_API_KEY`, `NEWSDATA_API_KEY` | Keys for those services. **Secret** | |
 | `SEARXNG_URL` | The address of a SearXNG server | |
 | `MASTODON_URL`, `MASTODON_TOKEN` | A Mastodon server, and a token for full search. The token is **secret** | `https://mastodon.social` |
-| `INDEX_ENABLED`, `INDEX_INTERVAL_MIN`, `INDEX_KEEP_DAYS` | The site's own index of feeds | `true`; `30`; `7` |
+| `INDEX_ENABLED`, `INDEX_INTERVAL_MIN`, `INDEX_KEEP_DAYS` | The site's own index of feeds. With the index off or behind, a story still reads the few feeds it needs | `true`; `30`; `7` |
 | `INDEX_CONCURRENCY`, `INDEX_CONNECTS_PER_SEC` | Outlets read at once, and new connections a second | `8`; `1` |
 | `CCNEWS_FILES_PER_DAY` | Files of Common Crawl's news archive to import | `0` |
 | `RELATIONS_FILE`, `OUTLETS_FILE` | Your own country table and outlet list | Built in |

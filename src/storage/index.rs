@@ -56,6 +56,13 @@ impl Db {
         Ok(rows.iter().map(|r| (r.get(0), (r.get(1), r.get(2), r.get(3)))).collect())
     }
 
+    /// The outlets whose feed was read since then, by their home page.
+    pub async fn outlets_read_since(&self, since: i64) -> Result<std::collections::HashSet<String>> {
+        let c = self.pool.get().await.map_err(e)?;
+        let rows = c.query("SELECT home FROM outlet_feeds WHERE ok_at >= $1 AND fails = 0", &[&since]).await.map_err(e)?;
+        Ok(rows.iter().map(|r| r.get(0)).collect())
+    }
+
     /// Record one read of an outlet. A failure keeps the last known feed.
     pub async fn outlet_result(&self, home: &str, feed: Option<&str>, error: &str, items: i32, now: i64, next_at: i64) -> Result<()> {
         let c = self.pool.get().await.map_err(e)?;

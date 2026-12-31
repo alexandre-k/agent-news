@@ -2,6 +2,7 @@
 
 use super::weigh::s;
 use super::{BuildErr, Ck, PLAN_SYS, Seed, lang_code};
+use crate::crawl::direct;
 use crate::crawl::rivals;
 use crate::crawl::search::{self, Hit, Query};
 use crate::http::App;
@@ -283,18 +284,36 @@ pub(super) async fn own_links(app: &App, srcs: &mut Vec<Src>, from: usize) {
     let hits: Vec<Hit> = srcs.iter().map(|s| s.hit.clone()).collect();
     let mut have: HashSet<String> = hits.iter().map(|h| h.url.clone()).collect();
     let mut twice: HashSet<usize> = HashSet::new();
-    let mut found = 0;
-    let mut of = 0;
-    for (i, s) in srcs.iter_mut().enumerate().skip(from) {
-        if s.tried || !crate::crawl::direct::is_aggregator(&s.hit.url) {
-            continue;
+    let need: Vec<usize> = (from..srcs.len()).filter(|&i| !srcs[i].tried && direct::is_aggregator(&hits[i].url)).collect();
+    let mut links: HashMap<usize, String> = HashMap::new();
+    for &i in &need {
+        if let Some(u) = direct::known_link(&app.search, &hits[i], &hits).await {
+            links.insert(i, u);
         }
-        of += 1;
-        let Some(url) = crate::crawl::direct::own_link(&app.search, &s.hit, &hits).await else { continue };
-        found += 1;
+    }
+    // The index may be hours behind, or its reader turned off: the feeds of the outlets
+    // still missing are read now, and looked at again.
+    let missing = |links: &HashMap<usize, String>| need.iter().copied().filter(|i| !links.contains_key(i)).collect::<Vec<_>>();
+    let left = missing(&links);
+    let wanted: Vec<(String, String)> = left.iter().filter_map(|&i| Some((direct::outlet_site(&hits[i])?, hits[i].lang.clone()))).collect();
+    if crate::crawl::index::read_for_story(app, &wanted).await > 0 {
+        for i in left {
+            if let Some(u) = direct::known_link(&app.search, &hits[i], &[]).await {
+                links.insert(i, u);
+            }
+        }
+    }
+    for i in missing(&links) {
+        if let Some(u) = direct::web_link(&app.search, &hits[i]).await {
+            links.insert(i, u);
+        }
+    }
+    let (found, of) = (links.len(), need.len());
+    for i in need {
+        let Some(url) = links.remove(&i) else { continue };
         if have.insert(url.clone()) {
-            s.hit.url = url;
-        } else if !s.from_reader {
+            srcs[i].hit.url = url;
+        } else if !srcs[i].from_reader {
             twice.insert(i);
         }
     }
