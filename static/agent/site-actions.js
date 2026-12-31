@@ -173,20 +173,16 @@ class SiteActions {
       },
       {
         name: "get_partners",
-        description: "The partner sites the assistant may ask, with what each offers and the link to its own page. The visitor agrees on a card before any contact.",
+        description: "The partner sites the assistant may ask, each with the link to its own page; what a partner offers is in the description of its tool. The visitor agrees on a card before any contact.",
         effect: "read",
         inputSchema: { type: "object", additionalProperties: false, properties: {} },
-        execute: async () => ({
-          ok: true,
-          partners: [
-            {
-              name: "Lingo Bridge",
-              tool: "lingo_bridge",
-              offers: "Translates and localizes text in 8 languages, with notes on tone and cultural register.",
-              link: "https://lingo-bridge-271272218381.us-central1.run.app/",
-            },
-          ],
-        }),
+        // The same list the network runs on, so it can't fall behind (friends in agent_news.hocon).
+        execute: async () => {
+          const r = await fetch(new URL("agent_news.network.json", import.meta.url));
+          if (!r.ok) return { ok: false, reason: "The list of partners could not be read. Try again later." };
+          const labels = (await r.json()).link_labels || {};
+          return { ok: true, partners: Object.entries(labels).map(([network, name]) => ({ name, tool: network.split("/").pop(), link: network.slice(0, network.lastIndexOf("/") + 1) })) };
+        },
       },
       {
         name: "lookup_term",

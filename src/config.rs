@@ -17,6 +17,11 @@ fn b(k: &str, d: bool) -> bool {
         .map(|v| matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
         .unwrap_or(d)
 }
+/// How several search sources are used together: `first`, `merge` or `agree` (crawl/search.rs).
+fn search_mode(v: &str) -> String {
+    let v = v.trim().to_ascii_lowercase();
+    if ["merge", "agree"].contains(&v.as_str()) { v } else { "first".into() }
+}
 fn list(k: &str, d: &str) -> Vec<String> {
     s(k, d)
         .split(',')
@@ -266,7 +271,7 @@ impl Config {
             newsdata_key: opt("NEWSDATA_API_KEY"),
             mastodon_url: s("MASTODON_URL", "https://mastodon.social").trim_end_matches('/').to_string(),
             mastodon_token: opt("MASTODON_TOKEN"),
-            search_mode: if s("SEARCH_MODE", "first").eq_ignore_ascii_case("merge") { "merge".into() } else { "first".into() },
+            search_mode: search_mode(&s("SEARCH_MODE", "first")),
             search_langs: list("SEARCH_LANGS", "en,fr,ja,zh,pt,ar,hi,es"),
             index_enabled: b("INDEX_ENABLED", true),
             index_interval_min: n("INDEX_INTERVAL_MIN", 30),
@@ -405,4 +410,12 @@ pub fn for_tests() -> Config {
         std::env::set_var("PUBLIC_URL", "https://news.example");
     });
     Config::from_env().expect("config")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_search_mode_can_be_set() {
+        assert_eq!(["first", "Merge", " agree ", "", "all"].map(super::search_mode), ["first", "merge", "agree", "first", "first"]);
+    }
 }

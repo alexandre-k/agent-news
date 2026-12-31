@@ -74,7 +74,7 @@ The assistant is told never to put names, addresses or phone numbers into such a
 
 > [!CAUTION]
 > **Not yet: partners are not checked or paid.**
-> The assistant has no way to verify a partner's identity beyond its web address, partners aren't paid, and no agreement about quality exists. The specification leaves identity and billing out of its minimum on purpose. And the action `get_partners`, which should list the partners, names one of the ten.
+> The assistant has no way to verify a partner's identity beyond its web address, partners aren't paid, and no agreement about quality exists. The specification leaves identity and billing out of its minimum on purpose.
 
 ## Check it yourself
 
