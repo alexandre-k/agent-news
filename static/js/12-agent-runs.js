@@ -155,11 +155,11 @@
   }
 
   function filters() {
-    const chip = (k) => el("button", { type: "button", class: "fchip", "aria-pressed": String(only.show === k), text: t("run.f." + k), onclick: () => pick({ show: k }) });
+    const chip = (k) => el("button", { type: "button", class: "fchip", "data-noicon": "", "aria-pressed": String(only.show === k), text: t("run.f." + k), onclick: () => pick({ show: k }) });
     const choice = el("select", { class: "lang", "aria-label": t("run.f.agent"), onchange: (e) => pick({ agent: e.target.value }) },
       el("option", { value: "", text: t("run.f.anyAgent") }), agents.map((a) => el("option", { value: a, selected: only.agent === a, text: nameOf(a) })));
     return el("div", { class: "chips-f run-filters" }, chip("all"), chip("failed"), chip("mine"), choice,
-      only.story ? el("button", { type: "button", class: "fchip", "aria-pressed": "true", text: t("run.f.story"), onclick: () => pick({ story: "" }) }) : null);
+      only.story ? el("button", { type: "button", class: "fchip", "data-noicon": "", "aria-pressed": "true", text: t("run.f.story"), onclick: () => pick({ story: "" }) }) : null);
   }
   function pick(o) {
     only = { ...only, ...o };
