@@ -1522,4 +1522,83 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&wallet_dir);
     }
+
+    /// With gifts on, ecash sent with a note pays for the note. It was taken as a gift, and
+    /// the note stayed unpaid.
+    #[tokio::test]
+    async fn ecash_sent_with_a_note_pays_for_the_note() {
+        use axum::{Json, Router, routing::{get, post}};
+        use mcp_open_access::protocols::cashu::{CashuProof, CashuTokenGroup, CashuTokenV4};
+        let _serial = crate::storage::pg_tests::SERIAL.lock().await;
+        let Some(db) = crate::storage::pg_tests::db().await else { return };
+        let data = json!({"id": "a", "title": "T", "refs": [], "happened": [{"text": "x"}]});
+        db.insert_story(crate::storage::NewStory { id: "a", kind: "edition", topic: "world", trend: "", skey: "k", title: "T", data: &data, by: None }, crate::now(), crate::now() + 86_400).await.unwrap();
+
+        // A stand-in mint that redeems each secret once.
+        let spent = Arc::new(Mutex::new(Vec::<String>::new()));
+        let seen = spent.clone();
+        let mint = Router::new()
+            .route("/v1/keysets", get(|| async { Json(json!({"keysets": [{"id": "0001020304050607", "unit": "sat", "active": true, "input_fee_ppk": 0}]})) }))
+            .route("/v1/swap", post(move |Json(b): Json<Value>| {
+                let seen = seen.clone();
+                async move {
+                    let mut g = seen.lock().unwrap();
+                    for i in b["inputs"].as_array().into_iter().flatten() {
+                        let secret = i["secret"].as_str().unwrap_or("").to_string();
+                        if g.contains(&secret) {
+                            return (axum::http::StatusCode::BAD_REQUEST, Json(json!({"detail": "already spent"})));
+                        }
+                        g.push(secret);
+                    }
+                    (axum::http::StatusCode::OK, Json(json!({"signatures": []})))
+                }
+            }));
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mint_url = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, mint).await.unwrap() });
+
+        let dir = std::env::temp_dir().join(format!("agent-news-note-paid-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut cfg = crate::config::for_tests();
+        cfg.payment_test = true;
+        cfg.house_key = None;
+        cfg.payment402.cashu_mints = vec![mint_url.clone()];
+        cfg.mcp_tip = Settings { enabled: true, sats: 2, cashu_mints: vec![mint_url.clone()], wallet_data_dir: dir.clone(), ..Settings::default() };
+        let app = crate::http::App::new(cfg, db).unwrap();
+        crate::auth::access::ensure_open(&app).await.unwrap();
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/mcp", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, crate::http::router(app)).await.unwrap() });
+
+        let token = |secret: &str| CashuTokenV4 {
+            mint: mint_url.clone(), unit: "sat".into(), memo: None,
+            token: vec![CashuTokenGroup { id: vec![0, 1, 2], proofs: vec![CashuProof { amount: 2, secret: secret.into(), c: vec![2; 33], witness: None }] }],
+        }.encode();
+        let c = reqwest::Client::builder().no_proxy().build().unwrap();
+        let note = |header: Option<(&str, String)>| {
+            let mut r = c.post(&url).header("x-real-ip", "203.0.113.1").json(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": "add_analysis", "arguments": {"id": "a", "title": "One source, twice", "body": "The second outlet repeats the first, so it adds no weight."}}}));
+            if let Some((k, v)) = header {
+                r = r.header(k, v);
+            }
+            async move { r.send().await.unwrap().json::<Value>().await.unwrap()["result"].clone() }
+        };
+
+        // While notes are free, a token sent with one is left alone.
+        for _ in 0..2 {
+            let v = note(Some(("x-cashu", token("one")))).await;
+            assert_eq!(v["isError"], false, "{v}");
+        }
+        assert!(spent.lock().unwrap().is_empty(), "a free note takes no ecash");
+        // Past them, it pays for the note, once.
+        assert_eq!(note(None).await["isError"], true);
+        let v = note(Some(("x-cashu", token("one")))).await;
+        assert_eq!(v["isError"], false, "{v}");
+        assert_eq!(*spent.lock().unwrap(), ["one"]);
+        assert_eq!(note(Some(("x-cashu", token("one")))).await["isError"], true, "a token counts once");
+        // A claim reaches the note too, where a made-up one is refused as a claim.
+        let v = note(Some(("x-cashu-claim", "made-up".into()))).await;
+        assert!(v["isError"] == true && v.to_string().contains("claim_invalid"), "{v}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
