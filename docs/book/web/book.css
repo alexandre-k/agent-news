@@ -1,20 +1,13 @@
 /* The web edition of the Agent News book, in the type of the printed one (template.tex) and the colours of its cover:
-   the bar is the cover's own navy (NAVY in artwork.py), and the dark colours are shades of it. */
+   the bar and the headings are the cover's own navy (NAVY in artwork.py). The page is white for every reader, also on
+   a device set to dark. */
 :root {
-  color-scheme: light dark;
-  --navy: #14293c; --ember: #b8432a; --ink: #22262a; --quiet: #5f6871; --hairline: #d9d6ce; --code: #f6f3ec; --paper: #fffefb;
-  --bar: #14293c; --button: #b8432a;
+  color-scheme: light;
+  --navy: #14293c; --ember: #b8432a; --ink: #22262a; --quiet: #5f6871; --hairline: #d9d6ce; --code: #f6f3ec; --paper: #fff;
   --concept: #2f6591; --try: #2d7d57; --status: #6a4f8c; --warn: #96600c; --limit: #b0392b;
   --serif: "Book Serif", Gelasio, Georgia, "Noto Serif CJK JP", "Hiragino Mincho ProN", serif;
   --sans: "Book Sans", "Source Sans 3", system-ui, "Noto Sans CJK JP", "Hiragino Sans", sans-serif;
   --mono: "Book Code", ui-monospace, Menlo, Consolas, monospace;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --navy: #e6eef5; --ember: #f0937f; --ink: #dde5ec; --quiet: #a9bfd0; --hairline: #2c4a63; --code: #1a3349; --paper: #0f2030;
-    --bar: #14293c; --button: #c0503a;
-    --concept: #86b6da; --try: #83c5a4; --status: #bda5dc; --warn: #dda55c; --limit: #f28b82;
-  }
 }
 * { box-sizing: border-box; }
 html { scroll-padding-top: 4.5rem; -webkit-text-size-adjust: 100%; }
@@ -25,7 +18,7 @@ a:hover { color: var(--ember); }
 
 /* The bar at the top, with the search */
 .bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 1rem; padding: 0.55rem 1.1rem;
-  background: var(--bar); color: #fff; font-family: var(--sans); border-bottom: 1px solid #ffffff1c; }
+  background: var(--navy); color: #fff; font-family: var(--sans); }
 .bar a { color: #fff; text-decoration: none; font-weight: 600; }
 .bar .home { font: 500 1.2rem/1 var(--serif); white-space: nowrap; }
 .bar form { position: relative; flex: 1; max-width: 26rem; margin-left: auto; }
@@ -76,7 +69,7 @@ h3 { margin: 2rem 0 0.5rem; font-size: 1.15rem; }
 .talk .said { stroke: var(--ember); } .talk circle.said { fill: var(--ember); }
 .talk .ahead { stroke: var(--hairline); } .talk circle.ahead, .talk circle.here { fill: var(--paper); }
 .talk .here { stroke: var(--ember); stroke-width: 2.4; }
-.part-art { height: 15rem; margin-bottom: 1.6rem; border-radius: 6px; background: var(--bar) center 88% / cover; }
+.part-art { height: 15rem; margin-bottom: 1.6rem; border-radius: 6px; background: var(--navy) center 88% / cover; }
 
 /* Text */
 p, ul, ol { margin: 0 0 1rem; }
@@ -91,18 +84,6 @@ div.sourceCode { margin: 1.2rem 0; background: none; } div.sourceCode pre { marg
 pre.sourceCode { white-space: pre; } pre > code.sourceCode > span { text-indent: 0; padding-left: 0; white-space: pre; }
 blockquote { margin: 1.4rem 0; padding-left: 1.1rem; border-left: 2px solid var(--hairline); }
 
-/* The colours of code (code.theme) are made for light paper; on dark paper it takes these */
-@media (prefers-color-scheme: dark) {
-  div.sourceCode, code span.op, code span.ot { color: var(--ink); }
-  code span.kw, code span.cf, code span.im { color: var(--navy); }
-  code span.co, code span.cv, code span.do, code span.in, code span.an { color: var(--quiet); }
-  code span.dt, code span.bu, code span.fu { color: var(--concept); }
-  code span.st, code span.ss, code span.vs { color: var(--try); }
-  code span.at, code span.bn, code span.dv, code span.fl, code span.cn, code span.ch, code span.sc { color: var(--warn); }
-  code span.va, code span.pp { color: var(--status); }
-  code span.al, code span.er, code span.wa { color: var(--limit); }
-}
-
 /* Callouts */
 .callout { --colour: var(--concept); margin: 1.7rem 0; padding: 1.05rem 1.2rem 0.4rem; border-left: 4px solid var(--colour);
   background: color-mix(in srgb, var(--colour) 7%, var(--paper)); font-size: 0.97em; }
@@ -115,7 +96,6 @@ blockquote { margin: 1.4rem 0; padding-left: 1.1rem; border-left: 2px solid var(
 /* Figures and tables */
 figure { margin: 2rem 0; }
 figure img { display: block; width: 100%; height: auto; }
-@media (prefers-color-scheme: dark) { figure img { padding: 0.8rem; border-radius: 6px; background: #fff; } }
 figcaption { margin-top: 0.7rem; color: var(--ink); font: 0.93rem/1.45 var(--sans); }
 figcaption .number { color: var(--ember); font-weight: 600; margin-right: 0.35em; }
 .table-scroll { margin: 1.4rem 0; overflow-x: auto; }
@@ -138,9 +118,9 @@ td { min-width: 4.5rem; border-bottom: 1px solid var(--hairline); }
 .hero h1 span { display: block; margin-top: 0.6rem; font-size: 0.48em; font-style: italic; font-weight: 400; }
 .subtitle { font-size: 1.2rem; font-style: italic; }
 .edition { color: var(--quiet); font: 0.9rem/1.45 var(--sans); }
-.button { display: inline-block; margin: 0 0.6rem 0.6rem 0; padding: 0.6rem 1.15rem; border: 1.5px solid var(--button); border-radius: 4px;
-  background: var(--button); color: #fff; font: 600 1.02rem var(--sans); text-decoration: none; }
-.button.quiet { border-color: var(--ember); background: none; color: var(--ember); }
+.button { display: inline-block; margin: 0 0.6rem 0.6rem 0; padding: 0.6rem 1.15rem; border: 1.5px solid var(--ember); border-radius: 4px;
+  background: var(--ember); color: #fff; font: 600 1.02rem var(--sans); text-decoration: none; }
+.button.quiet { background: none; color: var(--ember); }
 .button:hover { border-color: var(--navy); background: var(--navy); color: var(--paper); }
 @media (min-width: 60rem) { .front .contents { columns: 2; column-gap: 3rem; } .front .contents > li { break-inside: avoid; } }
 @media print { .bar, .side, .menu, .turn { display: none !important; } body { display: block !important; } }
