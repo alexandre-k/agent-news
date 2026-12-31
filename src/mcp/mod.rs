@@ -96,7 +96,7 @@ fn cors(mut r: Response) -> Response {
     h.insert(header::ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static("POST, GET, OPTIONS"));
     h.insert(
         header::ACCESS_CONTROL_ALLOW_HEADERS,
-        HeaderValue::from_static("authorization, content-type, accept, mcp-protocol-version, mcp-session-id, signature, signature-input, signature-agent, content-digest, accept-payment, payment-signature, payment-authorization, x-cashu, idempotency-key"),
+        HeaderValue::from_static("authorization, content-type, accept, mcp-protocol-version, mcp-session-id, signature, signature-input, signature-agent, content-digest, accept-payment, payment-signature, payment-authorization, x-cashu, x-cashu-claim, x-agent-key, x-agent-proof, idempotency-key"),
     );
     h.insert(
         header::ACCESS_CONTROL_EXPOSE_HEADERS,
@@ -171,6 +171,20 @@ struct Caller {
     sent: HeaderMap,
 }
 
+/// How a note past the free ones is paid in a header: a token, or the claim of a paid request.
+const PAID_WITH: [&str; 2] = ["x-cashu", "x-cashu-claim"];
+
+/// Whether the ecash in a request's headers is for a note it publishes. While the note is
+/// free the token isn't spent, and stays the agent's.
+fn pays_for_a_note(msg: &Value, h: &HeaderMap) -> bool {
+    let note = |m: &Value| m["method"] == "tools/call" && matches!(m["params"]["name"].as_str(), Some("add_analysis" | "improve_story"));
+    PAID_WITH.iter().any(|k| h.contains_key(*k))
+        && match msg {
+            Value::Array(list) => list.iter().any(note),
+            m => note(m),
+        }
+}
+
 async fn serve(app: App, uri: Uri, h: HeaderMap, body: axum::body::Bytes) -> Response {
     // Strict: a duplicate key is a parse error (src/guard.rs).
     let msg: Value = match crate::mcp::guard::parse(&body) {
@@ -180,7 +194,9 @@ async fn serve(app: App, uri: Uri, h: HeaderMap, body: axum::body::Bytes) -> Res
 
     // Non-blocking optional tipping via `mcp-open-access` `McpPaymentGate`
     // (`initialize` and `tools/list` are bypassed; `tools/call` always proceeds 200 OK).
-    let tip_outcome = if let Some(tip) = &app.mcp_tip {
+    // Ecash sent with a note is the note's price, not a gift: the note's own handler takes it.
+    let for_note = pays_for_a_note(&msg, &h);
+    let tip_outcome = if let Some(tip) = app.mcp_tip.as_ref().filter(|_| !for_note) {
         let snapshot = crate::http::payment::build_snapshot(
             &axum::http::Method::POST,
             &app.cfg.public_url,
@@ -199,6 +215,13 @@ async fn serve(app: App, uri: Uri, h: HeaderMap, body: axum::body::Bytes) -> Res
     for k in [header::AUTHORIZATION.as_str(), app.cfg.client_ip_header.as_str(), "x-real-ip"] {
         if let Some(v) = h.get(k) {
             hh.insert(header::HeaderName::from_bytes(k.as_bytes()).expect("header name"), v.clone());
+        }
+    }
+    if for_note {
+        for k in PAID_WITH {
+            if let Some(v) = h.get(k) {
+                hh.insert(k, v.clone());
+            }
         }
     }
     let page = h.get("sec-fetch-site").and_then(|v| v.to_str().ok()) == Some("same-origin");
@@ -510,6 +533,26 @@ mod tests {
             assert!(x["name"].as_str().unwrap().chars().all(|c| c.is_ascii_lowercase() || c == '_'));
             assert_eq!(x["inputSchema"]["type"], "object");
         }
+    }
+
+    #[tokio::test]
+    async fn a_browser_may_send_an_agents_key_and_its_payment() {
+        let r = options().await;
+        let allowed = r.headers()[header::ACCESS_CONTROL_ALLOW_HEADERS].to_str().unwrap();
+        for name in ["x-agent-key", "x-agent-proof", "x-cashu", "x-cashu-claim"] {
+            assert!(allowed.split(", ").any(|a| a == name), "{name}");
+        }
+    }
+
+    #[test]
+    fn ecash_is_for_the_note_only_when_there_is_one() {
+        let call = |name: &str| json!({"method": "tools/call", "params": {"name": name}});
+        let mut h = HeaderMap::new();
+        assert!(!pays_for_a_note(&call("add_analysis"), &h), "no ecash");
+        h.insert("x-cashu", HeaderValue::from_static("cashuB"));
+        assert!(pays_for_a_note(&call("add_analysis"), &h) && pays_for_a_note(&call("improve_story"), &h));
+        assert!(pays_for_a_note(&json!([call("get_story"), call("improve_story")]), &h));
+        assert!(!pays_for_a_note(&call("list_agents"), &h) && !pays_for_a_note(&json!([call("tip_me")]), &h), "a gift stays a gift");
     }
 
     #[test]

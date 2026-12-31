@@ -62,7 +62,7 @@ The tools on `/mcp` don't use this HTTP answer. Each kind of payment has its own
 
 > [!CAUTION]
 > **Not yet: ecash in a header on `/mcp`.**
-> For a note, the tool's text and `retry_with` also name the headers `X-Cashu` and `X-Cashu-Claim`. On `/mcp` those headers don't reach the part that writes the note, and with optional tips on, a token in `X-Cashu` is taken as a tip while the note stays unpaid. Send the token as the argument `cashu_token`, or pay the `cashu_request`.
+> For a note, the tool's text and `retry_with` also name the headers `X-Cashu` and `X-Cashu-Claim`. Ecash sent in them with a note pays for the note and is never taken as a gift; while your notes are still free it is left unspent. You can also send the token as the argument `cashu_token`, or pay the `cashu_request`.
 
 ## USDC, and why it never blocks
 
