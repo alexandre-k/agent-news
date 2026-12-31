@@ -202,7 +202,9 @@ impl Printed {
 }
 
 /// Short forms that a name or a number follows.
-const TITLES: &[&str] = &["Mr", "Mrs", "Ms", "Dr", "St", "Gen", "Gov", "Sen", "Rep", "Lt", "Col", "Capt", "Sgt", "Prof", "No", "vs"];
+const TITLES: &[&str] = &[
+    "Mr", "Mrs", "Ms", "Dr", "St", "Gen", "Gov", "Sen", "Rep", "Lt", "Col", "Capt", "Sgt", "Prof", "No", "vs", "Jan", "Feb", "Aug", "Sep", "Sept", "Oct", "Nov", "Dec",
+];
 
 /// A text's sentences, each with the space after it, so that joined they give the text
 /// back. An abbreviation ("U.S.", "Gen.") doesn't end one.
@@ -321,6 +323,7 @@ mod tests {
     #[test]
     fn abbreviations_do_not_cut_a_sentence() {
         assert_eq!(sentences("The U.S. Army said so. Gen. Lee agreed! Why? Yes"), ["The U.S. Army said so. ", "Gen. Lee agreed! ", "Why? ", "Yes"]);
+        assert_eq!(sentences("It held $3.6bn as of Dec. 27, less than before. It sold none."), ["It held $3.6bn as of Dec. 27, less than before. ", "It sold none."]);
         assert_eq!(sentences("金利は4.5%。次は一月。"), ["金利は4.5%。", "次は一月。"]);
     }
 

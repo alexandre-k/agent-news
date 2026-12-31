@@ -2,9 +2,11 @@
 //!
 //! The site's models vary a lot from one answer to the next, so the program measures what an
 //! essay lacks (it is much shorter than its articles allow, its headings are labels, it says
-//! one point twice, it ends on a stock phrase, it leaves out a first-hand source that was
-//! read) and sends it back once, with the list. The better of the two is printed. Nothing
-//! here says whether a claim is true: it is about the writing, and what the text rests on.
+//! one point twice, it ends on a stock phrase, it copies an article's sentences, it leaves
+//! out a first-hand source that was read) and sends it back once, with the list. The better
+//! of the two is printed. A sentence that is still a source's own then stands in quotation
+//! marks. Nothing here says whether a claim is true: it is about the writing, and what the
+//! text rests on.
 
 use crate::editorial::figures::sentences;
 use serde_json::{Value, json};
@@ -22,6 +24,10 @@ pub struct Article {
 
 /// An essay shorter than this explains little, when the articles hold twice as much.
 const MIN_WORDS: usize = 600;
+
+/// This many words in a row that stand in an article are the article's, not the essay's.
+/// The writer is told twelve at most.
+const COPIED: usize = 13;
 
 /// Phrases that close or fill a text without saying anything.
 const STOCK: &[&str] = &[
@@ -89,6 +95,105 @@ fn repeated(paras: &[(usize, &str, &Value)]) -> Vec<(usize, usize, String)> {
     out
 }
 
+/// A text's words as they are compared between an essay and an article: "$13.6" is one.
+fn tokens(text: &str) -> Vec<String> {
+    text.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()).filter(|w| !w.is_empty()).collect()
+}
+
+/// A text without what it quotes.
+fn unquoted(text: &str) -> String {
+    let mut inside = false;
+    text.chars()
+        .filter(|c| match c {
+            '“' => {
+                inside = true;
+                false
+            }
+            '”' => {
+                inside = false;
+                false
+            }
+            '"' => {
+                inside = !inside;
+                false
+            }
+            _ => !inside,
+        })
+        .collect()
+}
+
+/// Every run of `COPIED` words in an article.
+fn runs(text: &str) -> HashSet<String> {
+    tokens(text).windows(COPIED).map(|w| w.join(" ")).collect()
+}
+
+/// The longest passage a paragraph copies from an article that was read, outside quotation
+/// marks: the number of that article, and the words.
+fn copied(text: &str, runs: &[HashSet<String>]) -> Option<(usize, String)> {
+    let words = tokens(&unquoted(text));
+    let mut longest: Option<(usize, usize, usize)> = None;
+    for (k, held) in runs.iter().enumerate().filter(|(_, r)| !r.is_empty()) {
+        let mut from = None;
+        for (i, w) in words.windows(COPIED).enumerate() {
+            if !held.contains(&w.join(" ")) {
+                from = None;
+                continue;
+            }
+            let start = *from.get_or_insert(i);
+            let long = i + COPIED - start;
+            if longest.is_none_or(|(_, _, l)| long > l) {
+                longest = Some((k + 1, start, long));
+            }
+        }
+    }
+    longest.map(|(k, start, long)| (k, words[start..start + long].join(" ")))
+}
+
+fn runs_of(articles: &[Article]) -> Vec<HashSet<String>> {
+    articles.iter().map(|a| if a.read { runs(&a.text) } else { HashSet::new() }).collect()
+}
+
+/// Puts in quotation marks each sentence that stands whole in an article the paragraph
+/// lists: the writer was asked for its own words and gave the article's. Returns how many.
+pub fn mark_copied(report: &mut Value, articles: &[Article]) -> usize {
+    let held: Vec<String> = articles.iter().map(|a| if a.read { format!(" {} ", tokens(&a.text).join(" ")) } else { String::new() }).collect();
+    let mut marked = 0;
+    for p in report.get_mut("narrative").and_then(Value::as_array_mut).into_iter().flatten() {
+        let cited = refs(p);
+        let Some(text) = p["text"].as_str().map(str::to_string) else { continue };
+        let mut out = String::new();
+        let mut open = false;
+        for s in sentences(&text) {
+            let words = tokens(s);
+            let theirs = words.len() >= COPIED && !s.contains(['"', '“', '”']) && {
+                let words = format!(" {} ", words.join(" "));
+                cited.iter().any(|k| held.get(k.wrapping_sub(1)).is_some_and(|h| h.contains(&words)))
+            };
+            if theirs != open {
+                // Two copied sentences in a row are one quotation.
+                match theirs {
+                    true => out.push('“'),
+                    false => {
+                        let end = out.trim_end().len();
+                        out.insert(end, '”');
+                    }
+                }
+                open = theirs;
+            }
+            marked += usize::from(theirs);
+            out.push_str(s);
+        }
+        if open {
+            let end = out.trim_end().len();
+            out.insert(end, '”');
+        }
+        if out != text {
+            p["text"] = json!(out);
+        }
+    }
+    marked
+}
+
 /// The names in a text: words with a capital that do not open a sentence.
 fn names(text: &str) -> Vec<&str> {
     let mut out: Vec<&str> = vec![];
@@ -128,6 +233,13 @@ pub fn faults(report: &Value, articles: &[Article], lang: &str) -> Vec<String> {
         let low = text.to_lowercase();
         if let Some(p) = STOCK.iter().find(|p| low.contains(*p)) {
             out.push(format!("Paragraph {n} fills space (\"{p}\"). Name the vote, the date, the figure or the decision to watch, and what each outcome would mean."));
+        }
+    }
+
+    let runs = runs_of(articles);
+    for (n, text, _) in &paras {
+        if let Some((k, words)) = copied(text, &runs) {
+            out.push(format!("Paragraph {n} copies [{k}] word for word: \"{}\". Say it in your own words and say what it means, or leave it to \"quotes\".", crate::util::clip(&words, 160)));
         }
     }
 
@@ -260,6 +372,30 @@ mod tests {
         let weak = json!({"narrative": [para("", "Rates rose for the third time this year, and only time will tell what follows.", &[1, 2, 3])]});
         assert!(better(&weak, &essay, &articles, "en") && !better(&essay, &weak, &articles, "en"));
         assert!(!better(&weak, &json!({"narrative": [para("", "Rates rose.", &[1, 2, 3])]}), &articles, "en"));
+    }
+
+    /// The Strategy story of 31 December gave whole sentences of its source as its own.
+    #[test]
+    fn an_article_s_sentences_are_not_the_essay_s() {
+        let theirs = "Strategy drew $13.6 million from its USD reserve to pay preferred dividends during the week.";
+        let next = "The reserve stood at $3.64 billion as of Dec. 27, down from $3.66 billion a week before that date.";
+        let articles = [article("a.example", &format!("Bitcoin fell. {theirs} {next} Nothing else moved."), false), article("b.example", "Critics object.", false)];
+        let essay = |text: &str| json!({"narrative": [para("", text, &[1, 2])]});
+        let copy = essay(&format!("Paying its shareholders costs money. {theirs} {next} That leaves room for years."));
+        let f = faults(&copy, &articles, "en");
+        assert!(f.iter().any(|x| x.contains("Paragraph 1 copies [1] word for word: \"strategy drew 13.6 million")), "{f:?}");
+        let own = essay("Dividends on the preferred shares cost $13.6 million that week, paid out of a dollar reserve of $3.64 billion.");
+        assert!(faults(&own, &articles, "en").is_empty());
+        assert!(faults(&essay(&format!("It said: “{theirs}” Critics object.")), &articles, "en").is_empty(), "a quotation is no copy");
+
+        let mut r = copy.clone();
+        assert_eq!(mark_copied(&mut r, &articles), 2);
+        assert_eq!(r["narrative"][0]["text"], format!("Paying its shareholders costs money. “{theirs} {next}” That leaves room for years."));
+        assert_eq!(mark_copied(&mut r, &articles), 0, "once is enough");
+        let mut r = own.clone();
+        assert_eq!(mark_copied(&mut r, &articles), 0);
+        assert_eq!(r, own);
+        assert_eq!(mark_copied(&mut Value::Null, &articles), 0);
     }
 
     #[test]
