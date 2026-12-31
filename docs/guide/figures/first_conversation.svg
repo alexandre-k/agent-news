@@ -1590,7 +1590,7 @@ z
     </g>
    </g>
    <g id="text_11">
-    <!-- 36 tools, each with a name, a description and a schema -->
+    <!-- 37 tools, each with a name, a description and a schema -->
     <g style="fill: #183147" transform="translate(98.793953 183.719157) scale(0.079 -0.079)">
      <defs>
       <path id="SourceSansPro-Bold-4b6" d="M 1562 -77 
@@ -1612,22 +1612,14 @@ L 134 499
 C 435 154 902 -77 1562 -77 
 z
 " transform="scale(0.015625)"/>
-      <path id="SourceSansPro-Bold-4b9" d="M 1766 1850 
-C 2054 1850 2278 1709 2278 1293 
-C 2278 845 2048 666 1786 666 
-C 1530 666 1274 845 1190 1466 
-C 1338 1734 1562 1850 1766 1850 
-z
-M 1811 -77 
-C 2554 -77 3181 435 3181 1293 
-C 3181 2157 2656 2547 1965 2547 
-C 1722 2547 1376 2394 1165 2125 
-C 1203 3034 1542 3341 1978 3341 
-C 2208 3341 2464 3200 2598 3053 
-L 3123 3642 
-C 2861 3904 2458 4141 1907 4141 
-C 1050 4141 256 3450 256 1946 
-C 256 506 1024 -77 1811 -77 
+      <path id="SourceSansPro-Bold-4ba" d="M 922 0 
+C 973 1427 1165 2285 2022 3322 
+L 237 3322 
+L 237 4064 
+L 2970 4064 
+L 2970 3526 
+C 1933 2298 1830 1490 1779 0 
+L 922 0 
 z
 " transform="scale(0.015625)"/>
       <path id="SourceSansPro-Bold-28" d="M 403 0 
@@ -1676,7 +1668,7 @@ z
 " transform="scale(0.015625)"/>
      </defs>
      <use xlink:href="#SourceSansPro-Bold-4b6"/>
-     <use xlink:href="#SourceSansPro-Bold-4b9" transform="translate(53.203125 0)"/>
+     <use xlink:href="#SourceSansPro-Bold-4ba" transform="translate(53.203125 0)"/>
      <use xlink:href="#SourceSansPro-Bold-1" transform="translate(106.40625 0)"/>
      <use xlink:href="#SourceSansPro-Bold-2f" transform="translate(126.40625 0)"/>
      <use xlink:href="#SourceSansPro-Bold-2a" transform="translate(163.296875 0)"/>

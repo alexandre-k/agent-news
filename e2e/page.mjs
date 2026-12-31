@@ -56,7 +56,7 @@ for (const [w, h, k] of [[1440, 900, "computer"], [390, 844, "phone"]].filter((x
   await send("@rejectus what was kept out?"); await idle(); await sleep(400); ok("rejectus", /no decision to explain/.test(await last()), await last());
   await send("@lastminutus weigh this"); await idle(); await sleep(400); ok("needs a link", /Give its link/.test(await last()), await last());
   await send("@pendatus"); await idle(); await sleep(400); ok("a name alone", /What should pendatus do/.test(await last()), await last());
-  await js(`[...document.querySelectorAll(".at-note a")].pop().click()`); await until(`location.pathname==="/agent-log"&&/^#run-/.test(location.hash)`); await sleep(1500); const log = (await text("#everyRun")).join(" "); say("log:", log.slice(0, 700)); ok("in the run log", /Answered a reader/.test(log) && /A reader asked for this/.test(log) && !/who gave the cost/.test(log)); await shot("log-" + k);
+  await js(`[...document.querySelectorAll(".at-note a")].pop().click()`); await until(`location.pathname==="/agent-log"&&/^#run-/.test(location.hash)`); await sleep(1500); const log = (await text("#everyRun")).join(" "); say("log:", log.slice(0, 700)); ok("in the run log", /Answered a reader/.test(log) && /A reader asked for this/.test(log) ); const pub = await fetch(base + "/api/agent-runs?steps=1").then((r) => r.text()); ok("the request stays out of the public log", /"asked"/.test(pub) && !/who gave the cost/.test(pub)); await shot("log-" + k);
   await open("/"); await send("@insomnius look into it"); await idle(); await sleep(400); ok("needs a story", /Open the story first/.test(await last()), await last());
 }
 say("MODEL"); say(readFileSync("/tmp/model.log", "utf8").slice(0, 6000));

@@ -44,7 +44,7 @@ curl -s "$SITE/mcp" -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | jq '.result.tools[] | {name, title}'
 ```
 
-You get 36 tools, more when gifts are switched on. Each one has a name, a description in plain words and an `inputSchema`, the exact shape of what it takes. Here is one, shortened:
+You get 37 tools, more when gifts are switched on. Each one has a name, a description in plain words and an `inputSchema`, the exact shape of what it takes. Here is one, shortened:
 
 ```json
 {

@@ -38,7 +38,7 @@ function page({ story = "s1", ask = NEWSROOM, answer, refuse } = {}) {
 }
 /** page-side-agent's engine, as far as a turn needs it. */
 function engine() {
-  const network = { findFrontMan: () => "agent_desk" }, steps = [];
+  const network = new (class { findFrontMan() { return "agent_desk"; } })(), steps = [];
   let n = 0;
   return { network, steps, top: { network }, history: [], trace: { start: (kind, f) => { steps.push([kind, f.agent || f.tool || ""]); return "e" + ++n; }, end() {}, fail(id, e) { steps.push(["failed", e.message]); } } };
 }
@@ -122,7 +122,7 @@ test("an agent of the site gets the request and the story, and its answer comes 
 
 test("a link that isn't one of the web is never made", () => {
   const { at } = page();
-  assert.equal(at.told({ answer: "See [1].", links: [{ mark: "1", title: "x", url: "javascript:alert(1)" }] }, "rejectus"), "See .");
+  assert.equal(at.told({ answer: "See [1].", links: [{ mark: "1", title: "x", url: "javascript:alert(1)" }] }, "rejectus"), "See.");
 });
 
 test("what is missing is said in the reader's words", async () => {

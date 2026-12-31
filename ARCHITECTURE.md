@@ -209,7 +209,18 @@ as a website action (runtime/runner.js). `agent-run.js` follows each question th
 runtime's trace bus, and `static/js/09-agent-pill.js` shows it: the bar of agents at work (in the corner, and at the
 top of the open assistant), and under the question a card with every agent that ran, what it did and what failed. The
 last 30 are kept in this browser (localStorage `nsweb-chat:agent_news:runs`), for the story and the Agent Log. The
-site's own agents come from `GET /api/agents/now` (`src/editorial/presence.rs`), asked every 10 seconds. The runner keeps each conversation inside the model's window
+site's own agents come from `GET /api/agents/now` (`src/editorial/presence.rs`), asked every 10 seconds.
+
+`static/js/13-ask-an-agent.js` sends a message that names an agent with "@" to that agent. The four of the network run
+in the browser: one of them stands in front for that turn (`network.findFrontMan`), several go through `delegatus`.
+`insomnius` (and each newsroom agent), `rejectus` and `lastminutus` run on the server: `POST /api/agents/{name}/ask`
+(`src/http/ask_agent.rs`) starts a job, and `GET /api/jobs/{id}` has the answer under `ask`. The MCP tool `ask_agent` uses
+the same job for all seven (`src/editorial/asked.rs`, `AGENTS`). A request is screened like a note and quoted to the model
+as data; it counts as a question of `ask_story`. A newsroom agent's note is published only for a caller with a sign-in of
+their own, five an hour, and goes to the reviewing agent; otherwise it comes back as a draft. The run log has a step
+`asked`, whose words only administrators read.
+
+The runner keeps each conversation inside the model's window
 (runtime/context-fit.js): over budget, older tool answers are cut first, then earlier turns, then the newest
 answers; tool descriptions are sent cut to their first sentence when they would take over 40% of the budget.
 The budget starts at 16,000 tokens; a provider's "context exceeded" refusal lowers it (to what the error names,

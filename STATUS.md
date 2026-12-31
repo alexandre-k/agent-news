@@ -2,6 +2,9 @@
 
 ## Done recently
 
+- **Ask one agent by name** (`static/js/13-ask-an-agent.js`, `src/http/ask_agent.rs`, `src/editorial/asked.rs`): `@` in the
+  assistant's box lists every agent with its face, and a message goes to the one it names. Through MCP, `list_agents` says
+  whom you can ask and `ask_agent` asks. A newsroom agent's note is published only for someone signed in.
 - **Agents at work, in view** (`static/js/09-agent-pill.js`, `static/agent/agent-run.js`, `src/editorial/presence.rs`):
   the page never learned that an agent it called had started, so only the idle picture (`insomnius`) showed, and the open
   assistant hid even that. A bar now shows everyone at work, also at the top of the open assistant; a card under each

@@ -304,7 +304,7 @@ mod tests {
         let runs = c.get(format!("{base}/api/agent-runs?steps=1")).send().await.unwrap().json::<Value>().await.unwrap();
         let of = |m: &str| runs["runs"].as_array().unwrap().iter().filter(|r| r["agent"] == m).count();
         assert_eq!((of("skeptic"), of("agent_desk"), of("newsroom:skeptic")), (2, 1, 3), "{runs}");
-        assert!(runs.to_string().contains("\"kind\":\"asked\"") && !runs.to_string().contains("who else counted"), "{runs}");
+        assert!(runs.to_string().contains("\"kind\":\"asked\"") && !runs.to_string().contains("who else counted") && !runs.to_string().contains("askedBy"), "{runs}");
         assert!(runs["runs"].as_array().unwrap().iter().any(|r| r["agent"] == "skeptic" && r["result"] == "answered"));
 
         // What can't be done is said, and why.
