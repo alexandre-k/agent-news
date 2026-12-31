@@ -302,18 +302,18 @@ impl Llm {
             act.state(format!("waiting for a model slot ({} of {} free)", self.gate.available_permits(), self.slots));
             let _permit = self.gate.acquire().await.map_err(|e| LlmErr::Failed(e.to_string()))?;
             act.state("writing (streamed)");
-            let mut r = self.chat_streamed(&key, payer.who(), &routed, system, user, max_tokens, false, progress).await;
+            let mut r = self.streamed(&key, payer.who(), &routed, system, user, max_tokens, false, progress).await;
             if let Err(LlmErr::Failed(e)) = &r
                 && routed != model
             {
                 self.refuse_site(&routed, e);
-                r = self.chat_streamed(&key, payer.who(), model, system, user, max_tokens, false, progress).await;
+                r = self.streamed(&key, payer.who(), model, system, user, max_tokens, false, progress).await;
             }
             if let Err(LlmErr::Failed(e)) = &r
                 && self.last_resort(model, &routed)
             {
                 tracing::warn!("llm: {model} failed ({e}); trying the last model, {}", self.last);
-                r = self.chat_streamed(&key, payer.who(), &self.last, system, user, max_tokens, false, progress).await;
+                r = self.streamed(&key, payer.who(), &self.last, system, user, max_tokens, false, progress).await;
             }
             match &r {
                 Ok(_) => act.ok(),
@@ -345,7 +345,11 @@ impl Llm {
         };
         let act = crate::llm::activity::start("model", model);
         act.state(format!("waiting for a model slot ({} of {} free)", self.gate.available_permits(), self.slots));
+        let waited = std::time::Instant::now();
         let _permit = self.gate.acquire().await.map_err(|e| LlmErr::Failed(e.to_string()))?;
+        if waited.elapsed() >= Duration::from_secs(2) {
+            crate::editorial::runs::step("slot", true, json!({"ms": waited.elapsed().as_millis() as u64}));
+        }
         let mut json_mode = self.json_mode;
         let mut max_tokens = max_tokens;
         let mut last = String::new();
@@ -362,8 +366,8 @@ impl Llm {
                 act.retry_error(&last);
             }
             let reply = match progress {
-                Some(p) => self.chat_streamed(&key, payer.who(), model, &system, &user, max_tokens, json_mode, p).await,
-                None => self.chat(&key, payer.who(), model, &system, &user, max_tokens, json_mode).await,
+                Some(p) => self.streamed(&key, payer.who(), model, &system, &user, max_tokens, json_mode, p).await,
+                None => self.asked(&key, payer.who(), model, &system, &user, max_tokens, json_mode).await,
             };
             match reply {
                 Ok((text, finish)) => match extract_json(&text).or_else(|| repair_json(&text)) {
@@ -377,6 +381,7 @@ impl Llm {
                             text.trim().chars().count(),
                             if finish.is_empty() { "unknown" } else { &finish }
                         );
+                        crate::editorial::runs::step("check", false, json!({"reason": "nojson", "error": last, "again": attempt < 3}));
                         if finish == "length" {
                             max_tokens = (max_tokens * 3).min(16_000);
                             if !nudged {
@@ -395,6 +400,7 @@ impl Llm {
                             if finish.is_empty() { "unknown" } else { &finish },
                             if shown.is_empty() { String::new() } else { format!(": {shown}") }
                         );
+                        crate::editorial::runs::step("check", false, json!({"reason": "nojson", "error": last, "again": attempt < 3}));
                         if finish == "length" {
                             max_tokens = (max_tokens * 3).min(16_000);
                             if !nudged {
@@ -450,6 +456,24 @@ impl Llm {
             }
             s => Err(LlmErr::Failed(format!("llm {s}"))),
         }
+    }
+
+    /// `chat`, kept as a step of the run it is part of (src/editorial/runs.rs).
+    #[allow(clippy::too_many_arguments)]
+    async fn asked(&self, key: &str, who: &str, model: &str, system: &str, user: &str, max_tokens: u32, json_mode: bool) -> Result<(String, String), LlmErr> {
+        let started = std::time::Instant::now();
+        let r = self.chat(key, who, model, system, user, max_tokens, json_mode).await;
+        kept(model, system, user, max_tokens, started, &r);
+        r.map(|(text, finish, _)| (text, finish))
+    }
+
+    /// `chat_streamed`, kept as a step in the same way.
+    #[allow(clippy::too_many_arguments)]
+    async fn streamed(&self, key: &str, who: &str, model: &str, system: &str, user: &str, max_tokens: u32, json_mode: bool, progress: &Progress) -> Result<(String, String), LlmErr> {
+        let started = std::time::Instant::now();
+        let r = self.chat_streamed(key, who, model, system, user, max_tokens, json_mode, progress).await.map(|(text, finish)| (text, finish, (0, 0)));
+        kept(model, system, user, max_tokens, started, &r);
+        r.map(|(text, finish, _)| (text, finish))
     }
 
     /// `chat`, streamed (server-sent events): the text is gathered as it comes and
@@ -540,7 +564,7 @@ impl Llm {
         user: &str,
         max_tokens: u32,
         json_mode: bool,
-    ) -> Result<(String, String), LlmErr> {
+    ) -> Result<Answered, LlmErr> {
         let mut body = json!({
             "model": model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
@@ -584,11 +608,20 @@ impl Llm {
             .or(msg["reasoning"].as_str())
             .unwrap_or("")
             .to_string();
+        let tokens = |k: &str| v["usage"][k].as_u64().unwrap_or(0);
         tracing::debug!(model, finish = %finish, "llm {model}: answered {} characters (finish {}, {} tokens in, {} out)",
             text.chars().count(), if finish.is_empty() { "unknown" } else { &finish },
-            v["usage"]["prompt_tokens"].as_u64().unwrap_or(0), v["usage"]["completion_tokens"].as_u64().unwrap_or(0));
-        Ok((text, finish))
+            tokens("prompt_tokens"), tokens("completion_tokens"));
+        Ok((text, finish, (tokens("prompt_tokens"), tokens("completion_tokens"))))
     }
+}
+
+/// A completion's text, why it stopped, and its tokens in and out.
+type Answered = (String, String, (u64, u64));
+
+fn kept(model: &str, system: &str, user: &str, max_tokens: u32, started: std::time::Instant, r: &Result<Answered, LlmErr>) {
+    let r = r.as_ref().map(|(text, finish, (tokens_in, tokens_out))| crate::editorial::runs::Reply { text, finish, tokens_in: *tokens_in, tokens_out: *tokens_out }).map_err(LlmErr::to_string);
+    crate::editorial::runs::model_call(model, system, user, max_tokens, started, r);
 }
 
 /// Told the answer and the reasoning so far while a streamed completion comes in.

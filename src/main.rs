@@ -123,6 +123,7 @@ async fn serve(app: http::App) -> Result<(), String> {
             // Prometheus metrics on a port of their own, never the public one.
             let r = axum::Router::new().route("/metrics", axum::routing::get(|| async {
                 let mut body = editorial::newsroom::metrics()
+                    + &editorial::runs::metrics()
                     + &telemetry::agent_metrics()
                     + &mcp::identity::metrics()
                     + &mcp::open_tip::metrics();

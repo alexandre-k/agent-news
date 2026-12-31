@@ -17,6 +17,9 @@ struct Work {
     story: String,
     title: String,
     since: i64,
+    /// Its run (runs.rs), where every step is, and why it ended so.
+    run: String,
+    reason: String,
 }
 
 #[derive(Debug, Default)]
@@ -43,10 +46,11 @@ pub struct Working {
 
 /// The agent starts on a story.
 pub fn begin(agent: &str, story: &str, title: &str) -> Working {
+    crate::editorial::runs::about(story, title);
     let mut b = board();
     b.next += 1;
     let id = b.next;
-    b.now.push(Work { id, agent: agent.to_string(), story: story.to_string(), title: crate::util::clip(title, 160), since: crate::now() });
+    b.now.push(Work { id, agent: agent.to_string(), story: story.to_string(), title: crate::util::clip(title, 160), since: crate::now(), run: crate::editorial::runs::id(), reason: String::new() });
     Working { id, result: "failed" }
 }
 
@@ -54,6 +58,7 @@ impl Working {
     /// It ended with a story readers can open.
     pub fn publishes(&mut self, story: &str) {
         self.result = "story";
+        crate::editorial::runs::about(story, "");
         if let Some(w) = board().now.iter_mut().find(|w| w.id == self.id) {
             w.story = story.to_string();
         }
@@ -62,6 +67,9 @@ impl Working {
 
 impl Drop for Working {
     fn drop(&mut self) {
+        if self.result != "failed" {
+            crate::editorial::runs::result(self.result);
+        }
         let mut b = board();
         if let Some(i) = b.now.iter().position(|w| w.id == self.id) {
             let w = b.now.remove(i);
@@ -71,15 +79,22 @@ impl Drop for Working {
     }
 }
 
+/// Why that run ended as it did, known once the work is over.
+pub fn explain(run: &str, reason: &str) {
+    if let Some((w, _, _)) = board().last.iter_mut().find(|(w, _, _)| w.run == run) {
+        w.reason = reason.to_string();
+    }
+}
+
 /// For GET /api/agents/now: who works now, and each agent's last work, the newest first.
 pub fn status() -> Value {
     let b = board();
-    let now: Vec<Value> = b.now.iter().map(|w| json!({"agent": w.agent, "story": w.story, "title": w.title, "since": w.since})).collect();
+    let now: Vec<Value> = b.now.iter().map(|w| json!({"agent": w.agent, "story": w.story, "title": w.title, "since": w.since, "run": w.run})).collect();
     let last: Vec<Value> = b
         .last
         .iter()
         .rev()
-        .map(|(w, result, at)| json!({"agent": w.agent, "story": w.story, "title": w.title, "result": result, "at": at, "seconds": at - w.since}))
+        .map(|(w, result, at)| json!({"agent": w.agent, "story": w.story, "title": w.title, "result": result, "at": at, "seconds": at - w.since, "run": w.run, "reason": w.reason}))
         .collect();
     json!({"at": crate::now(), "working": now, "last": last})
 }

@@ -615,7 +615,7 @@ function rail(id, st, archived) {
     el("div", { id: "railNotes" }, el("p", { class: "note", text: t("loading") })));
   const log = el("div", { class: "rail-pane", "data-tab": "log", role: "tabpanel", hidden: true },
     el("p", { class: "note rail-intro", text: t("rail.logIntro") }), el("div", { id: "railLog" }),
-    el("p", { class: "rail-more" }, nav("/story/" + encodeURIComponent(id) + "/history", t("rail.history")), " · ", nav("/agent-log", t("rail.siteLog"))));
+    el("p", { class: "rail-more" }, nav("/story/" + encodeURIComponent(id) + "/history", t("rail.history")), " · ", nav("/agent-log?story=" + encodeURIComponent(id), t("run.onStory")), " · ", nav("/agent-log", t("rail.siteLog"))));
   return el("aside", { class: "rail", id: "rail", "aria-label": t("rail.title") },
     el("div", { class: "rail-head" }, ico("shield"), el("h2", { text: t("rail.title") }), el("span", { class: "note", text: t("rail.byReaders") })),
     el("div", { class: "rail-tabs", role: "tablist" }, tab("notes", "rail.notesN"), tab("log", "rail.log")),
@@ -842,7 +842,7 @@ async function agentLogPage() {
       stat("log.s.margin", t("log.s.marginV", { n: notesIn }), t("log.s.marginN"), "ok"),
       stat("log.s.saved", t("log.s.savedV", { n: saved }), t("log.s.savedN", { n: dist.length })),
       stat("log.s.edits", t("log.s.editsV", { n: applied }), t("log.s.editsN", { n: waiting }), "warn")),
-    ANAgentPill.mine(),
+    ANAgentRuns.section((all.agents || []).map((a) => a.name)),
     agentRoster(all.agents || []),
     agentRecords(all.records || []),
     list));

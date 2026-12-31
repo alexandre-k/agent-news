@@ -12,13 +12,13 @@
 //! The note is data to the model, never instructions: a note that asks to be
 //! merged gains nothing by it.
 
-use crate::editorial::desk;
+use crate::editorial::{desk, runs};
 use crate::http::App;
 use crate::http::notes::{block_text, strip_refs};
 use crate::storage as db;
 use crate::llm::Payer;
 use crate::util;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -178,6 +178,8 @@ fn merge_text(data: &Value, named: &str, v: &Value, links: usize) -> Result<(Str
 
 async fn review(app: &App, n: &Note) -> Result<(), String> {
     use tracing::Instrument as _;
+    // Not part of the run: an administrator may have stopped the agents for hours.
+    crate::editorial::switch::wait(app, "reviewing agent").await;
     let span = tracing::info_span!(
         "review.note",
         agent.side = "server",
@@ -189,26 +191,33 @@ async fn review(app: &App, n: &Note) -> Result<(), String> {
         note.author = %n.by,
         note.kind = %n.kind,
     );
-    review_inner(app, n).instrument(span).await
+    runs::scope(app, "reviewer", review_inner(app, n)).instrument(span).await
 }
 
 async fn review_inner(app: &App, n: &Note) -> Result<(), String> {
-    crate::editorial::switch::wait(app, "reviewing agent").await;
     // The story as readers see it now, with the edits and notes already merged.
     let data = crate::http::notes::current_data(app, &n.story).await?.ok_or("no such story")?;
     let st = Current { data };
     // Readers see it at work on this story from here (GET /api/agents/now).
     let mut work = crate::editorial::presence::begin("reviewer", &n.story, st.data["title"].as_str().unwrap_or(""));
+    runs::step("story", true, json!({"story": n.story, "note": n.id, "noteKind": n.kind, "anchor": n.anchor, "noteTitle": n.title}));
     // The agent may work into the story only the links the site can open.
     let urls = crate::editorial::citations::note_urls(&n.links, "");
     let verdict = crate::editorial::citations::check(&app.search, &st.data, &urls).await;
     let open_links = crate::editorial::citations::keep_links(&n.links, &verdict);
     let links = open_links.as_array().map_or(0, Vec::len);
+    if !urls.is_empty() {
+        let bad = crate::editorial::citations::failed(&verdict);
+        runs::step("links", bad.is_empty(), json!({"checked": urls.len(), "dropped": bad.iter().map(|(u, w)| json!({"url": u, "why": w})).collect::<Vec<_>>()}));
+    }
     let fits = if n.kind == "edit" { edit_fits(&st.data, &n.anchor, &n.body, 0) } else { Ok(()) };
     let (mut merge, mut anchor, mut text) = (false, n.anchor.clone(), String::new());
     let mut reason: String;
     match fits {
-        Err(why) => reason = why.to_string(),
+        Err(why) => {
+            runs::step("check", false, json!({"why": why}));
+            reason = why.to_string();
+        }
         Ok(()) => {
             let mut brief = st.data.clone();
             if let Some(o) = brief.as_object_mut() {
@@ -240,6 +249,7 @@ async fn review_inner(app: &App, n: &Note) -> Result<(), String> {
             // A yes whose text can't be used goes back to the agent once, with the reason.
             if merges(&v) && n.kind != "edit" && let Err(why) = merge_text(&st.data, &n.anchor, &v, links) {
                 tracing::info!(story = %n.story, "analysis {}: the merge can't be used ({why}); asking again", n.id);
+                runs::step("check", false, json!({"why": why, "again": true}));
                 let again = format!("{user}\n\nYou decided to merge this note, but your answer could not be used: {why} The note has {links} links: cite [L…] only for \
                     those, and the story's sources as [n]. Answer again with the block's anchor from the list and its new text.");
                 if let Ok(w) = app.llm.json(&Payer::House, &app.cfg.model_fast, REVIEW_SYS, &again, 700).await {
@@ -252,6 +262,7 @@ async fn review_inner(app: &App, n: &Note) -> Result<(), String> {
                 match merge_text(&st.data, &n.anchor, &v, links) {
                     Ok(x) => (anchor, text) = x,
                     Err(why) => {
+                        runs::step("check", false, json!({"why": why}));
                         merge = false;
                         reason = why;
                     }
@@ -268,6 +279,7 @@ async fn review_inner(app: &App, n: &Note) -> Result<(), String> {
         Ok(Some((_, _, _, _, body))) if body == n.body => {}
         _ => {
             work.result = "nothing";
+            runs::because("gone", "");
             return Ok(());
         }
     }
@@ -308,6 +320,8 @@ async fn review_inner(app: &App, n: &Note) -> Result<(), String> {
         .await;
     crate::editorial::newsroom::reviewed(&n.by, merge);
     work.result = if merge { "merged" } else { "declined" };
+    runs::step("decision", true, json!({"merged": merge, "anchor": anchor, "why": reason, "note": n.id}));
+    runs::because("", &reason);
     tracing::info!(story = %n.story, "analysis {}: {} by the reviewing agent: {reason}", n.id, if merge { "merged" } else { "declined" });
     Ok(())
 }
@@ -315,7 +329,6 @@ async fn review_inner(app: &App, n: &Note) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn missed_reviews_are_tried_a_few_at_a_time() {

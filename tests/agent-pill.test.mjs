@@ -4,58 +4,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { AgentRun } from "../static/agent/agent-run.js";
+import { Elem, Text } from "./dom.mjs";
 
 const read = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
 const words = JSON.parse(read("static/i18n/en.json"));
 
-// A small DOM. As in a browser, append() and replaceChildren() write anything that is not a
-// node as text, null included: that is how the bar once came to read "insomnius nullnull".
-class Text { constructor(s) { this.textContent = String(s); } remove() { this.parentElement?.drop(this); } }
-class Elem {
-  constructor(tag) { this.tag = tag; this.kids = []; this.attrs = {}; this.on = {}; this.parentElement = null; this.hidden = false; }
-  get dataset() {
-    const key = (k) => "data-" + k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
-    return new Proxy(this.attrs, { get: (a, k) => a[key(k)], set: (a, k, v) => { a[key(k)] = String(v); return true; } });
-  }
-  get classList() {
-    const all = () => new Set(this.className.split(" ").filter(Boolean));
-    const put = (c, on) => { const s = all(); if (on) s.add(c); else s.delete(c); this.className = [...s].join(" "); };
-    return { contains: (c) => all().has(c), add: (c) => put(c, true), remove: (c) => put(c, false), toggle: put };
-  }
-  get className() { return this.attrs.class || ""; }
-  set className(v) { this.attrs.class = v; }
-  get id() { return this.attrs.id || ""; }
-  setAttribute(k, v) { this.attrs[k] = String(v); if (k === "hidden") this.hidden = true; }
-  getAttribute(k) { return this.attrs[k] ?? null; }
-  addEventListener(k, f) { this.on[k] = f; }
-  drop(x) { this.kids = this.kids.filter((k) => k !== x); x.parentElement = null; }
-  put(at, xs) { for (const x of xs) { const n = x instanceof Elem || x instanceof Text ? x : new Text(x); n.remove(); n.parentElement = this; this.kids.splice(at++, 0, n); } }
-  append(...xs) { for (const x of xs) this.put(this.kids.length, [x]); }
-  after(...xs) { this.parentElement.put(this.parentElement.kids.indexOf(this) + 1, xs); }
-  remove() { this.parentElement?.drop(this); }
-  replaceChildren(...xs) { for (const k of [...this.kids]) this.drop(k); this.append(...xs); }
-  get firstChild() { return this.kids[0] || null; }
-  get nextElementSibling() { const s = this.parentElement.kids; return s[s.indexOf(this) + 1] || null; }
-  get isConnected() { let n = this; while (n.parentElement) n = n.parentElement; return n.tag === "html"; }
-  get all() { return this.kids.filter((k) => k instanceof Elem).flatMap((k) => [k, ...k.all]); }
-  cloneNode() { const c = new Elem(this.tag); Object.assign(c.attrs, this.attrs); c.append(...this.kids.map((k) => k instanceof Elem ? k.cloneNode() : new Text(k.textContent))); return c; }
-  is(one) {
-    return (one.match(/^[a-z]+/i) || [this.tag])[0] === this.tag && [...one.matchAll(/([.#])([\w-]+)|\[([\w-]+)(?:="([^"]*)")?\]/g)]
-      .every(([, k, name, attr, v]) => k === "." ? this.classList.contains(name) : k === "#" ? this.id === name : v === undefined ? attr in this.attrs : this.attrs[attr] === v);
-  }
-  /** Descendants only, and ">" as a space: enough for this file's selectors. */
-  querySelectorAll(sel) {
-    return this.all.filter((n) => sel.split(",").some((s) => {
-      const parts = s.replace(/>/g, " ").trim().split(/\s+/);
-      if (!n.is(parts.pop())) return false;
-      for (let up = n.parentElement; parts.length; up = up.parentElement) { if (!up) return false; if (up.is(parts[parts.length - 1])) parts.pop(); }
-      return true;
-    }));
-  }
-  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
-  set textContent(s) { this.replaceChildren(new Text(s)); }
-  get textContent() { return this.kids.map((c) => c.textContent).join(""); }
-}
 const store = (m = new Map()) => ({ m, getItem: (k) => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) });
 
 /** The page with the bar on it. `local` and `session` are the browser's storage: the same ones again are a reload. */
@@ -66,11 +19,12 @@ async function page({ now = {}, chat = { id: "c1" }, local = store(), session = 
     getElementById: (id) => html.querySelector("#" + id), querySelector: (s) => html.querySelector(s), querySelectorAll: (s) => html.querySelectorAll(s) };
   const window = { addEventListener: (k, f) => { win[k] = f; }, dispatchEvent: (e) => win[e.type]?.(e) };
   const presence = { at: Math.floor(Date.now() / 1000), working: [], last: [], ...now };
-  const S = { lang: "en", current: { id: "s1", title: "The story" } }, scope = {};
+  const copied = [];
+  const S = { lang: "en", current: { id: "s1", title: "The story" } }, scope = { ANAgentRuns: { reason: (c) => words["run.e." + c] } };
   const el = /^function el\([^]*?^}/m.exec(read("static/js/01-core.js"))[0];
   const t = (k, v) => { assert.ok(k in words, k + " has no words"); return Object.entries(v || {}).reduce((s, [a, b]) => s.split(`{${a}}`).join(b), words[k]); };
   const has = { document, window, S, t, Node: Object, localStorage: local, sessionStorage: session, CSS: { escape: (x) => x }, globalThis: scope,
-    $: document.getElementById, nav: (href, text) => { const a = new Elem("a"); a.setAttribute("href", href); a.append(text); return a; }, ico: () => new Elem("svg"), date: () => "today",
+    $: document.getElementById, nav: (href, text) => { const a = new Elem("a"); a.setAttribute("href", href); a.append(text); return a; }, copy: async (x) => { copied.push(x); }, ico: () => new Elem("svg"), date: () => "today",
     storyIdHere: () => "s1", chatStore: () => ({}), shownChatId: () => chat.id, location: { pathname: "/story/s1" }, api: async (m, path) => path === "/api/agents/now" ? presence : { changes: [{ analysis: 7, kind: "merged", detail: "It adds a source." }] },
     setInterval: (f) => timers.push(f), setTimeout: (f) => { timers.push(f); return timers.length; }, clearTimeout: (i) => { if (i) timers[i - 1] = () => {}; } };
   new Function(...Object.keys(has), el + "\n" + read("static/js/09-agent-pill.js"))(...Object.values(has));
@@ -89,7 +43,7 @@ async function page({ now = {}, chat = { id: "c1" }, local = store(), session = 
   const start = (kind, parent, f) => { const id = "e" + ++n; send({ phase: "start", kind, id, parent, ...f }); return id; };
   const end = (id, kind, f) => send({ phase: "end", kind, id, status: "ok", ...f });
   const q = (sel) => html.querySelector(sel);
-  return { api, body, head, msgs, presence, window, local, session, timers, settle, say, start, end, q, text: (sel) => q(sel)?.textContent, bar: () => q(".agent-pill-btn").textContent,
+  return { api, copied, body, head, msgs, presence, window, local, session, timers, settle, say, start, end, q, text: (sel) => q(sel)?.textContent, bar: () => q(".agent-pill-btn").textContent,
     faces: () => html.querySelectorAll(".agent-pill-btn img").map((i) => /agent-(\w+)-/.exec(i.attrs.src)[1]) };
 }
 /** A question that the desk answers with the skeptic's help, up to the point where both work. */
@@ -215,7 +169,7 @@ test("a failed question asked again gets a card of its own", async () => {
   p.end(p.start("agent", run, { agent: "agent_desk" }), "agent", { status: "error", error: "HTTP 401" });
   p.end(run, "run", { status: "error", error: "HTTP 401" });
   p.api.draw();
-  assert.match(p.text(".run-card"), /Failed.*HTTP 401It stopped before the answer\.$/);
+  assert.match(p.text(".run-card"), /Failed.*HTTP 401It stopped before the answer\./);
   x.remove();
   p.say("user", "Why?");
   p.api.draw();
@@ -235,6 +189,27 @@ test("a note published in a call: the card tells what the reviewing agent decide
   await p.api.look();
   await p.settle();
   assert.match(p.text(".run-card"), /Put your note into the story\. It adds a source\./);
+});
+
+test("a call's card has every step in time order, and copies as JSON", async () => {
+  const p = await page();
+  const { skeptic, desk, run } = both(p);
+  const src = p.start("tool", skeptic, { tool: "mcp_get_sources", toolKind: "MCP", args: { id: "s1" } });
+  p.end(src, "tool", { tool: "mcp_get_sources", resultPreview: "Outlet 1: 41 million" });
+  p.end(skeptic, "agent"); p.end(desk, "agent"); p.end(run, "run");
+  p.api.draw();
+  assert.match(p.text(".run-steps"), /delegatus started.*contrarius started.*contrarius: read the sources' own text.*Given: {"id":"s1"}.*Got back: Outlet 1: 41 million.*contrarius: Done.*delegatus: Done/);
+  const b = p.q(".run-card").querySelectorAll("button").find((x) => x.textContent === "Copy as JSON");
+  await b.on.click();
+  assert.equal(JSON.parse(p.copied[0]).steps.length, 5);
+});
+
+test("the list of the bar says why an agent's last work failed, and leads to its steps", async () => {
+  const at = Math.floor(Date.now() / 1000);
+  const p = await page({ now: { at, last: [{ agent: "newsroom:skeptic", story: "s1", title: "The story", result: "failed", at, seconds: 300, run: "run-00ff", reason: "timeout" }] } });
+  p.q(".agent-pill-btn").on.click();
+  assert.match(p.text(".agent-pill-pop"), /Its last work failed: The storyThe model took too long to answer\. See every step/);
+  assert.ok(p.q(".agent-pill-pop").querySelectorAll("a").some((a) => a.attrs.href === "/agent-log#run-00ff"));
 });
 
 test("clearing the assistant's chats clears the calls too", async () => {

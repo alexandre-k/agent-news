@@ -232,6 +232,7 @@ impl Db {
         // Builds keep their record two weeks: an unfinished one to resume, a finished
         // one to retry the countries whose search failed without searching the rest again.
         c.execute("DELETE FROM builds WHERE updated < $1", &[&(now - 14 * 86_400)]).await.map_err(e)?;
+        c.execute("DELETE FROM agent_runs WHERE started < $1", &[&((now - crate::editorial::runs::KEEP_DAYS * 86_400) * 1_000)]).await.map_err(e)?;
         // Usage counters of months older than ~13 months, lapsed members after a year.
         let old = crate::util::period(now - 400 * 86_400);
         c.execute("DELETE FROM usage WHERE period < $1", &[&old]).await.map_err(e)?;

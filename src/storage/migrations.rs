@@ -388,4 +388,31 @@ LEFT JOIN LATERAL (SELECT MIN(at) AS first, MAX(at) AS last FROM story_log WHERE
 LEFT JOIN LATERAL (SELECT MAX(at) AS at FROM story_log WHERE analysis = a.id AND kind = 'declined') d ON TRUE
 WHERE a.agent <> '' OR a.subject LIKE 'agent:%'
 ON CONFLICT (note) DO NOTHING;
+"#, r#"
+-- What the site's agents did in each run, step by step (src/editorial/runs.rs): kept two
+-- weeks. Times are in milliseconds. `open` says that readers may see it.
+CREATE TABLE IF NOT EXISTS agent_runs (
+    id       TEXT PRIMARY KEY,
+    parent   TEXT NOT NULL DEFAULT '',
+    agent    TEXT NOT NULL,
+    story_id TEXT NOT NULL DEFAULT '',
+    title    TEXT NOT NULL DEFAULT '',
+    open     BOOLEAN NOT NULL DEFAULT FALSE,
+    started  BIGINT NOT NULL,
+    updated  BIGINT NOT NULL,
+    ended    BIGINT,
+    result   TEXT NOT NULL DEFAULT '',
+    reason   TEXT NOT NULL DEFAULT '',
+    why      TEXT NOT NULL DEFAULT '',
+    error    TEXT NOT NULL DEFAULT '',
+    trace    TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS agent_runs_started ON agent_runs (started);
+CREATE INDEX IF NOT EXISTS agent_runs_story ON agent_runs (story_id, started) WHERE story_id <> '';
+CREATE TABLE IF NOT EXISTS agent_steps (
+    run  TEXT NOT NULL REFERENCES agent_runs (id) ON DELETE CASCADE,
+    n    INT NOT NULL,
+    data JSONB NOT NULL,
+    PRIMARY KEY (run, n)
+);
 "#];

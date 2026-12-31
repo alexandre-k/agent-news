@@ -109,4 +109,6 @@ Settings are environment variables, read once at the start by [`src/config.rs`](
 | `LOG_QUERIES` | Requests to other services: `on`, `full` or `off` | `on` |
 | `METRICS_ADDR` | A private address for Prometheus metrics | Off |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` | Traces and logs over OpenTelemetry | Off |
+| `OTEL_SCOPE` | `agents` sends only what the site's own agents do, never readers' requests | `all` |
+| `GRAFANA_URL` | Grafana's address: administrators can open a run there from the Agent Log | None |
 | `OTEL_CAPTURE_PROMPTS` | Captured prompt/reply/arg size in OTel spans and logs: `off`, `summary` (2 KB / 1 KB), or `full` (20 KB / 8 KB). Secrets are always scrubbed | `summary` |

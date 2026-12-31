@@ -709,6 +709,8 @@ pub fn router(app: App) -> Router {
         .route("/api/agent-log", get(notes::agent_log))
         .route("/api/agents", get(notes::agents_status))
         .route("/api/agents/now", get(notes::agents_now))
+        .route("/api/agent-runs", get(notes::agent_runs))
+        .route("/api/agent-runs/{id}", get(notes::agent_run))
         .route("/api/stories/{id}/translation-source", get(stories::translation_source))
         .route("/api/stories/{id}/translations", post(stories::add_translation))
         .route("/api/analyses/{id}", delete(notes::delete_analysis))

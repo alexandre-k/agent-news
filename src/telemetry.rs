@@ -22,6 +22,11 @@
 //!   collector). OTEL_SERVICE_NAME names the service (default `agent-news`);
 //!   the other standard OTEL_* variables apply too.
 //!
+//! * OTEL_SCOPE: `all` (the default), or `agents`: only what the site's own agents do
+//!   (src/editorial/runs.rs) goes to the collector, with the warnings and errors on the
+//!   way. Readers' requests, with their addresses and browsers, and their questions to
+//!   the assistant then stay in this server's own log.
+//!
 //! * OTEL_CAPTURE_PROMPTS: `off`, `summary` (default: clip prompt/reply to 2 KB,
 //!   args to 1 KB), or `full` (clip to 20 KB). Secrets are always scrubbed.
 //!
@@ -331,6 +336,21 @@ fn filter() -> EnvFilter {
     })
 }
 
+/// The target of the lines that tell what an agent did in a run.
+const RUNS: &str = "agent_run";
+/// The spans that are a run of one of the site's agents.
+const RUN_SPANS: &[&str] = &["newsroom.turn", "review.note", "story.build", "edition.run"];
+
+/// Whether a span, or an event on one, goes to the trace store. A run's steps go to the logs alone.
+fn to_traces(target: &str, name: &str, agents_only: bool, in_run: bool) -> bool {
+    target != RUNS && (!agents_only || in_run || RUN_SPANS.contains(&name))
+}
+
+/// Whether a line goes to the log store. The exporter's own lines would loop back into it.
+fn to_logs(target: &str, level: tracing::Level, agents_only: bool, in_run: bool) -> bool {
+    !target.starts_with("opentelemetry") && (!agents_only || target == RUNS || (in_run && level <= tracing::Level::WARN))
+}
+
 /// Start logging (and exporting, when configured). Call once, first thing.
 pub fn init() -> Guard {
     crate::qlog::set_level(crate::qlog::parse_level(&env("LOG_QUERIES").unwrap_or_default()));
@@ -346,6 +366,11 @@ pub fn init() -> Guard {
     } else {
         tracing_subscriber::fmt::layer().with_writer(std::io::stderr).with_target(true).boxed()
     };
+    // An agent's every step, with what it asked and got (runs.rs), is for a log store: here
+    // it is only when this output is what the store reads.
+    let steps_here = json && env("OTEL_EXPORTER_OTLP_ENDPOINT").is_none();
+    let stdout = stdout.with_filter(tracing_subscriber::filter::filter_fn(move |m| steps_here || m.target() != RUNS));
+    let agents_only = env("OTEL_SCOPE").is_some_and(|s| s.eq_ignore_ascii_case("agents"));
 
     let mut guard = Guard { traces: None, logs: None };
     let mut problems = vec![];
@@ -360,7 +385,10 @@ pub fn init() -> Guard {
             Ok(exp) => {
                 let tp = SdkTracerProvider::builder().with_batch_exporter(exp).with_resource(resource.clone()).build();
                 let tracer = tp.tracer("agent-news");
-                otel_layers.push(tracing_opentelemetry::layer().with_tracer(tracer).boxed());
+                let spans = tracing_opentelemetry::layer()
+                    .with_tracer(tracer)
+                    .with_filter(tracing_subscriber::filter::dynamic_filter_fn(move |m, _| to_traces(m.target(), m.name(), agents_only, crate::editorial::runs::inside())));
+                otel_layers.push(spans.boxed());
                 guard.traces = Some(tp);
             }
             Err(e) => problems.push(format!("traces to {endpoint}: {e}")),
@@ -368,9 +396,8 @@ pub fn init() -> Guard {
         match opentelemetry_otlp::LogExporter::builder().with_http().build() {
             Ok(exp) => {
                 let lp = SdkLoggerProvider::builder().with_batch_exporter(exp).with_resource(resource).build();
-                // The exporter's own lines would loop back into it.
                 let bridge = opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge::new(&lp)
-                    .with_filter(tracing_subscriber::filter::filter_fn(|m| !m.target().starts_with("opentelemetry")));
+                    .with_filter(tracing_subscriber::filter::dynamic_filter_fn(move |m, _| to_logs(m.target(), *m.level(), agents_only, crate::editorial::runs::inside())));
                 otel_layers.push(bridge.boxed());
                 guard.logs = Some(lp);
             }
@@ -439,6 +466,26 @@ mod tests {
         assert_eq!(agent_identity("edition"), "lastminutus");
         assert_eq!(agent_identity("reviewer"), "rejectus");
         assert_eq!(agent_identity("newsroom:hermes"), "insomnius");
+    }
+
+    #[test]
+    fn only_what_agents_do_leaves_with_otel_scope_agents() {
+        use tracing::Level;
+        // A reader's request, and what happens in it.
+        assert!(!to_traces("agent_news::http", "http", true, false));
+        assert!(!to_traces("agent_news::llm", "llm.call", true, false));
+        assert!(!to_logs("agent_news::http", Level::ERROR, true, false));
+        // An agent's run: its span opens just outside it.
+        assert!(to_traces("agent_news::editorial::newsroom", "newsroom.turn", true, false));
+        assert!(to_traces("agent_news::llm", "llm.call", true, true));
+        assert!(to_logs(RUNS, Level::INFO, true, true));
+        assert!(to_logs("agent_news::llm", Level::WARN, true, true));
+        assert!(!to_logs("agent_news::qlog", Level::INFO, true, true));
+        // With no scope everything goes, but never a run's steps twice, nor the exporter's own lines.
+        assert!(to_traces("agent_news::http", "http", false, false));
+        assert!(to_logs("agent_news::http", Level::INFO, false, false));
+        assert!(!to_traces(RUNS, "event", false, true));
+        assert!(!to_logs("opentelemetry_sdk", Level::ERROR, false, false));
     }
 
     #[test]

@@ -112,33 +112,49 @@ pub async fn run(app: &App, row: &BuildRow, payer: &Payer, progress: pipeline::P
             progress("stopped");
             crate::editorial::switch::wait(app, "front page").await;
         }
-        // Readers see the agent at work from here (GET /api/agents/now), and what it builds
-        // when the site chose the story: a reader's own stays theirs until it is published.
-        let mut work = crate::editorial::presence::begin("builds", row.finish["story"].as_str().unwrap_or(""), if row.subject.is_none() { row.title.as_str() } else { "" });
-        app.db.build_start(row).await.map_err(BuildErr::Save)?;
-        let seed: Seed = serde_json::from_value(row.seed.clone()).unwrap_or_default();
-        let r = match pipeline::build_staged(app, &seed, payer, progress, Some(&row.id)).await {
-            Ok(story) => save(app, row, story).await,
-            // A retry of the failed countries that found nothing: the story stays.
-            Err(BuildErr::NothingNew(msg)) if row.finish["story"].is_string() => Ok(Ended::Kept(row.finish["story"].as_str().unwrap_or("").to_string(), msg)),
-            Err(e) => Err(e),
-        };
-        let now = crate::now();
-        let _ = match &r {
-            Ok(Ended::Story(id)) | Ok(Ended::Kept(id, _)) => app.db.build_end(&row.id, Some(id), None, now).await,
-            Err(e) => {
-                crate::llm::activity::error(&format!("build {} \"{}\"", row.id, util::clip(&row.title, 60)), &e.to_string());
-                app.db.build_end(&row.id, None, Some(&e.to_string()), now).await
-            }
-        };
-        if let Ok(Ended::Story(id)) | Ok(Ended::Kept(id, _)) = &r {
-            work.publishes(id);
-        }
-        r
+        crate::editorial::runs::scope(app, "builds", build(app, row, payer, progress)).await
     }
     .instrument(span)
     .await;
     crate::telemetry::record_story_build(&row.kind, if r.is_ok() { "ok" } else { "error" }, started.elapsed().as_secs_f64());
+    r
+}
+
+/// The build itself, as a run of the agent (runs.rs): each stage is a step.
+async fn build(app: &App, row: &BuildRow, payer: &Payer, progress: pipeline::Progress<'_>) -> Result<Ended, BuildErr> {
+    // Readers see the agent at work from here (GET /api/agents/now), and what it builds
+    // when the site chose the story: a reader's own stays theirs until it is published.
+    let mut work = crate::editorial::presence::begin("builds", row.finish["story"].as_str().unwrap_or(""), if row.subject.is_none() { row.title.as_str() } else { "" });
+    app.db.build_start(row).await.map_err(BuildErr::Save)?;
+    let told = |stage: &str| {
+        crate::editorial::runs::step("stage", true, json!({"stage": stage}));
+        progress(stage);
+    };
+    let seed: Seed = serde_json::from_value(row.seed.clone()).unwrap_or_default();
+    let r = match pipeline::build_staged(app, &seed, payer, &told, Some(&row.id)).await {
+        Ok(story) => save(app, row, story).await,
+        // A retry of the failed countries that found nothing: the story stays.
+        Err(BuildErr::NothingNew(msg)) if row.finish["story"].is_string() => Ok(Ended::Kept(row.finish["story"].as_str().unwrap_or("").to_string(), msg)),
+        Err(e) => Err(e),
+    };
+    let now = crate::now();
+    let _ = match &r {
+        Ok(Ended::Story(id)) | Ok(Ended::Kept(id, _)) => app.db.build_end(&row.id, Some(id), None, now).await,
+        Err(e) => {
+            crate::llm::activity::error(&format!("build {} \"{}\"", row.id, util::clip(&row.title, 60)), &e.to_string());
+            app.db.build_end(&row.id, None, Some(&e.to_string()), now).await
+        }
+    };
+    match &r {
+        Ok(Ended::Story(id)) => work.publishes(id),
+        // The story there is stays as it was.
+        Ok(Ended::Kept(id, why)) => {
+            work.publishes(id);
+            work.result = "nothing";
+            crate::editorial::runs::because("same", why);
+        }
+        Err(_) => {}
+    }
     r
 }
 
