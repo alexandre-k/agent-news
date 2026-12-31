@@ -842,22 +842,30 @@ async function agentLogPage() {
       stat("log.s.margin", t("log.s.marginV", { n: notesIn }), t("log.s.marginN"), "ok"),
       stat("log.s.saved", t("log.s.savedV", { n: saved }), t("log.s.savedN", { n: dist.length })),
       stat("log.s.edits", t("log.s.editsV", { n: applied }), t("log.s.editsN", { n: waiting }), "warn")),
+    ANAgentPill.mine(),
     agentRoster(all.agents || []),
     agentRecords(all.records || []),
     list));
   draw();
 }
 
-// The newsroom's agents, each with what it is doing now (GET /api/agents).
+// The newsroom's agents, each with what it is doing now (GET /api/agents). Who works on
+// which story changes while the page is open (09-agent-pill.js), so it is drawn again then.
+window.addEventListener("an-agents", () => { const box = $("agRoster"); if (box) box.replaceWith(agentRoster(agentRoster.last)); });
 function agentRoster(xs) {
-  const state = (a) => !a.enabled ? ["", "ag.off"] : a.running ? ["info", "ag.running"] : a.failures > 1 ? ["bad", "ag.failing"] : a.failures ? ["warn", "ag.retry"] : a.healthy ? ["ok", "ag.healthy"] : ["warn", "ag.waiting"];
-  return el("section", { class: "ag", "aria-label": t("ag.title") },
+  agentRoster.last = xs;
+  const at = (a) => ANAgentPill.at("newsroom:" + a.name);
+  // Once seen at work live, the live list also says when it stops.
+  for (const a of xs) if (at(a)) a.running = false;
+  const state = (a) => at(a) ? ["info", "ag.running"] : !a.enabled ? ["", "ag.off"] : a.running ? ["info", "ag.running"] : a.failures > 1 ? ["bad", "ag.failing"] : a.failures ? ["warn", "ag.retry"] : a.healthy ? ["ok", "ag.healthy"] : ["warn", "ag.waiting"];
+  return el("section", { class: "ag", id: "agRoster", "aria-label": t("ag.title") },
     el("h2", { class: "rail-h3", text: t("ag.title") }),
     xs.length ? el("div", { class: "ag-list" }, xs.map((a) => {
       const [cls, key] = state(a);
       return el("article", { class: "ag-card" },
-        el("div", { class: "log-h" }, el("span", { class: "lbadge " + cls, text: t(key) }), el("b", { text: "@" + a.name }),
+        el("div", { class: "log-h" }, ANAgentPill.face("insomnius", at(a) ? "on" : ""), el("span", { class: "lbadge " + cls, text: t(key) }), el("b", { text: "@" + a.name }),
           el("span", { class: "note", text: [a.role, a.model, t("ag.every", { n: a.everyMinutes })].filter(Boolean).join(" · ") })),
+        at(a) ? el("p", {}, ANAgentPill.storyLink({ id: at(a).story, title: at(a).title })) : null,
         el("p", { class: "note", text: (a.repairs ? t("ag.repairs", { n: a.repairs.today, max: a.repairs.perDay }) : t("ag.stats", { notes: a.notes, merged: a.merged, declined: a.declined })) + (a.lastRun ? " · " + t("ag.last", { when: date(a.lastRun, true) }) : "") }),
         a.failures ? el("p", { class: "note", text: t("ag.failed", { when: date(a.nextRun, true) }) }) : null,
         a.lastNote ? el("p", { class: "note" }, nav("/story/" + encodeURIComponent(a.lastNote.story), t(a.repairs ? "ag.lastRepair" : "ag.lastNote"))) : null);

@@ -412,6 +412,8 @@ async fn turn_inner(app: &App, a: &AgentCfg) -> Result<Option<String>, String> {
     if let Some(d) = crate::http::notes::current_data(app, &st.id).await? {
         st.data = d;
     }
+    // Readers see it at work on this story from here (GET /api/agents/now).
+    let mut work = crate::editorial::presence::begin(&format!("newsroom:{}", a.name), &st.id, st.data["title"].as_str().unwrap_or(""));
 
     let mut brief = st.data.clone();
     if let Some(o) = brief.as_object_mut() {
@@ -451,6 +453,7 @@ async fn turn_inner(app: &App, a: &AgentCfg) -> Result<Option<String>, String> {
             // The log keeps the skip, so the agent moves on to another story next turn.
             app.db.log_change(&db::LogEntry { story: &st.id, at: now, subject: &subject, kind: "skipped", title: "",
                 detail: &why, model: &a.model, ..Default::default() }).await;
+            work.result = "nothing";
             return Ok(None);
         }
     };
@@ -484,6 +487,7 @@ async fn turn_inner(app: &App, a: &AgentCfg) -> Result<Option<String>, String> {
         detail: &note.distilled, anchor: &note.anchor, removed: &removed, added: &util::clip(&note.body, 4_000), analysis: Some(aid), model: &a.model, ..Default::default() }).await;
     crate::editorial::review::review_later(app, crate::editorial::review::Note { id: aid, by: subject.clone(), links: note.links.clone(), story: st.id.clone(),
         kind: note.kind.clone(), title: note.title.clone(), body: note.body.clone(), anchor: note.anchor.clone() });
+    work.result = "note";
     Ok(Some(st.id))
 }
 

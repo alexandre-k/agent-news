@@ -216,10 +216,11 @@ function ensurePageAgent() {
   if (pageAgentReady) return pageAgentReady;
   pageAgentReady = (async () => {
     try {
-      const [{ definePageSideAgent }, { drawStarters }, { AssistantMount }] = await Promise.all([
+      const [{ definePageSideAgent }, { drawStarters }, { AssistantMount }, { AgentRun }] = await Promise.all([
         import("/agent/page-side-agent/element.js"),
         import("/agent/page-side-agent/mount.js"),
         import("/agent/site.js"),
+        import("/agent/agent-run.js").catch(() => ({})), // without it the assistant still answers
       ]);
       drawStartersFn = drawStarters;
       // page-side-agent 0.3 takes connect-llm-provider as its AI provider; 0.2 has no
@@ -245,13 +246,11 @@ function ensurePageAgent() {
       pa.greeting = AssistantMount.GREETING;
       pa.dialogs = AssistantMount.DIALOGS;
       pa.reviewDetails = AssistantMount.reviewDetails;
-      pa.provenance = AssistantMount.PROVENANCE;
+      pa.provenance = false; // the card under each question says it (09-agent-pill.js)
       if (provider) pa.provider = provider;
       else pa.wallet = { app: "news" };
       pa.onTurn = (d) => {
-        if (globalThis.ANAgentPill && typeof ANAgentPill.end === "function") {
-          ANAgentPill.end(d?.agent || "agent_desk");
-        }
+        ANAgentPill.turned(d);
         const randHex = (n) => {
           const a = new Uint8Array(n);
           if (globalThis.crypto && crypto.getRandomValues) crypto.getRandomValues(a);
@@ -284,6 +283,8 @@ function ensurePageAgent() {
         watchChats(pa);
         watchStoryChats(pa);
         ensureStoryChat(pa);
+        ANAgentPill.follow(S.engine, AgentRun);
+        ANAgentPill.place();
         syncPageAgent();
         siteModelCard();
         resumeJobs();
@@ -293,11 +294,13 @@ function ensurePageAgent() {
       pa.addEventListener("psa-open", () => {
         document.body.classList.add("an-assistant-open");
         followPage();
+        ANAgentPill.place();
         const b = $("askBtn");
         if (b) b.setAttribute("aria-expanded", "true");
       });
       pa.addEventListener("psa-close", () => {
         document.body.classList.remove("an-assistant-open");
+        ANAgentPill.place();
         const b = $("askBtn");
         if (b) b.setAttribute("aria-expanded", "false");
       });
@@ -859,6 +862,7 @@ async function boot() {
   $("discF").addEventListener("submit", findDiscuss);
   $("askBtn").hidden = false;
   iconizing();
+  ANAgentPill.mount();
   selectionBar();
   askBtnBusy();
   const q = new URLSearchParams(location.search);

@@ -4,8 +4,6 @@
 //
 // Adapted from the agentify-website skill's template (Apache-2.0).
 
-import { PROVENANCE } from "./provenance.js";
-
 /** The page object app.js exposes. */
 function page() {
   return (typeof window !== "undefined" && window.AgentNewsPage) || { member: false, signedIn: false, story: null, handle: "" };
@@ -14,9 +12,6 @@ function page() {
 export class AssistantMount {
   /** The first chat message once the assistant can answer. */
   static GREETING = "I can read any story with you: what is fact and what appeals to emotion, how rival countries report it, and which points read as fact or opinion. Ask about this page, a word you highlighted, or any news link.";
-
-  /** Readable agent and tool labels for "How this answer was made". */
-  static PROVENANCE = PROVENANCE;
 
   /** The confirmation dialog's words for each irreversible action. */
   static DIALOGS = {

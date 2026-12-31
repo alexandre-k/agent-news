@@ -1,243 +1,424 @@
-// Active Agent status pill: shows which Roman editorial agent is currently running.
-// Built strictly with el() (no innerHTML), CSP-safe via /brand/agent-<id>-<theme>.svg.
+// ── agents at work ───────────────────────────────────────────────────────────
+//
+// Who works right now, and what the agents did when the reader called them:
+// - a small bar with the faces of every agent at work: in the corner of the page, and at
+//   the top of the assistant while that is open, so it is always in view;
+// - under each question in the assistant, a card with every agent that took part, what each
+//   did and what failed. The Agent Log and the story keep it to look at later.
+//
+// The agents of a call run in this browser: their work comes from the assistant's trace
+// (static/agent/agent-run.js) and is kept in this browser only. The site's own agents run on
+// the server: GET /api/agents/now says who works on what. Only what really ran is shown.
 (function () {
-  const AGENT_MAP = {
-    agent_desk: "delegatus",
-    delegatus: "delegatus",
-    skeptic: "contrarius",
-    contrarius: "contrarius",
-    fact_checker: "nuancius",
-    triangulation: "nuancius",
-    nuancius: "nuancius",
-    science_desk: "pendatus",
-    pendatus: "pendatus",
-    edition: "lastminutus",
-    builds: "lastminutus",
-    lastminutus: "lastminutus",
-    reviewer: "rejectus",
-    review: "rejectus",
-    rejectus: "rejectus",
-    newsroom: "insomnius",
-    insomnius: "insomnius",
+  const FACES = {
+    agent_desk: "delegatus", skeptic: "contrarius", fact_checker: "nuancius", triangulation: "nuancius", science_desk: "pendatus",
+    edition: "lastminutus", builds: "lastminutus", reviewer: "rejectus", review: "rejectus", newsroom: "insomnius",
   };
   const ALL = ["delegatus", "contrarius", "nuancius", "pendatus", "lastminutus", "rejectus", "insomnius"];
-  const mapAgent = (raw) => {
+  /** The character of an agent, by its module's name; "" for one that has none, such as a partner's. */
+  function mapAgent(raw) {
     const k = String(raw || "").toLowerCase();
-    if (k.startsWith("newsroom:")) return "insomnius";
-    return AGENT_MAP[k] || "delegatus";
+    return ALL.includes(k) ? k : k.startsWith("newsroom:") ? "insomnius" : FACES[k] || "";
+  }
+
+  // The agents' tools in a reader's words: the key of run.t.* for each.
+  const TOOLS = {
+    page: ["website_get_current_view", "website_get_front_page"], story: ["website_get_story"], search: ["website_search_stories"],
+    claim: ["website_check_claim"], evidence: ["website_deep_check"], notes: ["website_get_analyses", "website_get_comments", "mcp_get_comments"],
+    trends: ["website_get_trends", "website_read_feed"], partners: ["website_get_partners"], term: ["website_lookup_term"],
+    coverage: ["website_find_coverage"], job: ["website_check_job"], open: ["website_open_page"], newstory: ["website_discuss_story"],
+    ask: ["website_ask_story"], comment: ["website_post_comment"], note: ["website_add_analysis"], fix: ["website_improve_story"],
+    sources: ["mcp_get_sources"], method: ["mcp_analysis_method"], reviews: ["mcp_fact_checks"], papers: ["mcp_find_papers", "mcp_scholar_papers"],
+    web: ["mcp_read_page"], links: ["mcp_archived_copy", "mcp_check_links"], log: ["mcp_get_story_log", "mcp_get_agent_log", "mcp_list_agents"],
+    translation: ["mcp_translation_source", "mcp_add_translation", "mcp_add_text_translation", "mcp_translate_with_site"], rewrite: ["mcp_rewrite_story"],
   };
-  const isDarkTheme = () => {
-    const dt = document.documentElement.getAttribute("data-theme");
-    if (dt === "light") return false;
-    if (dt === "dark") return true;
-    return true; // default Agent News theme is dark
-  };
-  const avatarSrc = (id) => `/brand/agent-${ALL.includes(id) ? id : "insomnius"}-${isDarkTheme() ? "dark" : "light"}.svg`;
-  const tr = (k, fb) => {
+  const TOOL_KEY = Object.fromEntries(Object.entries(TOOLS).flatMap(([k, xs]) => xs.map((x) => [x, k])));
+  const HIDDEN = ["render_cruse"]; // it draws the answer's own forms
+  const toolText = (name) => TOOL_KEY[name] ? t("run.t." + TOOL_KEY[name]) : t("run.t.other", { tool: String(name).replace(/^(website|mcp)_/, "").replace(/_/g, " ") });
+
+  // ── the calls kept in this browser ──
+  // The assistant's "Clear all chats" removes every key that starts like this one.
+  const KEY = "nsweb-chat:agent_news:runs";
+  const KEEP = 30, POLL = 10000, BEAT = 5000, LOST = 20000;
+  const TAB = (() => {
     try {
-      const v = typeof t === "function" ? t(k) : "";
-      return v && v !== k ? v : fb;
-    } catch {
-      return fb;
+      const id = sessionStorage.getItem("an-tab") || Math.random().toString(36).slice(2);
+      sessionStorage.setItem("an-tab", id);
+      return id;
+    } catch (_) { return "tab"; }
+  })();
+  let live = null; // the call this page is running (AgentRun)
+  let runs = []; // the records, oldest first; the live one is among them
+  let site = { working: [], last: [] };
+  let open = false, root = null, btn = null, pop = null, shown = "", popped = "", kept = false, leaving = 0, saveTimer = 0, drawTimer = 0;
+
+  /** A call that nobody runs any more: its page was closed or loaded again before the answer. */
+  function cutOff(r) {
+    for (const a of r.agents) if (a.ms === null) { a.state = "stopped"; a.now = ""; a.ms = Math.max(0, (r.beat || a.at) - a.at); }
+    r.state = "cut";
+    r.ms = Math.max(0, (r.beat || r.at) - r.at);
+    return r;
+  }
+  function read() {
+    try {
+      const xs = JSON.parse(localStorage.getItem(KEY) || "[]");
+      return (Array.isArray(xs) ? xs : []).filter((r) => r && r.v === 1 && Array.isArray(r.agents));
+    } catch (_) { return []; }
+  }
+  /** Take in the kept calls. One still marked as working belongs to another tab, or was cut off. */
+  function load() {
+    const mine = live && live.record;
+    const xs = read().filter((r) => !mine || r.id !== mine.id);
+    for (const r of xs) if (r.state === "working" && (r.tab === TAB || Date.now() - (r.beat || 0) > LOST)) cutOff(r);
+    runs = (mine ? [...xs, mine] : xs).sort((a, b) => a.at - b.at).slice(-KEEP);
+  }
+  /** Keep the calls, with those that other tabs kept since (`only`: these and no others). */
+  function save(only) {
+    clearTimeout(saveTimer);
+    saveTimer = 0;
+    if (!only) {
+      const all = new Map(runs.map((r) => [r.id, r]));
+      for (const r of read()) if (!all.has(r.id) || (r.beat || 0) > (all.get(r.id).beat || 0)) all.set(r.id, r);
+      runs = [...all.values()].sort((a, b) => a.at - b.at).slice(-KEEP);
     }
-  };
-  const ROLE_FALLBACK = {
-    delegatus: "Front desk orchestrator",
-    contrarius: "Debate opponent",
-    nuancius: "Triangulation desk",
-    pendatus: "Science & research desk",
-    lastminutus: "Front-page & story builder",
-    rejectus: "Copy editor & reviewer",
-    insomnius: "Overnight newsroom agent",
-  };
-
-  let active = null; // { id, status, startedAt }
-  let serverActive = null; // { id, status }
-  let recent = []; // [{ id, secs }]
-  let open = false;
-  let tickTimer = null;
-  let pollTimer = null;
-  let root = null;
-  let btn = null;
-  let pop = null;
-
-  function current() {
-    if (active) return { id: active.id, status: active.status, startedAt: active.startedAt, live: true };
-    if (serverActive) return { id: serverActive.id, status: serverActive.status, startedAt: null, live: true };
-    return { id: "insomnius", status: tr("pill.idle", "Idle"), startedAt: null, live: false };
+    for (let xs = runs; ; xs = xs.slice(Math.ceil(xs.length / 2))) {
+      try { localStorage.setItem(KEY, JSON.stringify(xs)); kept = true; return; }
+      catch (_) { if (xs.length < 2) return; } // no room: keep the newer half
+    }
+  }
+  /** The record changed: show it now, and keep it soon. */
+  function changed(now) {
+    if (now) save(); else if (!saveTimer) saveTimer = setTimeout(save, 800);
+    if (!drawTimer) drawTimer = setTimeout(() => { drawTimer = 0; draw(); }, 60);
   }
 
-  function elapsedText(startedAt) {
-    if (!startedAt) return "";
-    const s = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
-    return `${s}s`;
+  // ── who works now ──
+  const running = () => runs.filter((r) => r.state === "working");
+  const nameOf = (a) => a.kind === "partner" ? a.name || a.host : mapAgent(a.a) || String(a.a).replace(/_/g, " ");
+  const faceOf = (a) => a.kind === "partner" ? "" : mapAgent(a.a);
+  const siteName = (raw) => mapAgent(raw) + (raw.startsWith("newsroom:") ? " · " + raw.slice(9) : "");
+  /** Every agent at work: {key, face, name, since, doing, by, story}. */
+  function working() {
+    const mine = running().flatMap((r) => r.agents.map((a, i) => ({ a, i, r })).filter(({ a }) => a.ms === null).map(({ a, i, r }) => ({
+      key: r.id + ":" + i, face: faceOf(a), name: nameOf(a), since: a.at, doing: doing(a), by: a.by >= 0 ? t("run.by", { name: nameOf(r.agents[a.by]) }) : t("run.byYou"), story: r.story })));
+    return [...mine, ...site.working.map((w) => ({ key: w.agent + ":" + w.story + ":" + w.since, face: mapAgent(w.agent), name: siteName(w.agent), since: w.since * 1000 + site.skew,
+      doing: w.agent === "builds" ? t("run.building") : "", by: "", story: w.story || w.title ? { id: w.story, title: w.title } : null }))];
+  }
+  const doing = (a) => a.state === "asking" ? t("run.s.asking") : a.now === "model" ? t("run.thinking") : a.now && !HIDDEN.includes(a.now) ? toolText(a.now) : "";
+
+  // ── drawing ──
+  const dark = () => document.documentElement.getAttribute("data-theme") !== "light";
+  const face = (id, cls) => id ? el("img", { class: "ag-face " + (cls || ""), src: `/brand/agent-${id}-${dark() ? "dark" : "light"}.svg`, alt: "", width: "22", height: "22" })
+    : el("span", { class: "ag-face ag-partner " + (cls || ""), "aria-hidden": "true" }, ico("globe"));
+  const span = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? s + "s" : Math.floor(s / 60) + "m " + (s % 60) + "s"; };
+  // The seconds of who works now: `tick` counts them on without drawing the rest again.
+  const clock = (since) => el("span", { class: "ag-time", "data-since": since, "aria-hidden": "true", text: span(Date.now() - since) });
+  /** When, short: the time alone for the last day. */
+  const when = (secs) => Date.now() / 1000 - secs < 86400 ? new Date(secs * 1000).toLocaleTimeString(S.lang, { hour: "numeric", minute: "2-digit" }) : date(secs, true);
+  const storyLink = (s) => !s ? null : s.id ? nav("/story/" + encodeURIComponent(s.id), s.title || t("run.aStory")) : s.title ? el("span", { text: s.title }) : null;
+  const badge = (state) => el("span", { class: "lbadge " + ({ working: "info", asking: "warn", done: "ok", failed: "bad", stopped: "warn", declined: "", skipped: "" }[state] || ""), text: t("run.s." + state) });
+
+  /** What an agent did, as one line for each kind of thing: how often, and what failed. */
+  function didList(a) {
+    const by = new Map();
+    for (const d of a.did) {
+      if (HIDDEN.includes(d.t)) continue;
+      const k = toolText(d.t), x = by.get(k) || { n: 0, failed: 0, declined: 0, why: "" };
+      by.set(k, { n: x.n + d.n, failed: x.failed + d.failed, declined: x.declined + d.declined, why: d.why || x.why });
+    }
+    return [...by].map(([what, x]) => el("li", { class: x.failed ? "bad" : null }, what + (x.n > 1 ? " ×" + x.n : ""),
+      x.failed ? " · " + t("run.toolFailed", { n: x.failed }) + (x.why ? " (" + x.why + ")" : "") : null, x.declined ? " · " + t("run.toolDeclined") : null));
+  }
+  function agentRow(a, r) {
+    let depth = 0;
+    for (let p = a.by; p >= 0 && depth < 3; p = r.agents[p].by) depth++;
+    const id = faceOf(a), partner = a.kind === "partner", did = didList(a);
+    const now = a.ms === null ? doing(a) : "";
+    return el("li", { class: "run-agent d" + depth },
+      face(id, a.ms === null ? "on" : ""),
+      el("div", { class: "run-a" },
+        el("p", { class: "run-h" }, el("b", { text: nameOf(a) }), badge(a.state), a.ms === null ? clock(a.at) : a.ms ? el("span", { class: "ag-time", text: span(a.ms) }) : null),
+        el("p", { class: "note", text: [partner ? t("run.partner") + (a.host && a.host !== nameOf(a) ? " · " + a.host : "") : id ? t("pill.role." + id) : "", a.by >= 0 ? t("run.by", { name: nameOf(r.agents[a.by]) }) : t("run.byYou")].filter(Boolean).join(" · ") }),
+        now ? el("p", { class: "run-now", text: t("run.now", { what: now }) }) : null,
+        did.length ? el("ul", { class: "run-did" }, did) : a.state === "done" && !partner ? el("p", { class: "note", text: t("run.nothing") }) : null,
+        partner && a.asked ? el("p", { class: "note", text: t("run.asked", { text: a.asked }) }) : null,
+        a.said ? el("p", { class: "run-said", text: t("run.said", { name: a.by >= 0 ? nameOf(r.agents[a.by]) : "", text: a.said }) }) : null,
+        a.error ? el("p", { class: "run-err", text: a.error }) : null));
+  }
+  function noteRow(n) {
+    const why = n.why ? " " + n.why : "";
+    return el("li", { class: "run-agent d1" }, face("rejectus", n.state === "waiting" ? "on" : ""),
+      el("div", { class: "run-a" }, el("p", { class: "run-h" }, el("b", { text: "rejectus" }), badge(n.state === "waiting" ? "working" : "done")),
+        el("p", {}, t("run.note." + n.state) + why)));
+  }
+  /** Who took part in a call: those that ran, without an agent that was never started. */
+  const took = (r) => r.agents.filter((a) => a.state !== "skipped" && a.state !== "declined");
+  function title(r) {
+    const xs = took(r), one = xs.length === 1, name = one ? nameOf(xs[0]) : "";
+    if (!xs.length) return t(r.state === "working" ? "run.starting" : "run.none1");
+    if (r.state === "working") return one ? t("run.working1", { name }) : t("run.working", { n: xs.length });
+    return one ? t("run.done1", { name }) : t("run.done", { n: xs.length });
+  }
+  /** What a call's card says, drawn again whenever the call moves on. The card itself stays, open or closed as the reader left it. */
+  function fill(card, r, where) {
+    const failed = r.agents.filter((a) => a.state === "failed").length + r.agents.reduce((n, a) => n + a.did.reduce((m, d) => m + d.failed, 0), 0);
+    card.replaceChildren(
+      el("summary", {},
+        el("span", { class: "ag-stack" }, took(r).slice(0, 4).map((a) => face(faceOf(a), a.ms === null ? "on" : ""))),
+        el("span", { class: "run-title" }, el("b", { text: title(r) }),
+          where === "chat" ? null : el("span", { class: "note", text: "“" + r.q + "” · " + when(r.at / 1000) })),
+        r.state === "failed" ? badge("failed") : r.state === "cut" ? badge("stopped") : failed ? el("span", { class: "lbadge warn", text: t("run.failures", { n: failed }) }) : null,
+        r.state === "working" ? clock(r.at) : r.state === "cut" ? null : el("span", { class: "ag-time", text: span(r.ms || 0) })),
+      el("div", { class: "run-body" },
+        where === "log" && r.story ? el("p", {}, storyLink(r.story)) : null,
+        el("ol", { class: "run-agents" }, r.agents.map((a) => agentRow(a, r)), (r.notes || []).map(noteRow)),
+        r.state === "failed" ? el("p", { class: "run-err", text: t("run.failed") + (r.error && !r.agents.some((a) => a.error === r.error) ? " " + r.error : "") }) : null,
+        r.state === "cut" ? el("p", { class: "run-err", text: t("run.cut") }) : null,
+        r.agents.length === 1 && r.state === "done" ? el("p", { class: "note", text: t("run.alone", { name: nameOf(r.agents[0]) }) }) : null,
+        r.models.length ? el("p", { class: "note", text: t("run.model", { list: r.models.map((m) => m.m + " (" + t("run.calls", { n: m.n }) + ")").join(", ") }) }) : null));
+  }
+  const cards = new Map(); // element → {id, where, was: what it shows}
+  const sign = (r) => JSON.stringify([r.state, r.agents, r.notes, S.lang, dark()]);
+  function card(r, where, isOpen) {
+    const c = el("details", { class: "run-card", "data-run": r.id, open: !!isOpen });
+    fill(c, r, where);
+    cards.set(c, { id: r.id, where, was: sign(r) });
+    return c;
   }
 
-  function roleLabel(id) {
-    return tr(`pill.role.${id}`, ROLE_FALLBACK[id] || id);
-  }
-
-  function render() {
-    if (!root || !btn || !pop) return;
-    const cur = current();
-    btn.classList.toggle("is-active", cur.live);
-    btn.setAttribute("aria-expanded", open ? "true" : "false");
-    btn.setAttribute("aria-label", `${tr("pill.label", "Active agent")}: ${cur.id}`);
-    const secs = elapsedText(cur.startedAt);
-    // replaceChildren writes a null argument as the text "null", so leave those out.
+  function draw() {
+    if (!root) return;
+    const now = working();
+    // In the assistant, once they are done: who worked on its last question, also with the answer scrolled over the card.
+    const past = !now.length && root.classList.contains("in-panel") && runs.filter((r) => r.chat && r.chat === chatNow()).slice(-1)[0];
+    const words = now.length ? now.length === 1 ? now[0].name : t("pill.many", { n: now.length }) : running().length ? t("run.starting") : past ? title(past) : t("pill.idle");
+    btn.classList.toggle("is-active", now.length > 0);
+    btn.setAttribute("aria-expanded", String(open));
+    btn.title = t("pill.label");
     btn.replaceChildren(...[
-      el("img", { class: "agent-pill-ava", src: avatarSrc(cur.id), alt: cur.id, width: "22", height: "22" }),
-      el("span", { class: "agent-pill-name" }, cur.id),
-      cur.live ? el("span", { class: "agent-pill-dot", "aria-hidden": "true" }) : null,
-      secs ? el("span", { class: "agent-pill-time" }, secs) : null,
+      el("span", { class: "ag-stack" }, now.length ? now.slice(0, 4).map((w) => face(w.face, "on")) : past && took(past).length ? took(past).slice(0, 4).map((a) => face(faceOf(a))) : face("insomnius", "off"), now.length > 4 ? el("span", { class: "ag-more", text: "+" + (now.length - 4) }) : null),
+      el("span", { class: "agent-pill-name", text: words }),
+      now.length ? clock(Math.min(...now.map((w) => w.since))) : null,
+      el("span", { class: "agent-pill-chev", "aria-hidden": "true" }),
     ].filter(Boolean));
     pop.hidden = !open;
-    if (open) {
-      const items = [
-        el(
-          "div",
-          { class: "agent-pill-head" },
-          el("img", { class: "agent-pill-ava-lg", src: avatarSrc(cur.id), alt: cur.id, width: "44", height: "44" }),
-          el(
-            "div",
-            { class: "agent-pill-meta" },
-            el("div", { class: "agent-pill-title" }, cur.id, secs ? el("span", { class: "agent-pill-time" }, ` · ${secs}`) : null),
-            el("div", { class: "agent-pill-role" }, roleLabel(cur.id)),
-            el("div", { class: "agent-pill-status" }, cur.status || roleLabel(cur.id)),
-          ),
-        ),
-      ];
-      if (recent.length) {
-        items.push(
-          el(
-            "div",
-            { class: "agent-pill-recent" },
-            el("div", { class: "agent-pill-sub" }, tr("pill.recent", "Recent")),
-            ...recent.map((r) =>
-              el(
-                "div",
-                { class: "agent-pill-row" },
-                el("img", { class: "agent-pill-ava-sm", src: avatarSrc(r.id), alt: r.id, width: "16", height: "16" }),
-                el("span", {}, r.id),
-                r.secs != null ? el("span", { class: "agent-pill-time" }, `${r.secs}s`) : null,
-              ),
-            ),
-          ),
-        );
-      }
-      items.push(
-        el(
-          "a",
-          {
-            class: "agent-pill-link",
-            href: "/agent-log",
-            onclick: (e) => {
-              if (typeof go === "function") {
-                e.preventDefault();
-                open = false;
-                render();
-                go("/agent-log");
-              }
-            },
-          },
-          tr("pill.log", "Agent Log"),
-        ),
-      );
-      pop.replaceChildren(...items);
+    const pops = open ? JSON.stringify([now, site.last, runs.length, S.lang, dark()]) : "";
+    if (open && pops !== popped) pop.replaceChildren(...popup(now));
+    popped = pops;
+    const msgs = $("ns-msgs"), near = msgs && live && msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 80;
+    for (const [c, x] of cards) {
+      const r = runs.find((y) => y.id === x.id);
+      if (!c.isConnected || !r) { if (!r) c.remove(); cards.delete(c); continue; }
+      const is = sign(r);
+      if (is !== x.was) { x.was = is; fill(c, r, x.where); }
+    }
+    if (msgs) inChat(msgs);
+    if (near) msgs.scrollTop = msgs.scrollHeight;
+    onStory();
+    // Tell the Agent Log page (07-dossier-rail.js) when somebody started or stopped.
+    const who = JSON.stringify([now.map((w) => w.key), site.last.map((l) => l.at)]);
+    if (who !== shown) { shown = who; window.dispatchEvent(new CustomEvent("an-agents")); }
+  }
+  function popup(now) {
+    const row = (faceId, name, more, end) => el("li", {}, face(faceId), el("div", {}, el("p", { class: "run-h" }, el("b", { text: name }), end), more));
+    const ended = (l) => el("span", { class: "ag-time", text: when(l.at) });
+    const last = runs.filter((r) => r.state !== "working").slice(-1)[0];
+    return [
+      el("p", { class: "agent-pill-sub", text: t("pill.now") }),
+      now.length ? el("ul", { class: "ag-now" }, now.map((w) => row(w.face, w.name,
+        [el("p", { class: "note", text: [w.face ? t("pill.role." + w.face) : t("run.partner"), w.by].filter(Boolean).join(" · ") }),
+          w.doing ? el("p", { text: t("run.now", { what: w.doing }) }) : null, w.story ? el("p", {}, storyLink(w.story)) : null], clock(w.since))))
+        : el("p", { class: "note", text: t("pill.none") }),
+      last || site.last.length ? el("p", { class: "agent-pill-sub", text: t("pill.recent") }) : null,
+      last ? el("ul", { class: "ag-now" }, el("li", {}, el("span", { class: "ag-stack" }, took(last).slice(0, 3).map((a) => face(faceOf(a)))),
+        el("div", {}, el("p", { class: "run-h" }, el("b", { text: title(last) }), ended({ at: last.at / 1000 })), el("p", {}, nav("/agent-log#myRuns", t("run.see")))))) : null,
+      site.last.length ? el("ul", { class: "ag-now" }, site.last.slice(0, 5).map((l) => row(mapAgent(l.agent), siteName(l.agent),
+        el("p", {}, t("run.r." + l.result), l.story || l.title ? ": " : null, storyLink(l.story || l.title ? { id: l.story, title: l.title } : null)), ended(l)))) : null,
+      el("p", {}, nav("/agent-log", t("pill.log"))),
+    ].filter(Boolean);
+  }
+
+  /** The chat that is open, by its id in the assistant's list (11-story-chats.js); "" before it has one. */
+  function chatNow() { const h = chatStore(); return (h && shownChatId(h)) || ""; }
+
+  // ── a call's card, in the chat, right under its question ──
+  const own = (b) => { const c = b.cloneNode(true); c.querySelectorAll(".ns-msg-meta, .ns-queue-tag").forEach((x) => x.remove()); return c.textContent.replace(/\s+/g, " ").trim(); };
+  const questions = () => [...document.querySelectorAll("#ns-msgs .ns-msg.user")].filter((b) => !b.classList.contains("ns-steering-message"));
+  /** The question as the record keeps it (AgentRun clips it). */
+  const same = (r, text) => (!r.chat || r.chat === chatNow()) && (r.q === text || (r.q.endsWith("…") && text.startsWith(r.q.slice(0, -1))));
+  const cardOf = (msgs, id) => msgs.querySelector(`.run-card[data-run="${CSS.escape(id)}"]`);
+  function attach(b, r) {
+    const old = b.dataset.run && cardOf(b.parentElement, b.dataset.run);
+    if (old) old.remove();
+    b.dataset.run = r.id;
+    b.after(card(r, "chat", r.state === "working" || r.state === "failed"));
+  }
+  /** Give the questions of a chat opened again their cards back, the newest first. */
+  function inChat(msgs) {
+    const asked = questions().filter((b) => !b.dataset.run).reverse();
+    const free = asked.length ? [...runs].reverse().filter((r) => !cardOf(msgs, r.id)) : [];
+    for (const b of asked) {
+      const text = own(b), i = free.findIndex((r) => same(r, text));
+      if (i >= 0) attach(b, free.splice(i, 1)[0]);
+    }
+    // A question that left the chat (asked again, or a new chat) takes its card with it.
+    for (const c of msgs.querySelectorAll(".run-card")) if (!msgs.querySelector(`.ns-msg.user[data-run="${CSS.escape(c.dataset.run)}"]`)) c.remove();
+  }
+
+  /** On a story: who works on it now, or what the agents did here when the reader last called them. */
+  function onStory() {
+    const box = $("storyAgents");
+    if (!box) return;
+    const id = box.dataset.story;
+    const now = working().filter((w) => w.story && w.story.id === id);
+    const last = runs.filter((r) => r.story && r.story.id === id && Date.now() - r.at < 86400000).slice(-1)[0];
+    const is = JSON.stringify([now.map((w) => w.key), last && last.id, S.lang, dark()]);
+    if (box.dataset.is === is) return;
+    box.dataset.is = is;
+    const others = now.filter((w) => !last || !w.key.startsWith(last.id + ":"));
+    box.replaceChildren(...[
+      others.length ? el("p", { class: "story-now" }, el("span", { class: "ag-stack" }, others.map((w) => face(w.face, "on"))), t("run.storyNow", { names: others.map((w) => w.name).join(", ") })) : null,
+      last ? card(last, "story", false) : null,
+    ].filter(Boolean));
+    box.hidden = !box.firstChild;
+  }
+
+  /** The Agent Log's part on the reader's own calls. */
+  function mine() {
+    const box = el("section", { class: "ag", id: "myRuns", "aria-label": t("run.mine") });
+    let n = 5;
+    const show = () => {
+      const xs = [...runs].reverse();
+      box.replaceChildren(...[
+        el("h2", { class: "rail-h3", text: t("run.mine") }),
+        el("p", { class: "note", text: t(xs.length ? "run.mineNote" : "run.mineNone") }),
+        ...xs.slice(0, n).map((r, i) => card(r, "log", i === 0)),
+        xs.length ? el("div", { class: "row tight wrap" },
+          xs.length > n ? el("button", { type: "button", class: "btn-t", "data-icon": "eye", text: t("run.more"), onclick: () => { n += 10; show(); } }) : null,
+          el("button", { type: "button", class: "btn-t", "data-icon": "trash", text: t("run.forget"), onclick: () => { runs = runs.filter((r) => live && !live.done && r === live.record); save(true); show(); draw(); } })) : null,
+      ].filter(Boolean));
+    };
+    show();
+    return box;
+  }
+
+  // ── following ──
+  /** Follow every call the assistant's engine makes, with AgentRun (static/agent/agent-run.js). */
+  function follow(engine, AgentRun) {
+    if (!engine || !engine.trace || !AgentRun || engine._agentsFollowed) return;
+    engine._agentsFollowed = true;
+    engine.trace.addEventListener("event", (e) => {
+      try {
+        const ev = e.detail;
+        // The browser drops the running requests of a page that is left, and the assistant takes
+        // that for a failed provider. The call stays "working" as kept, and the next page says it was cut off.
+        if (Date.now() - leaving < 5000) return;
+        if (ev.kind === "run" && ev.phase === "start" && !(live && !live.done)) {
+          const b = questions().pop();
+          live = new AgentRun(ev, { question: b ? own(b) : "", story: storyIdHere() && S.current && S.current.id === storyIdHere() ? { id: S.current.id, title: S.current.title } : null, path: location.pathname });
+          Object.assign(live.record, { tab: TAB, beat: Date.now(), chat: chatNow() });
+          runs.push(live.record);
+          if (b) attach(b, live.record);
+          return changed(true);
+        }
+        if (!live || !live.handle(ev)) return;
+        if (live.done) live.record.beat = Date.now();
+        changed(live.done);
+      } catch (x) { console.error("The agents' work isn't shown", x); }
+    });
+  }
+  /** The assistant's own word on the turn: an answer it refused after the run counts as failed. */
+  function turned(d) {
+    const r = live && live.record;
+    if (!r || r.state === "working") return;
+    // The turn is saved by now: a new chat has its id.
+    setTimeout(() => { if (r.chat !== chatNow() && !r.chat) { r.chat = chatNow(); save(); } }, 0);
+    if (r.state !== "done" || !d || !d.error || d.reply) return;
+    r.state = "failed";
+    r.error = String(d.error.message || d.error).split("\n")[0].slice(0, 220);
+    changed(true);
+  }
+  /** A note published during a call: the site's reviewing agent reads it next, on the server. */
+  function published(e) {
+    if (!live || live.done || !e.detail || e.detail.id == null) return;
+    live.record.notes.push({ story: e.detail.story, id: e.detail.id, state: "waiting", at: Date.now(), why: "" });
+    changed(true);
+  }
+  async function decisions(all) {
+    for (const r of runs) for (const n of r.notes || []) {
+      const age = Date.now() - n.at;
+      if (n.state !== "waiting" || age > (all ? 86400000 : 600000)) continue;
+      try {
+        const { changes } = await api("GET", "/api/stories/" + encodeURIComponent(n.story) + "/revisions");
+        const c = (changes || []).filter((x) => x.analysis === n.id && ["merged", "declined"].includes(x.kind)).pop();
+        if (!c) continue;
+        n.state = c.kind;
+        n.why = String(c.detail || "").slice(0, 400);
+        changed(true);
+      } catch (_) { /* asked again at the next look */ }
     }
   }
-
-  function startTick() {
-    if (tickTimer) return;
-    tickTimer = setInterval(() => {
-      if (!active) {
-        clearInterval(tickTimer);
-        tickTimer = null;
-        return;
-      }
-      render();
-    }, 1000);
-  }
-
-  function start(raw, status) {
-    const id = mapAgent(raw);
-    if (active && active.id !== id) {
-      recent.unshift({ id: active.id, secs: Math.max(1, Math.round((Date.now() - active.startedAt) / 1000)) });
-      recent = recent.slice(0, 4);
-    }
-    active = { id, status: status || roleLabel(id), startedAt: Date.now() };
-    startTick();
-    render();
-  }
-
-  function end(raw) {
-    if (!active) return;
-    const id = raw ? mapAgent(raw) : active.id;
-    recent.unshift({ id, secs: Math.max(1, Math.round((Date.now() - active.startedAt) / 1000)) });
-    recent = recent.slice(0, 4);
-    active = null;
-    if (tickTimer) {
-      clearInterval(tickTimer);
-      tickTimer = null;
-    }
-    render();
-  }
-
-  async function pollServer() {
-    if (document.visibilityState === "hidden" || active) return;
+  async function look() {
+    if (document.visibilityState === "hidden") return;
+    let next = { working: [], last: [], skew: 0 };
     try {
-      const r = await fetch("/api/agents", { credentials: "same-origin", headers: { Accept: "application/json" } });
-      if (!r.ok) return;
-      const d = await r.json();
-      const running = (d.agents || []).find((a) => a && a.running);
-      if (running) {
-        serverActive = { id: "insomnius", status: running.role || roleLabel("insomnius") };
-      } else {
-        serverActive = null;
-      }
-      render();
-    } catch {}
+      const d = await api("GET", "/api/agents/now");
+      next = { working: d.working || [], last: d.last || [], skew: Date.now() - d.at * 1000 };
+    } catch (_) { /* not known: nobody is shown as working */ }
+    // The clocks differ by a little each time: only a real difference moves the times shown.
+    if (site.skew !== undefined && Math.abs(site.skew - next.skew) < 3000) next.skew = site.skew;
+    site = next;
+    draw();
+    decisions(false);
+  }
+  function tick() {
+    for (const s of document.querySelectorAll(".ag-time[data-since]")) s.textContent = span(Date.now() - Number(s.dataset.since));
+    if (live && !live.done && Date.now() - live.record.beat > BEAT) { live.record.beat = Date.now(); save(); }
+    // "Clear all chats" in the assistant clears these too.
+    if (kept && runs.length) {
+      let gone = false;
+      try { gone = localStorage.getItem(KEY) === null; } catch (_) { /* no storage */ }
+      if (gone) { runs = live && !live.done ? [live.record] : []; kept = false; draw(); }
+    }
+    // Another tab's call whose page went away.
+    const lost = running().filter((r) => !(live && r === live.record) && Date.now() - (r.beat || 0) > LOST);
+    if (lost.length) { lost.forEach(cutOff); changed(true); }
+  }
+
+  /** The bar sits at the top of the open assistant, and in the corner of the page when that is closed. */
+  function place() {
+    const head = document.body.classList.contains("an-assistant-open") && document.querySelector(".psa-panel .psa-chat-pane > .psa-head");
+    root.classList.toggle("in-panel", !!head);
+    const app = $("agent-app");
+    // A chat opened again gets its cards once the assistant has drawn it.
+    if (app && !app.dataset.agentCards) { app.dataset.agentCards = "1"; app.addEventListener("psa-load-chat", () => setTimeout(draw, 0)); }
+    if (head) { if (head.nextElementSibling !== root) head.after(root); }
+    else if (root.parentElement !== document.body) document.body.append(root);
+    draw();
   }
 
   function mount() {
-    if (root || !document.body || typeof el !== "function") return;
-    btn = el("button", {
-      type: "button",
-      class: "agent-pill-btn",
-      "aria-expanded": "false",
-      onclick: (e) => {
-        e.stopPropagation();
-        open = !open;
-        render();
-      },
-    });
-    pop = el("div", { class: "agent-pill-pop", role: "dialog", "aria-label": tr("pill.label", "Active agent"), hidden: true });
-    root = el("div", { class: "agent-pill", id: "agentPill" }, pop, btn);
-    document.body.appendChild(root);
-    document.addEventListener("click", (e) => {
-      if (open && root && !root.contains(e.target)) {
-        open = false;
-        render();
-      }
-    });
-    document.addEventListener("keydown", (e) => {
-      if (open && e.key === "Escape") {
-        open = false;
-        render();
-      }
-    });
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") pollServer();
-    });
-    render();
-    pollServer();
-    pollTimer = setInterval(pollServer, 30_000);
+    if (root || !document.body) return;
+    const shut = () => { if (open) { open = false; draw(); } };
+    btn = el("button", { type: "button", class: "agent-pill-btn", "data-noicon": "", "aria-controls": "agentPillPop", "aria-expanded": "false", title: t("pill.label"), onclick: () => { open = !open; draw(); } });
+    pop = el("div", { class: "agent-pill-pop", id: "agentPillPop", role: "region", "aria-label": t("pill.label"), hidden: true });
+    root = el("div", { class: "agent-pill", id: "agentPill" }, btn, pop);
+    document.body.append(root);
+    document.addEventListener("click", (e) => { if (open && !e.composedPath().includes(root)) shut(); else if (e.target.closest && e.target.closest(".agent-pill a")) shut(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && open) { e.stopPropagation(); shut(); btn.focus(); } }, true);
+    document.addEventListener("visibilitychange", look);
+    for (const k of ["beforeunload", "pagehide"]) window.addEventListener(k, () => { leaving = Date.now(); });
+    window.addEventListener("storage", (e) => { if (e.key === KEY || e.key === null) { load(); draw(); } });
+    window.addEventListener("agent-news:analysis", published);
+    load();
+    if (runs.length) save();
+    draw();
+    look().then(() => decisions(true));
+    setInterval(look, POLL);
+    setInterval(tick, 1000);
   }
 
-  globalThis.ANAgentPill = { start, end, refresh: pollServer, mapAgent };
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", mount);
-  } else {
-    mount();
-  }
+  /** The site's agent `raw` at work now, or undefined. */
+  const at = (raw) => site.working.find((w) => w.agent === raw);
+  globalThis.ANAgentPill = { mount, follow, turned, place, draw, mine, at, look, mapAgent, storyLink, face, TOOL_KEY, HIDDEN };
 })();

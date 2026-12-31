@@ -205,8 +205,11 @@ conformance checks (`./conformance.sh`) can run the network directly.
 
 On the page `/mcp` takes the reader's sign-in cookie, only when the browser marks the call
 `Sec-Fetch-Site: same-origin`; an MCP tool that is not read-only goes through the same confirmation dialog
-as a website action (runtime/runner.js). `provenance.js` attaches "How this answer was made" under each
-reply from the runtime's trace bus. The runner keeps each conversation inside the model's window
+as a website action (runtime/runner.js). `agent-run.js` follows each question through the
+runtime's trace bus, and `static/js/09-agent-pill.js` shows it: the bar of agents at work (in the corner, and at the
+top of the open assistant), and under the question a card with every agent that ran, what it did and what failed. The
+last 30 are kept in this browser (localStorage `nsweb-chat:agent_news:runs`), for the story and the Agent Log. The
+site's own agents come from `GET /api/agents/now` (`src/editorial/presence.rs`), asked every 10 seconds. The runner keeps each conversation inside the model's window
 (runtime/context-fit.js): over budget, older tool answers are cut first, then earlier turns, then the newest
 answers; tool descriptions are sent cut to their first sentence when they would take over 40% of the budget.
 The budget starts at 16,000 tokens; a provider's "context exceeded" refusal lowers it (to what the error names,

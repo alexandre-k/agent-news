@@ -918,6 +918,12 @@ pub(crate) async fn agents_status(State(app): St) -> Json<Value> {
     Json(v)
 }
 
+/// Who of the site's agents works right now, on what, and what each did last (presence.rs):
+/// open pages ask every few seconds, so it reads no database.
+pub(crate) async fn agents_now() -> Json<Value> {
+    Json(crate::editorial::presence::status())
+}
+
 /// The latest changes on the whole site: what readers added, what their
 /// assistants distilled and where it went, what editors accepted or reverted.
 pub(crate) async fn agent_log(State(app): St, Query(q): Query<LogQ>) -> R<Json<Value>> {

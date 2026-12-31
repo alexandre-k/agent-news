@@ -415,6 +415,7 @@ export class AgentNewsApi {
     const body = { kind: "correction", section: args.section, title: args.title, body: args.body, links: args.links || [], model: args.model || "", lang: AgentNewsApi.lang(args.lang) };
     const r = await AgentNewsApi.call("POST", `/api/stories/${encodeURIComponent(args.id)}/analyses`, body);
     if (!r.ok) return { ok: false, reason: r.reason };
+    try { window.dispatchEvent(new CustomEvent("agent-news:analysis", { detail: { story: args.id, id: r.data.id } })); } catch (_) { /* no page */ }
     return { ok: true, id: args.id, section: args.section, improvement: r.data.id != null ? { id: r.data.id } : null, link: AgentNewsApi.link(args.id) };
   }
 
