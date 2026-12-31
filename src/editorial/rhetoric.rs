@@ -141,7 +141,9 @@ pub fn enforce_weights(v: &mut Value, refs: &[Value]) {
                     .iter()
                     .filter(|r| {
                         let title = r["title"].as_str().unwrap_or("");
-                        let copy = reports.iter().any(|t| crate::crawl::direct::same_headline(t, title));
+                        // The same text (pipeline/gather.rs), or the same headline.
+                        let same_text = r["copyOf"].as_u64().is_some_and(|k| nums.contains(&(k as usize)));
+                        let copy = same_text || reports.iter().any(|t| crate::crawl::direct::same_headline(t, title));
                         reports.push(title);
                         !copy
                     })
@@ -654,6 +656,12 @@ mod tests {
         enforce_weights(&mut v, &refs);
         let w: Vec<&str> = v["happened"].as_array().unwrap().iter().map(|p| p["weight"].as_str().unwrap()).collect();
         assert_eq!(w, ["prior", "high", "prior"], "one report twice is one voice, and an unread article is none");
+        // The same text under another headline is one voice too.
+        let mut refs = refs;
+        refs[2]["copyOf"] = json!(1);
+        let mut v = json!({"happened": [{"text": "y", "refs": [1, 3], "weight": "high"}]});
+        enforce_weights(&mut v, &refs);
+        assert_eq!(v["happened"][0]["weight"], "prior");
     }
 
     #[test]

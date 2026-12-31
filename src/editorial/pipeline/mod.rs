@@ -45,6 +45,7 @@ use std::collections::{HashMap, HashSet};
 pub mod gather;
 pub mod weigh;
 
+use gather::copies;
 use gather::{
     BRIEF_SYS, Bucket, ESSAY_SYS, NARRATIVE_SHAPE, PARAGRAPHS, Src, WEIGH_A_SHAPE, WEIGH_A_SYS, WEIGH_B_SHAPE, WEIGH_B_SYS, angles_of, by_case, drop_off_topic, drop_step_headings, failed_countries, fetch_all, likely_origin, make_plan, native,
     own_links, pick, read_count, read_pages, search_angles, search_countries, sources_text,
@@ -802,6 +803,7 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
         .filter_map(|f| Some((f["ref"].as_u64()?, f["tone"].clone())))
         .collect();
     let origin_c = rivals::canon(&origin);
+    let copy_of = copies(&srcs);
     let refs: Vec<Value> = srcs
         .iter()
         .enumerate()
@@ -824,6 +826,7 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
                 "origin": src.origin || (!country.is_empty() && country == origin_c),
                 "reader": src.from_reader,
                 "read": src.was_read(),
+                "copyOf": copy_of[i].map(|k| k + 1),
                 "angle": src.angle,
                 "type": ty,
                 "state": m["state"].as_bool().unwrap_or(false),
@@ -901,7 +904,7 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
         "signals": signals,
         "notes": {
             "thin": n < 4,
-            "read": read_count(&srcs),
+            "read": srcs.iter().filter(|s| s.was_read()).count(),
             "noRivals": rival_found == 0,
             "searchErrors": errors.len(),
             "backends": app.search.configured(),
@@ -1136,6 +1139,32 @@ mod tests {
         let mut shape: Value = serde_json::from_str(NARRATIVE_SHAPE).unwrap();
         drop_placeholders(&mut shape);
         assert_eq!(shape["narrative"], json!([]), "the shape given back is no story");
+    }
+
+    /// Three Portuguese papers printed one agency's report on the minimum wage: that was one
+    /// article read, not three.
+    #[test]
+    fn copies_of_one_report_count_once() {
+        let src = |text: &str| Src {
+            hit: Hit::default(),
+            excerpt: text.into(),
+            page: None,
+            site_name: String::new(),
+            rival: false,
+            origin: false,
+            from_reader: true,
+            tried: true,
+            angle: String::new(),
+        };
+        let words = |tag: &str, n: usize| (0..n).map(|i| format!("{tag}{i}")).collect::<Vec<_>>().join(" ");
+        let agency = words("wage", 100);
+        let own = format!("{} {}", words("wage", 40), words("union", 120));
+        let srcs = [src(&agency), src(&format!("Lisbon, 30 December. {agency}")), src(&own), src(&words("bank", 100)), src("Too short to tell.")];
+        assert_eq!(copies(&srcs), [None, Some(0), None, None, None], "an article that quotes the report and adds its own is another one");
+        assert_eq!(read_count(&srcs), 3);
+        assert!(sources_text(&srcs).contains("the same report as [1]"));
+        let (a, b) = ("葡萄牙总统周二批准将最低工资提高到每月九百二十欧元，工会认为这仍然不够。".repeat(8), "芬兰购买反无人机雷达，国防部长表示明年春天交付第一批设备。".repeat(8));
+        assert_eq!(copies(&[src(&a), src(&a), src(&b)])[1..], [Some(0), None]);
     }
 
     #[test]
