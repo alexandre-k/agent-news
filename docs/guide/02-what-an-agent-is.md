@@ -45,8 +45,8 @@ Only a handful of methods matter here:
 The model never sees JSON-RPC. Its program turns the list of tools into something the model can choose from, and turns the model's choice into a `tools/call`.
 
 > [!IMPORTANT]
-> **Status: a published standard, in an older version.**
-> MCP is public and widely used. Agent News speaks its versions 2025-06-18, 2025-03-26 and 2024-11-05. The newest version, 2026-07-28, drops `initialize` and moves the same information into every request. A client that speaks only that version can't connect to Agent News yet. Most clients still speak the older ones.
+> **Status: a published standard, in its newest version and three older ones.**
+> MCP is public and widely used. Agent News speaks its versions 2026-07-28, 2025-06-18, 2025-03-26 and 2024-11-05, all at the same address. The newest drops `initialize` and moves the same information into every request. Most clients still speak the older ones, so the examples in this guide do too.
 
 ## A page is still for people
 
