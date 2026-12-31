@@ -74,7 +74,7 @@ async fn run(args: Vec<String>) -> Result<(), String> {
         "migrate" => Ok(()),
         "edition" => {
             let v = match editorial::edition::run_once(&app).await {
-                Err(e) if e == "another edition is running" => editorial::edition::follow(&app).await?,
+                Err(e) if e == editorial::edition::BUSY => editorial::edition::follow(&app).await?,
                 r => r?,
             };
             println!("{v}");

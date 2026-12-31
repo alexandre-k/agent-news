@@ -132,6 +132,7 @@
   "step.plan": "Identificando a las partes…",
   "step.weigh": "Sopesando los hechos…",
   "step.debate": "Armando los argumentos a favor y en contra…",
+  "step.wait": "Ningún modelo responde ahora. Se espera y luego se sigue con esta noticia.",
   "archive.intro": "Las noticias se guardan {days} días. Después quedan aquí {grace} días, y cualquier miembro puede conservar una un año más. Luego se borran con sus comentarios.",
   "archive.empty": "Nada espera a ser borrado.",
   "archive.deletes": "Se borra el {when} salvo que se conserve",

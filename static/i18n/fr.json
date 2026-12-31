@@ -132,6 +132,7 @@
   "step.plan": "Identification des parties…",
   "step.weigh": "Examen des faits…",
   "step.debate": "Construction des arguments pour et contre…",
+  "step.wait": "Aucun modèle ne répond pour le moment. On attend, puis on reprend cet article.",
   "archive.intro": "Les sujets sont gardés {days} jours. Ils restent ensuite ici {grace} jours, et tout membre peut en garder un une année de plus. Ils sont ensuite supprimés avec leurs commentaires.",
   "archive.empty": "Rien n'attend d'être supprimé.",
   "archive.deletes": "Supprimé le {when} sauf s'il est gardé",
