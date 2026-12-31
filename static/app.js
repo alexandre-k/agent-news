@@ -5861,12 +5861,13 @@ boot();
     btn.setAttribute("aria-expanded", open ? "true" : "false");
     btn.setAttribute("aria-label", `${tr("pill.label", "Active agent")}: ${cur.id}`);
     const secs = elapsedText(cur.startedAt);
-    btn.replaceChildren(
+    // replaceChildren writes a null argument as the text "null", so leave those out.
+    btn.replaceChildren(...[
       el("img", { class: "agent-pill-ava", src: avatarSrc(cur.id), alt: cur.id, width: "22", height: "22" }),
       el("span", { class: "agent-pill-name" }, cur.id),
       cur.live ? el("span", { class: "agent-pill-dot", "aria-hidden": "true" }) : null,
       secs ? el("span", { class: "agent-pill-time" }, secs) : null,
-    );
+    ].filter(Boolean));
     pop.hidden = !open;
     if (open) {
       const items = [
