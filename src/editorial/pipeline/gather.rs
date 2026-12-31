@@ -99,6 +99,9 @@ state-owned outlets speak for their government: say so in \"by\"; \
 never invent sources, numbers or quotes. \
 A source marked \"headline only\" gives you its headline and nothing more: say only what that headline says, and never \
 guess who is quoted, how many, how much, when or why. Name a person or body as saying something only when an article that was read reports it. \
+\"title\" and \"dek\" say what the articles that were read report, starting with what is new, never what only a headline says. \
+\"question\" is one that informed people answer differently for reasons they can give: a choice, a cause, a consequence, who should bear a cost. \
+A fact that is simply not known yet is no question: it goes in \"unknowns\". Never ask whether the account is right. \
 Label every point with \"weight\", \"tone\", \"kind\", \"appeal\" (with \"emotion\") and \"device\" by the method below. \
 \"quotes\" gives up to 2 passages that the point rests on, copied word for word from the cited sources in their own language (8 to 30 words each, no translation), \
 as [{\"ref\": n, \"text\": \"...\", \"gloss\": \"...\"}], where \"gloss\" is a literal translation of that passage into the language you write in, \
@@ -122,6 +125,7 @@ Make the strongest honest case on each side, then the strongest rebuttal to each
 Then cross-check: for each source from a rival or non-aligned country, say whether it agrees with, differs from, or contradicts the origin country's account, and how. \
 Rules: English, your own words, outside \"quotes\" at most 12 words quoted from any source; every point cites source numbers in \"refs\"; \
 a point that rests on no source gets \"refs\": []; label state-owned outlets as the government's position; never invent facts, and leave a side with fewer arguments, or none, rather than fill it. \
+What the sources leave open stays open: no argument, rebuttal or \"crossVerdict\" turns \"has not said\" into \"did not happen\", or \"not proven\" into \"false\". \
 \"by\" names who argues it in the sources, else \"\": never an unnamed analyst or expert. \
 A source marked \"headline only\" gives you its headline and nothing more: say only what that headline says, and never \
 guess who is quoted, how many, how much, when or why. Name a person or body as saying something only when an article that was read reports it. \
@@ -138,7 +142,7 @@ pub(super) const WEIGH_B_SHAPE: &str = r#"{
  "caseFor": [{"text": "argument for the motion", "by": "who argues it", "refs": [1], "weight": "prior", "appeal": "reason|emotion|both", "emotion": "", "tone": 1, "kind": "claim", "device": "", "quotes": [{"ref": 1, "text": "the source's own words"}], "rebuttal": {"text": "strongest reply", "by": "who", "refs": [5], "weight": "high", "appeal": "reason", "emotion": "", "tone": -1, "kind": "fact", "device": "", "quotes": []}}],
  "caseAgainst": [{"text": "argument against", "by": "", "refs": [], "weight": "null", "appeal": "emotion", "emotion": "fear", "tone": -2, "kind": "opinion", "rebuttal": {"text": "", "by": "", "refs": [], "appeal": "both", "emotion": "anger", "tone": 0, "kind": "claim"}}],
  "crossCheck": [{"ref": 5, "stance": "agrees|differs|contradicts", "says": "what this outlet reports or claims differently"}],
- "crossVerdict": "one paragraph: what survives the cross-check, what does not",
+ "crossVerdict": "one paragraph: what survives the cross-check, what does not, what stays open",
  "blindSpots": [{"side": "which camp or outlet group", "omits": "what it leaves out", "refs": [2]}],
  "framing": [{"ref": 3, "angle": "how this outlet frames the story", "tone": 0, "toward": "who or what that tone is about", "appeal": "reason|emotion|both", "emotion": ""}]
 }"#;
@@ -507,17 +511,29 @@ pub(super) async fn read_pages(app: &App, srcs: &mut [Src], from: usize, ck: &mu
 }
 
 /// The country most of the sources come from, before any model has looked.
-pub(super) fn likely_origin(srcs: &[Src]) -> String {
+fn most_covered(srcs: &[Src]) -> String {
     let mut n: HashMap<String, usize> = HashMap::new();
+    let mut known = 0;
     for s in srcs {
         let c = rivals::canon(&s.hit.country);
         if !c.is_empty() {
             *n.entry(c).or_default() += 1;
+            known += 1;
         }
     }
-    let mut v: Vec<(String, usize)> = n.into_iter().collect();
-    v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    v.into_iter().next().map(|x| x.0).unwrap_or_default()
+    n.into_iter().find(|(_, n)| n * 2 > known).map(|x| x.0).unwrap_or_default()
+}
+
+/// Where a story comes from: what the plan says, and only without a plan, the coverage. A
+/// story the plan calls global has none: the press of several countries is still searched, and
+/// no outlet is a rival to it.
+pub(super) fn likely_origin(plan: &Value, srcs: &[Src]) -> String {
+    let o = s(&plan["origin"]["country"]);
+    match o.to_lowercase().as_str() {
+        "" | "unknown" | "unclear" => most_covered(srcs),
+        "global" | "world" | "worldwide" | "international" | "multiple" | "various" | "none" => String::new(),
+        _ => o,
+    }
 }
 
 /// The stages of a build, in order. The first two only search and read, and are
