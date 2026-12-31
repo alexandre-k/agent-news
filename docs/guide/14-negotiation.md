@@ -16,7 +16,9 @@ The word promises more than most systems do. This chapter separates three levels
 
 ## Choosing a language and abilities
 
-The first message of Chapter 3 was a small negotiation. The client asked for the version `2025-06-18`. Had it asked for one that the server doesn't know, the server would have answered with `2025-06-18` as well, which is its newest, and the client would have decided whether it can live with that.
+The first message of Chapter 3 was a small negotiation. The client asked for the version `2025-06-18`. Had it asked for one that the server doesn't know, the server would have answered with `2025-06-18` as well, the newest it speaks in this form, and the client would have decided whether it can live with that.
+
+In MCP's newest version, 2026-07-28, there is no first message. Every request names its version, and a server that doesn't speak it refuses with the list of those it does. The client picks one and asks again.
 
 The `capabilities` are the second half: each side lists what it can do, and only what both have is used. A client that lists the ability to pay over Lightning gets the machine-readable refusal of Chapter 10. One that doesn't gets a sentence. Neither has to ask.
 

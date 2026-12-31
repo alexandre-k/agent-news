@@ -2,7 +2,8 @@
 //!
 //! Streamable HTTP transport, stateless: `POST /mcp` takes one JSON-RPC message
 //! (or a batch, for older clients) and answers with JSON. No session id, no
-//! server-sent events; every tool answers in one response.
+//! server-sent events; every tool answers in one response. Clients of the revision
+//! 2026-07-28 and older ones share the address (modern.rs).
 //!
 //! Reading needs nothing. The member tools (find, discuss, ask, comment) need a
 //! signed-in member: an OAuth access token (src/oauth.rs; `/mcp/member` asks for
@@ -18,6 +19,7 @@ pub mod guard;
 pub mod identity;
 pub mod inbound;
 pub mod lightning;
+pub mod modern;
 pub mod open_tip;
 pub mod partners;
 pub mod tips;
@@ -102,6 +104,7 @@ fn cors(mut r: Response) -> Response {
         header::ACCESS_CONTROL_EXPOSE_HEADERS,
         HeaderValue::from_static("x-payment-tip, x-cashu, payment-required, payment-response, payment-receipt"),
     );
+    h.append(header::ACCESS_CONTROL_ALLOW_HEADERS, HeaderValue::from_static("mcp-method, mcp-name"));
     h.insert(header::ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("600"));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     r
@@ -191,6 +194,11 @@ async fn serve(app: App, uri: Uri, h: HeaderMap, body: axum::body::Bytes) -> Res
         Ok(v) => v,
         Err(_) => return cors(Json(rpc_err(Value::Null, -32700, "parse error")).into_response()),
     };
+    let new_form = match modern::check(&h, &msg, VERSIONS) {
+        Ok(m) => m,
+        Err((status, e)) => return cors((status, Json(e)).into_response()),
+    };
+    let method = msg["method"].as_str().unwrap_or("").to_string();
 
     // Non-blocking optional tipping via `mcp-open-access` `McpPaymentGate`
     // (`initialize` and `tools/list` are bypassed; `tools/call` always proceeds 200 OK).
@@ -323,19 +331,23 @@ async fn serve(app: App, uri: Uri, h: HeaderMap, body: axum::body::Bytes) -> Res
         Value::Array(list) if !list.is_empty() => {
             let mut res = vec![];
             for m in list.into_iter().take(20) {
-                if let Some(r) = one(&app, &hh, &caller, m).await {
+                if let Some(r) = one(&app, &hh, &caller, m, new_form).await {
                     res.push(r);
                 }
             }
             if res.is_empty() { None } else { Some(Value::Array(res)) }
         }
-        m => one(&app, &hh, &caller, m).await,
+        m => one(&app, &hh, &caller, m, new_form).await,
     };
     if let (Some(outcome), Some(val)) = (&tip_outcome, &mut out) {
         crate::mcp::open_tip::OpenTip::apply_tip_meta(outcome, val);
     }
+    let status = match &mut out {
+        Some(v) if new_form => modern::dress(&method, v),
+        _ => StatusCode::OK,
+    };
     let mut resp = cors(match out {
-        Some(v) => Json(v).into_response(),
+        Some(v) => (status, Json(v)).into_response(),
         None => StatusCode::ACCEPTED.into_response(),
     });
     if let Some(outcome) = &tip_outcome {
@@ -351,7 +363,8 @@ fn rpc_err(id: Value, code: i64, msg: &str) -> Value {
 }
 
 /// One JSON-RPC message; None for a notification (or a response we never asked for).
-async fn one(app: &App, h: &HeaderMap, who: &Caller, m: Value) -> Option<Value> {
+/// `new_form`: it is of the revision 2026-07-28 (modern.rs).
+async fn one(app: &App, h: &HeaderMap, who: &Caller, m: Value, new_form: bool) -> Option<Value> {
     let Some(method) = m["method"].as_str() else {
         return m.get("id").filter(|_| m.get("result").is_none() && m.get("error").is_none())
             .map(|id| rpc_err(id.clone(), -32600, "invalid request"));
@@ -359,13 +372,14 @@ async fn one(app: &App, h: &HeaderMap, who: &Caller, m: Value) -> Option<Value> 
     let id = m.get("id")?.clone();
     let p = &m["params"];
     let result = match method {
-        "initialize" => {
+        // One introduction, which each revision asks for by its own name.
+        "initialize" | "server/discover" if (method == "server/discover") == new_form => {
             let asked = p["protocolVersion"].as_str().unwrap_or("");
             let v = if VERSIONS.contains(&asked) { asked } else { VERSIONS[0] };
             let mut r = json!({
                 "protocolVersion": v,
                 "capabilities": {"tools": {"listChanged": false}, "prompts": {"listChanged": false}},
-                "serverInfo": {"name": "agent-news", "title": "Agent News", "version": env!("CARGO_PKG_VERSION")},
+                "serverInfo": modern::server(),
                 "instructions": instructions(app) + if app.x402.is_some() { crate::mcp::x402::HINT } else { "" },
             });
             if let Some(l) = &app.lightning {
@@ -378,9 +392,9 @@ async fn one(app: &App, h: &HeaderMap, who: &Caller, m: Value) -> Option<Value> 
             if let Some(t) = &app.tips {
                 r["instructions"] = json!(r["instructions"].as_str().unwrap_or("").to_string() + &t.hint());
             }
-            r
+            if new_form { modern::discover(&r, VERSIONS) } else { r }
         }
-        "ping" => json!({}),
+        "ping" if !new_form => json!({}),
         "tools/list" => {
             let mut t = tools::tools();
             if !app.cfg.payment_test {
@@ -473,7 +487,8 @@ async fn one(app: &App, h: &HeaderMap, who: &Caller, m: Value) -> Option<Value> 
                 Some(r) if r["_meta"][crate::mcp::lightning::REQUIRED].is_object() => {
                     crate::mcp::identity::count(who.identity.label(), who.account, "asked");
                     let ask = &r["_meta"][crate::mcp::lightning::REQUIRED];
-                    if app.lightning.as_ref().is_some_and(|l| l.pays_by_itself(&who.sent, &who.who, &m)) {
+                    // The new revision keeps the error -32042 for itself: there the answer says how to pay.
+                    if !new_form && app.lightning.as_ref().is_some_and(|l| l.pays_by_itself(&who.sent, &who.who, &m)) {
                         let detail = ask["problem"]["detail"].as_str().unwrap_or("");
                         let e = crate::mcp::lightning::error(&ask["challenges"][0], detail, redeemed.err());
                         return Some(json!({"jsonrpc": "2.0", "id": id, "error": e}));
