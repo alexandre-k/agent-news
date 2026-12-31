@@ -76,7 +76,7 @@ fn rests_on_post(d: &Value) -> bool {
 }
 
 /// A post on a social network or forum, by its address.
-fn social_url(url: &str) -> bool {
+pub(crate) fn social_url(url: &str) -> bool {
     const SITES: &[&str] = &[
         "bsky.app", "x.com", "twitter.com", "threads.net", "threads.com", "reddit.com", "facebook.com",
         "instagram.com", "tiktok.com", "t.me", "news.ycombinator.com", "truthsocial.com", "vk.com", "weibo.com",
