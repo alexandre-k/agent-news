@@ -42,6 +42,10 @@
       case "decision": return [t(s.merged ? "run.r.merged" : "run.r.declined"), s.why];
       case "note": return [t("run.k.published", { title: s.noteTitle || "" })];
       case "stage": return [stage(s.stage) + (s.detail && s.detail.title ? ": " + s.detail.title : "")];
+      case "asked": return [t("run.k.byReader")];
+      case "papers": return [t("run.k.papers", { n: s.found || 0 }) + (s.query ? " “" + s.query + "”" : "")];
+      case "factchecks": return [t("run.k.factchecks", { n: s.found || 0 })];
+      case "log": return [t("run.k.log", { n: s.entries || 0 })];
       case "problem": return [t("run.k.problem")];
       case "repair": return [t("run.k.repair")];
       case "agent": return [t("run.k.agent", { name: nameOf(s.childAgent) }), nav("/agent-log#" + s.child, t("run.steps"))];
@@ -155,11 +159,11 @@
   }
 
   function filters() {
-    const chip = (k) => el("button", { type: "button", class: "fchip", "aria-pressed": String(only.show === k), text: t("run.f." + k), onclick: () => pick({ show: k }) });
+    const chip = (k) => el("button", { type: "button", class: "fchip", "data-noicon": "", "aria-pressed": String(only.show === k), text: t("run.f." + k), onclick: () => pick({ show: k }) });
     const choice = el("select", { class: "lang", "aria-label": t("run.f.agent"), onchange: (e) => pick({ agent: e.target.value }) },
       el("option", { value: "", text: t("run.f.anyAgent") }), agents.map((a) => el("option", { value: a, selected: only.agent === a, text: nameOf(a) })));
     return el("div", { class: "chips-f run-filters" }, chip("all"), chip("failed"), chip("mine"), choice,
-      only.story ? el("button", { type: "button", class: "fchip", "aria-pressed": "true", text: t("run.f.story"), onclick: () => pick({ story: "" }) }) : null);
+      only.story ? el("button", { type: "button", class: "fchip", "data-noicon": "", "aria-pressed": "true", text: t("run.f.story"), onclick: () => pick({ story: "" }) }) : null);
   }
   function pick(o) {
     only = { ...only, ...o };

@@ -1,0 +1,125 @@
+name: CI
+
+# Every push and pull request: format, lint, unit and PostgreSQL integration
+# tests, then a container build (not pushed).
+#
+# A push to master that passes the tests is deployed: the `deploy` job writes its commit
+# to services/news/ALTERA_REF in homelab-gitops, whose build-news.yaml builds that
+# commit's Dockerfile and rolls it out. If the image doesn't build there, the site stays
+# on its current version, so `deploy` doesn't wait for the `image` job here.
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:19-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: news_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: npm packages (connect-llm-provider)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: cargo clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: cargo test (with PostgreSQL)
+        env:
+          NEWS_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/news_test
+        run: cargo test --locked --workspace
+      - name: front end syntax
+        run: node --check static/app.js
+      - name: agent actions
+        run: node --test tests/*.test.mjs
+      - name: agent network file is current
+        run: node tools/agentify/scripts/build_network.mjs static/agent/agent_news.hocon --manifest static/agent/agent-manifest.json --check
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          platforms: linux/amd64
+          push: false
+          build-args: ALTERA_COMMIT=${{ github.sha }}
+          cache-from: type=gha,scope=agent-news
+          cache-to: type=gha,mode=max,scope=agent-news
+
+  deploy:
+    name: Deploy (point homelab-gitops at this commit)
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GITOPS_REPO: alexandre-k/homelab-gitops
+      REF_FILE: services/news/ALTERA_REF
+      # GITOPS_REPO_TOKEN: a fine-grained token on homelab-gitops with Contents read/write,
+      # from an admin of it (admins may push to its protected main), as in omohide-poroporo.
+      # Secrets can't be read in an `if`, so the first step tests this instead.
+      HAS_TOKEN: ${{ secrets.GITOPS_REPO_TOKEN != '' }}
+    steps:
+      - name: Token missing
+        if: env.HAS_TOKEN != 'true'
+        run: |
+          echo "::error::GITOPS_REPO_TOKEN is not set, so nothing was deployed. Set it, or put ${GITHUB_SHA} in ${REF_FILE} of ${GITOPS_REPO} by hand."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0   # to compare with the commit that is live
+          persist-credentials: false
+          path: source
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ env.GITOPS_REPO }}
+          ref: main
+          token: ${{ secrets.GITOPS_REPO_TOKEN }}
+          path: gitops
+      - name: Set the commit to deploy
+        working-directory: gitops
+        run: |
+          set -euo pipefail
+          live=$(tr -d '[:space:]' < "$REF_FILE")
+          # A re-run of an old run must not roll the site back.
+          if git -C ../source merge-base --is-ancestor "$GITHUB_SHA" "$live" 2>/dev/null; then
+            echo "::notice::${live::8} is already deployed and contains ${GITHUB_SHA::8}."
+            exit 0
+          fi
+          # Nothing the image contains has changed: don't restart the site for it. (An unknown
+          # live commit makes git fail, which deploys.)
+          if git -C ../source diff --quiet "$live" "$GITHUB_SHA" -- . \
+               ':(exclude).github' ':(exclude)docs' ':(exclude)design' ':(exclude,glob)*.md' 2>/dev/null; then
+            echo "::notice::Only documentation or CI changed since ${live::8}: not deployed."
+            exit 0
+          fi
+          printf '%s\n' "$GITHUB_SHA" > "$REF_FILE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "news: build altera-news ${GITHUB_SHA::8}" "$REF_FILE"
+          for _ in 1 2 3; do
+            git pull --rebase origin main
+            git push origin HEAD:main && exit 0
+          done
+          echo "::error::Could not push ${REF_FILE} to ${GITOPS_REPO}."
+          exit 1

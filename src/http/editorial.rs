@@ -382,7 +382,7 @@ pub(crate) async fn ask(State(app): St, h: HeaderMap, Path(id): Path<String>, Js
 
 /// A question that could not be answered: the allowance it used is given back,
 /// and the error says why in a way the page can show.
-async fn ask_failed(app: &App, sub: &str, from: &From, e: BuildErr) -> ApiError {
+pub(super) async fn ask_failed(app: &App, sub: &str, from: &From, e: BuildErr) -> ApiError {
     from.give_back(app, sub, "ask", crate::now()).await;
     if from.house() {
         if matches!(e, BuildErr::Llm(LlmErr::Funds)) {
@@ -398,7 +398,7 @@ async fn ask_failed(app: &App, sub: &str, from: &From, e: BuildErr) -> ApiError 
 
 pub(crate) async fn job(State(app): St, Path(id): Path<String>) -> R<Json<Value>> {
     let mut j = app.db.job(&id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such job"))?;
-    // A question asked in the background: its answer, or why it has none.
+    // A question asked in the background, of a story or of an agent: its answer, or why it has none.
     if j["status"] != "running"
         && let Some((v, _)) = app.db.kv_get(&format!("ask:{id}")).await.map_err(dbe)?
     {

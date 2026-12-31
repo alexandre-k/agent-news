@@ -92,18 +92,21 @@ function pageNote() {
 function withPageNote(engine) {
   if (!engine || engine._pageNote || typeof engine.visitorNote !== "function") return;
   const base = engine.visitorNote.bind(engine);
-  engine.visitorNote = () => [base(), pageNote()].filter(Boolean).join("\n\n");
+  engine.visitorNote = () => [base(), pageNote(), globalThis.ANAskAgent?.note()].filter(Boolean).join("\n\n");
   // page-side-agent sends a message with no @mention straight to the model, with no
   // instructions, tools or note (its ui.js passes agents: [], engine.runTurn's
   // "direct LLM mode"): such a turn never sees the page. On this site every message
-  // goes to the site's own front agent, which reads this note and has the site's tools.
+  // goes to the site's own front agent, which reads this note and has the site's tools,
+  // or to the agent it names with @ (13-ask-an-agent.js).
   if (typeof engine.runTurn === "function") {
     const run = engine.runTurn.bind(engine);
     engine.runTurn = async (text, opts = {}) => {
       turnPage = pageHere();
       const before = [...(engine.history || [])];
       const from = engine.trace?.events?.length || 0;
-      const result = await run(text, Array.isArray(opts.agents) && !opts.agents.length ? { ...opts, agents: undefined } : opts);
+      const q = opts.interaction ? null : globalThis.ANAskAgent?.named(text);
+      const result = q ? await globalThis.ANAskAgent.ask(engine, run, q, opts)
+        : await run(text, Array.isArray(opts.agents) && !opts.agents.length ? { ...opts, agents: undefined } : opts);
       const problem = unfinished(result, engine.trace?.events?.slice(from) || []);
       if (!problem) return result;
       forgetLastTurn(engine, before);
@@ -251,6 +254,7 @@ function ensurePageAgent() {
       else pa.wallet = { app: "news" };
       pa.onTurn = (d) => {
         ANAgentPill.turned(d);
+        ANAskAgent.turned();
         const randHex = (n) => {
           const a = new Uint8Array(n);
           if (globalThis.crypto && crypto.getRandomValues) crypto.getRandomValues(a);

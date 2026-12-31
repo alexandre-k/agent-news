@@ -1,2 +1,0 @@
-global: { scrape_interval: 5s }
-scrape_configs: [{ job_name: news, static_configs: [{ targets: ["localhost:9090"] }] }]

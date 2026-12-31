@@ -1,0 +1,28 @@
+name: Claim check accuracy
+
+# Measures the live site's "Check this claim" against the hand-labelled claims in
+# tools/claims-eval/claims.tsv and writes the score to the job summary. It reads
+# the deployed site, so it measures what is live, not the code in a pull request.
+# It never fails on a low score, only when the site cannot be reached.
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Site to measure
+        default: https://news.packetwraith.site
+  pull_request:
+    paths: ["tools/claims-eval/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: measure
+        env:
+          ALTERA_URL: ${{ inputs.base || 'https://news.packetwraith.site' }}
+        run: node tools/claims-eval/run.mjs

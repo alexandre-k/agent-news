@@ -201,6 +201,14 @@ impl Lightning {
     /// The argument that names a payment, for the tools that can be paid for.
     pub fn argument(&self, tools: &mut Value) {
         self.gate.list(tools);
+        // Asking an agent counts as a question, and is paid as one.
+        let list = tools.as_array().into_iter().flatten();
+        let asks = list.clone().find(|t| t["name"] == "ask_story").map(|t| t["inputSchema"]["properties"]["payment"].clone());
+        if let Some(p) = asks.filter(Value::is_object) {
+            for t in tools.as_array_mut().into_iter().flatten().filter(|t| t["name"] == "ask_agent") {
+                t["inputSchema"]["properties"]["payment"] = p.clone();
+            }
+        }
     }
 
     /// Take the proof that came with a call: which payment it is, and a receipt when it

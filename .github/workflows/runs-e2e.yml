@@ -7,25 +7,16 @@ jobs:
     timeout-minutes: 25
     services:
       postgres:
-        image: postgres:19-alpine
+        image: postgres:18-alpine
         env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: news }
         ports: ["5432:5432"]
         options: --health-cmd "pg_isready -U postgres" --health-interval 3s --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: |
-          (docker pull -q grafana/loki:3.5.0; docker pull -q otel/opentelemetry-collector-contrib:0.130.0; docker pull -q prom/prometheus:v3.5.0; docker pull -q grafana/grafana:12.1.0) > /tmp/pull.log 2>&1 &
-          cargo build --locked 2>&1 | tail -3
-          wait; cat /tmp/pull.log
-      - run: bash e2e/up.sh
-      - run: node e2e/check.mjs
+      - run: cargo build --locked 2>&1 | tail -3
+      - run: mkdir -p shots && bash e2e/up.sh && timeout 400 node e2e/page.mjs
       - if: always()
-        run: tail -12 /tmp/server.log | cut -c1-400; docker logs col 2>&1 | tail -15
-  own:
-    runs-on: ubuntu-latest
-    timeout-minutes: 6
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: timeout 240 node e2e/own.mjs
+        run: for f in shots/*; do base64 -w 20000 "$f" | sed "s|^|IMG $(basename "$f") |"; done
+      - if: always()
+        run: tail -30 /tmp/server.log | cut -c1-500; tail -5 /tmp/llm.log
