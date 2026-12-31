@@ -14,7 +14,7 @@ Three ways:
 
 ## The seven stages
 
-**Articles.** The site searches for coverage of the event, in several languages, and opens the articles: up to 6,000 characters of each, and at most three from one outlet. Search results often lead to a redirect page instead of the article, so the outlet's own link is looked up by its headline.
+**Articles.** The site searches for coverage of the event, in several languages, and opens the articles: up to 6,000 characters of each, and at most three from one outlet. Search results often lead to a redirect page instead of the article, so the outlet's own link is looked up by its headline: among the other results, in the site's index, then in the outlet's feed as it is at that moment.
 
 **Rivals.** This is what makes the site different. A table, [outlet-origins](https://github.com/alexandre-k/outlet-origins), scores pairs of countries by how much their interests collide, separately for geopolitics, economy, society and culture. The story's subject decides which score counts. A French political story is searched in the Russian press, a Chinese economic one in the American press. When the story isn't about countries at all, a trial or a scientific quarrel, the site uses three to five **perspectives** instead and searches each separately.
 

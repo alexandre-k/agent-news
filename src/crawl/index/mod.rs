@@ -215,6 +215,109 @@ async fn run_pass_locked(app: &App, outlets: Vec<Outlet>) -> Result<Value, Strin
     Ok(json!({"due": total, "read": ok, "failed": failed, "left": left, "new": new, "pruned": pruned}))
 }
 
+/// A feed read this lately still says what its outlet publishes now.
+const FRESH: i64 = 3_600;
+/// How many feeds one step of a story may ask for, and for how long it waits for them.
+const STORY_FEEDS: usize = 12;
+const STORY_WAIT: Duration = Duration::from_secs(75);
+
+/// The outlets whose feeds may hold these articles, each article given by its site and
+/// its language: at most two of a site (one address can publish in forty languages), the
+/// article's own language first. Only outlets with a known feed, not read lately, and not
+/// resting after a failure.
+fn outlets_for(
+    outlets: &[Outlet],
+    wanted: &[(String, String)],
+    state: &HashMap<String, (Option<String>, i64, i32)>,
+    fresh: &std::collections::HashSet<String>,
+    now: i64,
+) -> Vec<(Outlet, String)> {
+    let mut out: Vec<(Outlet, String)> = vec![];
+    for (site, lang) in wanted {
+        let mut of_site: Vec<&Outlet> = outlets
+            .iter()
+            .filter(|o| news_forensics::registrable(&crate::crawl::search::domain(&o.home)) == news_forensics::registrable(site))
+            .collect();
+        of_site.sort_by_key(|o| (!o.lang.eq_ignore_ascii_case(lang), crate::crawl::search::domain(&o.home) != *site));
+        for o in of_site.into_iter().take(2) {
+            let known = state.get(&o.home);
+            let rests = known.is_some_and(|s| s.2 > 0 && s.1 > now);
+            if rests || fresh.contains(&o.home) || out.iter().any(|(x, _)| x.home == o.home) {
+                continue;
+            }
+            if let Some(feed) = o.feed.clone().or_else(|| known.and_then(|s| s.0.clone())) {
+                out.push((o.clone(), feed));
+            }
+        }
+    }
+    out.truncate(STORY_FEEDS);
+    out
+}
+
+/// Read now the feeds of the outlets a story's articles come from, so that their own links
+/// can be found when the reader is behind or turned off. These reads wait their turn on the
+/// internet line like the reader's own, and stop after STORY_WAIT. Returns how many were read.
+pub async fn read_for_story(app: &App, wanted: &[(String, String)]) -> usize {
+    read_these(app, &outlets(), wanted).await
+}
+
+async fn read_these(app: &App, outlets: &[Outlet], wanted: &[(String, String)]) -> usize {
+    let line = &app.search.polite.line;
+    if wanted.is_empty() || line.refusing() {
+        return 0;
+    }
+    let now = crate::now();
+    let (state, fresh) = match (app.db.outlet_feeds().await, app.db.outlets_read_since(now - FRESH).await) {
+        (Ok(s), Ok(f)) => (s, f),
+        (Err(e), _) | (_, Err(e)) => {
+            tracing::warn!("index: feeds for a story: {e}");
+            return 0;
+        }
+    };
+    let todo = outlets_for(outlets, wanted, &state, &fresh, now);
+    let of = todo.len();
+    if of == 0 {
+        return 0;
+    }
+    let keep = app.cfg.index_keep_days.max(1) * 86_400;
+    let every = app.cfg.index_interval_min.max(5) as i64 * 60;
+    let reached = line.counts().0;
+    let mut read = 0;
+    let mut failed: Vec<Outlet> = vec![];
+    let results = futures_util::stream::iter(todo.into_iter().map(|(o, feed)| async move {
+        let label = format!("feed for a story: {}", o.name);
+        let r = crate::crawl::line::reader(crate::crawl::polite::why(label, try_feed(app, &feed))).await;
+        (o, r)
+    }))
+    .buffer_unordered(app.cfg.index_concurrency);
+    let mut results = std::pin::pin!(results);
+    let in_time = tokio::time::timeout(STORY_WAIT, async {
+        while let Some((o, r)) = results.next().await {
+            let Some((feed, f)) = r else {
+                failed.push(o);
+                continue;
+            };
+            let now = crate::now();
+            let items = to_items(&o, &f, now, keep);
+            if let Err(e) = app.db.insert_items(&items).await {
+                tracing::warn!("index: {}: {e}", o.home);
+            }
+            save_result(app, &o, Ok((&feed, items.len())), now, every).await;
+            read += 1;
+        }
+    })
+    .await
+    .is_ok();
+    // As in a pass, an outlet is blamed only when another site was reached meanwhile.
+    if line.counts().0 > reached && !line.refusing() {
+        for o in &failed {
+            outlet_failed(app, &state, o, "its feed did not answer", every).await;
+        }
+    }
+    tracing::info!("index: {read} of {of} feeds read for a story{}", if in_time { "" } else { ", the others took too long" });
+    read
+}
+
 /// The background reader, started by `serve`.
 pub async fn run_loop(app: App) {
     tokio::time::sleep(Duration::from_secs(45)).await;
@@ -401,6 +504,63 @@ mod tests {
         let asked = net.asked.load(Ordering::SeqCst);
         let v = run_pass_locked(&app, list).await.unwrap();
         assert_eq!((v["due"].as_u64(), net.asked.load(Ordering::SeqCst)), (Some(0), asked), "{v}");
+    }
+
+    fn outlet(home: &str, lang: &str, feed: Option<&str>) -> Outlet {
+        Outlet { country: "japan".into(), lang: lang.into(), name: home.into(), home: home.into(), feed: feed.map(Into::into) }
+    }
+
+    #[test]
+    fn feeds_a_story_asks_for() {
+        let list = [
+            outlet("https://www.bbc.com/persian", "fa", Some("https://bbc.example/fa")),
+            outlet("https://www.bbc.com/arabic", "ar", Some("https://bbc.example/ar")),
+            outlet("https://www.bbc.com/news", "en", Some("https://bbc.example/en")),
+            outlet("https://asahi.com/", "ja", None),
+            outlet("https://nofeed.example.com/", "en", None),
+        ];
+        let want = |site: &str, lang: &str| (site.to_string(), lang.to_string());
+        let homes = |wanted: &[(String, String)], state: &HashMap<_, _>, fresh: &[&str]| -> Vec<String> {
+            let fresh = fresh.iter().map(|h| h.to_string()).collect();
+            outlets_for(&list, wanted, state, &fresh, 1_000).into_iter().map(|(o, _)| o.home).collect()
+        };
+        let mut state = HashMap::from([("https://asahi.com/".to_string(), (Some("https://asahi.com/rss".to_string()), 0, 0))]);
+        let wanted = [want("bbc.com", "en"), want("asahi.com", "ja"), want("nofeed.example.com", "en"), want("unknown.example.org", "en")];
+        let got = homes(&wanted, &state, &[]);
+        assert_eq!((got.len(), got[0].as_str(), got[2].as_str()), (3, "https://www.bbc.com/news", "https://asahi.com/"), "{got:?}");
+        // Read within the hour, or resting after a failure: not asked again.
+        assert_eq!(homes(&[want("bbc.com", "en")], &state, &["https://www.bbc.com/news"]).len(), 1);
+        state.insert("https://asahi.com/".into(), (Some("https://asahi.com/rss".into()), 2_000, 1));
+        assert!(homes(&[want("asahi.com", "ja")], &state, &[]).is_empty());
+        state.insert("https://asahi.com/".into(), (Some("https://asahi.com/rss".into()), 900, 1));
+        assert_eq!(homes(&[want("asahi.com", "ja"), want("asahi.com", "ja")], &state, &[]).len(), 1, "its rest is over, and it is asked once");
+    }
+
+    /// With the reader off, a story still finds an article through its outlet's feed.
+    #[tokio::test]
+    async fn a_story_reads_the_feed_it_needs() {
+        use std::sync::atomic::Ordering;
+        let _serial = crate::storage::pg_tests::SERIAL.lock().await;
+        let Some(db) = crate::storage::pg_tests::db().await else { return };
+        unsafe {
+            std::env::set_var("SESSION_KEY", "11".repeat(32));
+            std::env::set_var("DATABASE_URL", "postgres://x:x@127.0.0.1:9/x");
+        }
+        let mut app = App::new(crate::config::Config::from_env().expect("config"), db.clone()).expect("app");
+        let line = std::sync::Arc::new(crate::crawl::line::tests::quick(200.0));
+        let net = crate::crawl::line::tests::FakeLine::default();
+        app.search.http = net.client(&line);
+        app.search.polite = std::sync::Arc::new(crate::crawl::polite::Polite::new(line.clone()));
+        let port = crate::crawl::line::tests::site().await;
+        let home = format!("http://site.example.com:{port}/");
+        let list = [outlet(&home, "en", Some(&format!("{home}feed")))];
+        let wanted = [("site.example.com".to_string(), "en".to_string())];
+        assert_eq!(read_these(&app, &list, &wanted).await, 1);
+        let found = search(&db, "rates held", "", "", "2w", 5).await.unwrap();
+        assert_eq!(found.first().map(|i| i.url.as_str()), Some("https://site.example.com/a"), "{found:?}");
+        // The next story does not ask the same feed again.
+        let asked = net.asked.load(Ordering::SeqCst);
+        assert_eq!((read_these(&app, &list, &wanted).await, net.asked.load(Ordering::SeqCst)), (0, asked));
     }
 
     /// Dead outlets on a working line are still counted as failed and wait longer.

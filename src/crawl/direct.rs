@@ -7,7 +7,9 @@
 //!
 //! 1. the other results of the same search;
 //! 2. the site's own index of about 1,500 outlets' feeds (crawl/index), which costs no request;
-//! 3. web search, when SearXNG or Brave is set up.
+//! 3. the outlet's feed as it is now, when the index has not read it within the hour
+//!    (`index::read_for_story`);
+//! 4. web search, when SearXNG or Brave is set up.
 //!
 //! A link counts only when it is on the outlet's own domain and carries the same headline.
 //! When none is found the source stays a headline: the aggregator's page is not fetched,
@@ -78,22 +80,26 @@ async fn in_index(db: &crate::storage::Db, site: &str, title: &str) -> Option<St
     }
 }
 
-/// The outlet's own address for a hit whose link goes through an aggregator, or None.
-pub async fn own_link(search: &Search, hit: &Hit, others: &[Hit]) -> Option<String> {
-    let site = hit.domain();
-    if site.is_empty() || site == "news.google.com" {
-        return None;
-    }
+/// The outlet's own address for a hit whose link goes through an aggregator, from what is
+/// already here: the other results of the search, then the index.
+pub async fn known_link(search: &Search, hit: &Hit, others: &[Hit]) -> Option<String> {
+    let site = outlet_site(hit)?;
     if let Some(u) = matching(&site, &hit.title, others.iter().map(|h| (h.url.as_str(), h.title.as_str()))) {
         return Some(u);
     }
-    if let Some(db) = &search.db
-        && let Some(u) = in_index(db, &site, &hit.title).await
-    {
-        return Some(u);
-    }
+    in_index(search.db.as_ref()?, &site, &hit.title).await
+}
+
+/// The same from web search, when one is set up.
+pub async fn web_link(search: &Search, hit: &Hit) -> Option<String> {
+    let site = outlet_site(hit)?;
     let (found, _) = search.web(&format!("site:{site} {}", hit.title), 5).await;
     matching(&site, &hit.title, found.iter().map(|h| (h.url.as_str(), h.title.as_str())))
+}
+
+/// The site of the outlet behind an aggregator's link, when the result names it.
+pub fn outlet_site(hit: &Hit) -> Option<String> {
+    Some(hit.domain()).filter(|s| !s.is_empty() && s != "news.google.com")
 }
 
 #[cfg(test)]
