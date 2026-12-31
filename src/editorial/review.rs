@@ -3,7 +3,9 @@
 //! the story (merged) or stays beside it (declined), and the agent log says why.
 //! To merge a note, the agent rewrites the block it is about so that the block
 //! holds what the note adds, citing the note's links; the note then leaves the
-//! Debate & Notes rail and the log keeps the record of the change.
+//! Debate & Notes rail and the log keeps the record of the change. Everyone's notes
+//! are read the same way, an administrator's too, and again when they are revised. A
+//! note whose review failed, or was cut off by a restart, is read later (`run_loop`).
 //!
 //! An edit, or a block the agent wrote, is used only when it also passes plain
 //! checks: its [n] are the story's sources, and it keeps about the block's length.
@@ -16,6 +18,8 @@ use crate::storage as db;
 use crate::llm::Payer;
 use crate::util;
 use serde_json::Value;
+use std::collections::HashMap;
+use std::time::Duration;
 
 const REVIEW_SYS: &str = "You are the Agent News desk's reviewing agent. A reader published a note on a news story. \
 Decide whether the note goes into the story (merge) or stays beside it as a reader's note (decline). \
@@ -53,9 +57,6 @@ struct Current {
 /// What the reviewing agent reads: the note and the part of the story it is about.
 pub struct Note {
     pub id: i64,
-    /// The story's author or an admin wrote it: it is in the story already, and the
-    /// agent only works it into the text.
-    pub own: bool,
     /// Who wrote it (a reader's subject, or `agent:<name>`).
     pub by: String,
     pub links: Value,
@@ -106,6 +107,55 @@ pub fn edit_fits(data: &Value, anchor: &str, body: &str, links: usize) -> Result
     Ok(())
 }
 
+const LOCK: i64 = 724_118_106;
+/// How often the notes without a decision are looked for, and how old they must be: a
+/// review may still be under way before that.
+const MISSED_EVERY: Duration = Duration::from_secs(30 * 60);
+const MISSED_AFTER: i64 = 30 * 60;
+/// Older notes stay beside their story.
+const MISSED_FOR: i64 = 3 * 86_400;
+/// Reviews tried again per round, and per note since the server started.
+const MISSED_AT_ONCE: usize = 3;
+const MISSED_TRIES: u32 = 8;
+
+/// Background loop: read the notes whose review failed or was cut off, a few at a time.
+pub async fn run_loop(app: App) {
+    if !app.llm.house_configured() {
+        return;
+    }
+    let mut tries: HashMap<i64, u32> = HashMap::new();
+    loop {
+        tokio::time::sleep(MISSED_EVERY).await;
+        let Ok(Some(lock)) = app.db.try_lock(LOCK).await else { continue };
+        let now = crate::now();
+        match app.db.unreviewed_notes(now - MISSED_FOR, now - MISSED_AFTER).await {
+            Ok(notes) => {
+                tries.retain(|id, _| notes.iter().any(|n| n.id == *id));
+                for n in to_review(notes, &tries) {
+                    *tries.entry(n.id).or_default() += 1;
+                    tracing::info!(story = %n.story, "analysis {}: no decision yet, reviewing it again", n.id);
+                    if let Err(e) = review(&app, &n).await {
+                        // The next would most likely fail the same way: wait for the next round.
+                        tracing::warn!(story = %n.story, "analysis {}: review failed again: {e}", n.id);
+                        break;
+                    }
+                }
+            }
+            Err(e) => tracing::warn!("notes without a decision: {e}"),
+        }
+        db::Db::unlock(lock, LOCK).await;
+    }
+}
+
+/// The notes of one round: those tried least first, none tried too often.
+fn to_review(mut notes: Vec<Note>, tries: &HashMap<i64, u32>) -> Vec<Note> {
+    let tried = |n: &Note| tries.get(&n.id).copied().unwrap_or(0);
+    notes.retain(|n| tried(n) < MISSED_TRIES);
+    notes.sort_by_key(tried);
+    notes.truncate(MISSED_AT_ONCE);
+    notes
+}
+
 /// The block and the text a merge gives, for a note that isn't an edit, or why they can't
 /// be used. `named` is the block the note is about, `links` how many links it has.
 fn merge_text(data: &Value, named: &str, v: &Value, links: usize) -> Result<(String, String), String> {
@@ -146,19 +196,18 @@ async fn review(app: &App, n: &Note) -> Result<(), String> {
             let note_links: Vec<String> = open_links.as_array().into_iter().flatten().enumerate()
                 .map(|(i, l)| format!("[L{}] {} {}", i + 1, l["title"].as_str().unwrap_or(""), l["url"].as_str().unwrap_or(""))).collect();
             let user = format!(
-                "Story (JSON):\n{}\n\nThe story's sources:\n{}\n\nThe story's blocks (anchor: text):\n{}\n\nThe note's kind: {}\nThe block it is about: {}\n{}\n\n<reader_note>\nTitle: {}\n{}\nLinks:\n{}\n</reader_note>",
+                "Story (JSON):\n{}\n\nThe story's sources:\n{}\n\nThe story's blocks (anchor: text):\n{}\n\nThe note's kind: {}\nThe block it is about: {}\n\n<reader_note>\nTitle: {}\n{}\nLinks:\n{}\n</reader_note>",
                 util::clip(&brief.to_string(), 6_000),
                 sources.join("\n"),
                 list.join("\n"),
                 n.kind,
                 if n.anchor.is_empty() { "none named".into() } else { n.anchor.clone() },
-                if n.own { "This note was written by the story's own author or an editor: merge it, and write the block's new text." } else { "" },
                 util::clip(&n.title, 200),
                 util::clip(&n.body, 12_000),
                 note_links.join("\n")
             );
             let mut v = app.llm.json(&Payer::House, &app.cfg.model_fast, REVIEW_SYS, &user, 700).await.map_err(|e| e.to_string())?;
-            let merges = |v: &Value| n.own || v["merge"].as_bool().unwrap_or(false);
+            let merges = |v: &Value| v["merge"].as_bool().unwrap_or(false);
             // A yes whose text can't be used goes back to the agent once, with the reason.
             if merges(&v) && n.kind != "edit" && let Err(why) = merge_text(&st.data, &n.anchor, &v, links) {
                 tracing::info!(story = %n.story, "analysis {}: the merge can't be used ({why}); asking again", n.id);
@@ -174,7 +223,7 @@ async fn review(app: &App, n: &Note) -> Result<(), String> {
                 match merge_text(&st.data, &n.anchor, &v, links) {
                     Ok(x) => (anchor, text) = x,
                     Err(why) => {
-                        merge = n.own;
+                        merge = false;
                         reason = why;
                     }
                 }
@@ -184,14 +233,16 @@ async fn review(app: &App, n: &Note) -> Result<(), String> {
     if reason.is_empty() {
         reason = "The agent gave no reason.".into();
     }
-    // A reader may have deleted the note, or an editor decided, while the agent read.
-    let Ok(Some(_)) = app.db.analysis_meta(n.id).await else { return Ok(()) };
+    // Its author may have deleted or revised the note while the agent read: this decision
+    // is about the text it read, and a revised note has a review of its own.
+    match app.db.analysis_meta(n.id).await {
+        Ok(Some((_, _, _, _, body))) if body == n.body => {}
+        _ => return Ok(()),
+    }
     let now = crate::now();
     let block = if anchor.is_empty() { String::new() } else { block_text(&st.data, &anchor) };
     if merge {
-        if !n.own {
-            app.db.incorporate(n.id, Some("agent"), now).await.map_err(|e| e.to_string())?;
-        }
+        app.db.incorporate(n.id, Some("agent"), now).await.map_err(|e| e.to_string())?;
         if !text.is_empty() {
             if anchor != n.anchor {
                 app.db.set_analysis_anchor(n.id, &anchor).await.map_err(|e| e.to_string())?;
@@ -219,9 +270,6 @@ async fn review(app: &App, n: &Note) -> Result<(), String> {
         (true, false, true) => (String::new(), util::clip(&n.body, 4_000)),
         _ => (String::new(), String::new()),
     };
-    if n.own && text.is_empty() {
-        return Ok(());
-    }
     app.db
         .log_change(&db::LogEntry { story: &n.story, at: now, subject: "", kind: if merge { "merged" } else { "declined" }, title: &n.title, detail: &reason,
             anchor: if anchor.is_empty() { "margin" } else { &anchor }, removed: &removed, added: &added, analysis: Some(n.id), model: &app.cfg.model_fast, ..Default::default() })
@@ -235,6 +283,14 @@ async fn review(app: &App, n: &Note) -> Result<(), String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn missed_reviews_are_tried_a_few_at_a_time() {
+        let note = |id: i64| Note { id, by: String::new(), links: json!([]), story: "s".into(), kind: "analysis".into(), title: "t".into(), body: "b".into(), anchor: String::new() };
+        let tries = HashMap::from([(1, MISSED_TRIES), (2, 3), (3, 1)]);
+        let ids: Vec<i64> = to_review((1..=5).map(note).collect(), &tries).iter().map(|n| n.id).collect();
+        assert_eq!(ids, [4, 5, 3], "the least tried first, and one tried too often no more");
+    }
 
     #[test]
     fn edits_must_fit_the_block() {

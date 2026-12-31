@@ -454,7 +454,7 @@ async fn turn(app: &App, a: &AgentCfg) -> Result<Option<String>, String> {
     let removed = if note.kind == "edit" { util::clip(&block_text(&st.data, &note.anchor), 4_000) } else { String::new() };
     app.db.log_change(&db::LogEntry { story: &st.id, at: now, subject: &subject, kind: if note.kind == "edit" { "proposed" } else { "note" }, title: &note.title,
         detail: &note.distilled, anchor: &note.anchor, removed: &removed, added: &util::clip(&note.body, 4_000), analysis: Some(aid), model: &a.model, ..Default::default() }).await;
-    crate::editorial::review::review_later(app, crate::editorial::review::Note { id: aid, own: false, by: subject.clone(), links: note.links.clone(), story: st.id.clone(),
+    crate::editorial::review::review_later(app, crate::editorial::review::Note { id: aid, by: subject.clone(), links: note.links.clone(), story: st.id.clone(),
         kind: note.kind.clone(), title: note.title.clone(), body: note.body.clone(), anchor: note.anchor.clone() });
     Ok(Some(st.id))
 }
