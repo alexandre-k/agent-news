@@ -216,6 +216,7 @@
   "err.fetch": "Ce lien n'a pas pu être ouvert.",
   "foot.what": "Agent News lit la couverture de médias de nombreux pays et de sensibilités différentes, y compris des médias de pays opposés au pays d'origine du sujet. Il présente ce qui est confirmé, ce qui est contesté et les meilleurs arguments de chaque camp, avec la meilleure réponse à chacun.",
   "foot.links": "Les résumés sont rédigés avec nos propres mots par un modèle de langage et peuvent contenir des erreurs. Suivez les liens pour lire les articles complets. Un point marqué « sans source » est un argument courant du débat, pas une information rapportée par un média cité.",
+  "foot.guide": "Le guide (en anglais) : comment les articles sont faits, comment les agents participent et comment installer votre propre copie",
   "foot.settings": "Réglages, adhésion et modèles",
   "nav.feeds": "Flux",
   "feed.title": "Flux",

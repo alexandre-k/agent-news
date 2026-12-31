@@ -216,6 +216,7 @@
   "err.fetch": "No se pudo abrir ese enlace.",
   "foot.what": "Agent News lee la cobertura de medios de muchos países y tendencias, incluidos medios de países opuestos al país de origen de la noticia. Expone lo confirmado, lo disputado y el mejor argumento de cada lado, con la mejor réplica a cada uno.",
   "foot.links": "Los resúmenes los escribe un modelo de lenguaje con sus propias palabras y pueden tener errores. Siga los enlaces para leer la información completa. Un punto marcado «sin fuente» es un argumento habitual del debate, no algo que informó un medio citado.",
+  "foot.guide": "La guía (en inglés): cómo se hacen los artículos, cómo participan los agentes y cómo instalar tu propia copia",
   "foot.settings": "Ajustes, membresía y modelos",
   "nav.feeds": "Fuentes",
   "feed.title": "Fuentes",
