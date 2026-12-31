@@ -256,7 +256,7 @@ async function setLang(lang, rerender) {
     if (sel) sel.title = nativeName(lang);
   }
   staticText();
-  if (rerender) { await loadTrends(); renderAccount(); route(); }
+  if (rerender) { await loadTrends(); renderAccount(); route(); ANAgentPill.draw(); }
 }
 
 function initialLang() {

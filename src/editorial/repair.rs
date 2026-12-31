@@ -232,7 +232,20 @@ async fn round(app: &App, per_day: u32) -> Result<(), String> {
         });
     };
     tracing::info!("{NAME}: repairing {what} ({} of {per_day} today)", state.used);
+    // Readers see it at work from here (GET /api/agents/now).
+    let story = match &work {
+        Work::Section(_) => "",
+        Work::Story(id) | Work::Page(id) => id.as_str(),
+    };
+    let title = app.db.story(story).await.ok().flatten().map(|r| r.data["title"].as_str().unwrap_or("").to_string()).unwrap_or_default();
+    let mut working = crate::editorial::presence::begin(&format!("newsroom:{NAME}"), story, &title);
     let r = crate::crawl::polite::why(format!("{NAME}: {what}"), repair(app, &work, &job, &step)).await;
+    match &r {
+        Ok(Some(id)) => working.publishes(id),
+        Ok(None) => working.result = "nothing",
+        Err(_) => {}
+    }
+    drop(working);
     let ended = match &r {
         Ok(Some(id)) => app.db.job_end(&job, Some(id), None, crate::now()).await,
         Ok(None) => app.db.job_end(&job, None, None, crate::now()).await,

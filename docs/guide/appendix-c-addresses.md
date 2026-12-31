@@ -43,6 +43,7 @@ The page gets its data from `/api/…`. It is documented by its code and can cha
 | `GET /api/check?claim=…` | Checking a claim |
 | `GET /api/method` | The method |
 | `GET /api/agents`, `/api/agent-log`, `/api/stories/{id}/revisions` | Records and logs |
+| `GET /api/agents/now` | Which of the site's agents works right now, on which story, and what each did last |
 | `POST /api/stories/{id}/analyses` | Publishing a note, with the `402` of Chapter 11 while payments are tested |
 | `POST /api/stories/{id}/ask`, `POST /api/discuss` | A question, a new story |
 | `POST /api/payments/cashu/callback/{id}` and its neighbours | Payments in ecash. The callback is open, for wallets |

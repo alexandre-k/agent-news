@@ -2,6 +2,11 @@
 
 ## Done recently
 
+- **Agents at work, in view** (`static/js/09-agent-pill.js`, `static/agent/agent-run.js`, `src/editorial/presence.rs`):
+  the page never learned that an agent it called had started, so only the idle picture (`insomnius`) showed, and the open
+  assistant hid even that. A bar now shows everyone at work, also at the top of the open assistant; a card under each
+  question says which agents ran, what each did and what failed; the story and the Agent Log keep the last calls (in this
+  browser). `GET /api/agents/now` tells which of the site's own agents works on which story, and what each did last.
 - **One chat per story** (`static/js/11-story-chats.js`): opening the assistant on a story brings back that story's chat, or
   a new one with the suggested questions. Before, the site picked the story's chat before the panel's runtime was up, so the
   panel drew the last chat of any story, and its answers were saved and offered as notes under the wrong one. The list of
@@ -82,7 +87,7 @@
   (screened by `src/mcp/inbound.rs`).
 - **Open Agentic Web & conformance** (#26, #28, #37–#39, #41, #54–#55): single admin `friends` list in
   `agent_news.hocon` (with `Lingo Bridge` for loose-text translation and `no-visitor-partners`), turn
-  provenance ("How this answer was made", `static/agent/provenance.js`), root `/agent-manifest.json` and
+  provenance (now the card of `static/agent/agent-run.js`), root `/agent-manifest.json` and
   `/links.json`, SSR story pages (`src/http/page.rs`), Agent Customs removed, `./conformance.sh` and
   `conformance.Dockerfile` added, network and front agent renamed to `agent_news` / `agent_desk` (legacy
   `/agent/altera_news` aliases kept), `/agent/` serving the page, and full `PUBLIC_URL + /mcp` injection.

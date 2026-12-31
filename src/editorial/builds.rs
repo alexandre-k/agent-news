@@ -112,6 +112,9 @@ pub async fn run(app: &App, row: &BuildRow, payer: &Payer, progress: pipeline::P
             progress("stopped");
             crate::editorial::switch::wait(app, "front page").await;
         }
+        // Readers see the agent at work from here (GET /api/agents/now), and what it builds
+        // when the site chose the story: a reader's own stays theirs until it is published.
+        let mut work = crate::editorial::presence::begin("builds", row.finish["story"].as_str().unwrap_or(""), if row.subject.is_none() { row.title.as_str() } else { "" });
         app.db.build_start(row).await.map_err(BuildErr::Save)?;
         let seed: Seed = serde_json::from_value(row.seed.clone()).unwrap_or_default();
         let r = match pipeline::build_staged(app, &seed, payer, progress, Some(&row.id)).await {
@@ -128,6 +131,9 @@ pub async fn run(app: &App, row: &BuildRow, payer: &Payer, progress: pipeline::P
                 app.db.build_end(&row.id, None, Some(&e.to_string()), now).await
             }
         };
+        if let Ok(Ended::Story(id)) | Ok(Ended::Kept(id, _)) = &r {
+            work.publishes(id);
+        }
         r
     }
     .instrument(span)

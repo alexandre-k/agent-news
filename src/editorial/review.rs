@@ -197,6 +197,8 @@ async fn review_inner(app: &App, n: &Note) -> Result<(), String> {
     // The story as readers see it now, with the edits and notes already merged.
     let data = crate::http::notes::current_data(app, &n.story).await?.ok_or("no such story")?;
     let st = Current { data };
+    // Readers see it at work on this story from here (GET /api/agents/now).
+    let mut work = crate::editorial::presence::begin("reviewer", &n.story, st.data["title"].as_str().unwrap_or(""));
     // The agent may work into the story only the links the site can open.
     let urls = crate::editorial::citations::note_urls(&n.links, "");
     let verdict = crate::editorial::citations::check(&app.search, &st.data, &urls).await;
@@ -264,7 +266,10 @@ async fn review_inner(app: &App, n: &Note) -> Result<(), String> {
     // is about the text it read, and a revised note has a review of its own.
     match app.db.analysis_meta(n.id).await {
         Ok(Some((_, _, _, _, body))) if body == n.body => {}
-        _ => return Ok(()),
+        _ => {
+            work.result = "nothing";
+            return Ok(());
+        }
     }
     let now = crate::now();
     let block = if anchor.is_empty() { String::new() } else { block_text(&st.data, &anchor) };
@@ -302,6 +307,7 @@ async fn review_inner(app: &App, n: &Note) -> Result<(), String> {
             anchor: if anchor.is_empty() { "margin" } else { &anchor }, removed: &removed, added: &added, analysis: Some(n.id), model: &app.cfg.model_fast, ..Default::default() })
         .await;
     crate::editorial::newsroom::reviewed(&n.by, merge);
+    work.result = if merge { "merged" } else { "declined" };
     tracing::info!(story = %n.story, "analysis {}: {} by the reviewing agent: {reason}", n.id, if merge { "merged" } else { "declined" });
     Ok(())
 }

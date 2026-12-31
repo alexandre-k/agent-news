@@ -493,9 +493,11 @@ function renderStory(id, r) {
     complexityBox(id, st),
     el("p", { class: "note" }, r.keptUntil ? t("story.kept", { when: date(r.keptUntil) }) : ""));
   body.dataset.id = id;
-  const page = el("div", { class: "dos", "data-pane": "article" }, dosTabs(), body, rail(id, st, archived));
+  const page = el("div", { class: "dos", "data-pane": "article" },
+    el("div", { id: "storyAgents", class: "story-agents", "data-story": id, hidden: true }), dosTabs(), body, rail(id, st, archived));
   dossierClicks(body);
   setMain(page);
+  ANAgentPill.draw();
   requestAnimationFrame(syncStickyOffsets);
   if (S.railTab && S.railTab !== "notes") railTab(S.railTab);
   if (same) window.scrollTo(0, scroll);

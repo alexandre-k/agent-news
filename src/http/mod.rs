@@ -665,7 +665,7 @@ async fn trace_request(State(app): St, mut req: axum::extract::Request, next: mi
 
 /// Requests an open page repeats every few seconds, and the page's own files.
 fn polled(path: &str) -> bool {
-    const POLLED: &[&str] = &["/api/admin/activity", "/api/jobs/", "/api/builds", "/api/version", "/api/me", "/api/trends"];
+    const POLLED: &[&str] = &["/api/admin/activity", "/api/jobs/", "/api/builds", "/api/version", "/api/me", "/api/trends", "/api/agents/now"];
     const FILES: &[&str] = &["/fonts/", "/agent/", "/i18n/", "/brand/", "/app.js", "/style.css", "/favicon"];
     POLLED.iter().any(|p| path == *p || (p.ends_with('/') && path.starts_with(p)) || path.starts_with(&format!("{p}/")))
         || FILES.iter().any(|p| path.starts_with(p))
@@ -708,6 +708,7 @@ pub fn router(app: App) -> Router {
         .route("/api/stories/{id}/revisions", get(notes::revisions))
         .route("/api/agent-log", get(notes::agent_log))
         .route("/api/agents", get(notes::agents_status))
+        .route("/api/agents/now", get(notes::agents_now))
         .route("/api/stories/{id}/translation-source", get(stories::translation_source))
         .route("/api/stories/{id}/translations", post(stories::add_translation))
         .route("/api/analyses/{id}", delete(notes::delete_analysis))
