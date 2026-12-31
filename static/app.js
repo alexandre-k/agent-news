@@ -2253,7 +2253,7 @@ async function followJob({ title, sub, start, stepText, finish, keep, resume }) 
   const box = el("div", { class: "ns-msg bot site-job", role: "status", "aria-live": "polite" },
     el("p", { class: "job-h" }, el("b", { text: title }), " ", el("span", { class: "note", text: sub || "" })),
     el("p", { class: "job-row" }, el("i", { class: "job-spin", "aria-hidden": "true" }), phase, clock), stages, steps, actions);
-  if (msgs) { msgs.append(box); msgs.scrollTop = msgs.scrollHeight; }
+  addJobCard(box, keep && keep.kind !== "topic" ? keep.id : "");
   const t0 = resume ? resume.started : Date.now();
   const secs = () => Math.round((Date.now() - t0) / 1000);
   const tick = setInterval(() => { clock.textContent = " · " + secs() + " s"; }, 1000);
@@ -2280,7 +2280,7 @@ async function followJob({ title, sub, start, stepText, finish, keep, resume }) 
       steps.append(el("li", { text: label + " (" + secs() + " s)" }));
       if (steps.children.length > 30) steps.firstChild.remove();
       phase.textContent = label;
-      if (msgs) msgs.scrollTop = msgs.scrollHeight;
+      if (msgs && box.isConnected) msgs.scrollTop = msgs.scrollHeight;
     }
     box.dataset.debug = JSON.stringify({ question: title, job: j });
     if (j.build) { stages.replaceChildren(buildView(j.build) || ""); steps.hidden = !!j.build.stages; }
@@ -2288,7 +2288,7 @@ async function followJob({ title, sub, start, stepText, finish, keep, resume }) 
     stop();
     if (j.build && j.build.resumable) {
       end("failed", j.status === "stopped" ? t("bs.stopped") : t("rf.failed", { why: j.error || "" }), [el("button", { type: "button", class: "go", "data-icon": "refresh", text: t("bs.resume"),
-        onclick: () => { box.remove(); followJob({ title, sub, start: () => resumeBuild(job), stepText, finish, keep: Object.assign({}, keep, { key: (keep && keep.key) || "build:" + job }) }); } })]);
+        onclick: () => { dropJobCard(box); followJob({ title, sub, start: () => resumeBuild(job), stepText, finish, keep: Object.assign({}, keep, { key: (keep && keep.key) || "build:" + job }) }); } })]);
       return;
     }
     end(...finish(j));
@@ -4916,7 +4916,8 @@ function pageView() {
 window.AgentNewsPage = {
   ownModel,
   get view() { return pageView(); },
-  go: (path) => go(path),
+  // During a turn it is the assistant that opens the page.
+  go: (path) => { carryChat = turnActive(); go(path); },
   get lang() { return S.lang; },
   get member() { return isMember(); },
   get signedIn() { return !!S.me.signedIn; },
@@ -4970,6 +4971,7 @@ function withPageNote(engine) {
   if (typeof engine.runTurn === "function") {
     const run = engine.runTurn.bind(engine);
     engine.runTurn = async (text, opts = {}) => {
+      turnPage = pageHere();
       const before = [...(engine.history || [])];
       const from = engine.trace?.events?.length || 0;
       const result = await run(text, Array.isArray(opts.agents) && !opts.agents.length ? { ...opts, agents: undefined } : opts);
@@ -5041,22 +5043,26 @@ let drawStartersFn = null;
 function syncPageAgent() {
   const pa = $("pageAgent");
   if (!pa || !customElements.get("page-side-agent")) return;
-  const onStory = !!(S.current && $("story"));
   const labels = askLabels();
-  const welcome = t(onStory ? "ask.welcomeStory" : "ask.welcome");
-  const starters = askStartersList();
   pa.setAttribute("name", t("assist.title"));
   pa.setAttribute("subtitle", t("ask.sub"));
   if (!pa.engine) {
-    pa.welcome = welcome;
-    pa.starters = starters;
+    pa.welcome = pageWelcome();
+    pa.starters = askStartersList();
     pa.labels = labels;
   } else if (pa.panel) {
     Object.assign(pa.panel.labels, labels);
-    if (drawStartersFn) drawStartersFn(pa.panel, welcome, starters);
+    drawPageStarters();
     pa.panel.status();
+    followPage();
   }
   builtinCard();
+}
+function pageWelcome() { return t(S.current && $("story") ? "ask.welcomeStory" : "ask.welcome"); }
+/** The welcome and the suggested questions of the page open now, at the top of the chat. */
+function drawPageStarters() {
+  const panel = $("pageAgent")?.panel;
+  if (panel && drawStartersFn) drawStartersFn(panel, pageWelcome(), askStartersList());
 }
 
 // The AI accounts in Assistant settings, after Otari and OpenRouter:
@@ -5146,17 +5152,18 @@ function ensurePageAgent() {
       pa.addEventListener("psa-ready", (ev) => {
         S.engine = ev.detail?.engine || null;
         withPageNote(S.engine);
+        watchChats(pa);
+        watchStoryChats(pa);
+        ensureStoryChat(pa);
         syncPageAgent();
         siteModelCard();
         resumeJobs();
-        watchChats(pa);
-        ensureStoryChat(pa);
         publishButtons();
         askBtnBusy();
       });
       pa.addEventListener("psa-open", () => {
         document.body.classList.add("an-assistant-open");
-        ensureStoryChat(pa);
+        followPage();
         const b = $("askBtn");
         if (b) b.setAttribute("aria-expanded", "true");
       });
@@ -5268,8 +5275,8 @@ function resumeJobs() {
   });
   openBuilds();
   for (const j of jobsSaved()) {
-    if (j.state !== "running") { $("ns-msgs").append(jobDoneCard(j)); continue; }
-    if (Date.now() - j.started > 30 * 60000) { jobKeep(Object.assign(j, { state: "failed", text: t("job.lost") })); $("ns-msgs").append(jobDoneCard(j)); continue; }
+    if (j.state !== "running") { addJobCard(jobDoneCard(j), j.kind === "topic" ? "" : j.id); continue; }
+    if (Date.now() - j.started > 30 * 60000) { jobKeep(Object.assign(j, { state: "failed", text: t("job.lost") })); addJobCard(jobDoneCard(j), j.kind === "topic" ? "" : j.id); continue; }
     if (j.kind === "draft") siteJobInPanel(j.id, { title: j.title }, j);
     else if (j.kind === "refresh") refreshInPanel(j.id, { title: j.title }, j);
     else if (j.kind === "topic") fetchSection(j.topic, () => { if (location.pathname === "/topic/" + j.topic) route(); }, j);
@@ -5277,14 +5284,15 @@ function resumeJobs() {
 }
 // Story builds that failed or were cut off: the reader's own, or every one for
 // an admin, each resumable from its first unfinished stage.
+// Not in a story's chat (11-story-chats.js): they are about other stories.
 async function openBuilds() {
   if (!S.me.signedIn && !S.me.admin) return;
   let r;
   try { r = await api("GET", "/api/builds"); } catch (_) { return; }
   const followed = new Set(jobsSaved().map((j) => j.job).filter(Boolean));
   const list = (r.open || []).filter((b) => !followed.has(b.id)).slice(0, 5);
-  if (!list.length || !$("ns-msgs")) return;
-  $("ns-msgs").append(el("div", { class: "ns-msg bot site-job failed" },
+  if (!list.length) return;
+  addJobCard(el("div", { class: "ns-msg bot site-job failed" },
     el("p", { class: "job-h" }, el("b", { text: t("bs.open", { n: list.length }) })),
     list.map((b) => el("div", { class: "bs-open" },
       el("p", {}, el("b", { text: b.title || b.id }), " ", el("span", { class: "note", text: t("bs.kind." + b.kind) + " · " + date(b.updated, true) })),
@@ -5295,7 +5303,7 @@ async function openBuilds() {
           finish: (j) => j.status === "done" && j.story
             ? ["done", t("bs.done"), [el("button", { type: "button", class: "ghost", "data-icon": "eye", text: t("rf.show"), onclick: () => storyPage(j.story) })]]
             : ["failed", t("rf.failed", { why: j.error || "" })] });
-      } })))));
+      } })))), "");
 }
 
 function jobDoneCard(j) {
@@ -5320,7 +5328,7 @@ async function siteJobInPanel(id, st, resume) {
   const box = el("div", { class: "ns-msg bot site-job", role: "status", "aria-live": "polite" },
     el("p", { class: "job-h" }, el("b", { text: t("job.title") }), " ", el("span", { class: "note", text: (resume && resume.title) || st.title || (S.current && S.current.title) || "" })),
     el("p", { class: "job-row" }, el("i", { class: "job-spin", "aria-hidden": "true" }), phase, clock), think, article, actions);
-  if (msgs) { msgs.append(box); msgs.scrollTop = msgs.scrollHeight; }
+  addJobCard(box, id);
   const t0 = resume ? resume.started : Date.now();
   const saved = { key: "draft:" + id, kind: "draft", id, title: (resume && resume.title) || st.title || "", head: t("job.title"), started: t0, state: "running" };
   let last = null, painted = "";
@@ -5337,7 +5345,7 @@ async function siteJobInPanel(id, st, resume) {
     think.textContent = d.phase === "thinking" && d.thinking ? "“" + d.thinking.replace(/\s+/g, " ").slice(-320) + "”" : "";
     const text = d.status === "done" ? d.body : d.text || "";
     if (text && text !== painted) { painted = text; article.replaceChildren(...md(text.replace(/^…/, ""))); }
-    if (msgs) msgs.scrollTop = msgs.scrollHeight;
+    if (msgs && box.isConnected) msgs.scrollTop = msgs.scrollHeight;
   };
   const tick = setInterval(() => { clock.textContent = " · " + Math.round((Date.now() - t0) / 1000) + " s"; }, 1000);
   show({ status: "pending", phase: "waiting" });
@@ -5357,7 +5365,7 @@ async function siteJobInPanel(id, st, resume) {
           actions.replaceChildren(el("button", { type: "button", class: "ghost", "data-icon": "edit", text: t("job.open"), onclick: () => { setAssistant(window.matchMedia("(max-width:720px)").matches ? false : !assistantOpen()); rewriteEditor(id, st, d); } }));
           if ($("story") && $("story").dataset.id === id) rewriteEditor(id, st, d);
         } else {
-          actions.replaceChildren(el("button", { type: "button", class: "ghost", "data-icon": "refresh", text: t("job.retry"), onclick: () => { box.remove(); siteJobInPanel(id, st); } }));
+          actions.replaceChildren(el("button", { type: "button", class: "ghost", "data-icon": "refresh", text: t("job.retry"), onclick: () => { dropJobCard(box); siteJobInPanel(id, st); } }));
         }
       }
     } catch (_) {}
@@ -5467,16 +5475,16 @@ function pageHere() {
   const name = (document.title || "").replace(/\s*·\s*Agent News$/, "").replace(/^Agent News(:.*)?$/, "").trim();
   return { title: name ? t("chat.page", { name, day }) : t("chat.front", { day }), path };
 }
-/** The page the active chat began on, saving it (and naming the chat) on its first turn. */
-function linkActiveChat() {
+/** The page the open chat began on, saving it (and naming the chat) on its first turn. */
+function linkActiveChat(page) {
   const h = chatStore();
-  const id = h && h.activeId();
+  const id = h && shownChatId(h);
   if (!id || oldChats.has(id)) return null;
   const m = chatPages();
   if (m[id]) return m[id];
   const chat = h.get(id);
   if (chat && chat.messages && chat.messages.length > 2) { oldChats.add(id); return null; }
-  const p = Object.assign(pageHere(), { at: Date.now() });
+  const p = Object.assign({}, page || turnPage || pageHere(), { at: Date.now() });
   m[id] = p;
   saveChatPages(m);
   if (p.title && h.rename(id, p.title)) $("pageAgent")?.panel?.renderHistory?.();
@@ -5484,7 +5492,7 @@ function linkActiveChat() {
 }
 function activeChatPage() {
   const h = chatStore();
-  const id = h && h.activeId();
+  const id = h && shownChatId(h);
   if (!id) return null;
   return chatPages()[id] || null;
 }
@@ -5642,45 +5650,6 @@ async function askAssistant(prompt) {
   return true;
 }
 
-function ensureStoryChat(pa) {
-  const storyId = storyIdHere();
-  if (!storyId || !$("story")) return;
-  const h = pa?.panel?.history;
-  if (!h) return;
-  const activeId = h.activeId();
-  const pages = chatPages();
-  if (activeId && pages[activeId]?.story === storyId) return;
-  const match = Object.entries(pages)
-    .filter(([, p]) => p && p.story === storyId)
-    .sort((a, b) => (b[1].at || 0) - (a[1].at || 0))
-    .map(([cid]) => h.get(cid))
-    .find(Boolean);
-  const input = $("ns-input");
-  const savedDraft = input ? input.value : "";
-  if (match) {
-    h.setActive(match.id);
-    if (pa.panel.sheet && !pa.panel.sheet.hidden) pa.panel.settings(false);
-    pa.panel.root.dataset.historyOpen = "false";
-    pa.panel.q("#agent-app")?.dispatchEvent(new CustomEvent("psa-load-chat", { detail: { chat: match } }));
-    pa.panel.renderHistory?.();
-    if (input && savedDraft) { input.value = savedDraft; input.dispatchEvent(new Event("input", { bubbles: true })); }
-    return;
-  }
-  const cur = activeId && h.get(activeId);
-  const curMsgs = (cur && cur.messages) || [];
-  if (cur && !curMsgs.length && !pages[activeId]) {
-    linkActiveChat();
-    return;
-  }
-  const title = (S.current && S.current.title) || pa.panel.labels?.newChat || "New chat";
-  h.create(title);
-  pa.panel.q("#ns-newchat")?.click();
-  pa.panel.root.dataset.historyOpen = "false";
-  linkActiveChat();
-  pa.panel.renderHistory?.();
-  if (input && savedDraft) { input.value = savedDraft; input.dispatchEvent(new Event("input", { bubbles: true })); }
-}
-
 function syncStickyOffsets() {
   const mast = document.querySelector(".mast");
   const dosTabs = document.querySelector(".dos-tabs");
@@ -5698,7 +5667,6 @@ async function openAssistant(prefill, opts) {
   if (!pa) return null;
   const example = !!(opts && opts.example);
   ownAiExample(example);
-  ensureStoryChat(pa);
   const engine = await pa.open(prefill || "");
   if (engine) { S.engine = engine; withPageNote(engine); }
   if (example && pa.panel) pa.panel.settings(true, $("ownAi")?.querySelector("summary") || null);
@@ -6185,7 +6153,7 @@ function retryFailed(m) {
   const { question, nodes } = failedTurn(m);
   if (!question || !input || !send || !msgs || document.querySelector('.ns-inputbar[data-turn-active="true"]')) return false;
   const h = chatStore();
-  const chat = h && h.activeId() ? editChat(h, h.activeId(), (c) => dropFailed(c.messages, question)) : null;
+  const chat = h && shownChatId(h) ? editChat(h, shownChatId(h), (c) => dropFailed(c.messages, question)) : null;
   if (m.nextElementSibling && m.nextElementSibling.classList.contains("pub-row")) nodes.push(m.nextElementSibling);
   nodes.forEach((n) => n.remove());
   if (chat) {
@@ -6210,4 +6178,222 @@ function dropFailed(messages, question) {
     return true;
   }
   return false;
+}
+
+// ── one chat per story ───────────────────────────────────────────────────────
+//
+// Opening the assistant on a story brings back that story's own chat, or a new one with
+// the suggested questions when the story was never discussed. The reader can make more
+// chats by hand, and the others stay in the list.
+//
+// page-side-agent holds one open chat in two places: the list of chats (nsweb:chats, whose
+// activeId is the open one) and the runtime's own copy (nsweb-chat:…, what a reload brings
+// back and what the model reads). They change together only once the runtime is up. Changed
+// before that, the list said "this story" while the panel drew the chat of another one, and
+// its answers were saved, and offered as review notes, under the wrong story.
+
+// The story whose chat was last put up. A reader who then opens another chat keeps it
+// until the page changes.
+let chatFor = "";
+// The chat this tab shows. activeId is shared by every tab, so it can be another tab's.
+let shownChat = "";
+// The page the running question was asked on: the reader may move on before the answer.
+let turnPage = null;
+// The assistant itself opened the page: its conversation comes along.
+let carryChat = false;
+
+function turnActive() { return !!document.querySelector('.ns-inputbar[data-turn-active="true"]'); }
+function storyInPath(path) {
+  const m = String(path || "").split(/[?#]/)[0].match(/^\/story\/(.+?)(?:\/history)?$/);
+  if (!m) return "";
+  try { return decodeURIComponent(m[1]); } catch (_) { return m[1]; }
+}
+/** The story of the page: the one drawn, or the one still loading. */
+function storyOfPage() { return $("story") ? storyIdHere() : storyInPath(location.pathname); }
+function shownChatId(h) { return shownChat && h.get(shownChat) ? shownChat : h.activeId(); }
+
+/** After each page drawn, and each time the panel opens: the page's own chat and jobs. */
+function followPage() {
+  placeJobs();
+  const here = storyOfPage();
+  if (here !== chatFor) chatFor = "";
+  if (!here) { carryChat = false; return; }
+  if (!$("story")) return;
+  if (carryChat) { carryChat = false; chatFor = here; return; }
+  if (chatFor !== here && assistantOpen()) ensureStoryChat($("pageAgent"));
+}
+
+function ensureStoryChat(pa) {
+  const h = chatStore();
+  const story = $("story") ? storyIdHere() : "";
+  // Before the runtime is up there is nothing to change yet (psa-ready calls this again),
+  // and a running turn is saved to the open chat, so it ends there first.
+  if (!story || !h || !pa.engine || turnActive()) return;
+  chatFor = story;
+  const pages = chatPages();
+  const own = (c) => !!c && !!pages[c.id] && pages[c.id].story === story;
+  const open = h.get(shownChatId(h));
+  if (own(open) && (shownChat || drawnAs(open))) { shownChat = open.id; return; }
+  keepUnsaved(h);
+  // The story's chat used last. Else a chat made here for a story and never used, or a new one.
+  let chat = own(open) ? open : h.list().find(own);
+  if (!chat) {
+    const page = Object.assign(pageHere(), { at: Date.now(), auto: true });
+    const spare = h.list().find((c) => !(c.messages || []).length && (!pages[c.id] || pages[c.id].auto));
+    const id = (spare || h.create(page.title || undefined)).id;
+    editChat(h, id, (c) => { c.updatedAt = page.at; if (page.title) c.title = page.title.slice(0, 80); return true; });
+    setChatPage(id, page);
+    chat = h.get(id);
+  }
+  showChat(pa, h, chat);
+}
+
+function setChatPage(id, page) {
+  const m = chatPages();
+  m[id] = page;
+  saveChatPages(m);
+  oldChats.delete(id);
+}
+
+/** Put a saved chat in the panel, keeping what is typed in the box. */
+function showChat(pa, h, chat) {
+  const app = pa.panel.q("#agent-app");
+  if (!app) return;
+  h.setActive(chat.id);
+  pa.panel.root.dataset.historyOpen = "false";
+  // The private values of one conversation don't follow into another.
+  pa.engine.resetHistory?.();
+  app.dispatchEvent(new CustomEvent("psa-load-chat", { detail: { chat } }));
+  pa.panel.renderHistory?.();
+}
+
+/** The runtime's own copy of the open chat, as kept for a reload. */
+function openLog() {
+  try {
+    const key = Object.keys(localStorage).find((k) => /^nsweb-chat:[^:]*$/.test(k));
+    return (JSON.parse((key && localStorage.getItem(key)) || "{}").log || []).filter(Boolean);
+  } catch (_) { return []; }
+}
+const waiting = (e) => e.state === "waiting" || e.state === "pending";
+const asked = (e) => e.role === "user" && !e.steering;
+/** Whether what the runtime brought back after a load is this chat. */
+function drawnAs(chat) {
+  const log = openLog();
+  const story = chatPages()[chat.id]?.story || "";
+  if (log.some((e) => asked(e) && waiting(e) && storyInPath(e.page) !== story)) return false;
+  const drawn = log.filter((e) => asked(e) && !waiting(e)).map((e) => String(e.text || "").trim());
+  const saved = (chat.messages || []).filter((m) => m.role === "user").map((m) => String(m.text || "").slice(0, 12000).trim());
+  // The runtime keeps only the end of a long chat.
+  const n = log.length >= 60 ? Math.min(drawn.length, saved.length) : Math.max(drawn.length, saved.length);
+  return !n || JSON.stringify(drawn.slice(-n)) === JSON.stringify(saved.slice(-n));
+}
+
+/**
+ * Before another chat takes the runtime's place: save what only the runtime holds. A question
+ * asked before a model was chosen goes to its story's chat, to be asked again from there; a
+ * conversation older than the list of chats becomes a chat of the list.
+ */
+function keepUnsaved(h) {
+  if (shownChat && !document.querySelector("#ns-msgs .ns-msg-retry")) return;
+  const log = openLog();
+  const known = new Set(h.list().flatMap((c) => (c.messages || []).filter((m) => m.role === "user").map((m) => String(m.text || "").slice(0, 12000).trim())));
+  const old = [];
+  log.forEach((e, i) => {
+    const text = String(e.text || "").trim();
+    if (!asked(e) || !text || known.has(text)) return;
+    const at = e.at || Date.now();
+    if (waiting(e)) {
+      // One still "pending" may be running in another tab.
+      if (e.state === "pending" && Date.now() - at < 10 * 60000) return;
+      const story = storyInPath(e.page);
+      const pages = chatPages();
+      const its = (c) => !!c && (pages[c.id]?.story || "") === story;
+      const open = h.get(shownChatId(h));
+      let chat = its(open) ? open : story ? h.list().find(its) : null;
+      if (!chat) {
+        chat = h.create(clipText(text, 48), at);
+        if (story) setChatPage(chat.id, { story, title: "", path: "/story/" + encodeURIComponent(story), at });
+      }
+      const why = t(e.state === "waiting" ? "ask.needModel" : "ask.cutReply");
+      editChat(h, chat.id, (c) => { c.messages.push({ role: "user", text, at, failed: true }, { role: "assistant", text: why, at, failed: true }); return true; });
+      return;
+    }
+    const mark = (m) => (m.failed ? { failed: true } : {});
+    const replies = [];
+    for (let k = i + 1; k < log.length && !asked(log[k]); k++) if (log[k].role !== "user") replies.push(log[k]);
+    const failed = replies.some((m) => m.failed) ? { failed: true } : {};
+    old.push({ role: "user", text, at, ...failed }, ...replies.map((m) => ({ role: "assistant", text: String(m.text || ""), at: m.at || at, ...mark(m) })));
+  });
+  if (old.length) {
+    const chat = h.create(clipText(old[0].text, 48), old[0].at);
+    editChat(h, chat.id, (c) => {
+      c.messages = old;
+      c.updatedAt = old[old.length - 1].at;
+      c.preview = clipText(old[old.length - 1].text, 96);
+      return true;
+    });
+    oldChats.add(chat.id);
+  }
+  askBtnBusy();
+}
+
+/** The runtime is up: keep the chat of this tab, its page and its suggested questions right. */
+function watchStoryChats(pa) {
+  const app = pa.panel?.q("#agent-app");
+  const h = chatStore();
+  if (!app || !h || app.dataset.storyChats) return;
+  app.dataset.storyChats = "1";
+  // A chat was put up, by this site or from the list. The runtime cleared the panel for it.
+  app.addEventListener("psa-load-chat", (ev) => {
+    shownChat = ev.detail?.chat?.id || "";
+    drawPageStarters();
+    placeJobs();
+  });
+  // "New chat" by hand: the runtime leaves the first bubble of a chat opened from the list.
+  app.addEventListener("click", (ev) => {
+    if (!ev.target.closest || !ev.target.closest("#ns-newchat")) return;
+    $("ns-msgs")?.replaceChildren();
+    drawPageStarters();
+    jobCards = jobCards.filter((n) => !n.matches(".done, .failed"));
+    shownChat = h.activeId() || "";
+    linkActiveChat(pageHere());
+    setTimeout(placeJobs, 0);
+  }, true);
+  // A turn is saved to the chat of this tab, not to the one another tab opened since.
+  const record = h.recordTurn.bind(h);
+  h.recordTurn = (turn) => {
+    if (shownChat && h.get(shownChat)) h.setActive(shownChat);
+    const saved = record(turn);
+    shownChat = saved.id;
+    return saved;
+  };
+  // The reader went to another story while the answer was written: its chat follows now.
+  pa.addEventListener("psa-turn", () => {
+    const done = () => { if (turnActive()) setTimeout(done, 50); else followPage(); };
+    setTimeout(done, 0);
+  });
+}
+
+// ── the site's job cards in the panel ────────────────────────────────────────
+//
+// A story's jobs (a draft, a source refresh) show in that story's chats. The rest (a
+// section's news, the list of unfinished stories) shows on the other pages, never in a
+// story's chat.
+let jobCards = [];
+function addJobCard(card, story) {
+  card.dataset.story = story || "";
+  jobCards.push(card);
+  placeJobs();
+  const msgs = $("ns-msgs");
+  if (msgs && card.isConnected) msgs.scrollTop = msgs.scrollHeight;
+}
+function dropJobCard(card) { jobCards = jobCards.filter((c) => c !== card); card.remove(); }
+function placeJobs() {
+  const msgs = $("ns-msgs");
+  if (!msgs) return;
+  const here = storyOfPage();
+  for (const c of jobCards) {
+    if (here && c.dataset.story !== here) c.remove();
+    else if (!c.isConnected) msgs.append(c);
+  }
 }

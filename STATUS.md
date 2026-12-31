@@ -2,6 +2,10 @@
 
 ## Done recently
 
+- **One chat per story** (`static/js/11-story-chats.js`): opening the assistant on a story brings back that story's chat, or
+  a new one with the suggested questions. Before, the site picked the story's chat before the panel's runtime was up, so the
+  panel drew the last chat of any story, and its answers were saved and offered as notes under the wrong one. The list of
+  unfinished stories and other stories' jobs no longer show in a story's chat.
 - **A failed reply is an error, never a review note** (`static/js/10-failed-replies.js`): `page-side-agent` 0.5.0 saves an
   error of the AI provider as the assistant's answer, so a chat opened again offered it as a review note and gave it to
   the model. The site marks failed turns as they are saved and repairs the chats saved before; an empty reply and one that

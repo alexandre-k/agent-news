@@ -153,7 +153,7 @@ function retryFailed(m) {
   const { question, nodes } = failedTurn(m);
   if (!question || !input || !send || !msgs || document.querySelector('.ns-inputbar[data-turn-active="true"]')) return false;
   const h = chatStore();
-  const chat = h && h.activeId() ? editChat(h, h.activeId(), (c) => dropFailed(c.messages, question)) : null;
+  const chat = h && shownChatId(h) ? editChat(h, shownChatId(h), (c) => dropFailed(c.messages, question)) : null;
   if (m.nextElementSibling && m.nextElementSibling.classList.contains("pub-row")) nodes.push(m.nextElementSibling);
   nodes.forEach((n) => n.remove());
   if (chat) {
