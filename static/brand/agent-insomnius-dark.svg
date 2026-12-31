@@ -1,0 +1,13 @@
+<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="32" cy="32" r="30" fill="#141e24" stroke="#233540" stroke-width="1.5"/>
+            <!-- Cozy Roman Cucullus Hood & Tunic -->
+            <path d="M13 57C15 47 22 44 32 44C42 44 49 47 51 57" fill="#0b6e78"/>
+            <path d="M17 30C17 17 24 11 33 11C42 11 49 17 48 31L44 27C43 20 38 17 32 17C26 17 21 20 20 27L17 30Z" fill="#0b6e78"/>
+            <ellipse cx="32" cy="31" rx="11.5" ry="12" fill="#efd0b4"/>
+            <path d="M23.5 29.5C25 31 28 31 29.5 29.5M34.5 29.5C36 31 39 31 40.5 29.5" stroke="#1e293b" stroke-width="1.7" stroke-linecap="round"/>
+            <path d="M28.5 36.5C30.5 38 33.5 38 35.5 36.5" stroke="#7c3f2c" stroke-width="1.5" stroke-linecap="round"/>
+            <!-- Terracotta Roman Oil Lamp -->
+            <ellipse cx="45" cy="48" rx="6" ry="3.5" fill="#b45309"/>
+            <path d="M49 47L53 45.5" stroke="#b45309" stroke-width="2" stroke-linecap="round"/>
+            <path d="M53 42.5C53 42.5 54.5 44 54.5 44.8C54.5 45.5 53.8 46 53 46C52.2 46 51.5 45.5 51.5 44.8C51.5 44 53 42.5 53 42.5Z" fill="#fbbf24"/>
+          </svg>

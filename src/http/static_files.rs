@@ -25,6 +25,20 @@ const BRAND: &[(&str, &str, &[u8])] = &[
     ("logo-96.png", "image/png", include_bytes!("../../static/brand/logo-96.png")),
     ("icon-32.png", "image/png", include_bytes!("../../static/brand/icon-32.png")),
     ("icon-192.png", "image/png", include_bytes!("../../static/brand/icon-192.png")),
+    ("agent-delegatus-light.svg", "image/svg+xml", include_bytes!("../../static/brand/agent-delegatus-light.svg")),
+    ("agent-delegatus-dark.svg", "image/svg+xml", include_bytes!("../../static/brand/agent-delegatus-dark.svg")),
+    ("agent-contrarius-light.svg", "image/svg+xml", include_bytes!("../../static/brand/agent-contrarius-light.svg")),
+    ("agent-contrarius-dark.svg", "image/svg+xml", include_bytes!("../../static/brand/agent-contrarius-dark.svg")),
+    ("agent-nuancius-light.svg", "image/svg+xml", include_bytes!("../../static/brand/agent-nuancius-light.svg")),
+    ("agent-nuancius-dark.svg", "image/svg+xml", include_bytes!("../../static/brand/agent-nuancius-dark.svg")),
+    ("agent-pendatus-light.svg", "image/svg+xml", include_bytes!("../../static/brand/agent-pendatus-light.svg")),
+    ("agent-pendatus-dark.svg", "image/svg+xml", include_bytes!("../../static/brand/agent-pendatus-dark.svg")),
+    ("agent-lastminutus-light.svg", "image/svg+xml", include_bytes!("../../static/brand/agent-lastminutus-light.svg")),
+    ("agent-lastminutus-dark.svg", "image/svg+xml", include_bytes!("../../static/brand/agent-lastminutus-dark.svg")),
+    ("agent-rejectus-light.svg", "image/svg+xml", include_bytes!("../../static/brand/agent-rejectus-light.svg")),
+    ("agent-rejectus-dark.svg", "image/svg+xml", include_bytes!("../../static/brand/agent-rejectus-dark.svg")),
+    ("agent-insomnius-light.svg", "image/svg+xml", include_bytes!("../../static/brand/agent-insomnius-light.svg")),
+    ("agent-insomnius-dark.svg", "image/svg+xml", include_bytes!("../../static/brand/agent-insomnius-dark.svg")),
 ];
 /// The page's typefaces (latin subsets, SIL Open Font License, see static/fonts/OFL.txt).
 const FONTS: &[(&str, &[u8])] = &[

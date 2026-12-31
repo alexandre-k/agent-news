@@ -1798,5 +1798,16 @@
   "adm.tips.copyToken": "复制代币",
   "adm.tips.openWallet": "在钱包中打开",
   "adm.tips.markClaimed": "标记为已领取",
-  "adm.tips.unclaim": "取消标记"
+  "adm.tips.unclaim": "取消标记",
+  "pill.label": "当前代理",
+  "pill.idle": "空闲",
+  "pill.recent": "最近运行",
+  "pill.log": "代理日志",
+  "pill.role.delegatus": "前台统筹",
+  "pill.role.contrarius": "辩论反方",
+  "pill.role.nuancius": "三角验证台",
+  "pill.role.pendatus": "科学与研究台",
+  "pill.role.lastminutus": "头版与报道构建",
+  "pill.role.rejectus": "审校编辑",
+  "pill.role.insomnius": "夜间值守代理"
 }

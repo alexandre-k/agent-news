@@ -1798,5 +1798,16 @@
   "adm.tips.copyToken": "トークンをコピー",
   "adm.tips.openWallet": "ウォレットで開く",
   "adm.tips.markClaimed": "受取済みにする",
-  "adm.tips.unclaim": "未受取に戻す"
+  "adm.tips.unclaim": "未受取に戻す",
+  "pill.label": "稼働中のエージェント",
+  "pill.idle": "待機中",
+  "pill.recent": "最近の実行",
+  "pill.log": "エージェントログ",
+  "pill.role.delegatus": "フロントデスク統括",
+  "pill.role.contrarius": "討論の反論役",
+  "pill.role.nuancius": "三角測量デスク",
+  "pill.role.pendatus": "科学・研究デスク",
+  "pill.role.lastminutus": "一面・記事ビルダー",
+  "pill.role.rejectus": "校閲・レビュー担当",
+  "pill.role.insomnius": "深夜ニュースルーム担当"
 }

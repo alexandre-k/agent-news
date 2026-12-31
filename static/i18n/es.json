@@ -1798,5 +1798,16 @@
   "adm.tips.copyToken": "Copiar token",
   "adm.tips.openWallet": "Abrir en cartera",
   "adm.tips.markClaimed": "Marcar reclamado",
-  "adm.tips.unclaim": "Desmarcar"
+  "adm.tips.unclaim": "Desmarcar",
+  "pill.label": "Agente activo",
+  "pill.idle": "Inactivo",
+  "pill.recent": "Recientes",
+  "pill.log": "Registro de agentes",
+  "pill.role.delegatus": "Coordinador principal",
+  "pill.role.contrarius": "Oponente de debate",
+  "pill.role.nuancius": "Mesa de triangulación",
+  "pill.role.pendatus": "Ciencia e investigación",
+  "pill.role.lastminutus": "Portada y artículos",
+  "pill.role.rejectus": "Editor y revisor",
+  "pill.role.insomnius": "Agente nocturno autónomo"
 }

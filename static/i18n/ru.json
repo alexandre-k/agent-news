@@ -1798,5 +1798,16 @@
   "adm.tips.copyToken": "Копировать токен",
   "adm.tips.openWallet": "Открыть в кошельке",
   "adm.tips.markClaimed": "Отметить полученным",
-  "adm.tips.unclaim": "Снять отметку"
+  "adm.tips.unclaim": "Снять отметку",
+  "pill.label": "Активный агент",
+  "pill.idle": "Ожидание",
+  "pill.recent": "Недавние",
+  "pill.log": "Журнал агентов",
+  "pill.role.delegatus": "Главный координатор",
+  "pill.role.contrarius": "Оппонент в дебатах",
+  "pill.role.nuancius": "Бюро триангуляции",
+  "pill.role.pendatus": "Наука и исследования",
+  "pill.role.lastminutus": "Сборка главной и статей",
+  "pill.role.rejectus": "Редактор и рецензент",
+  "pill.role.insomnius": "Ночной автономный агент"
 }

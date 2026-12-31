@@ -1,0 +1,20 @@
+<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="32" cy="32" r="30" fill="#e3f4f5" stroke="#b2dce0" stroke-width="1.5"/>
+            <!-- Imperial Courier Tunic & Teal Sagum Cape -->
+            <path d="M13 57C15 47 22 44 32 44C42 44 49 47 51 57" fill="#e2dfd7"/>
+            <path d="M13 57C15 48 20 44 26 44L22 57H13Z" fill="#0b6e78"/>
+            <circle cx="24" cy="45.5" r="2" fill="#d4af37"/>
+            <!-- Head & Courier Headband Fillet -->
+            <ellipse cx="32" cy="31" rx="11.5" ry="12.5" fill="#f3d2b3"/>
+            <path d="M20.5 25C21 17 26 14 32 14C38 14 43 17 43.5 25Z" fill="#3f3f46"/>
+            <rect x="20" y="21.5" width="24" height="3.5" rx="1.5" fill="#0b6e78"/>
+            <!-- Tiny Wing Accent on Fillet -->
+            <path d="M44 21.5L48 18L46.5 22.5Z" fill="#f8fafc" stroke="#0b6e78" stroke-width="0.8"/>
+            <!-- Wide Eyes & Cheerful Grin -->
+            <circle cx="26.5" cy="30.5" r="2.1" fill="#ffffff"/>
+            <circle cx="26.5" cy="30.5" r="1.2" fill="#0f172a"/>
+            <circle cx="37.5" cy="30.5" r="2.1" fill="#ffffff"/>
+            <circle cx="37.5" cy="30.5" r="1.2" fill="#0f172a"/>
+            <path d="M27.5 36.5C30 39 34 39 36.5 36.5" stroke="#7c3f2c" stroke-width="1.8" stroke-linecap="round"/>
+            <path d="M44 28C44 28 46.2 31 46.2 32.3C46.2 33.5 45.2 34.4 44 34.4C42.8 34.4 41.8 33.5 41.8 32.3C41.8 31 44 28 44 28Z" fill="#38bdf8"/>
+          </svg>

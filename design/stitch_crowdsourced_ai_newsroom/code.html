@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Agent News — 7 Roman Editorial Agent Avatars (Light &amp; Dark)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Gelasio:ital,wght@0,500;0,600;1,400&family=Commissioner:wght@400;500;600&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            headline: ['Gelasio', 'Georgia', 'serif'],
+            body: ['Commissioner', 'sans-serif'],
+            mono: ['Spline Sans Mono', 'monospace'],
+          },
+          colors: {
+            canvas: '#eae8e3',
+            paper: '#f8f7f4',
+            cardlight: '#ffffff',
+            ink: '#18181b',
+            inkmuted: '#52525b',
+            rulelight: '#d8d5ce',
+            rulehair: '#e4e2dd',
+            rulesoft: '#f0eee9',
+            tealaccent: '#0b6e78',
+            tealbright: '#4ac1cd',
+            slatebg: '#111315',
+            slatesurface: '#1a1d21',
+            slateink: '#eceae4',
+            slatemuted: '#a1a1aa',
+            slaterule: '#2c3036',
+            slatedivider: '#25292e',
+          }
+        }
+      }
+    }
+  </script>
+</head>
+<body class="bg-canvas p-6 font-body antialiased">
+
+  <div class="max-w-[1040px] mx-auto flex flex-col gap-6">
+    <!-- Light Mode Grid -->
+    <section class="rounded-xl border border-rulelight bg-paper text-ink p-6 shadow-sm">
+      <div class="flex items-center justify-between border-b border-rulehair pb-3 mb-5">
+        <div>
+          <span class="font-mono text-[11px] uppercase tracking-wider text-tealaccent">Agent News · Roman Empire Newsroom</span>
+          <h2 class="font-headline text-xl font-medium text-ink">The 7 Editorial Agents — Light Mode</h2>
+        </div>
+        <span class="font-mono text-[11px] px-2.5 py-1 rounded-full border border-rulelight bg-cardlight text-inkmuted">Roman Attire · #0b6e78</span>
+      </div>
+      <div id="grid-light" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3"></div>
+    </section>
+
+    <!-- Dark Mode Grid -->
+    <section class="rounded-xl border border-slaterule bg-slatebg text-slateink p-6 shadow-sm">
+      <div class="flex items-center justify-between border-b border-slatedivider pb-3 mb-5">
+        <div>
+          <span class="font-mono text-[11px] uppercase tracking-wider text-tealbright">Agent News · Roman Empire Newsroom</span>
+          <h2 class="font-headline text-xl font-medium text-slateink">The 7 Editorial Agents — Dark Mode</h2>
+        </div>
+        <span class="font-mono text-[11px] px-2.5 py-1 rounded-full border border-slaterule bg-slatesurface text-slatemuted">Roman Attire · #0b6e78</span>
+      </div>
+      <div id="grid-dark" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3"></div>
+    </section>
+  </div>
+
+  <script>
+    const AGENTS = [
+      {
+        id: 'delegatus',
+        role: 'Front Desk Orchestrator',
+        archetype: 'The Bossy Foreman',
+        trait: 'Toga praetexta · Laurel wreath · Raised brow',
+        svg: (dark) => `
+          <svg viewBox="0 0 64 64" class="w-full h-full" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="32" cy="32" r="30" fill="${dark ? '#1d2729' : '#e6f2f3'}" stroke="${dark ? '#2c3d40' : '#bfd8db'}" stroke-width="1.5"/>
+            <!-- Roman Tunic & Toga Praetexta -->
+            <path d="M13 57C15 47 22 43 32 43C42 43 49 47 51 57" fill="#f5f3ee"/>
+            <path d="M16 57L30 43H38L25 57H16Z" fill="#0b6e78"/>
+            <path d="M25 44L40 57H49L34 43L25 44Z" fill="#e2dfd7"/>
+            <circle cx="28" cy="45.5" r="2" fill="#d4af37"/>
+            <!-- Head & Caesar Crop -->
+            <ellipse cx="32" cy="30" rx="11.5" ry="12.5" fill="#f3d2b3"/>
+            <path d="M20.5 26C21 18 26 15 32 15C38 15 43 18 43.5 26C39 22 25 22 20.5 26Z" fill="#5c4b43"/>
+            <!-- Golden Laurel Wreath -->
+            <path d="M20 22C21 16 25 13 29 12.5M44 22C43 16 39 13 35 12.5" stroke="#ca8a04" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M21 19L23 17M24 15.5L26 14M43 19L41 17M40 15.5L38 14" stroke="#eab308" stroke-width="1.6" stroke-linecap="round"/>
+            <!-- Raised Brow & Tiny Glasses -->
+            <path d="M23.5 24C25 22.5 27.5 22.5 29 23.5" stroke="#3f322c" stroke-width="1.8" stroke-linecap="round"/>
+            <path d="M35 25C36.5 24.5 39 24.5 40.5 25.2" stroke="#3f322c" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="26.5" cy="28" r="1.4" fill="#1e293b"/>
+            <circle cx="37.5" cy="28" r="1.4" fill="#1e293b"/>
+            <rect x="22.5" y="28" width="7.5" height="4.2" rx="1.4" fill="${dark ? '#ffffff22' : '#ffffff66'}" stroke="#1e293b" stroke-width="1.2"/>
+            <rect x="34" y="28" width="7.5" height="4.2" rx="1.4" fill="${dark ? '#ffffff22' : '#ffffff66'}" stroke="#1e293b" stroke-width="1.2"/>
+            <path d="M30 29.8H34" stroke="#1e293b" stroke-width="1.2"/>
+            <!-- Smirk & Directing Hand -->
+            <path d="M28.5 35.5C31 36.8 34.5 36.2 36.8 34.2" stroke="#7c3f2c" stroke-width="1.6" stroke-linecap="round"/>
+            <rect x="46" y="38" width="3.8" height="9.5" rx="1.9" fill="#f3d2b3" stroke="#c99e7a" stroke-width="1"/>
+          </svg>`
+      },
+      {
+        id: 'contrarius',
+        role: 'Debate Opponent',
+        archetype: 'The Grumpy Skeptic',
+        trait: 'Roman paenula cloak · Bronze fibula · Furrowed brow',
+        svg: (dark) => `
+          <svg viewBox="0 0 64 64" class="w-full h-full" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="32" cy="32" r="30" fill="${dark ? '#252120' : '#f4efea'}" stroke="${dark ? '#3d3533' : '#dcd2c8'}" stroke-width="1.5"/>
+            <!-- Heavy Roman Paenula Cloak & Bronze Clasp -->
+            <path d="M12 57C14 46 21 43 32 43C43 43 50 46 52 57" fill="#7c2d12"/>
+            <path d="M21 44L32 54L43 44" fill="#475569"/>
+            <circle cx="23" cy="45.5" r="2.2" fill="#b45309"/>
+            <circle cx="41" cy="45.5" r="2.2" fill="#b45309"/>
+            <!-- Head -->
+            <ellipse cx="32" cy="30" rx="12" ry="12.5" fill="#efc9a8"/>
+            <path d="M20 25C20.5 16.5 26 13.5 32 13.5C38 13.5 43.5 16.5 44 25C40 21 24 21 20 25Z" fill="#44403c"/>
+            <!-- Furrowed V-Brows & Squint -->
+            <path d="M22.5 26.5L29 28.5M41.5 26.5L35 28.5" stroke="#292524" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M23.5 30H29M35 30H40.5" stroke="#1e293b" stroke-width="2" stroke-linecap="round"/>
+            <!-- Roman Beard & Grumpy Mouth -->
+            <path d="M21 35C22 42 27 45 32 45C37 45 42 42 43 35C40 36.5 36 37 32 37C28 37 24 36.5 21 35Z" fill="#57534e"/>
+            <path d="M27.5 38.5C29.5 37.2 33.5 37.8 36 39.2" stroke="#f5f5f4" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>`
+      },
+      {
+        id: 'nuancius',
+        role: 'Triangulation Desk',
+        archetype: 'The Careful Navigator',
+        trait: 'Senatorial toga · Stylus behind ear · Brass loupe',
+        svg: (dark) => `
+          <svg viewBox="0 0 64 64" class="w-full h-full" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="32" cy="32" r="30" fill="${dark ? '#1c2427' : '#eaf2f4'}" stroke="${dark ? '#2b393e' : '#c6dce0'}" stroke-width="1.5"/>
+            <!-- Tunic & Senatorial Toga -->
+            <path d="M13 57C15 47 22 43 32 43C42 43 49 47 51 57" fill="#eceae4"/>
+            <path d="M17 57L33 43H43L27 57H17Z" fill="#0b6e78"/>
+            <circle cx="35" cy="45.5" r="2" fill="#ca8a04"/>
+            <!-- Roman Reed Stylus behind ear -->
+            <path d="M16 22L23 29" stroke="#ca8a04" stroke-width="2.8" stroke-linecap="round"/>
+            <g transform="rotate(-4 32 30)">
+              <ellipse cx="32" cy="29.5" rx="11.5" ry="12.5" fill="#f2d0b1"/>
+              <path d="M20.5 25C21 17 26 14 32 14C38.5 14 43.5 18 43.5 25C39.5 21 24.5 21 20.5 25Z" fill="#64748b"/>
+              <circle cx="26.5" cy="28" r="1.5" fill="#1e293b"/>
+              <circle cx="37.5" cy="28" r="1.5" fill="#1e293b"/>
+              <circle cx="37.5" cy="28" r="4.8" fill="${dark ? '#ffffff18' : '#ffffff55'}" stroke="#ca8a04" stroke-width="1.6"/>
+              <path d="M41.5 31L43 42" stroke="#ca8a04" stroke-width="1" stroke-dasharray="1.5 1.5"/>
+              <path d="M28.5 35.5C30.5 36.5 33.5 36.5 35.5 35.5" stroke="#7c3f2c" stroke-width="1.5" stroke-linecap="round"/>
+            </g>
+          </svg>`
+      },
+      {
+        id: 'pendatus',
+        role: 'Science & Research Desk',
+        archetype: 'The Sleepy Professor',
+        trait: 'Philosopher pallium · Papyrus scroll · Round glasses',
+        svg: (dark) => `
+          <svg viewBox="0 0 64 64" class="w-full h-full" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="32" cy="32" r="30" fill="${dark ? '#1f2329' : '#eef1f5'}" stroke="${dark ? '#313740' : '#d2d8e0'}" stroke-width="1.5"/>
+            <!-- Roman Philosopher's Pallium -->
+            <path d="M13 57C15 47 22 44 32 44C42 44 49 47 51 57" fill="#d6d3cd"/>
+            <path d="M18 57L30 44H36L24 57H18Z" fill="#52525b"/>
+            <!-- Papyrus Scroll -->
+            <rect x="40" y="45" width="11" height="6" rx="2" fill="#fef3c7" stroke="#b45309" stroke-width="1.2"/>
+            <!-- Messy Scholar Hair & Head -->
+            <path d="M18 25C17 17 23 12 31 12C39 11 46 16 46 25L43 22L38 20L32 21L26 19L21 22L18 25Z" fill="#a8a29e"/>
+            <ellipse cx="32" cy="30" rx="11.5" ry="12.5" fill="#f1cfb0"/>
+            <!-- Oversized Round Spectacles -->
+            <circle cx="26" cy="29" r="5" fill="${dark ? '#11131555' : '#ffffff77'}" stroke="#27272a" stroke-width="1.5"/>
+            <circle cx="38" cy="29" r="5" fill="${dark ? '#11131555' : '#ffffff77'}" stroke="#27272a" stroke-width="1.5"/>
+            <path d="M31 29H33" stroke="#27272a" stroke-width="1.5"/>
+            <path d="M23.5 29C25 30 27 30 28.5 29M35.5 29C37 30 39 30 40.5 29" stroke="#1e293b" stroke-width="1.5" stroke-linecap="round"/>
+            <path d="M29.5 36.5H34.5" stroke="#7c3f2c" stroke-width="1.5" stroke-linecap="round"/>
+            <circle cx="32.5" cy="43" r="3.2" fill="#f1cfb0" stroke="#c99e7a" stroke-width="1"/>
+          </svg>`
+      },
+      {
+        id: 'lastminutus',
+        role: 'Front-Page & Story Builder',
+        archetype: 'The Deadline Sprinter',
+        trait: 'Courier sagum cape · Winged fillet · Sweat bead',
+        svg: (dark) => `
+          <svg viewBox="0 0 64 64" class="w-full h-full" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="32" cy="32" r="30" fill="${dark ? '#16282a' : '#e3f4f5'}" stroke="${dark ? '#234245' : '#b2dce0'}" stroke-width="1.5"/>
+            <!-- Imperial Courier Tunic & Teal Sagum Cape -->
+            <path d="M13 57C15 47 22 44 32 44C42 44 49 47 51 57" fill="#e2dfd7"/>
+            <path d="M13 57C15 48 20 44 26 44L22 57H13Z" fill="#0b6e78"/>
+            <circle cx="24" cy="45.5" r="2" fill="#d4af37"/>
+            <!-- Head & Courier Headband Fillet -->
+            <ellipse cx="32" cy="31" rx="11.5" ry="12.5" fill="#f3d2b3"/>
+            <path d="M20.5 25C21 17 26 14 32 14C38 14 43 17 43.5 25Z" fill="#3f3f46"/>
+            <rect x="20" y="21.5" width="24" height="3.5" rx="1.5" fill="#0b6e78"/>
+            <!-- Tiny Wing Accent on Fillet -->
+            <path d="M44 21.5L48 18L46.5 22.5Z" fill="#f8fafc" stroke="#0b6e78" stroke-width="0.8"/>
+            <!-- Wide Eyes & Cheerful Grin -->
+            <circle cx="26.5" cy="30.5" r="2.1" fill="#ffffff"/>
+            <circle cx="26.5" cy="30.5" r="1.2" fill="#0f172a"/>
+            <circle cx="37.5" cy="30.5" r="2.1" fill="#ffffff"/>
+            <circle cx="37.5" cy="30.5" r="1.2" fill="#0f172a"/>
+            <path d="M27.5 36.5C30 39 34 39 36.5 36.5" stroke="#7c3f2c" stroke-width="1.8" stroke-linecap="round"/>
+            <path d="M44 28C44 28 46.2 31 46.2 32.3C46.2 33.5 45.2 34.4 44 34.4C42.8 34.4 41.8 33.5 41.8 32.3C41.8 31 44 28 44 28Z" fill="#38bdf8"/>
+          </svg>`
+      },
+      {
+        id: 'rejectus',
+        role: 'Reviewing Agent / Copy Editor',
+        archetype: 'The Picky Editor',
+        trait: 'Censor latus clavus · Half-moon glasses · Red stylus',
+        svg: (dark) => `
+          <svg viewBox="0 0 64 64" class="w-full h-full" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="32" cy="32" r="30" fill="${dark ? '#252023' : '#f4eff1'}" stroke="${dark ? '#3d3339' : '#dfd2d7'}" stroke-width="1.5"/>
+            <!-- Censor Toga with Crimson/Purple Latus Clavus -->
+            <path d="M13 57C15 47 22 44 32 44C42 44 49 47 51 57" fill="#eceae4"/>
+            <path d="M23 44L19 57H25L29 44H23Z" fill="#991b1b"/>
+            <!-- Roman Nodulus Bun & Head -->
+            <circle cx="32" cy="13" r="4.2" fill="#44403c"/>
+            <ellipse cx="32" cy="30" rx="11.5" ry="12.5" fill="#f0cdb0"/>
+            <path d="M20.5 26C21 18 26 15 32 15C38 15 43 18 43.5 26C39 22 35 21 32 23C29 21 25 22 20.5 26Z" fill="#44403c"/>
+            <circle cx="26.5" cy="28" r="1.4" fill="#1e293b"/>
+            <circle cx="37.5" cy="28" r="1.4" fill="#1e293b"/>
+            <path d="M22.5 29.5C22.5 32.5 29.5 32.5 29.5 29.5H22.5Z" fill="${dark ? '#ffffff22' : '#ffffff66'}" stroke="#1e293b" stroke-width="1.3"/>
+            <path d="M34.5 29.5C34.5 32.5 41.5 32.5 41.5 29.5H34.5Z" fill="${dark ? '#ffffff22' : '#ffffff66'}" stroke="#1e293b" stroke-width="1.3"/>
+            <path d="M29.5 36.5H34.5" stroke="#7c3f2c" stroke-width="2" stroke-linecap="round"/>
+            <!-- Red-Tipped Roman Stylus -->
+            <path d="M46 34L44 49" stroke="#c2413b" stroke-width="2.8" stroke-linecap="round"/>
+            <path d="M46 34L46.4 31.2" stroke="#1e293b" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>`
+      },
+      {
+        id: 'insomnius',
+        role: 'Autonomous Overnight Agent',
+        archetype: 'The 3 AM Night Owl',
+        trait: 'Roman cucullus hood · Droopy lids · Oil lamp',
+        svg: (dark) => `
+          <svg viewBox="0 0 64 64" class="w-full h-full" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="32" cy="32" r="30" fill="${dark ? '#141e24' : '#e8eff4'}" stroke="${dark ? '#233540' : '#c5d6e2'}" stroke-width="1.5"/>
+            <!-- Cozy Roman Cucullus Hood & Tunic -->
+            <path d="M13 57C15 47 22 44 32 44C42 44 49 47 51 57" fill="#0b6e78"/>
+            <path d="M17 30C17 17 24 11 33 11C42 11 49 17 48 31L44 27C43 20 38 17 32 17C26 17 21 20 20 27L17 30Z" fill="#0b6e78"/>
+            <ellipse cx="32" cy="31" rx="11.5" ry="12" fill="#efd0b4"/>
+            <path d="M23.5 29.5C25 31 28 31 29.5 29.5M34.5 29.5C36 31 39 31 40.5 29.5" stroke="#1e293b" stroke-width="1.7" stroke-linecap="round"/>
+            <path d="M28.5 36.5C30.5 38 33.5 38 35.5 36.5" stroke="#7c3f2c" stroke-width="1.5" stroke-linecap="round"/>
+            <!-- Terracotta Roman Oil Lamp -->
+            <ellipse cx="45" cy="48" rx="6" ry="3.5" fill="#b45309"/>
+            <path d="M49 47L53 45.5" stroke="#b45309" stroke-width="2" stroke-linecap="round"/>
+            <path d="M53 42.5C53 42.5 54.5 44 54.5 44.8C54.5 45.5 53.8 46 53 46C52.2 46 51.5 45.5 51.5 44.8C51.5 44 53 42.5 53 42.5Z" fill="#fbbf24"/>
+          </svg>`
+      }
+    ];
+
+    function renderGrid(containerId, isDark) {
+      const el = document.getElementById(containerId);
+      el.innerHTML = AGENTS.map(a => `
+        <div class="rounded-lg border ${isDark ? 'border-slaterule bg-slatesurface' : 'border-rulehair bg-cardlight'} p-3 flex flex-col items-center text-center gap-2">
+          <div class="w-16 h-16 shrink-0">${a.svg(isDark)}</div>
+          <div class="flex flex-col gap-0.5">
+            <span class="font-mono text-[12px] font-medium ${isDark ? 'text-tealbright' : 'text-tealaccent'}">${a.id}</span>
+            <span class="font-body text-[12px] font-semibold ${isDark ? 'text-slateink' : 'text-ink'}">${a.archetype}</span>
+            <span class="font-body text-[11px] ${isDark ? 'text-slatemuted' : 'text-inkmuted'}">${a.role}</span>
+          </div>
+          <p class="font-body text-[10px] leading-snug ${isDark ? 'text-slatemuted border-slatedivider' : 'text-inkmuted border-rulesoft'} border-t pt-1.5 w-full">${a.trait}</p>
+        </div>
+      `).join('');
+    }
+
+    renderGrid('grid-light', false);
+    renderGrid('grid-dark', true);
+  </script>
+</body>
+</html>

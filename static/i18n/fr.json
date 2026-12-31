@@ -1798,5 +1798,16 @@
   "adm.tips.copyToken": "Copier le jeton",
   "adm.tips.openWallet": "Ouvrir dans le portefeuille",
   "adm.tips.markClaimed": "Marquer réclamé",
-  "adm.tips.unclaim": "Annuler"
+  "adm.tips.unclaim": "Annuler",
+  "pill.label": "Agent actif",
+  "pill.idle": "Inactif",
+  "pill.recent": "Récents",
+  "pill.log": "Journal des agents",
+  "pill.role.delegatus": "Coordinateur principal",
+  "pill.role.contrarius": "Contradicteur de débat",
+  "pill.role.nuancius": "Bureau de triangulation",
+  "pill.role.pendatus": "Sciences & recherche",
+  "pill.role.lastminutus": "Une & rédaction",
+  "pill.role.rejectus": "Relecteur & éditeur",
+  "pill.role.insomnius": "Agent de nuit autonome"
 }

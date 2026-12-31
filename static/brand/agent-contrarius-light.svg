@@ -1,0 +1,17 @@
+<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="32" cy="32" r="30" fill="#f4efea" stroke="#dcd2c8" stroke-width="1.5"/>
+            <!-- Heavy Roman Paenula Cloak & Bronze Clasp -->
+            <path d="M12 57C14 46 21 43 32 43C43 43 50 46 52 57" fill="#7c2d12"/>
+            <path d="M21 44L32 54L43 44" fill="#475569"/>
+            <circle cx="23" cy="45.5" r="2.2" fill="#b45309"/>
+            <circle cx="41" cy="45.5" r="2.2" fill="#b45309"/>
+            <!-- Head -->
+            <ellipse cx="32" cy="30" rx="12" ry="12.5" fill="#efc9a8"/>
+            <path d="M20 25C20.5 16.5 26 13.5 32 13.5C38 13.5 43.5 16.5 44 25C40 21 24 21 20 25Z" fill="#44403c"/>
+            <!-- Furrowed V-Brows & Squint -->
+            <path d="M22.5 26.5L29 28.5M41.5 26.5L35 28.5" stroke="#292524" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M23.5 30H29M35 30H40.5" stroke="#1e293b" stroke-width="2" stroke-linecap="round"/>
+            <!-- Roman Beard & Grumpy Mouth -->
+            <path d="M21 35C22 42 27 45 32 45C37 45 42 42 43 35C40 36.5 36 37 32 37C28 37 24 36.5 21 35Z" fill="#57534e"/>
+            <path d="M27.5 38.5C29.5 37.2 33.5 37.8 36 39.2" stroke="#f5f5f4" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>

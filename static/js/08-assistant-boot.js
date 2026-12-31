@@ -234,6 +234,9 @@ function ensurePageAgent() {
       if (provider) pa.provider = provider;
       else pa.wallet = { app: "news" };
       pa.onTurn = (d) => {
+        if (globalThis.ANAgentPill && typeof ANAgentPill.end === "function") {
+          ANAgentPill.end(d?.agent || "agent_desk");
+        }
         const randHex = (n) => {
           const a = new Uint8Array(n);
           if (globalThis.crypto && crypto.getRandomValues) crypto.getRandomValues(a);
@@ -272,11 +275,13 @@ function ensurePageAgent() {
         askBtnBusy();
       });
       pa.addEventListener("psa-open", () => {
+        document.body.classList.add("an-assistant-open");
         ensureStoryChat(pa);
         const b = $("askBtn");
         if (b) b.setAttribute("aria-expanded", "true");
       });
       pa.addEventListener("psa-close", () => {
+        document.body.classList.remove("an-assistant-open");
         const b = $("askBtn");
         if (b) b.setAttribute("aria-expanded", "false");
       });
