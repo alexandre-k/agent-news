@@ -9,6 +9,8 @@
 //! 3. read (no model): each article at the outlet's own address (crawl/direct.rs finds it
 //!    for Google News results), its first ~6,000 characters. A source whose article could
 //!    not be read stays, marked as a headline only (`refs[].read`).
+//!    Then up to two documents that the articles link to (a ministry's page, a court's, a
+//!    central bank's minutes, a study), by their passages closest to the story.
 //! 4. weigh A (big model): what happened, what is confirmed (by independent or
 //!    opposing sources), what is disputed and by whom, each party's view, open
 //!    questions, the debate motion.
@@ -49,7 +51,7 @@ pub mod weigh;
 use gather::copies;
 use gather::{
     BRIEF_SYS, Bucket, ESSAY_SYS, NARRATIVE_SHAPE, PARAGRAPHS, Src, WEIGH_A_SHAPE, WEIGH_A_SYS, WEIGH_B_SHAPE, WEIGH_B_SYS, angles_of, by_case, drop_off_topic, drop_step_headings, failed_countries, fetch_all, leads, likely_origin, make_plan, native,
-    own_links, pick, read_count, read_pages, search_angles, search_countries, sources_text,
+    own_links, pick, read_count, read_documents, read_pages, search_angles, search_countries, sources_text,
 };
 pub use weigh::{
     appeal, drop_placeholders, kind, real_text, relabel_refs,
@@ -587,6 +589,8 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
                     drop_off_topic(app, &about, &mut srcs, payer).await;
                 }
             }
+            progress("read");
+            read_documents(app, &about, &mut srcs).await;
             let read = read_count(&srcs);
             if read < seed.min_read {
                 return Err(BuildErr::TooFewRead(read, seed.min_read));
@@ -767,7 +771,7 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
         let cited: Vec<Value> = srcs
             .iter()
             .enumerate()
-            .map(|(i, s)| json!({"site": s.hit.domain(), "country": rivals::canon(&s.hit.country), "title": s.hit.title, "read": s.was_read(), "state": known(i)["state"] == true, "type": known(i)["type"]}))
+            .map(|(i, s)| json!({"site": s.hit.domain(), "country": rivals::canon(&s.hit.country), "title": s.hit.title, "read": s.was_read(), "state": known(i)["state"] == true, "type": s.document().map(Value::from).unwrap_or_else(|| known(i)["type"].clone())}))
             .collect();
         crate::editorial::rhetoric::enforce_weights(&mut analysis, &cited);
         let articles: Vec<Article> = srcs
@@ -873,7 +877,7 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
         .map(|(i, src)| {
             let m = meta.get(&(i as u64 + 1)).copied().unwrap_or(&Value::Null);
             let country = if src.hit.country.is_empty() { String::new() } else { rivals::canon(&src.hit.country) };
-            let ty = s(&m["type"]);
+            let ty = src.document().map(str::to_string).unwrap_or_else(|| s(&m["type"]));
             let ty = if ["news", "official", "blog", "social", "forum", "research"].contains(&ty.as_str()) { ty } else { "news".into() };
             let outlet = {
                 let o = s(&m["outlet"]);
@@ -1032,7 +1036,7 @@ pub async fn ask(app: &App, story: &Value, question: &str, lang_name: &str, paye
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::gather::{note_country, on_topic};
+    use super::gather::{documents, note_country, on_topic};
     use super::weigh::{around, is_placeholder};
 
     /// The weigh shape given back as it is, or cut off after the headline, is
@@ -1213,6 +1217,42 @@ mod tests {
         for empty in [json!({"onTopic": []}), json!({"onTopic": [7]}), json!({"other": 1})] {
             assert_eq!(on_topic(&empty, &srcs), None, "no usable answer keeps every source");
         }
+    }
+
+    /// The Fed story of 31 December rested on minutes that its articles linked to and that
+    /// nobody had read.
+    #[test]
+    fn documents_the_articles_link_to() {
+        let src = |url: &str, links: &[&str]| Src {
+            hit: Hit { title: format!("From {url}"), url: url.into(), ..Default::default() },
+            excerpt: "The committee raised its rate and most officials expect to raise it again. ".repeat(10),
+            page: Some(crate::crawl::search::PageMeta { links: links.iter().map(|l| l.to_string()).collect(), ..Default::default() }),
+            site_name: String::new(),
+            rival: false,
+            origin: false,
+            from_reader: false,
+            tried: true,
+            angle: String::new(),
+        };
+        let minutes = "https://www.federalreserve.gov/monetarypolicy/fomcminutes20261209.htm";
+        let table = "https://www.federalreserve.gov/monetarypolicy/fomcprojtabl20261209.htm";
+        let srcs = [
+            src("https://a.example/1", &[table, "https://www.federalreserve.gov/", "https://www.federalreserve.gov/monetarypolicy.htm", "https://a.example/about", "https://x.com/user/status/123456"]),
+            src("https://b.example/2", &[&format!("{minutes}#p4"), minutes, "https://www.sec.gov/files/form-8-k-2026.pdf", "https://commission.europa.eu/our-cookies-policy-page-2026_en"]),
+            src("https://c.example/3", &[minutes]),
+            src("https://www.gov.uk/government/news/rates-held-for-a-third-month", &["https://www.gov.uk/government/news/rates-in-2025-and-2026"]),
+        ];
+        let found = documents(&srcs);
+        assert_eq!(found, [(minutes.to_string(), "From https://b.example/2".to_string()), (table.to_string(), "From https://a.example/1".to_string())]);
+
+        let mut doc = src(minutes, &[]);
+        assert_eq!(doc.document(), None);
+        doc.hit.backend = "document".into();
+        assert_eq!(doc.document(), Some("official"));
+        assert!(sources_text(&[doc]).contains("the document itself, which the articles link to"));
+        let mut study = src("https://arxiv.org/abs/2612.01234", &[]);
+        study.hit.backend = "document".into();
+        assert_eq!(study.document(), Some("research"));
     }
 
     /// The search goes round the countries, so the coverage found says little about where a

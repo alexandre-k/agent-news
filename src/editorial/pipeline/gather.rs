@@ -242,6 +242,12 @@ impl Src {
     pub(super) fn was_read(&self) -> bool {
         (self.page.is_some() || self.from_reader) && crate::editorial::synth::words(&self.excerpt) >= ARTICLE_WORDS
     }
+
+    /// For a document the articles link to: "research" for a study, else "official". What it
+    /// is comes from its address, never from a model.
+    pub(super) fn document(&self) -> Option<&'static str> {
+        (self.hit.backend == DOCUMENT).then(|| if news_forensics::primary_kind(&self.hit.url) == Some("research") { "research" } else { "official" })
+    }
 }
 
 /// The pages a story starts from: the one it was given, then the others that suggested it.
@@ -531,6 +537,103 @@ pub(super) async fn read_pages(app: &App, srcs: &mut [Src], from: usize, ck: &mu
     }
 }
 
+/// The backend of a source that the articles themselves led to.
+const DOCUMENT: &str = "document";
+/// How many documents a story reads beside its articles, and how many it tries.
+const DOCUMENTS: usize = 2;
+const DOCUMENTS_TRIED: usize = 4;
+/// A document can be long and open on formalities (minutes start with who was there): this
+/// much of it is searched for the passages about the story.
+const DOCUMENT_CHARS: usize = 80_000;
+
+/// Whether an address leads to one document, not to a home page, a section or a notice about
+/// cookies. A PDF or a table can't be read here.
+fn is_one_document(url: &str) -> bool {
+    let Ok(u) = reqwest::Url::parse(url) else { return false };
+    let last = u.path_segments().and_then(|s| s.filter(|p| !p.is_empty()).next_back()).unwrap_or("").to_lowercase();
+    if [".pdf", ".doc", ".docx", ".xls", ".xlsx", ".csv", ".zip"].iter().any(|e| last.ends_with(e)) {
+        return false;
+    }
+    let words: Vec<&str> = last.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let notice = ["privacy", "cookie", "cookies", "terms", "accessibility", "contact", "subscribe", "disclaimer"];
+    let digits = last.chars().filter(char::is_ascii_digit).count();
+    !words.iter().any(|w| notice.contains(w)) && (digits >= 3 || words.len() >= 4)
+}
+
+/// What the articles that were read rest on, by their own links: a ministry's page, a
+/// court's, a central bank's minutes, a study. The ones that most articles link to first,
+/// each with the headline of an article that does.
+pub(super) fn documents(srcs: &[Src]) -> Vec<(String, String)> {
+    let have: HashSet<&str> = srcs.iter().map(|s| s.hit.url.as_str()).collect();
+    let mut linked: Vec<(String, String, usize)> = vec![];
+    for s in srcs.iter().filter(|s| s.was_read()) {
+        let own = news_forensics::registrable(&s.hit.domain());
+        let mut once: HashSet<&str> = HashSet::new();
+        for l in s.page.iter().flat_map(|p| &p.links) {
+            let l = l.split('#').next().unwrap_or(l);
+            let first_hand = matches!(news_forensics::primary_kind(l), Some("government" | "intergovernmental" | "court" | "research"));
+            if !first_hand || have.contains(l) || !once.insert(l) || news_forensics::registrable(&search::domain(l)) == own || !is_one_document(l) {
+                continue;
+            }
+            match linked.iter_mut().find(|(u, _, _)| u == l) {
+                Some((_, _, n)) => *n += 1,
+                None => linked.push((l.to_string(), s.hit.title.clone(), 1)),
+            }
+        }
+    }
+    linked.sort_by_key(|(_, _, n)| std::cmp::Reverse(*n));
+    linked.into_iter().map(|(u, t, _)| (u, t)).collect()
+}
+
+/// Reads the documents the articles link to, so that a story starts from what was said
+/// and not only from what others say of it. Only one that speaks of the story is kept, by
+/// the passages closest to it.
+pub(super) async fn read_documents(app: &App, headline: &str, srcs: &mut Vec<Src>) {
+    if srcs.iter().any(|s| s.document().is_some()) {
+        return;
+    }
+    let mut kept = 0;
+    for (url, linked_from) in documents(srcs).into_iter().take(DOCUMENTS_TRIED) {
+        if kept == DOCUMENTS {
+            break;
+        }
+        let Ok(p) = crate::crawl::polite::why("read a document", app.search.page(&url, DOCUMENT_CHARS)).await else { continue };
+        let about = format!("{headline} {linked_from}");
+        let text = if p.meta.full.len() > p.text.len() { &p.meta.full } else { &p.text };
+        if crate::editorial::synth::words(text) < ARTICLE_WORDS || !crate::editorial::desk::speaks_of(text, &about) {
+            continue;
+        }
+        let excerpt = crate::editorial::desk::closest(text, &about, READ_CHARS);
+        let full = crate::editorial::desk::closest(text, &about, 16_000);
+        let site = search::domain(&url);
+        let mut meta = p.meta;
+        meta.full = full;
+        meta.links.truncate(100);
+        srcs.push(Src {
+            hit: Hit {
+                title: if p.title.trim().is_empty() { site.clone() } else { util::clip(p.title.trim(), 220) },
+                country: crate::crawl::index::country_of_host(&site),
+                lang: p.lang,
+                backend: DOCUMENT.into(),
+                url,
+                ..Default::default()
+            },
+            excerpt,
+            page: Some(meta),
+            site_name: p.site,
+            rival: false,
+            origin: false,
+            from_reader: false,
+            tried: true,
+            angle: String::new(),
+        });
+        kept += 1;
+    }
+    if kept > 0 {
+        tracing::info!("documents of \"{}\": {kept} read, which its articles link to", util::clip(headline, 80));
+    }
+}
+
 /// The country most of the sources come from, before any model has looked.
 fn most_covered(srcs: &[Src]) -> String {
     let mut n: HashMap<String, usize> = HashMap::new();
@@ -585,6 +688,8 @@ pub(super) fn sources_text(srcs: &[Src]) -> String {
     for (i, s) in srcs.iter().enumerate() {
         let role = if s.from_reader {
             " | the reader's link (source under review)".to_string()
+        } else if s.document().is_some() {
+            " | the document itself, which the articles link to: first-hand".to_string()
         } else if s.rival {
             " | rival or non-aligned press".to_string()
         } else if !s.angle.is_empty() {
