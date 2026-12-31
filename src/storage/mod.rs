@@ -294,6 +294,26 @@ pub(crate) mod pg_tests {
         assert_eq!((log.len(), log[0]["kind"].as_str(), log[1]["by"].as_str()), (2, Some("note"), Some("")));
         assert_eq!(db.story_log(None, 10).await.unwrap()[0]["kind"], "distilled", "the site's log is newest first");
         assert!(db.add_note("a", "sub1", "edit", "", "t", "b", &json!([]), "", "en", 1_005, "happened.0", "", "").await.is_ok());
+        // A note nobody decided on is found again, once more after it was revised.
+        let q = db.add_note("a", "sub1", "evidence", "", "A filing", "It says so.", &json!([]), "m", "en", 1_100, "happened.0", "", "").await.unwrap();
+        let said = |kind: &'static str, at: i64| LogEntry { story: "a", at, kind, analysis: Some(q), ..Default::default() };
+        let waiting = async |to: i64| db.unreviewed_notes(1_100, to).await.unwrap().iter().map(|n| n.id).collect::<Vec<_>>();
+        assert_eq!(waiting(1_100).await, [q]);
+        db.log_change(&said("declined", 1_101)).await;
+        assert!(waiting(1_200).await.is_empty(), "decided");
+        db.log_change(&said("revised", 1_110)).await;
+        assert_eq!(waiting(1_110).await, [q], "revised since");
+        assert!(waiting(1_105).await.is_empty(), "too fresh");
+        db.incorporate(q, Some("agent"), 1_120).await.unwrap();
+        assert!(waiting(1_200).await.is_empty(), "in the story");
+        assert!(db.delete_analysis(q, "sub1").await.unwrap());
+        // Only an editor adopts a refinement of the method, never the agent that reviews notes.
+        let m = db.add_note("a", "sub1", "method", "", "A test", "Ask who gains.", &json!([]), "m", "en", 1_130, "", "", "").await.unwrap();
+        db.incorporate(m, Some("agent"), 1_131).await.unwrap();
+        assert!(!db.method_refinements().await.unwrap().iter().any(|r| r.contains("who gains")));
+        db.incorporate(m, Some("sub9"), 1_132).await.unwrap();
+        assert!(db.method_refinements().await.unwrap().iter().any(|r| r.contains("who gains")));
+        assert!(db.delete_analysis(m, "sub1").await.unwrap());
         assert!(db.delete_analysis(nid, "sub1").await.unwrap());
 
         // Allowance stops at the limit and refunds.

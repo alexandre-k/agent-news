@@ -32,6 +32,8 @@ It reads the note beside the story and the passages of the story's articles that
 
 To merge, it rewrites the one block concerned so that it keeps what the block says and adds what the note brings. Then plain checks decide whether that text may be used: the block exists, the length is about the same, the sources are real ones. A note that fails stays in the margin with the reason.
 
+It decides on everybody's notes, an administrator's too. A note that is revised leaves the text and is read again. If no model answers, or the site restarts in the middle, the agent comes back to the note later.
+
 Nothing is thrown away. A declined note is still there for every reader to see.
 
 > [!NOTE]
