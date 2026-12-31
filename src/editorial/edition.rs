@@ -719,8 +719,8 @@ async fn feed_candidates(app: &App) -> Vec<Value> {
 }
 
 /// One line for a person following the build: the step, the story and its phase.
-/// Fetch today's news for one section (an admin asked, the section being empty
-/// or stale): search the last day's coverage of `topic` (the last three days if
+/// Fetch today's news for one section (an admin or the repair desk asked, the section
+/// being empty or stale): search the last day's coverage of `topic` (the last three days if
 /// the day has none), let the editor model pick up to `n` distinct stories, and
 /// build each with the house key by the site's method. A story built from the
 /// same headline in the last 18 hours is reused, not paid for again. `step`
@@ -864,6 +864,14 @@ pub fn describe(v: &Value) -> String {
         line.push_str(&format!(" ({p})"));
     }
     line
+}
+
+/// Whether a front page is being built now. A build says where it is every few minutes, also
+/// while it waits for a model; one that stopped saying so was cut off.
+pub async fn building(app: &App) -> bool {
+    app.db.kv_get("edition_status").await.ok().flatten().is_some_and(|(v, _)| {
+        !matches!(v["step"].as_str().unwrap_or(""), "" | "done" | "failed") && crate::now() - v["at"].as_i64().unwrap_or(0) < 20 * 60
+    })
 }
 
 /// `agent-news edition` while another pod or the loop is building one:

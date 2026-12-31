@@ -67,7 +67,7 @@ model (translate_with_site); get_story with `lang` returns a ready translation. 
 The site does not rule on truth, and its automated signals can be wrong or incomplete. Readers improve them \
 with their own model: check a section and publish the correction or the missing research with improve_story \
 (prompt `improve_story` gives the method); publish a wider analysis with add_analysis; \
-list_analyses shows what readers added; a story's `complexity` (0 to 100) says when its page needs a rewrite, which admins publish \
+list_analyses shows what readers added; a story's `complexity` (0 to 100) says when its page needs a rewrite, which the site's repair desk writes, or admins publish \
 with rewrite_story (`rewrite` is the current one, in the story's language); translations of readers' analyses and rewrites are \
 published once per language with add_text_translation and kept; a story's `additions` are those made part of the story itself, mostly by the reviewing agent, which reads every note and says why it merged or declined it (`decision` in list_analyses). The prompt `weigh_story` weighs a whole story. Every point cites numbered sources in `refs`; `refs` at the top level of a story \
 maps each number to an outlet, country and link. Quote the outlet and give the link when you rely on a point. \

@@ -37,6 +37,7 @@ Settings are environment variables, read once at the start by [`src/config.rs`](
 | `EDITION_ENABLED` | Build front pages | `true` |
 | `EDITION_INTERVAL_MIN` | Minutes between two | `360` |
 | `EDITION_SIZE` | Stories on one | `8` |
+| `REPAIRS_PER_DAY` | Repairs the repair desk may start in a day, one an hour at most (Chapter 17). `0` turns it off | `6` |
 | `MIN_READ` | Articles that must have been read | `3` |
 | `MAX_SOURCES` | Sources of one story at most | `16` |
 | `FEEDS`, `FEED_MODE` | Feeds to start from. `only` uses nothing else | `mix` |

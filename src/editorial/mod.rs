@@ -9,6 +9,7 @@ pub mod essay;
 pub mod figures;
 pub mod newsroom;
 pub mod pipeline;
+pub mod repair;
 pub mod review;
 pub mod rhetoric;
 pub mod signals;

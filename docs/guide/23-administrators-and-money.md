@@ -19,12 +19,12 @@ kubectl -n news exec deploy/news -- agent-news admin code    # the same, in a cl
 
 ## What administrators can do
 
-- **Stop the site's agents**, all with one button at the top of `/admin`, and start them again: the front page, the newsroom and the reviewing agent. What one is doing is finished first. Readers can still read, ask and write, within their limits; their notes wait for the reviewer.
+- **Stop the site's agents**, all with one button at the top of `/admin`, and start them again: the front page, the newsroom, the reviewing agent and the repair desk. What one is doing is finished first. Readers can still read, ask and write, within their limits; their notes wait for the reviewer.
 - **Choose the sources** for everyone: which are asked, in which order, how results combine, in which languages. A change takes effect within a minute.
 - **Fetch today's news** of one topic: up to three stories are found and built.
 - **Refresh a story** that has too few sources or none from the other side. The new version replaces the old only if it is better sourced, and the old one can be restored.
 - **Put notes into a story**, or take them out.
-- **Rewrite a page** that grew too long. The model drafts, a person edits and publishes.
+- **Rewrite a page** that grew too long. The model drafts, you edit and publish. Your text is then yours: the repair desk leaves it alone.
 - **Choose the model** for all of the site's work, for example when a free one runs out.
 - **See what is going on**: running jobs, each call to a model, the last errors, unfinished builds with a *Resume* button.
 - **Claim tips** received in ecash (Chapter 12).
@@ -37,7 +37,7 @@ Reading costs next to nothing. What costs is the time of a language model.
 | --- | --- |
 | Reading, searching, checking a claim | Nobody: no model is called |
 | Notes, translations and corrections made with a reader's own model | The reader, with their own model |
-| The front page, the reviewing agent, the newsroom, translations by the site | The site's key |
+| The front page, the reviewing agent, the newsroom, the repair desk, translations by the site | The site's key |
 | Questions and stories by a member | The site's key up to a monthly allowance, then the member's own credit |
 | The same, by a guest pass | The site's key. While payments are tested, only up to the allowance |
 | The same, by anyone without an account | The site's key. While payments are tested, a payment past the free share (Chapter 9) |

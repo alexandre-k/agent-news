@@ -366,6 +366,14 @@ impl Db {
         Ok(rows.iter().map(|r| format!("{}: {}", r.get::<_, String>(0), crate::editorial::rhetoric::plain(&r.get::<_, String>(1)))).collect())
     }
 
+    /// After a story was rebuilt: its notes about one block are now beside the whole story,
+    /// since that block is gone, and none is in its text any more.
+    pub async fn loosen_notes(&self, story_id: &str) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute("UPDATE analyses SET anchor = '', merged_text = '', incorporated = NULL, incorporated_by = '' WHERE story_id = $1 AND anchor <> ''", &[&story_id]).await.map_err(e)?;
+        Ok(())
+    }
+
     /// An analysis's story, title, text and language.
     pub async fn analysis_text(&self, id: i64) -> Result<Option<(String, String, String, String)>> {
         let c = self.pool.get().await.map_err(e)?;

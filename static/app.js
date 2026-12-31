@@ -2156,7 +2156,7 @@ function rewriteBlock(id, st) {
     el("p", { class: "rw-kick", text: t("rw.title") }),
     textLang({ lang: rw.lang, translation: rw.translation, url: "/api/stories/" + encodeURIComponent(id) + "/rewrite/translations", title: rw.title, dek: rw.dek, body: rw.body }, text, head),
     head, text,
-    el("p", { class: "byline" }, memberPic(rw.by, 18), " ", t("rw.byline", { by: rw.by, when: date(rw.at, true) }),
+    el("p", { class: "byline" }, memberPic(rw.by, 18), " ", t(rw.by === "repair-desk" ? "rw.bylineAgent" : "rw.byline", { by: rw.by, when: date(rw.at, true) }),
       " · " + t("rw.minutes", { n: rw.minutes || readMinutes(rw.body) }),
       rw.model ? " · " + t("an.model", { m: rw.model }) : "",
       who.length ? " · " + t("rw.merges", { n: merged.length, who: who.join(", ") }) : "",
@@ -4627,7 +4627,7 @@ function noteCard(a, id, st) {
 
 // One change in a story's log, or the site's: what it was, who, and when.
 const LOG_KINDS = { note: "note", distilled: "distilled", proposed: "proposed", edited: "edited", reverted: "reverted", incorporated: "incorporated",
-  unincorporated: "unincorporated", revised: "revised", deleted: "deleted", rewritten: "rewritten", merged: "merged", declined: "declined", skipped: "skipped", reopened: "reopened" };
+  unincorporated: "unincorporated", revised: "revised", deleted: "deleted", rewritten: "rewritten", merged: "merged", declined: "declined", skipped: "skipped", reopened: "reopened", filled: "filled", rebuilt: "rebuilt" };
 function logText(c) {
   const where = c.anchor === "margin" ? t("log.margin") : anchorLabel(c.anchor);
   return t("log.t." + (LOG_KINDS[c.kind] || "note"), { by: c.by ? "@" + c.by : t("log.someone"), where, title: mdPlain(c.title || ""), detail: c.detail || "" });
@@ -4777,9 +4777,9 @@ function agentRoster(xs) {
       return el("article", { class: "ag-card" },
         el("div", { class: "log-h" }, el("span", { class: "lbadge " + cls, text: t(key) }), el("b", { text: "@" + a.name }),
           el("span", { class: "note", text: [a.role, a.model, t("ag.every", { n: a.everyMinutes })].filter(Boolean).join(" · ") })),
-        el("p", { class: "note", text: t("ag.stats", { notes: a.notes, merged: a.merged, declined: a.declined }) + (a.lastRun ? " · " + t("ag.last", { when: date(a.lastRun, true) }) : "") }),
+        el("p", { class: "note", text: (a.repairs ? t("ag.repairs", { n: a.repairs.today, max: a.repairs.perDay }) : t("ag.stats", { notes: a.notes, merged: a.merged, declined: a.declined })) + (a.lastRun ? " · " + t("ag.last", { when: date(a.lastRun, true) }) : "") }),
         a.failures ? el("p", { class: "note", text: t("ag.failed", { when: date(a.nextRun, true) }) }) : null,
-        a.lastNote ? el("p", { class: "note" }, nav("/story/" + encodeURIComponent(a.lastNote.story), t("ag.lastNote"))) : null);
+        a.lastNote ? el("p", { class: "note" }, nav("/story/" + encodeURIComponent(a.lastNote.story), t(a.repairs ? "ag.lastRepair" : "ag.lastNote"))) : null);
     })) : el("p", { class: "note", text: t("ag.none") }));
 }
 

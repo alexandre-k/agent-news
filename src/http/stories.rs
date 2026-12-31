@@ -313,7 +313,7 @@ pub(crate) async fn stories(State(app): St, Query(q): Query<ListQ>) -> R<Json<Va
 
 /// A story with something on it. Builds the model left empty (a "..." title and no
 /// points) are kept in the database but left off the front page and the lists.
-pub(super) fn readable(r: &crate::storage::StoryRow) -> bool {
+pub(crate) fn readable(r: &crate::storage::StoryRow) -> bool {
     use crate::editorial::pipeline::{real_text, says_something};
     let text = |k: &str| r.data[k].as_str().is_some_and(real_text);
     says_something(&r.data, &r.data) || (text("title") && text("dek"))
