@@ -236,7 +236,7 @@ impl Run {
             )
         };
         self.log("end", row.result != "failed", &row.result, &row.reason,
-            &json!({"result": row.result, "reason": row.reason, "why": row.why, "error": row.error, "seconds": secs}));
+            &json!({"result": row.result, "reason": row.reason, "why": row.why, "error": row.error, "seconds": (secs * 10.0).round() / 10.0}));
         *COUNTS.lock().unwrap_or_else(|e| e.into_inner()).entry((self.agent.clone(), row.result.clone(), row.reason.clone())).or_default() += 1;
         crate::editorial::presence::explain(&self.id, &row.reason);
         for h in saving {
