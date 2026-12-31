@@ -49,6 +49,8 @@ function editionProgress(always, onReady) {
       } else {
         kids.push(el("p", { class: "note", text: t("ed.updated", { when: date(st.at, true) }) }));
       }
+    } else if (always && st.stopped) {
+      kids.push(el("p", { class: "note", text: t("ed.stopped") }));
     } else if (always && st.stalled) {
       // A stalled or failed build is the operator's news, shown on the admin page; the
       // front page still has its stories, so a visitor sees nothing about it.

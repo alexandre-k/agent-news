@@ -177,6 +177,7 @@ fn merge_text(data: &Value, named: &str, v: &Value, links: usize) -> Result<(Str
 }
 
 async fn review(app: &App, n: &Note) -> Result<(), String> {
+    crate::editorial::switch::wait(app, "reviewing agent").await;
     // The story as readers see it now, with the edits and notes already merged.
     let data = crate::http::notes::current_data(app, &n.story).await?.ok_or("no such story")?;
     let st = Current { data };

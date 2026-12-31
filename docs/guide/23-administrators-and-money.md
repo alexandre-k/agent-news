@@ -19,6 +19,7 @@ kubectl -n news exec deploy/news -- agent-news admin code    # the same, in a cl
 
 ## What administrators can do
 
+- **Stop the site's agents**, all with one button at the top of `/admin`, and start them again: the front page, the newsroom and the reviewing agent. What one is doing is finished first. Readers can still read, ask and write, within their limits; their notes wait for the reviewer.
 - **Choose the sources** for everyone: which are asked, in which order, how results combine, in which languages. A change takes effect within a minute.
 - **Fetch today's news** of one topic: up to three stories are found and built.
 - **Refresh a story** that has too few sources or none from the other side. The new version replaces the old only if it is better sourced, and the old one can be restored.

@@ -79,6 +79,11 @@ pub fn countries(b: &BuildRow) -> Vec<Value> {
 
 /// Record the build, run it (or resume it), and save the story by its kind.
 pub async fn run(app: &App, row: &BuildRow, payer: &Payer, progress: pipeline::Progress<'_>) -> Result<Ended, BuildErr> {
+    // Between two stories of the front page is where its build can stop.
+    if row.kind == "edition" && !matches!(crate::editorial::switch::stopped(&app.db).await, Ok(None)) {
+        progress("stopped");
+        crate::editorial::switch::wait(app, "front page").await;
+    }
     app.db.build_start(row).await.map_err(BuildErr::Save)?;
     let seed: Seed = serde_json::from_value(row.seed.clone()).unwrap_or_default();
     let r = match pipeline::build_staged(app, &seed, payer, progress, Some(&row.id)).await {
