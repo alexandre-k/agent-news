@@ -805,8 +805,8 @@ function ownAiExample(open) {
   const status = el("span", { class: "note", "aria-live": "polite" });
   const block = (label, text) => el("div", { class: "ex" }, el("div", { class: "ex-h" }, el("b", { text: label }),
     el("button", { class: "ghost", text: t("ex.copy"), onclick: () => copy(text, status, t("agent.copied")) })), el("pre", {}, el("code", { text })));
-  const cli = `claude mcp add --transport http agent-news ${url} \\\n  --header "Authorization: Bearer YOUR_BILLING_KEY"`;
-  const conf = JSON.stringify({ mcpServers: { "agent-news": { type: "http", url, headers: { Authorization: "Bearer YOUR_BILLING_KEY" } } } }, null, 2);
+  const cli = `claude mcp add --transport http agent-news ${url}`;
+  const conf = JSON.stringify({ mcpServers: { "agent-news": { type: "http", url } } }, null, 2);
   const ask = t("ex.ask", { id });
   const call = JSON.stringify({ name: "improve_story", arguments: {
     id, section: "provenance", title: t("ex.callTitle"), body: t("ex.callBody"),

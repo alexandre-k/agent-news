@@ -232,9 +232,19 @@ fn clean_anchor(a: &str) -> Option<String> {
 /// The parts of a story a reader's work can improve ("" = the story as a whole).
 pub const SECTIONS: &[&str] = &["sentiment", "language", "provenance", "temporal", "media", "triangulation", "debate", "facts"];
 
+/// Put on each note what the reviewing agent last decided about it, from the story's log
+/// (oldest first), so that whoever wrote it need not look for it there.
+fn decided(notes: &mut [Value], log: &[Value]) {
+    for a in notes {
+        let last = log.iter().rev().find(|c| c["analysis"] == a["id"] && (c["kind"] == "merged" || c["kind"] == "declined"));
+        a["decision"] = last.map_or(Value::Null, |c| json!({"decided": c["kind"], "reason": c["detail"], "at": c["at"], "log": c["id"]}));
+    }
+}
+
 pub(crate) async fn analyses(State(app): St, h: HeaderMap, Path(id): Path<String>, Query(q): Query<LangQ>) -> R<Json<Value>> {
     let viewer = session_of(&app, &h).await.map(|s| s.sub);
     let mut list = app.db.analyses(&id, viewer.as_deref()).await.map_err(dbe)?;
+    decided(&mut list, &app.db.story_log(Some(&id), 300).await.map_err(dbe)?);
     // A kept translation into the reader's language, when there is one.
     if let Some(lang) = q.lang.as_ref().map(|l| lang_of(Some(l))) {
         for a in list.iter_mut() {
@@ -966,6 +976,16 @@ pub(super) async fn delete_analysis(State(app): St, h: HeaderMap, Path(id): Path
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_note_shows_the_last_decision_about_it() {
+        let mut notes = [json!({"id": 1}), json!({"id": 2})];
+        let log = [json!({"id": 7, "analysis": 1, "kind": "declined", "detail": "no source", "at": 10}), json!({"id": 8, "analysis": 1, "kind": "note", "at": 11}),
+                   json!({"id": 9, "analysis": 1, "kind": "merged", "detail": "adds a source", "at": 12})];
+        super::decided(&mut notes, &log);
+        assert_eq!(notes[0]["decision"], json!({"decided": "merged", "reason": "adds a source", "at": 12, "log": 9}));
+        assert!(notes[1]["decision"].is_null());
+    }
 
     #[test]
     fn edits_replace_their_block() {

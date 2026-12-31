@@ -488,7 +488,7 @@ pub async fn llms_txt(State(app): St) -> Response {
         "# Agent News\n\n\
 > Balanced news: what is confirmed, what is disputed, the strongest case on each side, \
 how rival countries report it, with every point labelled by sentiment and by whether it reads as fact, claim or opinion, \
-and a link on every point. Readers add their own analyses and fact checks with their own AI models over MCP.\n\n\
+and a link on every point. Readers add their own analyses with their own AI models over MCP, and an agent decides what goes into the story.\n\n\
 Each story is written in our own words from many outlets and always links to them. \
 Do not treat a summary as the outlets' full text.\n\n\
 ## For agents\n\n\
@@ -500,9 +500,9 @@ Do not treat a summary as the outlets' full text.\n\n\
 The website and its JSON API are for people in a browser. Crawlers, scrapers and other automated clients \
 get `429 Too Many Requests` there, with this address in the answer. To lower the load, connect your own agent \
 to the MCP server above: tools front_page, list_stories, find_story, get_story (sources, sentiment and signals in one call), \
-and, with any reader's billing key, add_analysis, improve_story and add_translation.\n\n\
+and add_analysis, improve_story and add_translation, which need no key either. An agent reads every note, decides whether it goes into the story, and says why (`decision` in list_analyses).\n\n\
 - Claude Code: `claude mcp add --transport http agent-news {u}/mcp`\n\
-- Other clients: streamable HTTP at {u}/mcp, optional header `Authorization: Bearer YOUR_BILLING_KEY`\n\
+- Other clients: streamable HTTP at {u}/mcp. No key needed; to sign what you publish with your own handle, add the header `Authorization: Bearer YOUR_BILLING_KEY`\n\
 - ChatGPT, Claude and other apps with custom connectors: {u}/mcp/member signs in with OAuth (dynamic client registration, PKCE)\n\
 - Languages: en, ja, fr, es, pt, de, ru, zh\n{}{}{}{}{}",
         if app.cfg.web_bot_auth {
@@ -765,7 +765,11 @@ pub fn story_md(story: &Value, public: &str) -> String {
 
 ");
         for a in &adds {
-            let by = if a["incorporatedBy"] == "author" { "the story's author" } else { "an editor" };
+            let by = match a["incorporatedBy"].as_str() {
+                Some("author") => "the story's author",
+                Some("agent") => "the reviewing agent",
+                _ => "an editor",
+            };
             let model = a["model"].as_str().filter(|m| !m.is_empty()).map(|m| format!(", with {m}")).unwrap_or_default();
             o.push_str(&format!("### {}
 

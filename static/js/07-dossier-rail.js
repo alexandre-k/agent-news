@@ -666,14 +666,14 @@ function noteCard(a, id, st) {
   const kind = a.kind === "challenge" ? "challenge" : a.kind === "edit" ? "edit" : "note";
   const by = a.agent ? t("an.byAgent", { name: a.author }) : "@" + a.author;
   const title = kind === "note" ? by + " · " + mdPlain(a.title) : (where || t("blk.whole")) + " · " + t("kind." + kind);
-  const badge = kind === "edit" ? (a.incorporated ? el("span", { class: "nbadge ok", text: t("rail.applied") }) : el("span", { class: "nbadge warn", text: t("rail.waiting") }))
+  // The reviewing agent's decision on the note, from the log, with its reason.
+  const said = [...(S.storyLog || [])].reverse().find((c) => c.analysis === a.id && (c.kind === "merged" || c.kind === "declined"));
+  const badge = kind === "edit" ? (a.incorporated ? el("span", { class: "nbadge ok", text: t("rail.applied") }) : el("span", { class: "nbadge warn", text: t(said ? "rail.notApplied" : "rail.waiting") }))
     : kind === "challenge" ? el("span", { class: "nbadge warn", text: t("rail.open") })
     : a.incorporated ? el("span", { class: "nbadge info", text: t("rail.inStory") })
     : a.distilled ? el("span", { class: "nbadge ok", text: t("rail.distilled") }) : el("span", { class: "nbadge", text: t("an.kind." + (AN_KINDS.includes(a.kind) ? a.kind : "analysis")) });
   const full = el("div", { class: "md note-full", lang: a.lang || null, hidden: !!a.distilled || kind === "edit" }, ...md(a.body));
   const gist = a.distilled ? el("p", { class: "note-gist", lang: a.lang || null, text: a.distilled }) : null;
-  // The reviewing agent's decision on the note, from the log, with its reason.
-  const said = [...(S.storyLog || [])].reverse().find((c) => c.analysis === a.id && (c.kind === "merged" || c.kind === "declined"));
   const verdict = said ? el("p", { class: "note-verdict " + said.kind }, el("b", { text: t("rail.agent." + said.kind) + " " }), said.detail || "")
     : !a.incorporated && a.created > Date.now() / 1000 - 900 ? el("p", { class: "note-verdict", text: t("rail.agent.reviewing") }) : null;
   const diff = kind === "edit" ? el("div", { class: "note-diff" },

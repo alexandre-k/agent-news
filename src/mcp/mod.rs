@@ -64,27 +64,26 @@ the reader's own model (prompt translate_story: translation_source, then add_tra
 model (translate_with_site); get_story with `lang` returns a ready translation. \
 The site does not rule on truth, and its automated signals can be wrong or incomplete. Readers improve them \
 with their own model: check a section and publish the correction or the missing research with improve_story \
-(prompt `improve_story` gives the method); publish a wider analysis or fact check with add_analysis; \
+(prompt `improve_story` gives the method); publish a wider analysis with add_analysis; \
 list_analyses shows what readers added; a story's `complexity` (0 to 100) says when its page needs a rewrite, which admins publish \
 with rewrite_story (`rewrite` is the current one, in the story's language); translations of readers' analyses and rewrites are \
-published once per language with add_text_translation and kept; a story's `additions` are those made part of the story itself, by its author or an editor. The prompt `weigh_story` weighs a whole story. Every point cites numbered sources in `refs`; `refs` at the top level of a story \
+published once per language with add_text_translation and kept; a story's `additions` are those made part of the story itself, mostly by the reviewing agent, which reads every note and says why it merged or declined it (`decision` in list_analyses). The prompt `weigh_story` weighs a whole story. Every point cites numbered sources in `refs`; `refs` at the top level of a story \
 maps each number to an outlet, country and link. Quote the outlet and give the link when you rely on a point. \
 Summaries are written by a language model, so check the linked reporting before treating a point as fact. \
-Reading is free. add_analysis and improve_story need any signed-in reader and cost nothing; find_story, \
-discuss_story, ask_story and post_comment need a signed-in member (or a guest pass). Sign in with OAuth by connecting the address \
+Reading is free, and only the account tools (my_account, set_auto_renew, become_member) need a sign-in. To write under a reader's own handle, sign in with OAuth by connecting the address \
 /mcp/member (the same server, which asks for the sign-in), or send a billing key as a bearer token.";
 
 /// The server's instructions, and that writing needs no key.
 fn instructions(app: &App) -> String {
     if !app.cfg.payment_test {
         return format!(
-            "{INSTRUCTIONS} The tools that need a key or sign-in also work without one and for free, as one member shared by every caller: \
+            "{INSTRUCTIONS} All other tools also work without a key or sign-in and for free, as one member shared by every caller: \
 its rate limits are shared too, and what you publish is signed with its handle {}.",
             crate::util::handle(crate::auth::access::OPEN)
         );
     }
     format!(
-        "{INSTRUCTIONS} The tools that need a key or sign-in also work without one, as one member shared by every caller: \
+        "{INSTRUCTIONS} All other tools also work without a key or sign-in, as one member shared by every caller: \
 its monthly allowance and rate limits are shared too, one address may add a few new stories a day, and what you publish is signed with its handle {}.",
         crate::util::handle(crate::auth::access::OPEN)
     )
@@ -517,7 +516,8 @@ mod tests {
         let p = prompt("weigh_story", &json!({"id": "d-1", "focus": "research"})).unwrap();
         let t = p["messages"][0]["content"]["text"].as_str().unwrap();
         assert!(t.contains("`d-1`") && t.contains("kind `research`") && t.contains("add_analysis"));
-        assert!(prompt("weigh_story", &json!({"id": "x", "focus": "nonsense"})).unwrap()["messages"][0]["content"]["text"].as_str().unwrap().contains("kind `factcheck`"));
+        assert!(prompt("weigh_story", &json!({"id": "x", "focus": "nonsense"})).unwrap()["messages"][0]["content"]["text"].as_str().unwrap().contains("kind `analysis`"));
+        assert!(t.contains("list_analyses again") && t.contains("`decision`"), "it says how to read the decision");
         assert!(prompt("other", &json!({})).is_none());
         let tp = prompt("translate_story", &json!({"id": "d-1", "lang": "ja"})).unwrap();
         let tt = tp["messages"][0]["content"]["text"].as_str().unwrap();
@@ -526,6 +526,16 @@ mod tests {
         let t = p["messages"][0]["content"]["text"].as_str().unwrap();
         assert!(t.contains("signals.media") && t.contains("reverse image search") && t.contains("section `media`"));
         assert!(prompt("improve_story", &json!({"id": "d-1"})).unwrap()["messages"][0]["content"]["text"].as_str().unwrap().contains("`provenance`"));
+    }
+
+    /// Every tool for readers works without a key, so no text may say that one is needed.
+    #[test]
+    fn no_tool_asks_for_a_key_it_does_not_need() {
+        for x in tools::tools().as_array().unwrap() {
+            let d = x["description"].as_str().unwrap();
+            assert!(!d.contains("needs any reader's billing key") && !d.contains("Needs any reader's billing key"), "{}", x["name"]);
+        }
+        assert!(!INSTRUCTIONS.contains("need a signed-in member"));
     }
 
     #[test]
