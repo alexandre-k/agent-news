@@ -535,19 +535,23 @@ struct NoteIn {
 fn clean_note(data: &Value, v: &Value) -> Result<NoteIn, String> {
     let kind = v["kind"].as_str().unwrap_or("").trim().to_ascii_lowercase();
     if !["evidence", "challenge", "edit", "analysis"].contains(&kind.as_str()) {
-        return Err(format!("kind {kind:?} is not evidence, challenge, edit or analysis"));
+        return Err(if kind.contains('|') {
+            "it copied the form's list of kinds instead of choosing one: evidence, challenge, edit or analysis".into()
+        } else {
+            format!("its kind {:?} is not evidence, challenge, edit or analysis", util::clip(&kind, 80))
+        });
     }
     let anchor = v["anchor"].as_str().unwrap_or("").trim().to_string();
     if !anchor.is_empty() && block_text(data, &anchor).trim().is_empty() {
         return Err(format!("the story has no block {anchor}"));
     }
     if kind == "edit" && anchor.is_empty() {
-        return Err("an edit names its block".into());
+        return Err("the edit doesn't say which block it changes".into());
     }
     let title = util::clip(v["title"].as_str().unwrap_or("").trim(), 200);
     let body = util::clip(v["body"].as_str().unwrap_or("").trim(), 6_000);
     if title.is_empty() || body.is_empty() {
-        return Err("a note has a title and a text".into());
+        return Err("the note has no title or no text".into());
     }
     if crate::http::notes::working_notes(&body) || crate::http::notes::working_notes(&title) {
         return Err("the note reads like the model's working notes, not a note".into());
@@ -591,7 +595,7 @@ mod tests {
         let asked = asked.into_inner().unwrap();
         assert_eq!(asked.len(), 2);
         assert_eq!(asked[0], ("The story".to_string(), ROOM));
-        assert!(asked[1].0.contains("could not be used: kind"), "the agent is told why");
+        assert!(asked[1].0.contains("could not be used: it copied the form"), "the agent is told why");
         assert!(asked[1].1 > asked[0].1, "and has more room");
     }
 
@@ -628,7 +632,7 @@ mod tests {
     fn an_answer_is_a_note_a_skip_or_a_reason() {
         let data = json!({"happened": [{"text": "The minister resigned on Monday after the vote.", "refs": [1]}], "refs": [{}]});
         let form = json!({"skip": false, "kind": "evidence|challenge|edit|analysis", "title": "a short title", "body": "the note"});
-        assert!(read_answer(&data, &form).err().unwrap().contains("is not evidence, challenge, edit or analysis"));
+        assert!(read_answer(&data, &form).err().unwrap().contains("copied the form"));
         assert!(matches!(read_answer(&data, &json!({"skip": true, "why": "nothing to add"})), Ok(Answer::Skip(w)) if w == "nothing to add"));
         assert!(matches!(read_answer(&data, &json!({"kind": "challenge", "title": "T", "body": "B"})), Ok(Answer::Note(n)) if n.kind == "challenge"));
     }

@@ -20,7 +20,7 @@ Visitor/local-agent callers remain under `agent.caller_id` (`user:{sub}` or `age
 
 ## Every Run, Step by Step
 
-Each piece of work of the site's own agents (a newsroom turn, a review, a repair, a story's build, a front page) is a **run** (`src/editorial/runs.rs`). It keeps every step in the order it happened, each with its time: the story it took up, what it read, the wait for a model slot, each model call (model, time, tokens, what was sent, what came back), an answer the site couldn't use and why, the links it tested, its decision or note. It also keeps how the run ended and why, as a code: `timeout`, `busy`, `model`, `key`, `nojson`, `check`, `sources`, `nostory`, `skip`, `gone`, `same`, `other`.
+Each piece of work of the site's own agents (a newsroom turn, a review, a repair, a story's build, a front page) is a **run** (`src/editorial/runs.rs`). It keeps every step in the order it happened, each with its time: the story it took up, what it read, the wait for a model slot, each model call (model, time, tokens, what was sent, what came back), an answer the site couldn't use and why, the links it tested, its decision or note. It also keeps how the run ended and why, as a code: `timeout`, `busy`, `model`, `key`, `length` (cut off at its length limit), `empty`, `nojson`, `check` (its `why` says what was wrong), `sources`, `nostory`, `skip`, `gone`, `same`, `other`.
 
 | Where | What |
 |---|---|

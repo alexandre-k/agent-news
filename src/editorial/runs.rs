@@ -66,6 +66,10 @@ struct Inner {
     result: &'static str,
     reason: &'static str,
     why: String,
+    /// The last model answer was cut off at its length limit.
+    cut: bool,
+    /// What the last answer that couldn't be used had wrong.
+    unusable: String,
     saving: Vec<tokio::task::JoinHandle<()>>,
 }
 
@@ -85,7 +89,8 @@ pub struct Row {
     pub result: String,
     /// Why, as a word the page has text for (`run.e.*`), or "".
     pub reason: String,
-    /// Why, in the agent's own words, such as the reviewer's reason.
+    /// Why, in the agent's own words, such as the reviewer's reason, or what was wrong with
+    /// an answer that couldn't be used.
     pub why: String,
     /// The error as it came. For administrators.
     pub error: String,
@@ -177,6 +182,14 @@ impl Run {
         o.insert("kind".into(), json!(kind));
         o.insert("ok".into(), json!(ok));
         o.entry("at").or_insert_with(|| json!(now_ms()));
+        if kind == "check" && !ok {
+            let mut g = self.inner();
+            g.unusable = o.get("why").and_then(Value::as_str).unwrap_or("").to_string();
+            // What a cut-off answer lacks is what it had no room left for.
+            if g.cut && !o.contains_key("reason") {
+                o.insert("reason".into(), json!("length"));
+            }
+        }
         for (k, v) in o.iter_mut() {
             if let Some(s) = v.as_str() {
                 let room = match k.as_str() {
@@ -226,13 +239,21 @@ impl Run {
             let mut g = self.inner();
             let failed = error.is_some();
             let error = error.map(|e| scrub_secrets(&clip(&e, 2_000))).unwrap_or_default();
-            let reason = if failed { reason(&error) } else { g.reason };
+            let mut reason = if failed { reason(&error) } else { g.reason };
+            if failed && g.cut && reason == "check" {
+                reason = "length";
+            }
+            let why = match reason {
+                "check" | "length" if failed => scrub_secrets(&clip(&g.unusable, 1_000)),
+                _ if failed => String::new(),
+                _ => g.why.clone(),
+            };
             let result = if failed { "failed" } else if g.result.is_empty() { "done" } else { g.result };
             let at = now_ms();
             (
                 std::mem::take(&mut g.saving),
                 Row { id: self.id.clone(), story: g.story.clone(), title: g.title.clone(), open: g.open, updated: at, ended: Some(at), result: result.into(),
-                    reason: reason.into(), why: if failed { String::new() } else { g.why.clone() }, error, ..Default::default() },
+                    reason: reason.into(), why, error, ..Default::default() },
             )
         };
         self.log("end", row.result != "failed", &row.result, &row.reason,
@@ -339,6 +360,7 @@ pub fn model_call(model: &str, system: &str, prompt: &str, max_tokens: u32, star
         // Its place in the run is where it was asked, not where it answered.
         let mut d = json!({"at": now_ms() - started.elapsed().as_millis() as i64, "model": model, "ms": started.elapsed().as_millis() as u64, "maxTokens": max_tokens, "system": system, "prompt": prompt, "sent": system.chars().count() + prompt.chars().count()});
         let ok = r.is_ok();
+        run.inner().cut = r.as_ref().is_ok_and(|a| a.finish == "length");
         match r {
             Ok(a) => {
                 d["answer"] = json!(a.text);
@@ -360,6 +382,18 @@ pub fn model_call(model: &str, system: &str, prompt: &str, max_tokens: u32, star
 pub fn reason(e: &str) -> &'static str {
     let l = e.to_ascii_lowercase();
     let has = |xs: &[&str]| xs.iter().any(|x| l.contains(x));
+    // An answer that came but can't be used. What follows the colon is the model's own text,
+    // which may say anything, so only what is before it counts.
+    let unusable = ["model returned no json (", "model answered with nothing usable ("].iter().find_map(|m| l.split_once(m));
+    if let Some(said) = unusable.and_then(|(_, x)| x.split([':', ')']).next()) {
+        return if said.ends_with("finish length") {
+            "length"
+        } else if said.starts_with("0 characters") {
+            "empty"
+        } else {
+            "nojson"
+        };
+    }
     if l.contains(crate::llm::TIMED_OUT) || has(&["operation timed out", "llm 504", "llm 524"]) {
         "timeout"
     } else if has(&["not enough credit", "may not use inference", "is not set"]) {
@@ -435,8 +469,11 @@ mod tests {
             ("llm-gateway unreachable: error sending request", "busy"),
             ("llm 500: No healthy deployments for this model", "model"),
             ("llm 404: model not found", "model"),
-            ("model returned no JSON (0 characters, finish length)", "nojson"),
-            ("no usable note on x: a note has a title and a text", "check"),
+            ("model returned no JSON (5318 characters, finish length: The user wants)", "length"),
+            ("model returned no JSON (0 characters, finish stop)", "empty"),
+            ("model returned no JSON (40 characters, finish stop: The key is not set (llm 500))", "nojson"),
+            ("model answered with nothing usable (900 characters, finish length)", "length"),
+            ("no usable note on x: the note has no title or no text", "check"),
             ("no coverage found for this story", "sources"),
             ("NEWS_HOUSE_KEY is not set", "key"),
             ("the database went away", "other"),
@@ -504,6 +541,22 @@ mod tests {
         assert_eq!(steps.iter().map(|s| s["kind"].as_str().unwrap()).collect::<Vec<_>>(), ["read", "model"]);
         assert!(!steps[1].to_string().contains("sk-1234567890"), "keys are masked: {}", steps[1]);
         assert!(metrics().contains("module=\"newsroom:skeptic\",result=\"failed\",reason=\"busy\"}"), "{}", metrics());
+
+        // A failed run names what was wrong with its answer, and that it was cut off.
+        for (finish, reason) in [("length", "length"), ("stop", "check")] {
+            let run = Arc::new(Run::start(&db, "newsroom:fact-checker", "").await);
+            RUN.scope(run.clone(), async {
+                about("s1", "A story");
+                model_call("m", "s", "p", 100, Instant::now(), Ok(Reply { text: "{}", finish, tokens_in: 1, tokens_out: 100 }));
+                step("check", false, json!({"why": "the note has no title or no text"}));
+            })
+            .await;
+            run.finish(Some("no usable note on s1: the note has no title or no text".into()), 1.0).await;
+            let r = db.runs(&crate::storage::RunQuery { limit: 1, agent: "newsroom:fact-checker".into(), id: run.id.clone(), ..Default::default() }).await.unwrap().remove(0);
+            assert_eq!((r.reason.as_str(), r.why.as_str()), (reason, "the note has no title or no text"));
+            let steps = db.run_steps(std::slice::from_ref(&run.id)).await.unwrap().remove(&run.id).unwrap();
+            assert_eq!(steps[1]["reason"].as_str(), (finish == "length").then_some("length"));
+        }
         // Kept two weeks.
         db.retention(crate::now() + (KEEP_DAYS + 1) * 86_400, 1, 1_000_000_000).await.unwrap();
         assert!(db.runs(&q(true)).await.unwrap().is_empty());
