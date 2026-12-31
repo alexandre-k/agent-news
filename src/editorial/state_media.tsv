@@ -1,0 +1,62 @@
+# News outlets that a government owns or runs, or that the ruling party of a one-party state
+# runs. They count as one voice for each country, and the page says "state-owned" beside them.
+# Not listed: public broadcasters whose law or charter keeps the government out of the
+# newsroom (BBC, NPR, DW, RFI, NHK), and private outlets that only lean to a government.
+# domain	country	who runs it
+xinhuanet.com	china	Xinhua, the state news agency
+news.cn	china	Xinhua, the state news agency
+cctv.com	china	China Media Group, the state broadcaster
+cgtn.com	china	China Media Group, the state broadcaster
+cri.cn	china	China Media Group, the state broadcaster
+chinadaily.com.cn	china	Publicity Department of the Communist Party
+people.com.cn	china	People's Daily, the Communist Party's newspaper
+people.cn	china	People's Daily, the Communist Party's newspaper
+globaltimes.cn	china	People's Daily, the Communist Party's newspaper
+huanqiu.com	china	People's Daily, the Communist Party's newspaper
+chinanews.com.cn	china	China News Service, a state news agency
+chinanews.com	china	China News Service, a state news agency
+ecns.cn	china	China News Service, a state news agency
+haiwainet.cn	china	People's Daily, overseas edition
+rt.com	russia	RT, paid for by the state
+sputniknews.com	russia	Rossiya Segodnya, a state news agency
+sputnikglobe.com	russia	Rossiya Segodnya, a state news agency
+ria.ru	russia	Rossiya Segodnya, a state news agency
+tass.com	russia	TASS, the state news agency
+tass.ru	russia	TASS, the state news agency
+rg.ru	russia	Rossiyskaya Gazeta, the government's newspaper
+vesti.ru	russia	VGTRK, the state broadcaster
+smotrim.ru	russia	VGTRK, the state broadcaster
+belta.by	belarus	BelTA, the state news agency
+sb.by	belarus	The presidential administration
+news.by	belarus	Belteleradio, the state broadcaster
+tvr.by	belarus	Belteleradio, the state broadcaster
+irna.ir	iran	IRNA, the state news agency
+presstv.ir	iran	IRIB, the state broadcaster
+iribnews.ir	iran	IRIB, the state broadcaster
+kcna.kp	north korea	KCNA, the state news agency
+rodong.rep.kp	north korea	The Workers' Party
+granma.cu	cuba	The Communist Party
+cubadebate.cu	cuba	State media
+prensa-latina.cu	cuba	Prensa Latina, the state news agency
+telesurtv.net	venezuela	teleSUR, paid for by the state
+telesurenglish.net	venezuela	teleSUR, paid for by the state
+vtv.gob.ve	venezuela	VTV, the state broadcaster
+sana.sy	syria	SANA, the state news agency
+aa.com.tr	turkey	Anadolu, the state news agency
+trtworld.com	turkey	TRT, the state broadcaster
+trthaber.com	turkey	TRT, the state broadcaster
+spa.gov.sa	saudi arabia	SPA, the state news agency
+wam.ae	united arab emirates	WAM, the state news agency
+qna.org.qa	qatar	QNA, the state news agency
+petra.gov.jo	jordan	Petra, the state news agency
+ahram.org.eg	egypt	Al-Ahram, owned by the state
+vietnamplus.vn	vietnam	Vietnam News Agency, the state news agency
+vnanet.vn	vietnam	Vietnam News Agency, the state news agency
+vietnamnews.vn	vietnam	Vietnam News Agency, the state news agency
+nhandan.vn	vietnam	Nhan Dan, the Communist Party's newspaper
+vietnam.vn	vietnam	The culture ministry's information service
+kpl.gov.la	laos	KPL, the state news agency
+bernama.com	malaysia	Bernama, the state news agency
+antaranews.com	indonesia	Antara, the state news agency
+pna.gov.ph	philippines	PNA, the state news agency
+voanews.com	united states	Voice of America, a government agency

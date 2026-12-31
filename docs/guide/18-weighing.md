@@ -40,7 +40,7 @@ The site doesn't put numbers on its points, since any number would pretend to a 
 
 Four rules follow from the same thinking. Ten copies of one report are one source. Someone's word is not evidence for itself. The further a claim departs from what usually happens, the more it needs. And silence is no evidence for either side: a company that hasn't said whether data was taken has not said that it wasn't.
 
-This axis isn't left to a model. After the model has given its weights, the program counts the independent sources of each point and corrects what doesn't fit (Chapter 17).
+This axis isn't left to a model. After the model has given its weights, the program counts the independent sources of each point and corrects what doesn't fit (Chapter 17). The count stands beside the weight on the page. A plain fact that two independent sources report is `high`. A claim that ten outlets repeat is still one party's word, so it stays `prior`.
 
 ## Second axis: how does it want you to feel?
 
