@@ -278,6 +278,13 @@ async fn call_inner(app: &App, h: &HeaderMap, name: &str, a: Value) -> Option<Va
                 Err(e) => e,
             }
         }
+        "ask_agent" => {
+            let b = json!({"request": a["request"], "story": a["story"].as_str().unwrap_or(""), "lang": a["lang"].as_str().unwrap_or("en"), "publish": a["publish"]});
+            match args(b) {
+                Ok(b) => done(http::ask_agent::ask_agent(st(), hh(), Path(text(&a, "agent")), Json(b)).await),
+                Err(e) => e,
+            }
+        }
         "my_account" => match http::membership::me(st(), hh()).await {
             Ok(Json(mut v)) => {
                 if let Some(o) = v.as_object_mut() {

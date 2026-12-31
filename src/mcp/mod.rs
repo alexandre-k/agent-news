@@ -67,6 +67,7 @@ model (translate_with_site); get_story with `lang` returns a ready translation. 
 The site does not rule on truth, and its automated signals can be wrong or incomplete. Readers improve them \
 with their own model: check a section and publish the correction or the missing research with improve_story \
 (prompt `improve_story` gives the method); publish a wider analysis with add_analysis; \
+to have one of the site's own agents do something, such as argue against a claim or explain a decision, use ask_agent (list_agents says who can be asked); \
 list_analyses shows what readers added; a story's `complexity` (0 to 100) says when its page needs a rewrite, which the site's repair desk writes, or admins publish \
 with rewrite_story (`rewrite` is the current one, in the story's language); translations of readers' analyses and rewrites are \
 published once per language with add_text_translation and kept; a story's `additions` are those made part of the story itself, mostly by the reviewing agent, which reads every note and says why it merged or declined it (`decision` in list_analyses). The prompt `weigh_story` weighs a whole story. Every point cites numbered sources in `refs`; `refs` at the top level of a story \
@@ -532,12 +533,15 @@ mod tests {
     fn tool_schemas_are_objects() {
         let t = tools::tools();
         let list = t.as_array().unwrap();
-        assert_eq!(list.len(), 36);
+        assert_eq!(list.len(), 37);
         assert!(list.iter().any(|x| x["name"] == "tip_me" && x["annotations"]["readOnlyHint"] == true));
         assert!(list.iter().any(|x| x["name"] == "my_account" && x["annotations"]["readOnlyHint"] == true));
         assert!(ACCOUNT_TOOLS.iter().all(|n| list.iter().any(|x| x["name"] == *n)));
         assert!(list.iter().any(|x| x["name"] == "reopen_debate" && x["annotations"]["readOnlyHint"] == false));
         assert!(["read_page", "fact_checks", "find_papers", "archived_copy", "check_links", "scholar_papers", "get_story_log", "get_agent_log", "list_agents"].iter().all(|n| list.iter().any(|x| x["name"] == *n && x["annotations"]["readOnlyHint"] == true)));
+        assert!(list.iter().any(|x| x["name"] == "ask_agent" && x["annotations"]["readOnlyHint"] == false));
+        let asked = list.iter().find(|x| x["name"] == "ask_agent").unwrap()["description"].as_str().unwrap();
+        assert!(crate::editorial::asked::AGENTS.iter().all(|a| asked.contains(a.name)), "the tool names everyone who can be asked");
         assert!(list.iter().any(|x| x["name"] == "check_claim" && x["annotations"]["readOnlyHint"] == true));
         assert!(list.iter().any(|x| x["name"] == "get_sources" && x["annotations"]["readOnlyHint"] == true));
         assert!(["translation_source", "add_translation", "translate_with_site"].iter().all(|n| list.iter().any(|x| x["name"] == *n)));

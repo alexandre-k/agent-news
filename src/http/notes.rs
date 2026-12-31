@@ -911,6 +911,8 @@ pub(crate) async fn agents_status(State(app): St) -> Json<Value> {
     if let (Some(desk), Some(agents)) = (crate::editorial::repair::status(&app).await, v["agents"].as_array_mut()) {
         agents.push(desk);
     }
+    // Whom anyone may ask to do something, by name (ask_agent.rs).
+    v["ask"] = crate::editorial::asked::directory(&crate::editorial::newsroom::askable(&app));
     v["records"] = json!(app.db.agent_records(crate::now()).await.unwrap_or_else(|e| {
         tracing::warn!("no agents' records: {e}");
         vec![]
