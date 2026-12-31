@@ -1654,7 +1654,8 @@ span.blk{display:inline;border:0;padding:0;margin:0}
 .run-now{color:var(--agent-on)}
 .run-did{margin:0;padding-inline-start:16px}.run-did .bad,.run-err{color:var(--bad)}
 /* every run of the site's agents, and a call's own steps (12-agent-runs.js) */
-.run-list{display:flex;flex-direction:column;gap:8px}
+.run-list{display:flex;flex-direction:column;gap:8px}.run-list>.run-card{margin:0}
+.run-foot,.run-body>.row{justify-content:flex-start}
 .run-top{display:flex;flex-direction:column;gap:10px}.run-top>p{margin:0}
 .run-filters{align-items:center}
 .site-run{scroll-margin-top:96px}
