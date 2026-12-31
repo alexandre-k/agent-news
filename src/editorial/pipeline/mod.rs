@@ -745,7 +745,9 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
                 return None;
             }
             let user = format!("{frame}\nMeasurements taken from the pages:\n{}\nReturn JSON with this shape:\n{}", signals::brief(&measured), signals::READ_SHAPE);
-            match app.llm.json(payer, &cfg.model_analysis, signals::READ_SYS, &user, 3_600).await {
+            // The shape given back as the answer is no reading: ask again, then the fallback models.
+            let own = |v: &Value| !weigh::is_example(v);
+            match app.llm.json_with(payer, &cfg.model_analysis, signals::READ_SYS, &user, 3_600, Some(&own as &(dyn Fn(&Value) -> bool + Sync))).await {
                 Ok(mut v) => {
                     // The Sudan story of 31 December printed the shape's own examples as claims.
                     drop_placeholders(&mut v);
@@ -1117,6 +1119,17 @@ mod tests {
         drop_placeholders(&mut v);
         assert_eq!((v["claims"].as_array().unwrap().len(), v["quotes"].as_array().unwrap().len()), (0, 0));
         assert_eq!(v["centralClaim"], "");
+
+        // The Cuba story of 31 December came with the whole example. Short values of it ("who",
+        // "fear") can't be told from an answer, so such a reading is not used at all.
+        let mut echo: Value = serde_json::from_str(signals::READ_SHAPE).unwrap();
+        echo["centralClaim"] = json!("...");
+        assert!(weigh::is_example(&echo));
+        assert!(!weigh::is_example(&json!({
+            "centralClaim": "Cuba was storing attack drones in Havana.",
+            "sentiment": {"overall": -1, "emotions": [{"emotion": "fear", "refs": [1]}], "toward": [{"entity": "Washington", "tone": -1, "refs": [2]}]},
+            "language": {"note": "hedging versus certainty across sources"}
+        })), "one example left in is dropped, the rest is kept");
     }
 
     /// The Strategy story of 31 December had no argument for either side, and a German
