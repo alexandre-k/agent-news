@@ -37,6 +37,7 @@ use crate::http::App;
 use crate::llm::{LlmErr, Payer};
 use crate::crawl::rivals;
 use crate::crawl::search::{Hit, Query};
+use crate::editorial::essay::{self, Article};
 use crate::editorial::signals;
 use crate::util;
 use serde_json::{Value, json};
@@ -726,7 +727,7 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
         let mut b = clean(&b?, n);
         drop_placeholders(&mut b);
         // The essay comes last: it reasons from the weighed points and both cases.
-        let essay = read_count(&srcs) >= ENOUGH_READ;
+        let enough = read_count(&srcs) >= ENOUGH_READ;
         let mut analysis = json!({
             "question": question, "happened": a["happened"], "disputed": a["disputed"], "perspectives": a["perspectives"], "unknowns": a["unknowns"], "why": a["why"],
             "caseFor": b["caseFor"], "caseAgainst": b["caseAgainst"], "crossVerdict": b["crossVerdict"], "blindSpots": b["blindSpots"], "framing": b["framing"],
@@ -739,24 +740,56 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
             .map(|(i, s)| json!({"site": s.hit.domain(), "country": rivals::canon(&s.hit.country), "title": s.hit.title, "read": s.was_read(), "state": known(i)["state"] == true, "type": known(i)["type"]}))
             .collect();
         crate::editorial::rhetoric::enforce_weights(&mut analysis, &cited);
-        let (sys_n, ask_n, room) = if essay {
-            (format!("{ESSAY_SYS}\n\n{method}"), "Write the essay: 900 to 1,400 words, fewer when the articles don't hold more.", 6_000)
-        } else {
-            (BRIEF_SYS.to_string(), "Write the brief.", 1_500)
+        let articles: Vec<Article> = srcs
+            .iter()
+            .zip(&cited)
+            .map(|(s, c)| Article {
+                site: s.hit.domain(),
+                text: format!("{}\n{}", s.hit.title, s.page.as_ref().map(|p| p.full.as_str()).filter(|f| f.len() > s.excerpt.len()).unwrap_or(&s.excerpt)),
+                read: s.was_read(),
+                first_hand: c["type"] == "official" || c["type"] == "research" || s.hit.domain().starts_with("blog."),
+            })
+            .collect();
+        let tidy = |v: &Value| {
+            let mut r = clean(v, n);
+            drop_placeholders(&mut r);
+            drop_step_headings(&mut r);
+            essay::drop_repeated_quotes(&mut r);
+            r
         };
-        let prompt_n = format!("{frame}\nThe analysis of these sources:\n{}\n\n{ask_n}\nReturn JSON with this shape, one entry for each paragraph:\n{NARRATIVE_SHAPE}", util::clip(&analysis.to_string(), 12_000));
-        ck.doing(json!({"what": "model", "pass": "debate", "model": app.llm.route(&cfg.model_analysis), "sources": n}));
-        let mut report = match app.llm.json(payer, &cfg.model_analysis, &sys_n, &prompt_n, room).await {
-            Ok(v) => clean(&v, n),
-            Err(e) => {
-                tracing::warn!("the essay failed, falling back to the points: {e}");
-                Value::Null
+        // An answer with next to no paragraphs is asked again. When no model writes an essay,
+        // the story gets a brief: it always says something of its own.
+        let mut report = Value::Null;
+        for long in [true, false].into_iter().skip(usize::from(!enough)) {
+            let (sys_n, ask_n, room, least) = if long {
+                (format!("{ESSAY_SYS}\n\n{method}"), "Write the essay: 900 to 1,400 words, fewer when the articles don't hold more.", 6_000, 4)
+            } else {
+                (BRIEF_SYS.to_string(), "Write the brief.", 1_500, 1)
+            };
+            let prompt_n = format!("{frame}\nThe analysis of these sources:\n{}\n\n{ask_n}\nReturn JSON with this shape, one entry for each paragraph:\n{NARRATIVE_SHAPE}", util::clip(&analysis.to_string(), 12_000));
+            let holds = move |v: &Value| essay::written(v, least);
+            let holds = Some(&holds as &(dyn Fn(&Value) -> bool + Sync));
+            ck.doing(json!({"what": "model", "pass": "debate", "model": app.llm.route(&cfg.model_analysis), "sources": n}));
+            report = match app.llm.json_with(payer, &cfg.model_analysis, &sys_n, &prompt_n, room, holds).await {
+                Ok(v) => tidy(&v),
+                Err(e) => {
+                    tracing::warn!("the {} failed: {e}", if long { "essay" } else { "brief" });
+                    continue;
+                }
+            };
+            // The editor sends an essay back once, with what it lacks (essay.rs).
+            let faults = if long { essay::faults(&report, &articles, &lang) } else { vec![] };
+            if !faults.is_empty() {
+                tracing::info!("the essay goes back to its writer: {}", faults.join(" | "));
+                let again = format!("{prompt_n}{}", essay::send_back(&report, &faults));
+                match app.llm.json_with(payer, &cfg.model_analysis, &sys_n, &again, room, holds).await.map(|v| tidy(&v)) {
+                    Ok(second) if essay::better(&report, &second, &articles, &lang) => report = second,
+                    Ok(_) => tracing::info!("the second essay is no better: the first stays"),
+                    Err(e) => tracing::warn!("the essay was not written again: {e}"),
+                }
             }
-        };
-        if report.is_object() {
-            drop_placeholders(&mut report);
-            drop_step_headings(&mut report);
-            report["format"] = json!(if essay { "essay" } else { "brief" });
+            report["format"] = json!(if long { "essay" } else { "brief" });
+            break;
         }
         ck.state["b"] = b;
         ck.state["read"] = read.unwrap_or(Value::Null);
@@ -1129,7 +1162,7 @@ mod tests {
             {"heading": "Chronological sequence and mechanics", "text": "a"},
             {"heading": "**Conclusion:**", "text": "b"},
             {"heading": "Higher rates mattered more than the war", "text": "c"},
-            {"text": "d"}]});
+            {"heading": "What’s next?", "text": "d"}]});
         drop_step_headings(&mut r);
         let h: Vec<&str> = r["narrative"].as_array().unwrap().iter().map(|p| p["heading"].as_str().unwrap_or("")).collect();
         assert_eq!(h, ["", "", "Higher rates mattered more than the war", ""]);
