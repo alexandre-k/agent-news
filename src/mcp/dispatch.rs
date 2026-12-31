@@ -117,7 +117,7 @@ pub(super) fn done(r: Result<Json<Value>, ApiError>) -> Value {
             }
             let mut msg = format!("{} ({code}, HTTP {})", v["message"].as_str().unwrap_or("failed"), st.as_u16());
             if code == "signin" {
-                msg.push_str(": sign in first (connect the server at /mcp/member, which signs in with OAuth), or send a member's billing key as `Authorization: Bearer <key>`");
+                msg.push_str(": sign in first (connect the server at /mcp/member, which signs in with OAuth), or send a billing key as `Authorization: Bearer <key>`");
             }
             if let Some(u) = v["topup_url"].as_str() {
                 msg.push_str(&format!("; credit can be added at {u}"));
