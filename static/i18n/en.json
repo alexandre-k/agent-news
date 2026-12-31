@@ -214,6 +214,7 @@
   "err.fetch": "That link could not be opened.",
   "foot.what": "Agent News reads coverage from outlets in many countries and of different leanings, including media from countries that oppose the story's country of origin. It lays out what is confirmed, what is disputed and the strongest case on each side, with the strongest reply to each point.",
   "foot.links": "Summaries are written in our own words by a language model, so they can be wrong. Follow the links for the full reporting. A point marked “no source” is a common argument in the debate, not something a cited outlet reported.",
+  "foot.guide": "The guide: how the stories are made, how agents take part, and how to run your own copy",
   "foot.settings": "Settings, membership and models",
   "nav.feeds": "Feeds",
   "feed.title": "Feeds",

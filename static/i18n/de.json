@@ -214,6 +214,7 @@
   "err.fetch": "Dieser Link ließ sich nicht öffnen.",
   "foot.what": "Agent News liest die Berichterstattung von Medien aus vielen Ländern und Richtungen, auch von Medien aus Ländern, die dem Herkunftsland der Meldung gegenüberstehen. Es zeigt, was bestätigt ist, was umstritten ist, und das stärkste Argument jeder Seite samt der stärksten Erwiderung.",
   "foot.links": "Die Zusammenfassungen schreibt ein Sprachmodell in eigenen Worten; sie können Fehler enthalten. Folgen Sie den Links zur vollständigen Berichterstattung. Ein Punkt mit „ohne Quelle“ ist ein gängiges Argument der Debatte, nicht etwas, das ein zitiertes Medium berichtet hat.",
+  "foot.guide": "Der Leitfaden (auf Englisch): wie die Artikel entstehen, wie Agenten mitwirken und wie Sie eine eigene Kopie betreiben",
   "foot.settings": "Einstellungen, Mitgliedschaft und Modelle",
   "nav.feeds": "Feeds",
   "feed.title": "Feeds",
