@@ -410,7 +410,8 @@ pub fn view(r: &Row, steps: Option<Vec<Value>>, all: bool, now: i64) -> Value {
 // ── counting them ──────────────────────────────────────────────────────────────
 
 /// (agent, result, reason) → runs, since this server started.
-static COUNTS: LazyLock<Mutex<BTreeMap<(String, String, String), u64>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+type Counts = BTreeMap<(String, String, String), u64>;
+static COUNTS: LazyLock<Mutex<Counts>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
 /// Prometheus text: how runs end, and why they fail.
 pub fn metrics() -> String {
