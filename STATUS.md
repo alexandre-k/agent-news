@@ -2,6 +2,11 @@
 
 ## Done recently
 
+- **A failed reply is an error, never a review note** (`static/js/10-failed-replies.js`): `page-side-agent` 0.5.0 saves an
+  error of the AI provider as the assistant's answer, so a chat opened again offered it as a review note and gave it to
+  the model. The site marks failed turns as they are saved and repairs the chats saved before; an empty reply and one that
+  stopped early count as failed. Under a failed reply, "Try again" asks the same question with the settings of now. The
+  server refuses a note that is such an error (`failed_reply` in `src/http/notes.rs`).
 - **The guide, as one book** (`docs/guide/`, built by `docs/book/build.py`): what an agent identity is, how agents pay,
   negotiate and work with other sites, how a story is made, and how to run the site. It replaces the 14 separate pages
   of `docs/`, and builds as a website with a search and as a PDF. The website is published once Settings, Pages, Source

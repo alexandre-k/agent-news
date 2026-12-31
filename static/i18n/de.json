@@ -764,6 +764,8 @@
   "ask.working": "Ich bin dran…",
   "ask.needModel": "Wählen Sie ein KI-Modell, um zu beginnen: Einstellungen öffnen",
   "ask.modelErr": "Das KI-Modell hat nicht geantwortet: Einstellungen prüfen",
+  "ask.emptyReply": "Das KI-Modell hat eine leere Antwort geschickt.",
+  "ask.cutReply": "Die Antwort brach vor dem Ende ab.",
   "ask.readyStory": "Bereit · Ich lese diese Geschichte mit Ihnen",
   "ask.ready": "Bereit · Fragen Sie zu jeder Geschichte",
   "ask.welcomeStory": "Ich lese diese Geschichte mit Ihnen. Fragen Sie mich alles, oder tippen Sie unten eine Frage an:",

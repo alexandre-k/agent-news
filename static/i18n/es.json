@@ -764,6 +764,8 @@
   "ask.working": "Trabajando en ello…",
   "ask.needModel": "Elija un modelo de IA para empezar: abra los ajustes",
   "ask.modelErr": "El modelo de IA no respondió: revise los ajustes",
+  "ask.emptyReply": "El modelo de IA envió una respuesta vacía.",
+  "ask.cutReply": "La respuesta se cortó antes de terminar.",
   "ask.readyStory": "Listo · Leyendo esta noticia con usted",
   "ask.ready": "Listo · Pregunte por cualquier noticia",
   "ask.welcomeStory": "Estoy leyendo esta noticia con usted. Pregúnteme lo que quiera o toque una pregunta para empezar:",
