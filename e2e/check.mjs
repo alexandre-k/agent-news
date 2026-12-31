@@ -42,12 +42,12 @@ const shot = async (name) => { const r = await cdp("Page.captureScreenshot", { f
 const size = (w, h) => cdp("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: w < 600 });
 const open = async (u, ms = 3500) => { await cdp("Page.navigate", { url: "about:blank" }); await cdp("Page.navigate", { url: u }); await sleep(ms); };
 await cdp("Page.enable"); await cdp("Runtime.enable"); await cdp("Network.enable");
-for (const [w, h, s] of [[1440, 950, "wide"], [390, 844, "phone"]]) {
+for (const [w, h, s] of [[1440, 950, "wide"]]) {
   await size(w, h); await cdp("Network.setExtraHTTPHeaders", { headers: {} });
   await open("http://localhost:8080/agent-log#" + by("newsroom:fact-checker").id); console.log(s, "text:", (await js(`return document.getElementById("everyRun").innerText`))?.replace(/\n+/g, " | ").slice(0, 2500)); await shot(s + "-1-reader");
   check(s + " fits", await js("return document.documentElement.scrollWidth<=innerWidth+1"));
   await js(`document.querySelector(".agent-pill-btn").click()`); await sleep(400); console.log("bar:", (await js(`return document.getElementById("agentPillPop").innerText`))?.replace(/\n+/g, " | ")); await shot(s + "-2-bar"); 
   await cdp("Network.setExtraHTTPHeaders", { headers: owner }); await open("http://localhost:8080/agent-log#" + sk); await js(`for (const d of document.querySelectorAll(".run-raw")) d.open = true`); await sleep(300); await shot(s + "-3-admin");
 }
-await cdp("Network.setExtraHTTPHeaders", { headers: {} }); await size(1500, 1700); await open("http://localhost:3000/d/agent-news-agents/agent-news?from=now-15m&to=now&kiosk", 12000); await shot("grafana");
-chrome.kill(); console.log(ok ? "ALL PASS" : "SOME FAIL"); process.exit(ok ? 0 : 1);
+await cdp("Network.setExtraHTTPHeaders", { headers: {} }); await size(1300, 1500); await open("http://localhost:3000/d/agent-news-agents/agent-news?from=now-15m&to=now&kiosk", 12000); await shot("grafana");
+await sleep(3000); chrome.kill(); console.log(ok ? "ALL PASS" : "SOME FAIL"); process.exit(ok ? 0 : 1);

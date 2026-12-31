@@ -22,3 +22,10 @@ jobs:
       - run: node e2e/check.mjs
       - if: always()
         run: tail -12 /tmp/server.log | cut -c1-400; docker logs col 2>&1 | tail -15
+  own:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: timeout 240 node e2e/own.mjs
