@@ -23,7 +23,7 @@ const clear = () => js(`const i=document.getElementById("ns-input");i.value="";i
 const menu = () => js(`const m=document.getElementById("ns-mention-menu");return m.hidden?[]:[...m.children].map(o=>o.dataset.handle+(o.getAttribute("aria-selected")==="true"?"*":""))`);
 const idle = () => until(`!document.querySelector('.ns-inputbar[data-turn-active="true"]')`, 40000);
 const last = async () => (await text("#ns-msgs .ns-msg.bot:not(.site-job)")).pop();
-const send = async (s) => { await clear(); await type(s); await key("Escape", 27); await key("Enter", 13); await sleep(500); };
+const send = async (s) => { await clear(); await type(s); if ((await menu()).length) await key("Escape", 27); await key("Enter", 13); await sleep(500); };
 const card = () => js(`const c=[...document.querySelectorAll("#ns-msgs .run-card")].pop();return c?[...c.querySelectorAll(".run-agent")].map(a=>a.innerText.replace(/\\s+/g," ")):null`);
 const open = async (path) => { await cdp("Page.navigate", { url: base + path }); await until(`document.querySelector("#agentPill")&&document.getElementById("askBtn")&&!document.getElementById("askBtn").hidden`); await sleep(1500);
   await js(`if(!document.body.classList.contains("an-assistant-open"))document.getElementById("askBtn").click()`); await until(`document.getElementById("ns-input")`); await sleep(1500); await js(`document.getElementById("ns-input").focus()`); };
@@ -34,7 +34,7 @@ for (const [w, h, k] of [[1440, 900, "computer"], [390, 844, "phone"]].filter((x
   await cdp("Page.navigate", { url: base + "/settings" }); await sleep(1200); await js("localStorage.clear();sessionStorage.clear()");
   await open("/story/" + ID);
   await type("@"); await until(`document.querySelectorAll("#ns-mention-menu .at-item").length>9`, 5000);
-  say("menu:", await menu()); await shot("menu-" + k);
+  say("menu:", await menu()); ok("one lit, the rest plain", await js(`const c=[...document.querySelectorAll("#ns-mention-menu .at-item")].map(x=>getComputedStyle(x).backgroundColor);return c[0]!==c[1]&&c[1]==="rgba(0, 0, 0, 0)"`)); await shot("menu-" + k);
   ok("fits", await js("return document.documentElement.scrollWidth<=innerWidth+1"));
   const m = await menu();
   ok("the seven, the newsroom, then the sites", m.slice(0, 9).join() === "delegatus*,contrarius,nuancius,pendatus,insomnius,rejectus,lastminutus,skeptic,fact-checker" && m.includes("lingo-bridge") && !m.includes("agent-news-assistant"), m);
