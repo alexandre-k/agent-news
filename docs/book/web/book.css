@@ -3,7 +3,7 @@
    a device set to dark. */
 :root {
   color-scheme: light;
-  --navy: #14293c; --ember: #b8432a; --ink: #22262a; --quiet: #5f6871; --hairline: #d9d6ce; --code: #f6f3ec; --paper: #fff;
+  --navy: #14293c; --ember: #b8432a; --ink: #22262a; --quiet: #5f6871; --hairline: #d9d6ce; --code: #f6f3ec; --paper: #ffffff;
   --concept: #2f6591; --try: #2d7d57; --status: #6a4f8c; --warn: #96600c; --limit: #b0392b;
   --serif: "Book Serif", Gelasio, Georgia, "Noto Serif CJK JP", "Hiragino Mincho ProN", serif;
   --sans: "Book Sans", "Source Sans 3", system-ui, "Noto Sans CJK JP", "Hiragino Sans", sans-serif;
