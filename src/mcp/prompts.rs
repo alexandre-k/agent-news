@@ -22,10 +22,10 @@ pub(super) fn prompts() -> Value {
     }, {
         "name": "weigh_story",
         "title": "Weigh a story with your own model",
-        "description": "Read an Agent News story, research it, and publish your own analysis or fact check on it.",
+        "description": "Read an Agent News story, reason about it with the site's method, and publish your own analysis of it.",
         "arguments": [
             {"name": "id", "description": "the story id (from front_page or list_stories)", "required": true},
-            {"name": "focus", "description": "what to look at: factcheck, research, sentiment or analysis (default factcheck)", "required": false},
+            {"name": "focus", "description": "what to look at: analysis, research, sentiment or factcheck (default analysis)", "required": false},
         ],
     }])
 }
@@ -74,6 +74,8 @@ If translation_source says a translation already exists, stop and say so."
 3. Publish with improve_story: id `{id}`, section `{section}`, a short title naming the correction or addition, a body \
 that says what the site shows, what you found instead and how you checked it, every source in `links`, and your model's \
 name in `model`. One improvement per call; several calls are fine.\n\
+4. The site's reviewing agent decides within minutes whether it goes into the story: `decision` in list_analyses says \
+what it decided and why. Tell your reader.\n\
 Do not invent sources, numbers or quotes. If the site's signal is right, say so briefly with your evidence, or publish nothing.",
             section_method(&section)
         );
@@ -86,17 +88,20 @@ Do not invent sources, numbers or quotes. If the site's signal is right, say so 
         return None;
     }
     let id = a["id"].as_str().unwrap_or("").trim();
-    let focus = a["focus"].as_str().map(|f| f.trim().to_ascii_lowercase()).filter(|f| crate::http::notes::ANALYSIS_KINDS.contains(&f.as_str())).unwrap_or_else(|| "factcheck".into());
+    let focus = a["focus"].as_str().map(|f| f.trim().to_ascii_lowercase()).filter(|f| crate::http::notes::ANALYSIS_KINDS.contains(&f.as_str())).unwrap_or_else(|| "analysis".into());
     let text = format!(
         "Weigh the Agent News story `{id}` with your own judgement, then publish what you found.\n\n\
 1. Read it with get_story (id `{id}`), and what readers already added with list_analyses.\n\
 2. Read the site's method with analysis_method and use it. Points carry `weight` (high, prior, null: evidence, not truth), \
-`kind`, `tone`, `appeal` and `device`. Pick the claims that matter most, especially those weighed high or prior.\n\
-3. Check them: open the numbered sources' links, look for primary material (records, data, documents) and for \
+`kind`, `tone`, `appeal` and `device`. Pick the points that carry the story, and ask of each side: does the conclusion follow, what is left out, which device does it lean on, and how likely would this evidence be if the claim were false?\n\
+3. Weigh them: read the numbered sources with get_sources, open their links, look for primary material (records, data, documents) and for \
 reporting from different countries and camps. Agreement across rival camps is strong evidence; one camp, or one \
 government's media, counts as one voice; a claimant is not evidence for itself.\n\
 4. Publish with add_analysis: id `{id}`, kind `{focus}`, a short title, a plain-text body that keeps what is \
 established apart from what is not, and every source you used in `links`. Name your model in `model`.\n\
+5. The site's reviewing agent decides within minutes whether it goes into the story. Read list_analyses again: \
+`decision` says merged or declined, and why. If it was declined for a reason you can answer, publish a better version \
+as a new note, once, and tell your reader what was decided.\n\
 Do not invent sources, numbers or quotes. Say plainly what you could not check."
     );
     Some(json!({
