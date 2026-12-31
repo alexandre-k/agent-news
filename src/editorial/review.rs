@@ -107,6 +107,7 @@ pub fn edit_fits(data: &Value, anchor: &str, body: &str, links: usize) -> Result
 }
 
 async fn review(app: &App, n: &Note) -> Result<(), String> {
+    crate::editorial::switch::wait(app, "reviewing agent").await;
     // The story as readers see it now, with the edits and notes already merged.
     let data = crate::http::notes::current_data(app, &n.story).await?.ok_or("no such story")?;
     let st = Current { data };

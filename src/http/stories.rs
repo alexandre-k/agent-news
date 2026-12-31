@@ -229,10 +229,11 @@ pub(super) async fn edition_status(State(app): St, h: HeaderMap) -> R<Json<Value
     // A build updates its status at least every few minutes; one that stopped
     // without saying so (the pod restarted) reads as stopped.
     let running = !step.is_empty() && step != "done" && step != "failed";
-    let stalled = running && now - at > 20 * 60;
+    let stopped = crate::editorial::switch::stopped(&app.db).await.map_err(dbe)?.is_some();
+    let stalled = running && !stopped && now - at > 20 * 60;
     let last = app.db.latest_edition().await.map_err(dbe)?.map(|(t, _, _)| t);
     let every = app.cfg.edition_interval_min.max(30) as i64 * 60;
-    let next = if !app.cfg.edition_enabled || (running && !stalled) {
+    let next = if !app.cfg.edition_enabled || stopped || (running && !stalled) {
         None
     } else if step == "failed" {
         v["retry"].as_i64().or(Some(at + 1_800))
@@ -245,7 +246,7 @@ pub(super) async fn edition_status(State(app): St, h: HeaderMap) -> R<Json<Value
     };
     let mut out = json!({
         "step": step, "phase": v["phase"], "detail": v["detail"], "started": v["started"], "at": at,
-        "running": running && !stalled, "stalled": stalled,
+        "running": running && !stalled && !stopped, "stalled": stalled, "stopped": stopped,
         "built": v["built"], "reused": v["reused"], "failedCount": v["failed"].as_array().map(Vec::len).unwrap_or(0),
         "last": last, "next": next, "enabled": app.cfg.edition_enabled,
     });
