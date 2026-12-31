@@ -1627,6 +1627,8 @@
   "ag.off": "Apagado",
   "ag.running": "Trabajando",
   "ag.failing": "Con errores",
+  "ag.retry": "Reintentando",
+  "ag.failed": "Su último turno falló. Vuelve a intentarlo: {when}.",
   "ag.healthy": "En marcha",
   "ag.waiting": "Espera su primer turno",
   "ag.every": "cada {n} min",

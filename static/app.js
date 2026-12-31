@@ -4698,6 +4698,15 @@ async function historyPage(id) {
 
 // ── the agent log: every change readers and their assistants made ─────────────
 
+// The edits of the log: those in their story, and those nobody has decided on yet. The
+// reviewing agent's decision is an entry of its own, about the same note.
+function editCounts(xs) {
+  const by = (...kinds) => new Set(xs.filter((c) => kinds.includes(c.kind)).map((c) => c.analysis));
+  const inStory = by("merged", "edited"), decided = by("merged", "edited", "declined", "deleted");
+  const edits = [...by("proposed")];
+  return { applied: edits.filter((id) => inStory.has(id)).length, waiting: edits.filter((id) => !decided.has(id)).length };
+}
+
 async function agentLogPage() {
   renderTopics("");
   pageMeta(t("log.title"), "");
@@ -4723,8 +4732,7 @@ async function agentLogPage() {
   const dist = xs.filter((c) => c.kind === "distilled");
   const notesIn = xs.filter((c) => c.kind === "note").length;
   const saved = dist.reduce((a, c) => { const n = xs.find((x) => x.kind === "note" && x.analysis === c.analysis); return a + Math.max(0, words(n && n.added) - words(c.detail)); }, 0);
-  const applied = xs.filter((c) => c.kind === "edited").length;
-  const waiting = xs.filter((c) => c.kind === "proposed").length - applied;
+  const { applied, waiting } = editCounts(xs);
   const stat = (k, v, note, cls) => el("div", { class: "stat" }, el("span", { class: "stat-k", text: t(k) }), el("b", { class: "stat-v " + (cls || ""), text: v }), el("span", { class: "note", text: note }));
   setMain(el("div", { class: "pg" },
     el("header", { class: "pg-head" },
@@ -4733,7 +4741,7 @@ async function agentLogPage() {
     el("div", { class: "stats" },
       stat("log.s.margin", t("log.s.marginV", { n: notesIn }), t("log.s.marginN"), "ok"),
       stat("log.s.saved", t("log.s.savedV", { n: saved }), t("log.s.savedN", { n: dist.length })),
-      stat("log.s.edits", t("log.s.editsV", { n: applied }), t("log.s.editsN", { n: Math.max(0, waiting) }), "warn")),
+      stat("log.s.edits", t("log.s.editsV", { n: applied }), t("log.s.editsN", { n: waiting }), "warn")),
     agentRoster(all.agents || []),
     agentRecords(all.records || []),
     list));
@@ -4742,7 +4750,7 @@ async function agentLogPage() {
 
 // The newsroom's agents, each with what it is doing now (GET /api/agents).
 function agentRoster(xs) {
-  const state = (a) => !a.enabled ? ["", "ag.off"] : a.running ? ["info", "ag.running"] : a.lastError ? ["bad", "ag.failing"] : a.healthy ? ["ok", "ag.healthy"] : ["warn", "ag.waiting"];
+  const state = (a) => !a.enabled ? ["", "ag.off"] : a.running ? ["info", "ag.running"] : a.failures > 1 ? ["bad", "ag.failing"] : a.failures ? ["warn", "ag.retry"] : a.healthy ? ["ok", "ag.healthy"] : ["warn", "ag.waiting"];
   return el("section", { class: "ag", "aria-label": t("ag.title") },
     el("h2", { class: "rail-h3", text: t("ag.title") }),
     xs.length ? el("div", { class: "ag-list" }, xs.map((a) => {
@@ -4751,7 +4759,7 @@ function agentRoster(xs) {
         el("div", { class: "log-h" }, el("span", { class: "lbadge " + cls, text: t(key) }), el("b", { text: "@" + a.name }),
           el("span", { class: "note", text: [a.role, a.model, t("ag.every", { n: a.everyMinutes })].filter(Boolean).join(" · ") })),
         el("p", { class: "note", text: t("ag.stats", { notes: a.notes, merged: a.merged, declined: a.declined }) + (a.lastRun ? " · " + t("ag.last", { when: date(a.lastRun, true) }) : "") }),
-        a.lastError ? el("p", { class: "note bad", text: a.lastError }) : null,
+        a.failures ? el("p", { class: "note", text: t("ag.failed", { when: date(a.nextRun, true) }) }) : null,
         a.lastNote ? el("p", { class: "note" }, nav("/story/" + encodeURIComponent(a.lastNote.story), t("ag.lastNote"))) : null);
     })) : el("p", { class: "note", text: t("ag.none") }));
 }
