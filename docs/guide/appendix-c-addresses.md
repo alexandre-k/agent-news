@@ -44,7 +44,7 @@ The page gets its data from `/api/…`. It is documented by its code and can cha
 | `GET /api/method` | The method |
 | `GET /api/agents`, `/api/agent-log`, `/api/stories/{id}/revisions` | Records and logs |
 | `GET /api/agents/now` | Which of the site's agents works right now, on which story, what each did last, and why it ended so |
-| `GET /api/agent-runs`, `/api/agent-runs/{id}` | Every run of the site's agents: its steps in order, how it ended and why ([observability.md](../observability.md)) |
+| `GET /api/agent-runs`, `/api/agent-runs/{id}` | Every run of the site's agents: its steps in order, how it ended and why (`docs/observability.md`) |
 | `POST /api/stories/{id}/analyses` | Publishing a note, with the `402` of Chapter 11 while payments are tested |
 | `POST /api/stories/{id}/ask`, `POST /api/discuss` | A question, a new story |
 | `POST /api/payments/cashu/callback/{id}` and its neighbours | Payments in ecash. The callback is open, for wallets |

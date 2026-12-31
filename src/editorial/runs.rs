@@ -165,8 +165,8 @@ impl Run {
         let kind = data["kind"].as_str().unwrap_or("");
         macro_rules! told {
             ($lvl:ident) => {
-                tracing::$lvl!(target: "agent_run", agent.run = %self.id, agent.name = name, agent.module = %self.agent, agent.event = event, agent.step = kind,
-                    agent.result = result, agent.reason = reason, agent.story = %story, trace_id = %self.trace, "{line}")
+                tracing::$lvl!(target: "agent_run", trace_id = %self.trace, agent.run = %self.id, agent.name = name, agent.module = %self.agent, agent.event = event, agent.step = kind,
+                    agent.result = result, agent.reason = reason, agent.story = %story, "{line}")
             };
         }
         if ok { told!(info) } else { told!(error) }
