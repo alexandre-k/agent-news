@@ -118,6 +118,10 @@ pub(crate) fn link_sources(data: &mut Value, links: &Value, text: &str) -> Strin
 /// it cites none, the ones the block had.
 fn apply_edit(data: &mut Value, anchor: &str, text: &str, mark: Value) -> bool {
     let (plain, cited) = strip_refs(text);
+    let independent = {
+        let nums: Vec<usize> = cited.iter().map(|n| *n as usize).collect();
+        crate::editorial::voices::count(&nums, data["refs"].as_array().map_or(&[][..], Vec::as_slice))
+    };
     let text = plain.as_str();
     let mut v = &mut *data;
     for p in anchor.split('.').filter(|p| !p.is_empty()) {
@@ -141,6 +145,9 @@ fn apply_edit(data: &mut Value, anchor: &str, text: &str, mark: Value) -> bool {
                 let mut refs = cited.clone();
                 refs.dedup();
                 o.insert("refs".into(), json!(refs));
+                if o.contains_key("independent") {
+                    o.insert("independent".into(), json!(independent));
+                }
             }
             o.insert("edited".into(), mark);
             true

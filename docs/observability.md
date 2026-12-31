@@ -11,7 +11,7 @@ Every trace span, log line, and metric uses the agent's nickname as `agent.name`
 | Browser | `delegatus` | `agent_desk` | Main assistant orchestrator |
 | Browser | `contrarius` | `skeptic` | Read-only debate opponent |
 | Browser | `nuancius` | `fact_checker` | Triangulation desk (contextualizing, triangulation, provenance tracing, perspective mapping, evidence weighing, consensus mapping, steelmanning — no binary true/false verdicts) |
-| Browser | `pendatus` | `science_desk` | Research & peer-review desk |
+| Browser | `pedantus` | `science_desk` | Research & peer-review desk |
 | Server | `lastminutus` | `edition` / `builds` | Front-page & story builder |
 | Server | `rejectus` | `reviewer` | Reviewing agent (merges or declines notes) |
 | Server | `insomnius` | `newsroom:<name>` | Autonomous scheduled newsroom agents |

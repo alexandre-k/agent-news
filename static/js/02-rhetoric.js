@@ -92,15 +92,30 @@ function catName(x) {
   const emo = !d && x.emotion && apKind(x) !== "reason" ? emoName(x.emotion) : "";
   return [t("c." + c), d ? tacticName(d) : emo].filter(Boolean).join(" · ");
 }
+// How many independent sources a point rests on, as the program counted them
+// (voices.rs); null in stories built before it did.
+function voicesOf(x) { return x && Number.isInteger(x.independent) ? x.independent : null; }
+function voicesText(x) {
+  const n = voicesOf(x);
+  if (n === null || !(x.refs || []).length) return "";
+  return n > 1 ? t("vo.n", { n }) : t("vo." + n);
+}
+// The weight's short name. A point that several report is not "single-source": what is
+// left to trust there is the one who says it.
+function weightName(x) {
+  const w = weightOf(x);
+  return !w ? "" : w === "prior" && voicesOf(x) > 1 ? t("w.indirect") : t("w." + w);
+}
 function labelTip(x) {
-  const w = weightOf(x), v = toneOf(x);
-  return [w ? t("w." + w) : "", catName(x), v !== null ? t("hl.toneIs", { tone: t("tone." + (v + 2)) }) : ""].filter(Boolean).join(" · ");
+  const v = toneOf(x);
+  return [weightName(x), voicesText(x), catName(x), v !== null ? t("hl.toneIs", { tone: t("tone." + (v + 2)) }) : ""].filter(Boolean).join(" · ");
 }
 // The design's badges: evidence weight, then the dialectical category.
 function pill(cls, text, title) { return el("span", { class: "pill " + cls, title: title || null }, el("i", { "aria-hidden": "true" }), el("span", { text })); }
 function pills(x) {
-  const w = weightOf(x), c = catOf(x), d = deviceOf(x);
-  const out = [w ? pill("p-w-" + w, t("w." + w + "Long"), t("w." + w + ".what")) : null,
+  const w = weightOf(x), c = catOf(x), d = deviceOf(x), n = voicesText(x);
+  const out = [w ? pill("p-w-" + w, voicesOf(x) > 1 && w === "prior" ? t("w.indirect") : t("w." + w + "Long"), t("w." + w + ".what")) : null,
+    n ? pill("p-src", n, t("vo.what")) : null,
     c ? pill("p-c-" + c, catName(x), d ? t("dv." + d + ".what") + " " + t("dv." + d + ".src") + "." : t("c." + c + ".what")) : null].filter(Boolean);
   return out.length ? el("span", { class: "pills" }, out) : null;
 }
@@ -195,7 +210,7 @@ function dossierCard(st, n, q, x) {
         el("span", { class: "dos-n", text: "[" + n + "]" + (lang ? " " + langTag(lang) : "") }),
         el("b", { text: r.outlet || r.site }),
         el("span", { class: "dos-c" + (r.rival ? " rival" : ""), text: [r.country ? country(r.country) : t("src.noCountry"), r.rival ? t("src.rival") : r.origin ? t("src.origin") : ""].filter(Boolean).join(" · ") })),
-      el("span", { class: "dos-r" }, w ? el("span", { class: "dos-w p-w-" + w, text: t("w." + w) }) : null, trBtn, ext(r.url, t("dos.original")))),
+      el("span", { class: "dos-r" }, w ? el("span", { class: "dos-w p-w-" + w, text: weightName(x) }) : null, trBtn, ext(r.url, t("dos.original")))),
     q && q.text ? null : el("p", { class: "note dos-lab", text: t("src.noQuote") }),
     words, tr, status);
 }

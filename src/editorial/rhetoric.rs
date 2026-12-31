@@ -125,11 +125,12 @@ pub fn weight(v: &Value) -> Value {
 }
 
 /// Make every point's evidence weight agree with what it cites: a point with no
-/// sources weighs "null"; "high" needs two independent voices or a primary source
-/// (official records, research). Same-country state outlets are one voice, and so are
-/// outlets that carry the same headline: they reprint one report. A source whose article
-/// was not read (`read` false) can't raise a weight, since a headline shows a claim and
-/// not what supports it. A point the model left unweighed gets a weight from the same rules.
+/// sources weighs "null"; "high" needs two independent voices (voices.rs) or first-hand
+/// material (official records, research). A source whose article was not read (`read` false)
+/// can't raise a weight, since a headline shows a claim and not what supports it. A plain fact
+/// that two independent voices report is "high" even where the model said "prior". A point the
+/// model left unweighed gets a weight from the same rules. How many independent voices a
+/// point has stays beside it, as `independent`.
 pub fn enforce_weights(v: &mut Value, refs: &[Value]) {
     match v {
         Value::Object(m) => {
@@ -138,33 +139,23 @@ pub fn enforce_weights(v: &mut Value, refs: &[Value]) {
                 let nums: Vec<usize> = m["refs"].as_array().into_iter().flatten().filter_map(|x| x.as_u64()).map(|x| x as usize).collect();
                 let cited: Vec<&Value> = nums.iter().filter_map(|n| refs.get(n.wrapping_sub(1))).collect();
                 let opened: Vec<&&Value> = cited.iter().filter(|r| r["read"] != false).collect();
-                let mut reports: Vec<&str> = vec![];
-                let mut voices: Vec<String> = opened
-                    .iter()
-                    .filter(|r| {
-                        let title = r["title"].as_str().unwrap_or("");
-                        // The same text (pipeline/gather.rs), or the same headline.
-                        let same_text = r["copyOf"].as_u64().is_some_and(|k| nums.contains(&(k as usize)));
-                        let copy = same_text || reports.iter().any(|t| crate::crawl::direct::same_headline(t, title));
-                        reports.push(title);
-                        !copy
-                    })
-                    .map(|r| if r["state"] == true { format!("state:{}", r["country"].as_str().unwrap_or("")) } else { r["site"].as_str().unwrap_or("").to_string() })
-                    .collect();
-                voices.sort();
-                voices.dedup();
-                let primary = opened.iter().any(|r| matches!(r["type"].as_str(), Some("official" | "research")));
-                let fits_high = voices.len() >= 2 || primary;
+                let voices = crate::editorial::voices::count(&nums, refs);
+                // Stories built before `primary` have only the model's label.
+                let primary = opened.iter().any(|r| r["primary"].as_bool().unwrap_or(matches!(r["type"].as_str(), Some("official" | "research"))));
+                let fits_high = voices >= 2 || primary;
+                let fact = m.get("kind").and_then(Value::as_str) == Some("fact");
                 let w = match (weight(m.get("weight").unwrap_or(&Value::Null)).as_str(), cited.is_empty()) {
                     (_, true) => "null",
                     (Some("high"), _) if !fits_high => "prior",
                     (Some("high"), _) => "high",
                     (Some("null"), _) => "null",
+                    (Some(_), _) if fact && voices >= 2 => "high",
                     (Some(_), _) => "prior",
-                    _ if fits_high && m.get("kind").and_then(Value::as_str) == Some("fact") => "high",
+                    _ if fits_high && fact => "high",
                     _ => "prior",
                 };
                 m.insert("weight".into(), json!(w));
+                m.insert("independent".into(), json!(voices));
             }
             for (k, x) in m.iter_mut() {
                 if k != "quotes" && k != "refs" {
@@ -664,6 +655,17 @@ mod tests {
         let mut v = json!({"happened": [{"text": "y", "refs": [1, 3], "weight": "high"}]});
         enforce_weights(&mut v, &refs);
         assert_eq!(v["happened"][0]["weight"], "prior");
+        assert_eq!(v["happened"][0]["independent"], 1);
+        // A plain fact that two independent outlets report needs no trust in either.
+        let mut v = json!({"happened": [{"text": "y", "refs": [2, 3], "weight": "prior", "kind": "fact"}, {"text": "y", "refs": [2, 3], "weight": "prior", "kind": "claim"}]});
+        enforce_weights(&mut v, &refs);
+        let got: Vec<(&str, u64)> = v["happened"].as_array().unwrap().iter().map(|p| (p["weight"].as_str().unwrap(), p["independent"].as_u64().unwrap())).collect();
+        assert_eq!(got, [("high", 2), ("prior", 2)]);
+        // A model's label makes no page a record; the address does.
+        let refs = [json!({"site": "a.com", "type": "research", "primary": false}), json!({"site": "b.gov", "type": "official", "primary": true})];
+        let mut v = json!({"happened": [{"text": "x", "refs": [1], "weight": "high"}, {"text": "x", "refs": [2], "weight": "high"}]});
+        enforce_weights(&mut v, &refs);
+        assert_eq!((v["happened"][0]["weight"].clone(), v["happened"][1]["weight"].clone()), (json!("prior"), json!("high")));
     }
 
     #[test]

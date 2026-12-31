@@ -786,15 +786,30 @@ function catName(x) {
   const emo = !d && x.emotion && apKind(x) !== "reason" ? emoName(x.emotion) : "";
   return [t("c." + c), d ? tacticName(d) : emo].filter(Boolean).join(" · ");
 }
+// How many independent sources a point rests on, as the program counted them
+// (voices.rs); null in stories built before it did.
+function voicesOf(x) { return x && Number.isInteger(x.independent) ? x.independent : null; }
+function voicesText(x) {
+  const n = voicesOf(x);
+  if (n === null || !(x.refs || []).length) return "";
+  return n > 1 ? t("vo.n", { n }) : t("vo." + n);
+}
+// The weight's short name. A point that several report is not "single-source": what is
+// left to trust there is the one who says it.
+function weightName(x) {
+  const w = weightOf(x);
+  return !w ? "" : w === "prior" && voicesOf(x) > 1 ? t("w.indirect") : t("w." + w);
+}
 function labelTip(x) {
-  const w = weightOf(x), v = toneOf(x);
-  return [w ? t("w." + w) : "", catName(x), v !== null ? t("hl.toneIs", { tone: t("tone." + (v + 2)) }) : ""].filter(Boolean).join(" · ");
+  const v = toneOf(x);
+  return [weightName(x), voicesText(x), catName(x), v !== null ? t("hl.toneIs", { tone: t("tone." + (v + 2)) }) : ""].filter(Boolean).join(" · ");
 }
 // The design's badges: evidence weight, then the dialectical category.
 function pill(cls, text, title) { return el("span", { class: "pill " + cls, title: title || null }, el("i", { "aria-hidden": "true" }), el("span", { text })); }
 function pills(x) {
-  const w = weightOf(x), c = catOf(x), d = deviceOf(x);
-  const out = [w ? pill("p-w-" + w, t("w." + w + "Long"), t("w." + w + ".what")) : null,
+  const w = weightOf(x), c = catOf(x), d = deviceOf(x), n = voicesText(x);
+  const out = [w ? pill("p-w-" + w, voicesOf(x) > 1 && w === "prior" ? t("w.indirect") : t("w." + w + "Long"), t("w." + w + ".what")) : null,
+    n ? pill("p-src", n, t("vo.what")) : null,
     c ? pill("p-c-" + c, catName(x), d ? t("dv." + d + ".what") + " " + t("dv." + d + ".src") + "." : t("c." + c + ".what")) : null].filter(Boolean);
   return out.length ? el("span", { class: "pills" }, out) : null;
 }
@@ -889,7 +904,7 @@ function dossierCard(st, n, q, x) {
         el("span", { class: "dos-n", text: "[" + n + "]" + (lang ? " " + langTag(lang) : "") }),
         el("b", { text: r.outlet || r.site }),
         el("span", { class: "dos-c" + (r.rival ? " rival" : ""), text: [r.country ? country(r.country) : t("src.noCountry"), r.rival ? t("src.rival") : r.origin ? t("src.origin") : ""].filter(Boolean).join(" · ") })),
-      el("span", { class: "dos-r" }, w ? el("span", { class: "dos-w p-w-" + w, text: t("w." + w) }) : null, trBtn, ext(r.url, t("dos.original")))),
+      el("span", { class: "dos-r" }, w ? el("span", { class: "dos-w p-w-" + w, text: weightName(x) }) : null, trBtn, ext(r.url, t("dos.original")))),
     q && q.text ? null : el("p", { class: "note dos-lab", text: t("src.noQuote") }),
     words, tr, status);
 }
@@ -1521,7 +1536,7 @@ async function browserTranslate(from, to, status) {
 // provenance). The detailed signals fold under "How it was checked".
 
 
-function weightPill(w) { return w ? el("span", { class: "wpill p-w-" + w, title: t("w." + w + ".what"), text: t("w." + w) }) : null; }
+function weightPill(x) { const w = weightOf(x); return w ? el("span", { class: "wpill p-w-" + w, title: t("w." + w + ".what"), text: weightName(x) }) : null; }
 
 function toneDots(v) {
   if (!TONES.includes(v)) return el("span", { class: "note", text: "–" });
@@ -1572,7 +1587,7 @@ function storyStrip(st) {
     const ws = (d.claims || []).map(weightOf).filter(Boolean);
     pts.push({ text: d.text, w: ws.includes("high") ? "high" : ws.includes("prior") ? "prior" : ws.length ? "null" : weightOf(d) });
   }
-  for (const x of (st.confirmed || []).concat(st.happened || [])) if (x && x.text) pts.push({ text: x.text, w: weightOf(x) });
+  for (const x of (st.confirmed || []).concat(st.happened || [])) if (x && x.text) pts.push({ text: x.text, w: weightOf(x), name: weightName(x), from: voicesText(x) });
   const shown = pts.filter((p) => p.w).slice(0, 3);
   const sg = (st.signals || {}).sentiment || {};
   const toned = refs.map((x) => x.tone).filter((v) => TONES.includes(v));
@@ -1580,7 +1595,7 @@ function storyStrip(st) {
   if (shown.length || overall !== null) cols.push(el("div", { class: "strip-c" }, head("info", t("art.railWeight")),
     shown.map((p) => el("div", { class: "meter" },
       el("div", { class: "meter-h" }, el("span", { class: "meter-t", text: p.text.length > 60 ? p.text.slice(0, 58) + "…" : p.text, title: p.text }),
-        el("span", { class: "p-w-" + p.w, text: t("w." + p.w) })),
+        el("span", { class: "p-w-" + p.w, title: p.from || null, text: p.name || t("w." + p.w) })),
       el("div", { class: "meter-bar w-" + p.w, role: "img", "aria-label": t("w." + p.w) }, ["high", "prior", "null"].map((k, i) =>
         el("i", { class: i < ({ high: 3, prior: 2, null: 1 })[p.w] ? "on" : null }))))),
     overall !== null ? el("div", { class: "meter-h strip-tone" }, el("span", { class: "note", text: t("art.railTone") }),
@@ -2672,6 +2687,8 @@ function sourcesBlock(st) {
     const tt = shownTitle(r);
     const tags = [r.country ? country(r.country) : r.reader ? "" : t("src.noCountry"), t("type." + (r.type || "news")),
       r.state ? t("src.state") : "", r.origin ? t("src.origin") : "",
+      // Its own name says it when the source is the agency itself.
+      r.agency && !(r.outlet || r.site || "").toLowerCase().includes(r.agency.toLowerCase()) ? t("src.agency", { agency: r.agency }) : "",
       r.reader ? t("src.reader") : "", r.lang ? nativeName(r.lang) : "",
       // Its tone and words are the headline's, not the article's.
       r.read === false ? t("art.readTitle") : ""].filter(Boolean);
@@ -4308,7 +4325,7 @@ function questionBlock(st) {
     const a = list[0] || {};
     const w = weightOf(a), c = catName(a);
     return el("div", { class: "aq-h " + cls }, el("span", { class: "aq-t", text: title }),
-      w || c ? el("span", { class: "aq-l", text: [w ? t("w." + w) : "", c].filter(Boolean).join(" · ") }) : null);
+      w || c ? el("span", { class: "aq-l", text: [weightName(a), c].filter(Boolean).join(" · ") }) : null);
   };
   const card = (a, anchor) => el("div", { class: "aq-card" },
     el("div", { class: "tags" }, pills(a)),
@@ -4334,7 +4351,7 @@ function questionBlock(st) {
 function recordBlock(st) {
   const rows = [];
   (st.confirmed || []).forEach((x, i) => { if (x && x.text) rows.push({ x, anchor: "confirmed." + i, w: weightOf(x), refs: x.refs,
-    assess: (x.refs || []).length > 1 ? t("art.confirmedBy", { n: x.refs.length }) : "" }); });
+    assess: voicesText(x) || ((x.refs || []).length > 1 ? t("art.confirmedBy", { n: x.refs.length }) : "") }); });
   (st.disputed || []).forEach((d, i) => {
     if (!d || !d.text) return;
     const refs = [...new Set((d.claims || []).flatMap((c) => c.refs || []))];
@@ -4349,7 +4366,7 @@ function recordBlock(st) {
       el("tbody", {}, rows.map((row) => el("tr", { class: row.disputed ? "disp" : null },
         el("td", { class: "c-claim" }, el("span", { "data-anchor": row.anchor }, hl(row.x, row.x.text)), editedMark(row.x.edited),
           row.assess ? el("div", { class: "note", text: row.assess }) : null),
-        el("td", {}, row.disputed ? el("span", { class: "wpill disp", text: t("story.disputed") }) : weightPill(row.w)),
+        el("td", {}, row.disputed ? el("span", { class: "wpill disp", text: t("story.disputed") }) : weightPill(row.x)),
         el("td", { class: "c-src" }, refChips(st, row.refs))))))));
 }
 
@@ -5787,10 +5804,10 @@ boot();
 // the server: GET /api/agents/now says who works on what. Only what really ran is shown.
 (function () {
   const FACES = {
-    agent_desk: "delegatus", skeptic: "contrarius", fact_checker: "nuancius", triangulation: "nuancius", science_desk: "pendatus",
+    agent_desk: "delegatus", skeptic: "contrarius", fact_checker: "nuancius", triangulation: "nuancius", science_desk: "pedantus",
     edition: "lastminutus", builds: "lastminutus", reviewer: "rejectus", review: "rejectus", newsroom: "insomnius",
   };
-  const ALL = ["delegatus", "contrarius", "nuancius", "pendatus", "lastminutus", "rejectus", "insomnius"];
+  const ALL = ["delegatus", "contrarius", "nuancius", "pedantus", "lastminutus", "rejectus", "insomnius"];
   /** The character of an agent, by its module's name; "" for one that has none, such as a partner's. */
   function mapAgent(raw) {
     const k = String(raw || "").toLowerCase();
@@ -6899,7 +6916,7 @@ function placeJobs() {
 //
 // "@" in the assistant's box opens a menu of the agents that can be asked, with their faces,
 // and of the partner sites. A message that names one goes to that agent alone:
-// - delegatus, contrarius, nuancius and pendatus run in this browser, as they do when the front
+// - delegatus, contrarius, nuancius and pedantus run in this browser, as they do when the front
 //   desk calls them (static/agent/agent_news.hocon), on the reader's own model;
 // - insomnius (and each agent of the newsroom, by its own name), rejectus and lastminutus work
 //   on the site: POST /api/agents/{name}/ask, followed until it is done (src/http/ask_agent.rs).
@@ -6908,7 +6925,7 @@ function placeJobs() {
 // page-side-agent has an "@" menu of its own, of sites only. This one draws into the same box
 // right after it, with the sites it found, and takes the keys while it is open.
 (function () {
-  const HERE = { delegatus: "agent_desk", contrarius: "skeptic", nuancius: "fact_checker", pendatus: "science_desk" };
+  const HERE = { delegatus: "agent_desk", contrarius: "skeptic", nuancius: "fact_checker", pedantus: "science_desk" };
   const SITE = ["insomnius", "rejectus", "lastminutus"];
   // This site's own entry in page-side-agent's menu (its brand, as a handle): delegatus here.
   const OWN = "agent-news-assistant";

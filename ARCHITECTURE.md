@@ -131,7 +131,7 @@ which attempt, under which job label from `polite::why`), the last ones finished
   reviewed by `review.rs` (`rejectus`). State is served at `GET /api/agents`, and Prometheus metrics
   (`newsroom_*`, `assistant_*`, `llm_*`, `edition_*`, `story_build_*`, `mcp_*`) are served on `METRICS_ADDR`
   (a separate non-public port). See `docs/observability.md` for OTel tracing, agent nickname identities
-  (`delegatus`, `contrarius`, `nuancius`, `pendatus`, `lastminutus`, `rejectus`, `insomnius`), Grafana
+  (`delegatus`, `contrarius`, `nuancius`, `pedantus`, `lastminutus`, `rejectus`, `insomnius`), Grafana
   dashboards, and the 100 GiB per-namespace telemetry rotation script.
 
 ## Claim check & Free partner tools (claims.rs, partners.rs)

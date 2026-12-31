@@ -46,7 +46,7 @@ function engine() {
 test("a message names agents anywhere in it, and an address names nobody", () => {
   const { at } = page();
   assert.deepEqual([at.named("@contrarius argue against it")].map((q) => [q.who.map((a) => a.module), q.text]), [[["skeptic"], "argue against it"]]);
-  assert.deepEqual(at.named("Ask @Pendatus, please").who.map((a) => a.name), ["pendatus"]);
+  assert.deepEqual(at.named("Ask @Pedantus, please").who.map((a) => a.name), ["pedantus"]);
   assert.equal(at.named("write to me@contrarius.example or @lingo-bridge"), null);
   assert.equal(at.named("@contrariusly"), null);
 });
@@ -54,7 +54,7 @@ test("a message names agents anywhere in it, and an address names nobody", () =>
 test("the newsroom's agents answer to their own names, once the site has said who works there", async () => {
   const p = page();
   await p.type("@");
-  assert.deepEqual(p.shown(), ["delegatus", "contrarius", "nuancius", "pendatus", "insomnius", "rejectus", "lastminutus", "skeptic", "fact-checker"]);
+  assert.deepEqual(p.shown(), ["delegatus", "contrarius", "nuancius", "pedantus", "insomnius", "rejectus", "lastminutus", "skeptic", "fact-checker"]);
   assert.equal(p.at.named("@fact-checker who said so?").who[0].module, "newsroom:fact-checker");
   const none = page({ ask: [] });
   await none.type("@");
@@ -127,7 +127,7 @@ test("a link that isn't one of the web is never made", () => {
 
 test("what is missing is said in the reader's words", async () => {
   const ask = (p, text) => p.at.ask(engine(), () => assert.fail("no turn"), p.at.named(text), {});
-  assert.equal((await ask(page(), "@pendatus")).text, words["at.what"].replace("{name}", "pendatus"));
+  assert.equal((await ask(page(), "@pedantus")).text, words["at.what"].replace("{name}", "pedantus"));
   assert.equal((await ask(page(), "@insomnius @contrarius look")).text, words["at.alone"].replace("{name}", "insomnius"));
   await assert.rejects(ask(page({ story: "" }), "@insomnius look into it"), { message: words["at.needStory"].replace("{name}", "insomnius") });
   await assert.rejects(ask(page({ refuse: { code: "nolink" } }), "@lastminutus weigh this"), { message: words["at.needLink"].replace("{name}", "lastminutus") });
