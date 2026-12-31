@@ -1443,6 +1443,29 @@ span.blk{display:inline;border:0;padding:0;margin:0}
 .aq-acts{display:inline-flex;gap:14px;align-items:center}
 .aq-acts .ico{width:15px;height:15px}
 @media(max-width:640px){.aq-cols{grid-template-columns:minmax(0,1fr)}}
+/* The evidence scale under the two cases. */
+.sc{margin-top:14px;background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:18px;display:flex;flex-direction:column;gap:10px}
+.sc>*{margin:0}
+.sc h3{font-size:19px;line-height:26px}
+.sc-ask{display:flex;justify-content:space-between;align-items:baseline;gap:14px}
+.sc-said{font-weight:700;white-space:nowrap}
+.sc input[type=range]{width:100%;padding:0;border:0;background:transparent;min-height:32px;accent-color:var(--forAcc)}
+.sc-ends{display:flex;justify-content:space-between;color:var(--mute);font-size:13px;line-height:18px}
+.sc-now{font-weight:600}
+.sc-rows{display:flex;flex-direction:column;gap:12px}
+.sc-row{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 6.5em;gap:4px 14px;align-items:center}
+.sc-n{text-align:end}
+.sc-track{position:relative;height:14px;margin:0 7px}
+.sc-track::before{content:"";position:absolute;inset:6px 0 auto;height:2px;background:var(--line)}
+.sc-track i{position:absolute}
+.sc-path{top:5px;height:4px;background:var(--forAcc);opacity:.55}
+.sc-was,.sc-dot{top:1px;width:12px;height:12px;margin-left:-6px;border-radius:50%;border:2px solid var(--forAcc);background:var(--s1)}
+.sc-dot{background:var(--forAcc)}
+.sc details summary{cursor:pointer;min-height:24px}
+.sc-args{list-style:none;padding:0;margin:10px 0 0;display:flex;flex-direction:column;gap:12px}
+.sc-args li{display:flex;flex-direction:column;gap:2px;font-size:15px;line-height:22px}
+.sc-yes{color:var(--forAcc)}.sc-no{color:var(--agAcc)}
+@media(max-width:640px){.sc-row{grid-template-columns:minmax(0,1fr) auto}.sc-track{grid-column:1/-1;grid-row:2}}
 .art-tbl{border:1px solid var(--line);border-radius:8px;border-collapse:separate;border-spacing:0;overflow:hidden}
 .art-tbl th{padding:10px 12px;background:var(--s1)}
 .art-tbl td{padding:12px}

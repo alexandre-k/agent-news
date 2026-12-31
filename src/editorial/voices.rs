@@ -9,7 +9,7 @@
 //! point (`independent`) and weighs by it.
 
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 /// Outlets that a government runs, by their registered domain or host: the country.
@@ -119,10 +119,11 @@ fn same_voice(a: (usize, &Value), b: (usize, &Value)) -> bool {
         || crate::crawl::direct::same_headline(&text(a, "title"), &text(b, "title"))
 }
 
-/// How many of these sources (numbers from 1) are independent of each other. An article that
-/// could not be opened is none: its headline shows a claim, not what supports it. A reference
-/// work is none beside others, because it retells them.
-pub fn count(nums: &[usize], refs: &[Value]) -> usize {
+/// The voice behind each of these sources (numbers from 1): sources with the same number are
+/// not independent of each other. An article that could not be opened is no voice: its headline
+/// shows a claim, not what supports it. A reference work is none beside others, because it
+/// retells them.
+pub fn voices(nums: &[usize], refs: &[Value]) -> HashMap<usize, usize> {
     let mut read: Vec<(usize, &Value)> = nums.iter().filter_map(|n| Some((*n, refs.get(n.wrapping_sub(1))?))).filter(|(_, r)| r["read"] != false).collect();
     read.sort_by_key(|x| x.0);
     read.dedup_by_key(|x| x.0);
@@ -137,10 +138,12 @@ pub fn count(nums: &[usize], refs: &[Value]) -> usize {
             }
         }
     }
-    let mut voices: Vec<usize> = (1..=read.len()).map(|k| groups.find(k)).collect();
-    voices.sort_unstable();
-    voices.dedup();
-    voices.len()
+    read.iter().enumerate().map(|(k, (n, _))| (*n, groups.find(k + 1))).collect()
+}
+
+/// How many of these sources are independent of each other.
+pub fn count(nums: &[usize], refs: &[Value]) -> usize {
+    voices(nums, refs).into_values().collect::<HashSet<_>>().len()
 }
 
 #[cfg(test)]

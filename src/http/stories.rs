@@ -396,6 +396,10 @@ pub(crate) async fn story(State(app): St, Path(id): Path<String>, Query(q): Quer
         apply_accepted(&mut data, &out);
         data["additions"] = json!(out);
     }
+    // After the accepted edits, which can change an argument and its sources.
+    if let Some(scale) = crate::editorial::scale::of(&data) {
+        data["scale"] = scale;
+    }
     Ok(Json(json!({
         "story": data,
         "written": written,
