@@ -322,7 +322,7 @@ pub fn start(app: &App) {
             tracing::warn!("newsroom: agent {} uses the site's gateway, but NEWS_HOUSE_KEY is not set: it will fail", a.name);
         }
         tracing::info!("newsroom: agent {} ({}) runs every {} minutes on {} ({endpoint})", a.name, a.role, a.every().as_secs() / 60, a.model);
-        tokio::spawn(run_loop(app.clone(), a, Duration::from_secs(30 + 60 * i as u64)));
+        tokio::spawn(run_loop(app.clone(), a, Duration::from_secs(15 + 3 * i as u64)));
     }
 }
 

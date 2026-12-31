@@ -21,4 +21,4 @@ jobs:
       - run: bash e2e/up.sh
       - run: node e2e/check.mjs
       - if: always()
-        run: tail -40 /tmp/server.log | cut -c1-400; docker logs col 2>&1 | tail -15
+        run: tail -12 /tmp/server.log | cut -c1-400; docker logs col 2>&1 | tail -15

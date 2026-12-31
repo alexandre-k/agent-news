@@ -5,7 +5,7 @@ const get = (p, h = {}) => fetch("http://localhost:8080" + p, { headers: h }).th
 const owner = { authorization: "Bearer owner-key-for-this-test-only-123456" };
 let ok = true; const check = (what, is, more = "") => { if (!is) ok = false; console.log(is ? "PASS" : "FAIL", what, more); };
 let runs = [];
-for (let i = 0; i < 75; i++) { runs = (await get("/api/agent-runs")).runs || []; if (runs.filter((r) => r.result !== "working").length >= 5) break; await sleep(5000); }
+for (let i = 0; i < 14; i++) { runs = (await get("/api/agent-runs")).runs || []; if (runs.filter((r) => r.result !== "working").length >= 5) break; await sleep(5000); }
 for (const r of runs) console.log("RUN", new Date(r.at).toISOString(), r.agent, r.result, r.reason, r.ms, r.why, r.title);
 const by = (a) => runs.find((r) => r.agent === a) || {};
 check("note", by("newsroom:skeptic").result === "note"); check("reviewer", by("reviewer").result === "declined", by("reviewer").why);
