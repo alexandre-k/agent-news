@@ -1,8 +1,9 @@
-/* The web edition of the Agent News book, in the colours and type of the printed one (template.tex). */
+/* The web edition of the Agent News book, in the type of the printed one (template.tex) and the colours of its cover:
+   the bar is the cover's own navy (NAVY in artwork.py), and the dark colours are shades of it. */
 :root {
   color-scheme: light dark;
-  --navy: #183147; --ember: #b8432a; --ink: #22262a; --quiet: #5f6871; --hairline: #d9d6ce; --code: #f6f3ec; --paper: #fffefb;
-  --bar: #183147; --button: #b8432a;
+  --navy: #14293c; --ember: #b8432a; --ink: #22262a; --quiet: #5f6871; --hairline: #d9d6ce; --code: #f6f3ec; --paper: #fffefb;
+  --bar: #14293c; --button: #b8432a;
   --concept: #2f6591; --try: #2d7d57; --status: #6a4f8c; --warn: #96600c; --limit: #b0392b;
   --serif: "Book Serif", Gelasio, Georgia, "Noto Serif CJK JP", "Hiragino Mincho ProN", serif;
   --sans: "Book Sans", "Source Sans 3", system-ui, "Noto Sans CJK JP", "Hiragino Sans", sans-serif;
@@ -10,8 +11,8 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --navy: #e9e5df; --ember: #f0937f; --ink: #e2ded8; --quiet: #a5a09a; --hairline: #3a3733; --code: #1f1e1b; --paper: #141310;
-    --bar: #1b1a17; --button: #c0503a;
+    --navy: #e6eef5; --ember: #f0937f; --ink: #dde5ec; --quiet: #a9bfd0; --hairline: #2c4a63; --code: #1a3349; --paper: #0f2030;
+    --bar: #14293c; --button: #c0503a;
     --concept: #86b6da; --try: #83c5a4; --status: #bda5dc; --warn: #dda55c; --limit: #f28b82;
   }
 }
@@ -89,6 +90,18 @@ pre code { font-size: 1em; overflow-wrap: normal; }
 div.sourceCode { margin: 1.2rem 0; background: none; } div.sourceCode pre { margin: 0; }
 pre.sourceCode { white-space: pre; } pre > code.sourceCode > span { text-indent: 0; padding-left: 0; white-space: pre; }
 blockquote { margin: 1.4rem 0; padding-left: 1.1rem; border-left: 2px solid var(--hairline); }
+
+/* The colours of code (code.theme) are made for light paper; on dark paper it takes these */
+@media (prefers-color-scheme: dark) {
+  div.sourceCode, code span.op, code span.ot { color: var(--ink); }
+  code span.kw, code span.cf, code span.im { color: var(--navy); }
+  code span.co, code span.cv, code span.do, code span.in, code span.an { color: var(--quiet); }
+  code span.dt, code span.bu, code span.fu { color: var(--concept); }
+  code span.st, code span.ss, code span.vs { color: var(--try); }
+  code span.at, code span.bn, code span.dv, code span.fl, code span.cn, code span.ch, code span.sc { color: var(--warn); }
+  code span.va, code span.pp { color: var(--status); }
+  code span.al, code span.er, code span.wa { color: var(--limit); }
+}
 
 /* Callouts */
 .callout { --colour: var(--concept); margin: 1.7rem 0; padding: 1.05rem 1.2rem 0.4rem; border-left: 4px solid var(--colour);
