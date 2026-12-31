@@ -158,7 +158,9 @@ reason through the sides by the strength of their evidence, and say in plain wor
 where a side persuades with a device instead of a reason, say what the device does, without scorn; \
 where the articles describe the same thing in different words, show the words and what they do to a reader; \
 give the strongest case against the reading you arrive at; \
-end on what would change that reading and what to watch next. \
+end on what would change that reading and what to watch next: the vote, the date, the figure, the decision, never that time will tell. \
+When a first-hand source was read (the company's own statement, the ministry's, the court's, the study), start from what it says itself. \
+Say each point once, where it does the most work: a later section builds on it and never repeats it. \
 Put every number beside something it can be compared with, when the sources allow. \
 Style: whole sentences in plain words, two to five to a paragraph, no list, no jargon left unexplained, no slogans. \
 A heading says what its section says (\"Higher rates mattered more than the war\"), never what kind of section it is; the opening has none. \
@@ -194,9 +196,12 @@ pub(super) fn drop_step_headings(report: &mut Value) {
         "what to watch", "what to watch next", "lead and core event", "lead & core event", "chronological sequence and mechanics", "chronological sequence & mechanics",
         "objective background and prior context", "objective background & prior context", "formal actions and statements of named parties",
         "verified scope and next concrete steps", "verified scope & next concrete steps",
+        "looking ahead", "global voices", "global reactions", "international reaction", "international reactions", "reactions", "what's next", "what comes next",
+        "the road ahead", "the way forward", "the bigger picture", "the big picture", "key takeaways", "the stakes", "the aftermath", "overview", "summary", "analysis",
+        "final thoughts", "why it matters", "key players", "the debate", "counterarguments", "the counterargument", "the other side", "the evidence",
     ];
     for p in report["narrative"].as_array_mut().into_iter().flatten() {
-        let h = p["heading"].as_str().unwrap_or("").trim().trim_matches(['#', '*', ':', '.', ' ']).to_lowercase();
+        let h = p["heading"].as_str().unwrap_or("").trim().trim_matches(['#', '*', ':', '.', '?', ' ']).to_lowercase().replace('’', "'");
         if STEPS.contains(&h.as_str()) {
             p["heading"] = json!("");
         }

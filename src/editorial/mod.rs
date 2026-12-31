@@ -4,6 +4,7 @@ pub mod builds;
 pub mod citations;
 pub mod claims;
 pub mod edition;
+pub mod essay;
 pub mod figures;
 pub mod newsroom;
 pub mod pipeline;
