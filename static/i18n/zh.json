@@ -132,6 +132,7 @@
   "step.plan": "正在确定各方…",
   "step.weigh": "正在核实事实…",
   "step.debate": "正在整理支持和反对的理由…",
+  "step.wait": "目前没有模型响应。稍等后会继续这篇报道。",
   "archive.intro": "新闻保存 {days} 天，之后在这里再保留 {grace} 天，任何会员都可以再保留一年。然后连同评论一起删除。",
   "archive.empty": "没有待删除的新闻。",
   "archive.deletes": "若无人保留，将于 {when} 删除",

@@ -82,6 +82,14 @@ pub fn no_deployment(e: &str) -> bool {
     ["no healthy deployments", "no fallback model group", "no deployments available"].iter().any(|p| e.contains(p))
 }
 
+/// An error that says no model answers just now (none deployed, all busy, the gateway
+/// away), so that the same request may well succeed later. A slow model, an unusable
+/// answer or an empty wallet is something else.
+pub fn away(e: &str) -> bool {
+    let l = e.to_ascii_lowercase();
+    no_deployment(e) || l.starts_with("llm 429") || l.starts_with("llm 5") || l.starts_with("llm-gateway unreachable")
+}
+
 /// An error that says the model itself can't serve a chat (not a chat model,
 /// unknown, retired), as opposed to a busy or slow one.
 pub fn unusable(e: &str) -> bool {
@@ -616,7 +624,7 @@ pub fn repair_json(text: &str) -> Option<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::{extract_json, repair_json, unusable};
+    use super::{LlmErr, away, extract_json, repair_json, unusable};
 
     /// A site model the gateway refuses as not a chat model: the call is answered by
     /// the configured model, and later calls skip the refused one.
@@ -825,6 +833,16 @@ mod tests {
         assert!(!unusable("llm 429: rate limited"));
         assert!(!unusable("llm 400: response_format is not supported"));
         assert!(!unusable("the model did not answer in time"));
+    }
+
+    #[test]
+    fn no_model_for_now() {
+        assert!(away("llm 429: litellm.InternalServerError: Connection error. Fallback to x also failed"));
+        assert!(away("llm 503: overloaded") && away("llm-gateway unreachable: connection refused"));
+        assert!(away("llm 400: There are no healthy deployments for this model"));
+        assert!(!away("the model did not answer in time (LLM_TIMEOUT_SECS): timeout"));
+        assert!(!away("model returned no JSON (0 characters, finish stop)"));
+        assert!(!away("llm 404: model not found") && !away(&LlmErr::Funds.to_string()));
     }
 
     #[test]
