@@ -472,18 +472,18 @@ mod tests {
     fn only_what_agents_do_leaves_with_otel_scope_agents() {
         use tracing::Level;
         // A reader's request, and what happens in it.
-        assert!(!to_traces("altera_news::http", "http", true, false));
-        assert!(!to_traces("altera_news::llm", "llm.call", true, false));
-        assert!(!to_logs("altera_news::http", Level::ERROR, true, false));
+        assert!(!to_traces("agent_news::http", "http", true, false));
+        assert!(!to_traces("agent_news::llm", "llm.call", true, false));
+        assert!(!to_logs("agent_news::http", Level::ERROR, true, false));
         // An agent's run: its span opens just outside it.
-        assert!(to_traces("altera_news::editorial::newsroom", "newsroom.turn", true, false));
-        assert!(to_traces("altera_news::llm", "llm.call", true, true));
+        assert!(to_traces("agent_news::editorial::newsroom", "newsroom.turn", true, false));
+        assert!(to_traces("agent_news::llm", "llm.call", true, true));
         assert!(to_logs(RUNS, Level::INFO, true, true));
-        assert!(to_logs("altera_news::llm", Level::WARN, true, true));
-        assert!(!to_logs("altera_news::qlog", Level::INFO, true, true));
+        assert!(to_logs("agent_news::llm", Level::WARN, true, true));
+        assert!(!to_logs("agent_news::qlog", Level::INFO, true, true));
         // With no scope everything goes, but never a run's steps twice, nor the exporter's own lines.
-        assert!(to_traces("altera_news::http", "http", false, false));
-        assert!(to_logs("altera_news::http", Level::INFO, false, false));
+        assert!(to_traces("agent_news::http", "http", false, false));
+        assert!(to_logs("agent_news::http", Level::INFO, false, false));
         assert!(!to_traces(RUNS, "event", false, true));
         assert!(!to_logs("opentelemetry_sdk", Level::ERROR, false, false));
     }
