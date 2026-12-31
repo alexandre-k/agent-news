@@ -317,6 +317,16 @@ pub(crate) fn working_notes(text: &str) -> bool {
     MARKS.iter().filter(|m| t.contains(*m)).count() >= 2
 }
 
+/// Whether a text is the assistant's error rather than an answer: it starts with the words
+/// page-side-agent uses when the reader's AI provider refuses or can't be reached ("The AI
+/// provider at … did not accept the key (HTTP 401)"). A note that quotes one further on is fine.
+pub(crate) fn failed_reply(text: &str) -> bool {
+    let t = text.trim_start().trim_start_matches(['\u{26a0}', '\u{fe0f}']).trim_start();
+    let first: String = t.lines().next().unwrap_or("").chars().take(200).collect();
+    (first.starts_with("The AI provider") && first.contains("(HTTP "))
+        || ["Couldn\u{2019}t connect to the AI router ", "Couldn\u{2019}t connect to the local AI router ", "An AI provider key is required for "].iter().any(|s| first.starts_with(s))
+}
+
 /// The longest note a reader may add (characters), as long as a 20-minute article.
 pub(crate) const NOTE_MAX: usize = 24_000;
 
@@ -372,6 +382,9 @@ async fn validate_analysis(app: &App, h: &HeaderMap, id: &str, b: &AnalysisB) ->
     }
     if working_notes(&body) || working_notes(&title) {
         return Err(err(StatusCode::BAD_REQUEST, "working_notes", "this reads like a model's working notes or the chat around its answer (such as \"we need to…\" or \"Open in the editor\"); publish only the answer itself"));
+    }
+    if failed_reply(&body) {
+        return Err(err(StatusCode::BAD_REQUEST, "failed_reply", "this is an error from the AI provider, not an answer; ask again and send the answer"));
     }
     let st = app.db.story(id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
     if st.archived.is_some() {
@@ -1163,6 +1176,15 @@ mod tests {
         assert!(working_notes("Okay, let’s craft a critical analysis.\n…\nWould you like me to:\nExpand on a particular aspect?"));
         assert!(!working_notes("We need to see the primary source before we call this confirmed: the ministry's statement is not linked."));
         assert!(!working_notes("Reuters and TASS agree on the date; they differ on who fired first."));
+    }
+
+    #[test]
+    fn an_error_from_the_ai_provider_is_no_note() {
+        assert!(failed_reply("The AI provider at llm.example did not accept the key (HTTP 401). Check the key in ⚙ Assistant settings.\nHTTP 401\n{\n\"error\": {}\n}"));
+        assert!(failed_reply("⚠️ The AI provider has reached its limit (HTTP 429). Wait a minute and try again."));
+        assert!(failed_reply("Couldn’t connect to the AI router at llm.example. Check that the URL is correct."));
+        assert!(!failed_reply("The AI provider named in the article, Google, has not said which code was taken."));
+        assert!(!failed_reply("Google's status page said \"The AI provider is busy or unavailable (HTTP 503)\" for two hours."));
     }
 
 }

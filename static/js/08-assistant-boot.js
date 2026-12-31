@@ -98,7 +98,15 @@ function withPageNote(engine) {
   // goes to the site's own front agent, which reads this note and has the site's tools.
   if (typeof engine.runTurn === "function") {
     const run = engine.runTurn.bind(engine);
-    engine.runTurn = (text, opts = {}) => run(text, Array.isArray(opts.agents) && !opts.agents.length ? { ...opts, agents: undefined } : opts);
+    engine.runTurn = async (text, opts = {}) => {
+      const before = [...(engine.history || [])];
+      const from = engine.trace?.events?.length || 0;
+      const result = await run(text, Array.isArray(opts.agents) && !opts.agents.length ? { ...opts, agents: undefined } : opts);
+      const problem = unfinished(result, engine.trace?.events?.slice(from) || []);
+      if (!problem) return result;
+      forgetLastTurn(engine, before);
+      throw new Error(t(problem));
+    };
   }
   engine._pageNote = true;
 }
@@ -211,6 +219,7 @@ function ensurePageAgent() {
       // page-side-agent 0.3 takes connect-llm-provider as its AI provider; 0.2 has no
       // adapter to import and draws the same panel by itself, with the wallet below.
       // Ready before the element upgrades, so a sign-in return still opens the panel.
+      repairSavedErrors(localStorage);
       let provider = null;
       try {
         const [{ connectLlmProvider }, clp] = await Promise.all([
@@ -545,7 +554,8 @@ function domToMd(root) {
 // Small models often write the analysis but never call the tool that posts it. Under
 // each finished assistant reply on a story page, a button sends the reply as a review
 // note on this story, as the reader's own: the desk agent then reads it and merges it
-// into the article or keeps it beside it, as for any note.
+// into the article or keeps it beside it, as for any note. A reply that failed gets
+// "Try again" in its place (10-failed-replies.js).
 const NOTE_MAX = 24000;
 function noteFromReply(text) {
   const clean = text.replace(/\r/g, "").trim();
@@ -619,6 +629,7 @@ function watchChats(pa) {
     });
   }
   const h = chatStore();
+  keepFailures(h);
   const id = h && h.activeId();
   const c = id && h.get(id);
   if (c && (c.messages || []).length && !chatPages()[id]) oldChats.add(id);
@@ -699,11 +710,12 @@ function publishButtons() {
   if (!msgs) return;
   publishHooked = true;
   const consider = (m) => {
-    if (!m.classList || !m.classList.contains("bot") || m.dataset.welcome === "true" || m.dataset.greeting === "true"
-      || m.classList.contains("ns-steps-msg") || m.classList.contains("ns-error") || m.classList.contains("ns-streaming")) return;
-    const text = domToMd(m) || m.innerText || "";
     const next = m.nextElementSibling;
-    if (text.length < 300 || m.dataset.pub || (next && next.classList.contains("pub-row"))) return;
+    if (m.dataset.pub || (next && next.classList.contains("pub-row"))) return;
+    if (m.classList && m.classList.contains("ns-error")) { m.dataset.pub = "1"; retryRow(m); return; }
+    if (!isAnswer(m)) return;
+    const text = domToMd(m) || m.innerText || "";
+    if (text.length < 300) return;
     // The story this chat began on, never the page open now.
     const p = linkActiveChat() || activeChatPage();
     if (!p || !p.story) return;
