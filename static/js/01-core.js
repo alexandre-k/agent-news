@@ -170,6 +170,9 @@ async function api(method, path, body, extraHeaders) {
     o.headers["Content-Type"] = "application/json";
     o.body = JSON.stringify(body || {});
   }
+  if (globalThis.__anActiveTrace && globalThis.__anActiveTrace.traceparent) {
+    o.headers["traceparent"] = globalThis.__anActiveTrace.traceparent;
+  }
   if (path.includes("/analyses") || path.startsWith("/api/payments/cashu/status/")) {
     Object.assign(o.headers, await localAgentProofHeaders(method, path));
   }

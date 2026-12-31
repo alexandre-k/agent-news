@@ -64,6 +64,7 @@ async fn run(args: Vec<String>) -> Result<(), String> {
         return Ok(());
     }
     let cfg = config::Config::from_env()?;
+    telemetry::set_capture_mode(telemetry::CaptureMode::parse(&cfg.otel_capture_prompts));
     let db = storage::Db::connect(&cfg.database_url, cfg.db_pool_size).await?;
     db.migrate().await?;
     let app = http::App::new(cfg, db)?;
@@ -121,6 +122,7 @@ async fn serve(app: http::App) -> Result<(), String> {
             // Prometheus metrics on a port of their own, never the public one.
             let r = axum::Router::new().route("/metrics", axum::routing::get(|| async {
                 let mut body = editorial::newsroom::metrics()
+                    + &telemetry::agent_metrics()
                     + &mcp::identity::metrics()
                     + &mcp::open_tip::metrics();
                 if !body.ends_with('\n') {

@@ -119,11 +119,14 @@ which attempt, under which job label from `polite::why`), the last ones finished
 - **`reopen_debate`** (`POST /api/stories/{id}/reopen`, MCP `reopen_debate`): lets signed-in callers post a
   challenge against a logged change with new evidence, after screening by `inbound.rs` (`C-CONCEAL`,
   `C-ENCODED`, `C-OVERRIDE`, `C-EXEC`, `C-SECRETS`).
-- **`newsroom.rs`**: runs scheduled autonomous agents configured in `NEWSROOM_AGENTS` or
+- **`newsroom.rs`**: runs scheduled autonomous agents (`insomnius`) configured in `NEWSROOM_AGENTS` or
   `NEWSROOM_AGENTS_FILE`, using either a model on the site's gateway or an external OpenAI-compatible
   endpoint (`url`, `key_env`). Each picks a recent story, reads it and its sources, and publishes a note
-  reviewed by `review.rs`. State is served at `GET /api/agents`, and Prometheus `newsroom_*` metrics are
-  served on `METRICS_ADDR` (a separate non-public port).
+  reviewed by `review.rs` (`rejectus`). State is served at `GET /api/agents`, and Prometheus metrics
+  (`newsroom_*`, `assistant_*`, `llm_*`, `edition_*`, `story_build_*`, `mcp_*`) are served on `METRICS_ADDR`
+  (a separate non-public port). See `docs/observability.md` for OTel tracing, agent nickname identities
+  (`delegatus`, `contrarius`, `nuancius`, `pendatus`, `lastminutus`, `rejectus`, `insomnius`), Grafana
+  dashboards, and the 100 GiB per-namespace telemetry rotation script.
 
 ## Claim check & Free partner tools (claims.rs, partners.rs)
 

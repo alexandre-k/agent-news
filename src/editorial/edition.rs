@@ -216,9 +216,18 @@ favouring stories with something to explain: a cause to trace, a choice to weigh
 \"country\": \"origin country in English, or empty\", \"trend\": \"the trend slug it belongs to, or empty\", \"item\": candidate number it is based on}]}";
 
 pub async fn run_once(app: &App) -> Result<Value, String> {
+    use tracing::Instrument as _;
     let Some(lock) = app.db.try_lock(LOCK).await? else {
         return Err(BUSY.into());
     };
+    let started = std::time::Instant::now();
+    let span = tracing::info_span!(
+        "edition.run",
+        agent.side = "server",
+        agent.name = "lastminutus",
+        agent.module = "edition",
+        agent.role = "edition_builder",
+    );
     let r = async {
         let plan = Plan::open(app).await;
         let run = match &plan {
@@ -232,7 +241,9 @@ pub async fn run_once(app: &App) -> Result<Value, String> {
         }
         r
     }
+    .instrument(span)
     .await;
+    crate::telemetry::record_edition_run(if r.is_ok() { "ok" } else { "error" }, started.elapsed().as_secs_f64());
     crate::storage::Db::unlock(lock, LOCK).await;
     r
 }

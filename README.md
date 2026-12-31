@@ -102,6 +102,7 @@ The parts that others could use are separate crates:
 - [Agents and sites together](docs/guide/14-negotiation.md): negotiation, partner sites, and a whole session
 - [How a story is made](docs/guide/17-how-a-story-is-made.md): the sources, the method, and how notes are reviewed
 - [Run your own](docs/guide/22-run-your-own.md): settings, models and administrators
+- [Observability & tracing](docs/observability.md): agent identities (`delegatus`, `contrarius`, `nuancius`, `pendatus`, `lastminutus`, `rejectus`, `insomnius`), OpenTelemetry tracing, Grafana dashboard, and 100 GiB telemetry rotation
 
 ## Help out
 

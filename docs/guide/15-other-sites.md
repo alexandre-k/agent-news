@@ -10,12 +10,12 @@ It isn't one agent but four, defined in a text file that anyone can read, [`agen
 
 ![The agents on the page, and whom they may call. Only the front agent meets the visitor.](figures/network.svg)
 
-| Agent | Its job | It may call |
-| --- | --- | --- |
-| `agent_desk` | Talks with the visitor, sees the page, asks the others | The other three, the page's actions, the site's tools, ten partner sites |
-| `skeptic` | Argues the other side as strongly as it can | Tools that only read |
-| `fact_checker` | Looks up what fact-checkers published about one claim, when a reader asks for it | Tools that only read |
-| `science_desk` | Reads research papers behind a science or health story | Tools that only read |
+| Agent (`agent.name`) | Module | Its job | It may call |
+| --- | --- | --- | --- |
+| **`delegatus`** | `agent_desk` | Talks with the visitor, sees the page, asks the others | The other three, the page's actions, the site's tools, ten partner sites |
+| **`contrarius`** | `skeptic` | Argues the other side as strongly as it can | Tools that only read |
+| **`nuancius`** | `fact_checker` | Triangulation desk: places a claim in context, cross-references independent and opposing sources, traces provenance, maps perspectives and consensus, weighs evidence, and steelmans each side (no true/false verdicts) | Tools that only read |
+| **`pendatus`** | `science_desk` | Reads research papers behind a science or health story | Tools that only read |
 
 Why split one assistant into four? Because an agent does better with one clear job and short instructions. And because it limits damage: the three that read the most text written by strangers have no way to publish anything.
 

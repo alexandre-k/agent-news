@@ -79,27 +79,45 @@ pub fn countries(b: &BuildRow) -> Vec<Value> {
 
 /// Record the build, run it (or resume it), and save the story by its kind.
 pub async fn run(app: &App, row: &BuildRow, payer: &Payer, progress: pipeline::Progress<'_>) -> Result<Ended, BuildErr> {
-    // Between two stories of the front page is where its build can stop.
-    if row.kind == "edition" && !matches!(crate::editorial::switch::stopped(&app.db).await, Ok(None)) {
-        progress("stopped");
-        crate::editorial::switch::wait(app, "front page").await;
-    }
-    app.db.build_start(row).await.map_err(BuildErr::Save)?;
-    let seed: Seed = serde_json::from_value(row.seed.clone()).unwrap_or_default();
-    let r = match pipeline::build_staged(app, &seed, payer, progress, Some(&row.id)).await {
-        Ok(story) => save(app, row, story).await,
-        // A retry of the failed countries that found nothing: the story stays.
-        Err(BuildErr::NothingNew(msg)) if row.finish["story"].is_string() => Ok(Ended::Kept(row.finish["story"].as_str().unwrap_or("").to_string(), msg)),
-        Err(e) => Err(e),
-    };
-    let now = crate::now();
-    let _ = match &r {
-        Ok(Ended::Story(id)) | Ok(Ended::Kept(id, _)) => app.db.build_end(&row.id, Some(id), None, now).await,
-        Err(e) => {
-            crate::llm::activity::error(&format!("build {} \"{}\"", row.id, util::clip(&row.title, 60)), &e.to_string());
-            app.db.build_end(&row.id, None, Some(&e.to_string()), now).await
+    use tracing::Instrument as _;
+    let started = std::time::Instant::now();
+    let span = tracing::info_span!(
+        "story.build",
+        agent.side = "server",
+        agent.name = "lastminutus",
+        agent.module = "builds",
+        agent.role = "edition_builder",
+        build.id = %row.id,
+        build.kind = %row.kind,
+        agent.story_id = %row.finish["story"].as_str().unwrap_or(""),
+    );
+    let r = async {
+        // Between two stories of the front page is where its build can stop.
+        if row.kind == "edition" && !matches!(crate::editorial::switch::stopped(&app.db).await, Ok(None)) {
+            progress("stopped");
+            crate::editorial::switch::wait(app, "front page").await;
         }
-    };
+        app.db.build_start(row).await.map_err(BuildErr::Save)?;
+        let seed: Seed = serde_json::from_value(row.seed.clone()).unwrap_or_default();
+        let r = match pipeline::build_staged(app, &seed, payer, progress, Some(&row.id)).await {
+            Ok(story) => save(app, row, story).await,
+            // A retry of the failed countries that found nothing: the story stays.
+            Err(BuildErr::NothingNew(msg)) if row.finish["story"].is_string() => Ok(Ended::Kept(row.finish["story"].as_str().unwrap_or("").to_string(), msg)),
+            Err(e) => Err(e),
+        };
+        let now = crate::now();
+        let _ = match &r {
+            Ok(Ended::Story(id)) | Ok(Ended::Kept(id, _)) => app.db.build_end(&row.id, Some(id), None, now).await,
+            Err(e) => {
+                crate::llm::activity::error(&format!("build {} \"{}\"", row.id, util::clip(&row.title, 60)), &e.to_string());
+                app.db.build_end(&row.id, None, Some(&e.to_string()), now).await
+            }
+        };
+        r
+    }
+    .instrument(span)
+    .await;
+    crate::telemetry::record_story_build(&row.kind, if r.is_ok() { "ok" } else { "error" }, started.elapsed().as_secs_f64());
     r
 }
 

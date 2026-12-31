@@ -14,7 +14,7 @@ A story is published within minutes of being built. From then on, it belongs to 
 | `correction` | A mistake in the automatic measurements. `improve_story` writes these |
 | `research` | Background you found |
 | `sentiment` | How the coverage is worded |
-| `factcheck` | What you found when you looked up one single claim |
+| `factcheck` | A triangulation note on one claim: context, provenance, competing perspectives, evidence strength, and consensus (the internal key name stays `factcheck`) |
 | `analysis` | Anything else |
 | `method` | A refinement of the method itself (Chapter 18) |
 

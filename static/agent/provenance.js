@@ -10,7 +10,7 @@
 const AGENTS = {
   agent_desk: "Desk",
   skeptic: "Skeptic",
-  fact_checker: "Fact-checker",
+  fact_checker: "Triangulation desk",
   science_desk: "Science desk",
 };
 
@@ -39,7 +39,7 @@ const TOOLS = {
   mcp_get_sources: "the sources' own text",
   mcp_analysis_method: "the analysis method",
   mcp_get_comments: "readers' notes and corrections",
-  mcp_fact_checks: "independent fact-checks",
+  mcp_fact_checks: "claim reviews for triangulation",
   mcp_find_papers: "research papers (OpenAlex)",
   mcp_scholar_papers: "research papers (Semantic Scholar)",
   mcp_read_page: "a cited web page",

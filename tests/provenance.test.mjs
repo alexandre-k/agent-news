@@ -67,7 +67,7 @@ test("the list reads as plain sentences", () => {
 
 test("PROVENANCE exports labels for all active agents and key tools", () => {
   assert.equal(PROVENANCE.siteName, "Agent News");
-  assert.equal(PROVENANCE.agents.fact_checker, "Fact-checker");
+  assert.equal(PROVENANCE.agents.fact_checker, "Triangulation desk");
   assert.equal(PROVENANCE.agents.science_desk, "Science desk");
   const specialistTurn = [
     { phase: "start", kind: "agent", agent: "fact_checker", origin: site },
@@ -76,6 +76,6 @@ test("PROVENANCE exports labels for all active agents and key tools", () => {
     { phase: "end", kind: "tool", tool: "mcp_fact_checks", toolKind: "MCP", origin: site },
   ];
   const s = TurnProvenance.summarize(specialistTurn, { siteHost: site });
-  assert.deepEqual(s.agents, ["Fact-checker", "Science desk"]);
-  assert.deepEqual(s.reads, ["a story's evidence check", "independent fact-checks"]);
+  assert.deepEqual(s.agents, ["Triangulation desk", "Science desk"]);
+  assert.deepEqual(s.reads, ["a story's evidence check", "claim reviews for triangulation"]);
 });

@@ -22,6 +22,9 @@
 //!   collector). OTEL_SERVICE_NAME names the service (default `agent-news`);
 //!   the other standard OTEL_* variables apply too.
 //!
+//! * OTEL_CAPTURE_PROMPTS: `off`, `summary` (default: clip prompt/reply to 2 KB,
+//!   args to 1 KB), or `full` (clip to 20 KB). Secrets are always scrubbed.
+//!
 //! Spans: each request this server answers (`http`), each piece of work named
 //! with `polite::why` (`work`, such as one discuss or one edition story), and
 //! each request it sends (`query`). The model gateway gets a `traceparent`
@@ -32,9 +35,257 @@ use opentelemetry::trace::TracerProvider as _;
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 use opentelemetry_sdk::trace::SdkTracerProvider;
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::sync::{LazyLock, Mutex};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{EnvFilter, Layer};
+
+/// How much prompt/completion/tool-arg text is attached to OTel spans and logs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureMode {
+    Off,
+    Summary,
+    Full,
+}
+
+impl CaptureMode {
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "off" | "none" | "false" | "0" => Self::Off,
+            "full" | "all" => Self::Full,
+            _ => Self::Summary,
+        }
+    }
+
+    pub fn prompt_limit(self) -> usize {
+        match self {
+            Self::Off => 0,
+            Self::Summary => 2_000,
+            Self::Full => 20_000,
+        }
+    }
+
+    pub fn args_limit(self) -> usize {
+        match self {
+            Self::Off => 0,
+            Self::Summary => 1_000,
+            Self::Full => 8_000,
+        }
+    }
+}
+
+static CAPTURE_MODE: LazyLock<Mutex<CaptureMode>> = LazyLock::new(|| {
+    Mutex::new(CaptureMode::parse(&env("OTEL_CAPTURE_PROMPTS").unwrap_or_default()))
+});
+
+pub fn capture_mode() -> CaptureMode {
+    *CAPTURE_MODE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn set_capture_mode(mode: CaptureMode) {
+    *CAPTURE_MODE.lock().unwrap_or_else(|e| e.into_inner()) = mode;
+}
+
+/// Map a code/config module identifier to its nickname identity (used as `agent.name`).
+pub fn agent_identity(module: &str) -> &'static str {
+    match module.trim().to_ascii_lowercase().as_str() {
+        "agent_desk" | "desk" | "delegatus" => "delegatus",
+        "skeptic" | "contrarius" => "contrarius",
+        "fact_checker" | "triangulation" | "nuancius" => "nuancius",
+        "science_desk" | "science" | "pendatus" => "pendatus",
+        "edition" | "builds" | "story_builder" | "lastminutus" => "lastminutus",
+        "reviewer" | "review" | "rejectus" => "rejectus",
+        "newsroom" | "insomnius" => "insomnius",
+        _ if module.starts_with("newsroom:") => "insomnius",
+        _ => "delegatus",
+    }
+}
+
+/// Short SHA-256 fingerprint (12 hex chars) of a system prompt.
+pub fn prompt_hash(text: &str) -> String {
+    let digest = Sha256::digest(text.as_bytes());
+    hex::encode(&digest[..6])
+}
+
+/// Scrub common credential/key patterns from prompts, args, replies, and error strings.
+pub fn scrub_secrets(input: &str) -> String {
+    let mut out = input.to_string();
+    for marker in ["authorization:", "x-api-key:", "cookie:", "set-cookie:", "bearer "] {
+        let mut rebuilt = String::with_capacity(out.len());
+        let mut rest = out.as_str();
+        while let Some(pos) = rest.to_ascii_lowercase().find(marker) {
+            let start = pos + marker.len();
+            rebuilt.push_str(&rest[..start]);
+            let tail = &rest[start..];
+            let trimmed_len = tail.len() - tail.trim_start().len();
+            rebuilt.push_str(&tail[..trimmed_len]);
+            let after_ws = &tail[trimmed_len..];
+            let end = after_ws
+                .find(['\n', '\r', '"', '\'', ',', ';'])
+                .unwrap_or(after_ws.len());
+            rebuilt.push_str("[REDACTED]");
+            rest = &after_ws[end..];
+        }
+        rebuilt.push_str(rest);
+        out = rebuilt;
+    }
+    // Redact sk-... / ghp_... style inline API keys.
+    let mut final_out = String::with_capacity(out.len());
+    let mut i = 0;
+    let bytes = out.as_bytes();
+    while i < bytes.len() {
+        let slice = &out[i..];
+        let is_key = slice.starts_with("sk-") || slice.starts_with("ghp_");
+        if is_key {
+            let prefix_len = if slice.starts_with("sk-") { 3 } else { 4 };
+            let rest = &slice[prefix_len..];
+            let key_len = rest
+                .find(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_')
+                .unwrap_or(rest.len());
+            if key_len >= 12 {
+                final_out.push_str("[REDACTED_KEY]");
+                i += prefix_len + key_len;
+                continue;
+            }
+        }
+        if let Some(ch) = slice.chars().next() {
+            final_out.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    final_out
+}
+
+/// Scrub secrets and clip text according to `OTEL_CAPTURE_PROMPTS`.
+pub fn clip_captured(text: &str, is_args: bool) -> String {
+    let mode = capture_mode();
+    let limit = if is_args { mode.args_limit() } else { mode.prompt_limit() };
+    if limit == 0 || text.is_empty() {
+        return String::new();
+    }
+    crate::util::clip(&scrub_secrets(text), limit)
+}
+
+/// Current W3C trace id (32 hex chars) from the active tracing span, if exported.
+pub fn current_trace_id() -> String {
+    use opentelemetry::trace::TraceContextExt;
+    use tracing_opentelemetry::OpenTelemetrySpanExt;
+    let cx = tracing::Span::current().context();
+    let sc = cx.span().span_context().clone();
+    if sc.is_valid() {
+        sc.trace_id().to_string()
+    } else {
+        String::new()
+    }
+}
+
+/// Prometheus counters/sums for browser assistant, LLM, MCP, edition, and story builds.
+#[derive(Default)]
+struct AgentMetrics {
+    assistant_turns: BTreeMap<(String, String), u64>,
+    assistant_turn_secs: BTreeMap<String, f64>,
+    assistant_tools: BTreeMap<(String, String), u64>,
+    llm_calls: BTreeMap<(String, String, String), u64>,
+    llm_call_secs: BTreeMap<(String, String), f64>,
+    edition_runs: BTreeMap<String, u64>,
+    edition_run_secs: f64,
+    story_builds: BTreeMap<(String, String), u64>,
+    story_build_secs: BTreeMap<String, f64>,
+    mcp_tools: BTreeMap<(String, String), u64>,
+}
+
+static AGENT_METRICS: LazyLock<Mutex<AgentMetrics>> = LazyLock::new(|| Mutex::new(AgentMetrics::default()));
+
+fn prom_esc(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', " ")
+}
+
+pub fn record_assistant_turn(agent: &str, status: &str, seconds: f64) {
+    let mut m = AGENT_METRICS.lock().unwrap_or_else(|e| e.into_inner());
+    let name = agent_identity(agent).to_string();
+    *m.assistant_turns.entry((name.clone(), status.to_string())).or_default() += 1;
+    *m.assistant_turn_secs.entry(name).or_default() += seconds.max(0.0);
+}
+
+pub fn record_assistant_tool(tool: &str, status: &str) {
+    let mut m = AGENT_METRICS.lock().unwrap_or_else(|e| e.into_inner());
+    *m.assistant_tools.entry((tool.to_string(), status.to_string())).or_default() += 1;
+}
+
+pub fn record_llm_call(model: &str, caller: &str, status: &str, seconds: f64) {
+    let mut m = AGENT_METRICS.lock().unwrap_or_else(|e| e.into_inner());
+    *m.llm_calls
+        .entry((model.to_string(), caller.to_string(), status.to_string()))
+        .or_default() += 1;
+    *m.llm_call_secs.entry((model.to_string(), caller.to_string())).or_default() += seconds.max(0.0);
+}
+
+pub fn record_edition_run(status: &str, seconds: f64) {
+    let mut m = AGENT_METRICS.lock().unwrap_or_else(|e| e.into_inner());
+    *m.edition_runs.entry(status.to_string()).or_default() += 1;
+    m.edition_run_secs += seconds.max(0.0);
+}
+
+pub fn record_story_build(kind: &str, status: &str, seconds: f64) {
+    let mut m = AGENT_METRICS.lock().unwrap_or_else(|e| e.into_inner());
+    *m.story_builds.entry((kind.to_string(), status.to_string())).or_default() += 1;
+    *m.story_build_secs.entry(kind.to_string()).or_default() += seconds.max(0.0);
+}
+
+pub fn record_mcp_tool(tool: &str, status: &str) {
+    let mut m = AGENT_METRICS.lock().unwrap_or_else(|e| e.into_inner());
+    *m.mcp_tools.entry((tool.to_string(), status.to_string())).or_default() += 1;
+}
+
+/// Format agent, LLM, MCP, edition, and build metrics in Prometheus text exposition format.
+pub fn agent_metrics() -> String {
+    let m = AGENT_METRICS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut o = String::new();
+    let _ = writeln!(o, "# HELP assistant_turns_total Browser assistant turns by agent nickname and status.\n# TYPE assistant_turns_total counter");
+    for ((agent, status), v) in &m.assistant_turns {
+        let _ = writeln!(o, "assistant_turns_total{{agent=\"{}\",status=\"{}\"}} {v}", prom_esc(agent), prom_esc(status));
+    }
+    let _ = writeln!(o, "# HELP assistant_turn_seconds_total Total seconds spent in browser assistant turns.\n# TYPE assistant_turn_seconds_total counter");
+    for (agent, v) in &m.assistant_turn_secs {
+        let _ = writeln!(o, "assistant_turn_seconds_total{{agent=\"{}\"}} {v:.3}", prom_esc(agent));
+    }
+    let _ = writeln!(o, "# HELP assistant_tool_calls_total Browser assistant tool calls by tool and status.\n# TYPE assistant_tool_calls_total counter");
+    for ((tool, status), v) in &m.assistant_tools {
+        let _ = writeln!(o, "assistant_tool_calls_total{{tool=\"{}\",status=\"{}\"}} {v}", prom_esc(tool), prom_esc(status));
+    }
+    let _ = writeln!(o, "# HELP llm_calls_total Server LLM calls by model, caller, and status.\n# TYPE llm_calls_total counter");
+    for ((model, caller, status), v) in &m.llm_calls {
+        let _ = writeln!(o, "llm_calls_total{{model=\"{}\",caller=\"{}\",status=\"{}\"}} {v}", prom_esc(model), prom_esc(caller), prom_esc(status));
+    }
+    let _ = writeln!(o, "# HELP llm_call_seconds_total Total seconds spent in server LLM calls.\n# TYPE llm_call_seconds_total counter");
+    for ((model, caller), v) in &m.llm_call_secs {
+        let _ = writeln!(o, "llm_call_seconds_total{{model=\"{}\",caller=\"{}\"}} {v:.3}", prom_esc(model), prom_esc(caller));
+    }
+    let _ = writeln!(o, "# HELP edition_runs_total Front-page edition runs (lastminutus) by status.\n# TYPE edition_runs_total counter");
+    for (status, v) in &m.edition_runs {
+        let _ = writeln!(o, "edition_runs_total{{agent=\"lastminutus\",status=\"{}\"}} {v}", prom_esc(status));
+    }
+    let _ = writeln!(o, "# HELP edition_run_seconds_total Total seconds spent in edition runs.\n# TYPE edition_run_seconds_total counter");
+    let _ = writeln!(o, "edition_run_seconds_total{{agent=\"lastminutus\"}} {:.3}", m.edition_run_secs);
+    let _ = writeln!(o, "# HELP story_builds_total Story builds (lastminutus) by kind and status.\n# TYPE story_builds_total counter");
+    for ((kind, status), v) in &m.story_builds {
+        let _ = writeln!(o, "story_builds_total{{agent=\"lastminutus\",kind=\"{}\",status=\"{}\"}} {v}", prom_esc(kind), prom_esc(status));
+    }
+    let _ = writeln!(o, "# HELP story_build_seconds_total Total seconds spent in story builds.\n# TYPE story_build_seconds_total counter");
+    for (kind, v) in &m.story_build_secs {
+        let _ = writeln!(o, "story_build_seconds_total{{agent=\"lastminutus\",kind=\"{}\"}} {v:.3}", prom_esc(kind));
+    }
+    let _ = writeln!(o, "# HELP mcp_tool_calls_total MCP tool calls by tool and status.\n# TYPE mcp_tool_calls_total counter");
+    for ((tool, status), v) in &m.mcp_tools {
+        let _ = writeln!(o, "mcp_tool_calls_total{{tool=\"{}\",status=\"{}\"}} {v}", prom_esc(tool), prom_esc(status));
+    }
+    o
+}
 
 /// Flushes what is still buffered for the collector when the server stops.
 pub struct Guard {
@@ -173,4 +424,44 @@ pub fn join_trace(span: &tracing::Span, headers: &axum::http::HeaderMap) {
     }
     let cx = opentelemetry::global::get_text_map_propagator(|p| p.extract(&Read(headers)));
     let _ = span.set_parent(cx);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nicknames_map_cleanly() {
+        assert_eq!(agent_identity("agent_desk"), "delegatus");
+        assert_eq!(agent_identity("skeptic"), "contrarius");
+        assert_eq!(agent_identity("fact_checker"), "nuancius");
+        assert_eq!(agent_identity("science_desk"), "pendatus");
+        assert_eq!(agent_identity("edition"), "lastminutus");
+        assert_eq!(agent_identity("reviewer"), "rejectus");
+        assert_eq!(agent_identity("newsroom:hermes"), "insomnius");
+    }
+
+    #[test]
+    fn secret_scrubbing_redacts_headers_and_keys() {
+        let raw = "Authorization: Bearer abc.def.ghi\nX-Api-Key: secret123\nkey=sk-1234567890abcdef";
+        let scrubbed = scrub_secrets(raw);
+        assert!(!scrubbed.contains("abc.def.ghi"));
+        assert!(!scrubbed.contains("secret123"));
+        assert!(!scrubbed.contains("sk-1234567890abcdef"));
+        assert!(scrubbed.contains("[REDACTED]"));
+        assert!(scrubbed.contains("[REDACTED_KEY]"));
+    }
+
+    #[test]
+    fn agent_metrics_formats_prometheus_output() {
+        record_assistant_turn("skeptic", "ok", 1.5);
+        record_edition_run("ok", 12.0);
+        record_story_build("discuss", "ok", 3.2);
+        record_mcp_tool("get_sources", "ok");
+        let text = agent_metrics();
+        assert!(text.contains("assistant_turns_total{agent=\"contrarius\",status=\"ok\"}"));
+        assert!(text.contains("edition_runs_total{agent=\"lastminutus\",status=\"ok\"}"));
+        assert!(text.contains("story_builds_total{agent=\"lastminutus\",kind=\"discuss\",status=\"ok\"}"));
+        assert!(text.contains("mcp_tool_calls_total{tool=\"get_sources\",status=\"ok\"}"));
+    }
 }

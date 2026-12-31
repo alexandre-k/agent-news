@@ -229,21 +229,42 @@ impl Llm {
     /// the lists and only its first fields can be saved, is asked again with more
     /// room, and then the fallback models are, as when it fails.
     pub async fn json_with(&self, payer: &Payer, model: &str, system: &str, user: &str, max_tokens: u32, usable: Usable<'_>) -> Result<Value, LlmErr> {
+        use tracing::Instrument as _;
         let routed = self.route(model);
-        let mut r = self.json_inner(payer, &routed, system, user, max_tokens, None, usable).await;
-        // The site's own model failed: the configured group, with its fallbacks, answers.
-        if let Err(LlmErr::Failed(e)) = &r
-            && routed != model
-        {
-            self.refuse_site(&routed, &e.clone());
-            r = self.json_inner(payer, model, system, user, max_tokens, None, usable).await;
+        let started = std::time::Instant::now();
+        let prompt_hash = crate::telemetry::prompt_hash(system);
+        let prompt_preview = crate::telemetry::clip_captured(user, false);
+        let span = tracing::info_span!(
+            "llm.call",
+            gen_ai.request.model = %routed,
+            gen_ai.system = "litellm",
+            agent.prompt.hash = %prompt_hash,
+            agent.prompt.text = %prompt_preview,
+            llm.caller = %payer.who(),
+            llm.mode = "json",
+            max_tokens = max_tokens,
+        );
+        let r = async {
+            let mut r = self.json_inner(payer, &routed, system, user, max_tokens, None, usable).await;
+            // The site's own model failed: the configured group, with its fallbacks, answers.
+            if let Err(LlmErr::Failed(e)) = &r
+                && routed != model
+            {
+                self.refuse_site(&routed, &e.clone());
+                r = self.json_inner(payer, model, system, user, max_tokens, None, usable).await;
+            }
+            if let Err(LlmErr::Failed(e)) = &r
+                && self.last_resort(model, &routed)
+            {
+                tracing::warn!("llm: {model} failed ({e}); trying the last model, {}", self.last);
+                r = self.json_inner(payer, &self.last, system, user, max_tokens, None, usable).await;
+            }
+            r
         }
-        if let Err(LlmErr::Failed(e)) = &r
-            && self.last_resort(model, &routed)
-        {
-            tracing::warn!("llm: {model} failed ({e}); trying the last model, {}", self.last);
-            r = self.json_inner(payer, &self.last, system, user, max_tokens, None, usable).await;
-        }
+        .instrument(span)
+        .await;
+        let status = if r.is_ok() { "ok" } else { "error" };
+        crate::telemetry::record_llm_call(&routed, payer.who(), status, started.elapsed().as_secs_f64());
         r
     }
 
@@ -257,32 +278,53 @@ impl Llm {
     /// For long writing (a whole article), where JSON would cost room and
     /// escaping, and a reasoning model's thinking must be told from its answer.
     pub async fn text_streamed(&self, payer: &Payer, model: &str, system: &str, user: &str, max_tokens: u32, progress: &Progress) -> Result<(String, String), LlmErr> {
+        use tracing::Instrument as _;
         let key = match payer {
             Payer::House => self.house.clone().ok_or(LlmErr::NoHouseKey)?,
             Payer::Member(c) => c.clone(),
         };
         let routed = self.route(model);
-        let act = crate::llm::activity::start("model", &routed);
-        act.state(format!("waiting for a model slot ({} of {} free)", self.gate.available_permits(), self.slots));
-        let _permit = self.gate.acquire().await.map_err(|e| LlmErr::Failed(e.to_string()))?;
-        act.state("writing (streamed)");
-        let mut r = self.chat_streamed(&key, payer.who(), &routed, system, user, max_tokens, false, progress).await;
-        if let Err(LlmErr::Failed(e)) = &r
-            && routed != model
-        {
-            self.refuse_site(&routed, e);
-            r = self.chat_streamed(&key, payer.who(), model, system, user, max_tokens, false, progress).await;
+        let started = std::time::Instant::now();
+        let prompt_hash = crate::telemetry::prompt_hash(system);
+        let prompt_preview = crate::telemetry::clip_captured(user, false);
+        let span = tracing::info_span!(
+            "llm.call",
+            gen_ai.request.model = %routed,
+            gen_ai.system = "litellm",
+            agent.prompt.hash = %prompt_hash,
+            agent.prompt.text = %prompt_preview,
+            llm.caller = %payer.who(),
+            llm.mode = "stream",
+            max_tokens = max_tokens,
+        );
+        let r = async {
+            let act = crate::llm::activity::start("model", &routed);
+            act.state(format!("waiting for a model slot ({} of {} free)", self.gate.available_permits(), self.slots));
+            let _permit = self.gate.acquire().await.map_err(|e| LlmErr::Failed(e.to_string()))?;
+            act.state("writing (streamed)");
+            let mut r = self.chat_streamed(&key, payer.who(), &routed, system, user, max_tokens, false, progress).await;
+            if let Err(LlmErr::Failed(e)) = &r
+                && routed != model
+            {
+                self.refuse_site(&routed, e);
+                r = self.chat_streamed(&key, payer.who(), model, system, user, max_tokens, false, progress).await;
+            }
+            if let Err(LlmErr::Failed(e)) = &r
+                && self.last_resort(model, &routed)
+            {
+                tracing::warn!("llm: {model} failed ({e}); trying the last model, {}", self.last);
+                r = self.chat_streamed(&key, payer.who(), &self.last, system, user, max_tokens, false, progress).await;
+            }
+            match &r {
+                Ok(_) => act.ok(),
+                Err(e) => act.fail(&e.to_string()),
+            }
+            r
         }
-        if let Err(LlmErr::Failed(e)) = &r
-            && self.last_resort(model, &routed)
-        {
-            tracing::warn!("llm: {model} failed ({e}); trying the last model, {}", self.last);
-            r = self.chat_streamed(&key, payer.who(), &self.last, system, user, max_tokens, false, progress).await;
-        }
-        match &r {
-            Ok(_) => act.ok(),
-            Err(e) => act.fail(&e.to_string()),
-        }
+        .instrument(span)
+        .await;
+        let status = if r.is_ok() { "ok" } else { "error" };
+        crate::telemetry::record_llm_call(&routed, payer.who(), status, started.elapsed().as_secs_f64());
         r
     }
 

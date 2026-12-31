@@ -209,7 +209,7 @@ pub(super) async fn vote(State(app): St, h: HeaderMap, Path(id): Path<i64>, Json
     }
 }
 
-// Readers' own analyses: research, sentiment, fact checks and the like, written
+// Readers' own analyses: research, sentiment, triangulation notes and the like, written
 // with the reader's own AI model (MCP `add_analysis`, the page's assistant on
 // their own key, or by hand) and published under their handle. The site runs no
 // model for them, so any signed-in reader may add one, within limits.

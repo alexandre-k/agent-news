@@ -25,7 +25,7 @@ pub(super) fn prompts() -> Value {
         "description": "Read an Agent News story, reason about it with the site's method, and publish your own analysis of it.",
         "arguments": [
             {"name": "id", "description": "the story id (from front_page or list_stories)", "required": true},
-            {"name": "focus", "description": "what to look at: analysis, research, sentiment or factcheck (default analysis)", "required": false},
+            {"name": "focus", "description": "what to look at: analysis, research, sentiment or factcheck (triangulation; default analysis)", "required": false},
         ],
     }])
 }

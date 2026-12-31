@@ -36,7 +36,7 @@ pub struct AgentCfg {
     pub name: String,
     /// The model: a model name on the site's gateway, or on `url`.
     pub model: String,
-    /// What it does, in a few words ("fact-checker", "skeptic", "science desk").
+    /// What it does, in a few words ("triangulation", "skeptic", "science desk").
     #[serde(default)]
     pub role: String,
     /// Its own instructions, added to the newsroom's.
@@ -383,6 +383,21 @@ async fn answer(app: &App, a: &AgentCfg, data: &Value, system: &str, user: &str)
 /// One turn: pick a story, read it and the open notes, publish one note or skip.
 /// Ok(Some(story)) when a note was published.
 async fn turn(app: &App, a: &AgentCfg) -> Result<Option<String>, String> {
+    use tracing::Instrument as _;
+    let module = format!("newsroom:{}", a.name);
+    let span = tracing::info_span!(
+        "newsroom.turn",
+        agent.side = "server",
+        agent.name = "insomnius",
+        agent.module = %module,
+        agent.role = %a.role,
+        gen_ai.request.model = %a.model,
+        agent.endpoint = if a.url.is_empty() { "gateway" } else { "external" },
+    );
+    turn_inner(app, a).instrument(span).await
+}
+
+async fn turn_inner(app: &App, a: &AgentCfg) -> Result<Option<String>, String> {
     let subject = a.subject();
     let now = crate::now();
     let recent = app.db.list("", "", "", 40, now + 1).await.map_err(|e| e.to_string())?;

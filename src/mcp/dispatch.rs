@@ -136,6 +136,27 @@ fn text(a: &Value, k: &str) -> String {
 }
 
 pub(super) async fn call(app: &App, h: &HeaderMap, name: &str, a: Value) -> Option<Value> {
+    use tracing::Instrument as _;
+    let story_id = a["id"].as_str().or_else(|| a["story"].as_str()).unwrap_or("").to_string();
+    let args_preview = crate::telemetry::clip_captured(&a.to_string(), true);
+    let span = tracing::info_span!(
+        "mcp.tool",
+        agent.side = "server",
+        agent.tool.name = %name,
+        agent.tool.args = %args_preview,
+        agent.story_id = %story_id,
+    );
+    let res = call_inner(app, h, name, a).instrument(span).await;
+    let status = match &res {
+        None => "not_found",
+        Some(v) if v["isError"] == true => "error",
+        Some(_) => "ok",
+    };
+    crate::telemetry::record_mcp_tool(name, status);
+    res
+}
+
+async fn call_inner(app: &App, h: &HeaderMap, name: &str, a: Value) -> Option<Value> {
     let st = || State(app.clone());
     let hh = || h.clone();
     let lang = json!({"lang": a["lang"]});

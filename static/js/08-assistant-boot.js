@@ -234,9 +234,31 @@ function ensurePageAgent() {
       if (provider) pa.provider = provider;
       else pa.wallet = { app: "news" };
       pa.onTurn = (d) => {
+        const randHex = (n) => {
+          const a = new Uint8Array(n);
+          if (globalThis.crypto && crypto.getRandomValues) crypto.getRandomValues(a);
+          return Array.from(a, (b) => b.toString(16).padStart(2, "0")).join("");
+        };
+        const active = globalThis.__anActiveTrace || {};
+        const traceId = d?.traceId || active.traceId || randHex(16);
+        const rootSpanId = d?.rootSpanId || active.spanId || randHex(8);
+        const traceparent = `00-${traceId}-${rootSpanId}-01`;
         const badge = (assistantPanel()?.querySelector(".ns-llmbadge")?.textContent) || "";
-        const body = JSON.stringify(Object.assign({}, d, { page: location.pathname + location.search, model: badge.trim() }));
-        fetch("/api/agent/log", { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: body.length < 60000 }).catch(() => {});
+        const payload = Object.assign({}, d, {
+          page: location.pathname + location.search,
+          model: badge.trim(),
+          traceId,
+          rootSpanId,
+          traceparent,
+        });
+        const body = JSON.stringify(payload);
+        fetch("/api/agent/log", {
+          method: "POST",
+          headers: { "content-type": "application/json", traceparent },
+          body,
+          keepalive: body.length < 60000,
+        }).catch(() => {});
+        globalThis.__anActiveTrace = { traceId, spanId: randHex(8), traceparent: `00-${traceId}-${randHex(8)}-01` };
       };
       pa.addEventListener("psa-ready", (ev) => {
         S.engine = ev.detail?.engine || null;

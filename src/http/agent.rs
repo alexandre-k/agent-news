@@ -287,8 +287,9 @@ fn from_this_page(app: &App, h: &HeaderMap) -> bool {
 }
 
 /// One Research turn as the reader's page saw it (question, steps, reply, raw
-/// answer), so a problem can be found in the log without a copy from the reader:
-/// INFO when it answered, ERROR when it failed. The page never sends a key.
+/// answer), exported as OTel spans and structured Loki logs with nickname
+/// identities (`delegatus`, `contrarius`, `nuancius`, `pendatus`).
+/// Secrets are scrubbed and the caller identity never uses an IP address.
 pub async fn turn_log(State(app): St, h: HeaderMap, body: axum::body::Bytes) -> Response {
     if !from_this_page(&app, &h) {
         return StatusCode::FORBIDDEN.into_response();
@@ -299,23 +300,118 @@ pub async fn turn_log(State(app): St, h: HeaderMap, body: axum::body::Bytes) -> 
     let Ok(v) = serde_json::from_slice::<Value>(&body) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    let text = |k: &str, n: usize| crate::util::clip(v[k].as_str().unwrap_or(""), n);
-    let who = match session_of(&app, &h).await {
-        Some(s) => crate::util::handle(&s.sub),
-        None => "a visitor".into(),
+    let now = crate::now();
+    let (caller_id, who) = match session_of(&app, &h).await {
+        Some(s) => {
+            let (cid, _) = crate::http::payment::resolve_caller_id(&s, &h, "POST", "/api/agent/log", &app.cfg.session_key, now);
+            (cid, crate::util::handle(&s.sub))
+        }
+        None => {
+            let dummy = crate::auth::session::Session { sub: "visitor".into(), cred: String::new(), exp: 0 };
+            let (cid, _) = crate::http::payment::resolve_caller_id(&dummy, &h, "POST", "/api/agent/log", &app.cfg.session_key, now);
+            (cid, "a visitor".into())
+        }
     };
-    let steps: Vec<String> = v["steps"].as_array().map(|a| a.iter().take(200).filter_map(|x| x.as_str().map(|s| crate::util::clip(s, 400))).collect()).unwrap_or_default();
-    let (question, page, model, error) = (text("question", 2000), text("page", 300), text("model", 200), text("error", 10000));
-    let secs = v["seconds"].as_f64().unwrap_or(0.0);
-    let steps_shown = if steps.is_empty() { String::new() } else { format!("\n  steps:\n    {}", steps.join("\n    ")) };
+    let raw_agent = v["agent"].as_str().unwrap_or("agent_desk");
+    let agent_name = crate::telemetry::agent_identity(raw_agent);
+    let page = crate::util::clip(v["page"].as_str().unwrap_or(""), 300);
+    let model = crate::util::clip(v["model"].as_str().unwrap_or(""), 200);
+    let question = crate::telemetry::clip_captured(v["question"].as_str().unwrap_or(""), false);
+    let error = crate::telemetry::scrub_secrets(&crate::util::clip(v["error"].as_str().unwrap_or(""), 10_000));
+    let secs = v["seconds"].as_f64().unwrap_or(0.0).max(0.0);
+    let trace_id = v["traceId"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(crate::telemetry::current_trace_id);
+    let status = if error.is_empty() { "ok" } else { "error" };
+
+    // Record per-turn Prometheus metrics.
+    crate::telemetry::record_assistant_turn(raw_agent, status, secs);
+
+    // Emit one root span joined to the browser's traceparent, plus child spans per step.
+    let turn_span = tracing::info_span!(
+        target: "assistant",
+        "assistant.turn",
+        agent.side = "browser",
+        agent.name = %agent_name,
+        agent.module = %raw_agent,
+        agent.caller_id = %caller_id,
+        agent.page = %page,
+        gen_ai.request.model = %model,
+        agent.prompt.text = %question,
+        trace_id = %trace_id,
+        seconds = secs,
+        status = %status,
+    );
+    crate::telemetry::join_trace(&turn_span, &h);
+    let _enter = turn_span.enter();
+
+    let mut steps_shown = String::new();
+    if let Some(arr) = v["steps"].as_array() {
+        let mut lines = Vec::new();
+        for item in arr.iter().take(200) {
+            if let Some(s) = item.as_str() {
+                lines.push(crate::telemetry::scrub_secrets(&crate::util::clip(s, 400)));
+            } else if item.is_object() {
+                let kind = item["kind"].as_str().unwrap_or("tool");
+                let raw_name = item["name"].as_str().unwrap_or("unknown");
+                let step_name = if kind == "agent" { crate::telemetry::agent_identity(raw_name) } else { raw_name };
+                let step_status = item["status"].as_str().unwrap_or("ok");
+                let args = crate::telemetry::clip_captured(item["args"].as_str().unwrap_or(""), true);
+                let err_txt = crate::telemetry::scrub_secrets(&crate::util::clip(item["error"].as_str().unwrap_or(""), 1_000));
+                if kind == "tool" || kind == "partner" {
+                    crate::telemetry::record_assistant_tool(step_name, step_status);
+                }
+                let step_span = tracing::info_span!(
+                    target: "assistant",
+                    "assistant.step",
+                    agent.side = "browser",
+                    agent.name = %step_name,
+                    agent.tool.name = %step_name,
+                    agent.tool.status = %step_status,
+                    agent.tool.args = %args,
+                    step.kind = %kind,
+                    error = %err_txt,
+                );
+                let _s = step_span.enter();
+                lines.push(format!("{kind}:{step_name} ({step_status})"));
+            }
+        }
+        if !lines.is_empty() {
+            steps_shown = format!("\n  steps:\n    {}", lines.join("\n    "));
+        }
+    }
+
     if !error.is_empty() {
-        tracing::error!(target: "assistant", page = %page, model = %model, seconds = secs,
-            "assistant: failed after {secs} s for {who} on {page} ({model}): {error}\n  question: {question}{steps_shown}");
+        tracing::error!(
+            target: "assistant",
+            agent_side = "browser",
+            agent_name = %agent_name,
+            agent_module = %raw_agent,
+            agent_caller_id = %caller_id,
+            page = %page,
+            model = %model,
+            trace_id = %trace_id,
+            seconds = secs,
+            "assistant ({agent_name}): failed after {secs:.2}s for {who} ({caller_id}) on {page} ({model}): {error}\n  question: {question}{steps_shown}"
+        );
     } else {
-        let (reply, raw) = (text("reply", 20_000), text("raw", 20_000));
+        let reply = crate::telemetry::clip_captured(v["reply"].as_str().unwrap_or(""), false);
+        let raw = crate::telemetry::clip_captured(v["raw"].as_str().unwrap_or(""), false);
         let raw_shown = if raw.is_empty() || raw == reply { String::new() } else { format!("\n  raw answer:\n{raw}") };
-        tracing::info!(target: "assistant", page = %page, model = %model, seconds = secs,
-            "assistant: answered in {secs} s for {who} on {page} ({model})\n  question: {question}{steps_shown}\n  reply:\n{reply}{raw_shown}");
+        tracing::info!(
+            target: "assistant",
+            agent_side = "browser",
+            agent_name = %agent_name,
+            agent_module = %raw_agent,
+            agent_caller_id = %caller_id,
+            page = %page,
+            model = %model,
+            trace_id = %trace_id,
+            seconds = secs,
+            "assistant ({agent_name}): answered in {secs:.2}s for {who} ({caller_id}) on {page} ({model})\n  question: {question}{steps_shown}\n  reply:\n{reply}{raw_shown}"
+        );
     }
     StatusCode::NO_CONTENT.into_response()
 }

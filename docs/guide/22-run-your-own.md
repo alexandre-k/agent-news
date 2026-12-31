@@ -85,8 +85,9 @@ The live site is described in [homelab-gitops](https://github.com/alexandre-k/ho
 ## Watch it
 
 - **Logs.** `LOG_FORMAT=json` for a log collector. `LOG_LEVEL=debug` shows every request. `LOG_QUERIES=full` adds what was sent to other services, including prompts, with keys masked.
-- **Metrics.** `METRICS_ADDR=0.0.0.0:9090` serves counters in Prometheus form on a separate port, which you shouldn't make public: tool calls, the newsroom's decisions, payments. A Grafana board for tips is in [`monitoring/`](../../monitoring).
-- **Traces.** `OTEL_EXPORTER_OTLP_ENDPOINT` sends each request and each piece of work to an OpenTelemetry collector.
+- **Metrics.** `METRICS_ADDR=0.0.0.0:9090` serves Prometheus counters on a separate non-public port: browser assistant turns/tools (`delegatus`, `contrarius`, `nuancius`, `pendatus`), front-page & story builds (`lastminutus`), review decisions (`rejectus`), newsroom turns (`insomnius`), LLM calls, MCP tools, and payments. A Grafana dashboard for all agents and storage quotas is in [`deploy/monitoring/agent-news-agents.json`](../../deploy/monitoring/agent-news-agents.json), and one for tips is in [`monitoring/`](../../monitoring).
+- **Traces & prompt capture.** `OTEL_EXPORTER_OTLP_ENDPOINT` sends traces and logs over OTLP/HTTP (joining browser `traceparent` calls from `/api/*` and `/api/agent/log` through to the server and LiteLLM). `OTEL_CAPTURE_PROMPTS` controls captured text (`off`, `summary` default, or `full`) with secrets always scrubbed.
+- **Storage limit & rotation.** Keep combined Loki, Tempo, and Prometheus data strictly **≤ 100 GiB** (recommended split: 50/35/15 GiB) using [`deploy/monitoring/rotate-telemetry.sh`](../../deploy/monitoring/rotate-telemetry.sh) with per-namespace quotas. See [`docs/observability.md`](../observability.md).
 - **`/admin`** shows what is running this minute.
 
 ## List it for agents

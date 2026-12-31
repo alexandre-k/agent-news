@@ -177,6 +177,22 @@ fn merge_text(data: &Value, named: &str, v: &Value, links: usize) -> Result<(Str
 }
 
 async fn review(app: &App, n: &Note) -> Result<(), String> {
+    use tracing::Instrument as _;
+    let span = tracing::info_span!(
+        "review.note",
+        agent.side = "server",
+        agent.name = "rejectus",
+        agent.module = "reviewer",
+        agent.role = "review",
+        agent.story_id = %n.story,
+        note.id = n.id,
+        note.author = %n.by,
+        note.kind = %n.kind,
+    );
+    review_inner(app, n).instrument(span).await
+}
+
+async fn review_inner(app: &App, n: &Note) -> Result<(), String> {
     crate::editorial::switch::wait(app, "reviewing agent").await;
     // The story as readers see it now, with the edits and notes already merged.
     let data = crate::http::notes::current_data(app, &n.story).await?.ok_or("no such story")?;
