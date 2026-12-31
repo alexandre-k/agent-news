@@ -269,7 +269,7 @@ async function followJob({ title, sub, start, stepText, finish, keep, resume }) 
   const box = el("div", { class: "ns-msg bot site-job", role: "status", "aria-live": "polite" },
     el("p", { class: "job-h" }, el("b", { text: title }), " ", el("span", { class: "note", text: sub || "" })),
     el("p", { class: "job-row" }, el("i", { class: "job-spin", "aria-hidden": "true" }), phase, clock), stages, steps, actions);
-  if (msgs) { msgs.append(box); msgs.scrollTop = msgs.scrollHeight; }
+  addJobCard(box, keep && keep.kind !== "topic" ? keep.id : "");
   const t0 = resume ? resume.started : Date.now();
   const secs = () => Math.round((Date.now() - t0) / 1000);
   const tick = setInterval(() => { clock.textContent = " · " + secs() + " s"; }, 1000);
@@ -296,7 +296,7 @@ async function followJob({ title, sub, start, stepText, finish, keep, resume }) 
       steps.append(el("li", { text: label + " (" + secs() + " s)" }));
       if (steps.children.length > 30) steps.firstChild.remove();
       phase.textContent = label;
-      if (msgs) msgs.scrollTop = msgs.scrollHeight;
+      if (msgs && box.isConnected) msgs.scrollTop = msgs.scrollHeight;
     }
     box.dataset.debug = JSON.stringify({ question: title, job: j });
     if (j.build) { stages.replaceChildren(buildView(j.build) || ""); steps.hidden = !!j.build.stages; }
@@ -304,7 +304,7 @@ async function followJob({ title, sub, start, stepText, finish, keep, resume }) 
     stop();
     if (j.build && j.build.resumable) {
       end("failed", j.status === "stopped" ? t("bs.stopped") : t("rf.failed", { why: j.error || "" }), [el("button", { type: "button", class: "go", "data-icon": "refresh", text: t("bs.resume"),
-        onclick: () => { box.remove(); followJob({ title, sub, start: () => resumeBuild(job), stepText, finish, keep: Object.assign({}, keep, { key: (keep && keep.key) || "build:" + job }) }); } })]);
+        onclick: () => { dropJobCard(box); followJob({ title, sub, start: () => resumeBuild(job), stepText, finish, keep: Object.assign({}, keep, { key: (keep && keep.key) || "build:" + job }) }); } })]);
       return;
     }
     end(...finish(j));

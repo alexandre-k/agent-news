@@ -45,7 +45,8 @@ function pageView() {
 window.AgentNewsPage = {
   ownModel,
   get view() { return pageView(); },
-  go: (path) => go(path),
+  // During a turn it is the assistant that opens the page.
+  go: (path) => { carryChat = turnActive(); go(path); },
   get lang() { return S.lang; },
   get member() { return isMember(); },
   get signedIn() { return !!S.me.signedIn; },
@@ -99,6 +100,7 @@ function withPageNote(engine) {
   if (typeof engine.runTurn === "function") {
     const run = engine.runTurn.bind(engine);
     engine.runTurn = async (text, opts = {}) => {
+      turnPage = pageHere();
       const before = [...(engine.history || [])];
       const from = engine.trace?.events?.length || 0;
       const result = await run(text, Array.isArray(opts.agents) && !opts.agents.length ? { ...opts, agents: undefined } : opts);
@@ -170,22 +172,26 @@ let drawStartersFn = null;
 function syncPageAgent() {
   const pa = $("pageAgent");
   if (!pa || !customElements.get("page-side-agent")) return;
-  const onStory = !!(S.current && $("story"));
   const labels = askLabels();
-  const welcome = t(onStory ? "ask.welcomeStory" : "ask.welcome");
-  const starters = askStartersList();
   pa.setAttribute("name", t("assist.title"));
   pa.setAttribute("subtitle", t("ask.sub"));
   if (!pa.engine) {
-    pa.welcome = welcome;
-    pa.starters = starters;
+    pa.welcome = pageWelcome();
+    pa.starters = askStartersList();
     pa.labels = labels;
   } else if (pa.panel) {
     Object.assign(pa.panel.labels, labels);
-    if (drawStartersFn) drawStartersFn(pa.panel, welcome, starters);
+    drawPageStarters();
     pa.panel.status();
+    followPage();
   }
   builtinCard();
+}
+function pageWelcome() { return t(S.current && $("story") ? "ask.welcomeStory" : "ask.welcome"); }
+/** The welcome and the suggested questions of the page open now, at the top of the chat. */
+function drawPageStarters() {
+  const panel = $("pageAgent")?.panel;
+  if (panel && drawStartersFn) drawStartersFn(panel, pageWelcome(), askStartersList());
 }
 
 // The AI accounts in Assistant settings, after Otari and OpenRouter:
@@ -275,17 +281,18 @@ function ensurePageAgent() {
       pa.addEventListener("psa-ready", (ev) => {
         S.engine = ev.detail?.engine || null;
         withPageNote(S.engine);
+        watchChats(pa);
+        watchStoryChats(pa);
+        ensureStoryChat(pa);
         syncPageAgent();
         siteModelCard();
         resumeJobs();
-        watchChats(pa);
-        ensureStoryChat(pa);
         publishButtons();
         askBtnBusy();
       });
       pa.addEventListener("psa-open", () => {
         document.body.classList.add("an-assistant-open");
-        ensureStoryChat(pa);
+        followPage();
         const b = $("askBtn");
         if (b) b.setAttribute("aria-expanded", "true");
       });
@@ -397,8 +404,8 @@ function resumeJobs() {
   });
   openBuilds();
   for (const j of jobsSaved()) {
-    if (j.state !== "running") { $("ns-msgs").append(jobDoneCard(j)); continue; }
-    if (Date.now() - j.started > 30 * 60000) { jobKeep(Object.assign(j, { state: "failed", text: t("job.lost") })); $("ns-msgs").append(jobDoneCard(j)); continue; }
+    if (j.state !== "running") { addJobCard(jobDoneCard(j), j.kind === "topic" ? "" : j.id); continue; }
+    if (Date.now() - j.started > 30 * 60000) { jobKeep(Object.assign(j, { state: "failed", text: t("job.lost") })); addJobCard(jobDoneCard(j), j.kind === "topic" ? "" : j.id); continue; }
     if (j.kind === "draft") siteJobInPanel(j.id, { title: j.title }, j);
     else if (j.kind === "refresh") refreshInPanel(j.id, { title: j.title }, j);
     else if (j.kind === "topic") fetchSection(j.topic, () => { if (location.pathname === "/topic/" + j.topic) route(); }, j);
@@ -406,14 +413,15 @@ function resumeJobs() {
 }
 // Story builds that failed or were cut off: the reader's own, or every one for
 // an admin, each resumable from its first unfinished stage.
+// Not in a story's chat (11-story-chats.js): they are about other stories.
 async function openBuilds() {
   if (!S.me.signedIn && !S.me.admin) return;
   let r;
   try { r = await api("GET", "/api/builds"); } catch (_) { return; }
   const followed = new Set(jobsSaved().map((j) => j.job).filter(Boolean));
   const list = (r.open || []).filter((b) => !followed.has(b.id)).slice(0, 5);
-  if (!list.length || !$("ns-msgs")) return;
-  $("ns-msgs").append(el("div", { class: "ns-msg bot site-job failed" },
+  if (!list.length) return;
+  addJobCard(el("div", { class: "ns-msg bot site-job failed" },
     el("p", { class: "job-h" }, el("b", { text: t("bs.open", { n: list.length }) })),
     list.map((b) => el("div", { class: "bs-open" },
       el("p", {}, el("b", { text: b.title || b.id }), " ", el("span", { class: "note", text: t("bs.kind." + b.kind) + " · " + date(b.updated, true) })),
@@ -424,7 +432,7 @@ async function openBuilds() {
           finish: (j) => j.status === "done" && j.story
             ? ["done", t("bs.done"), [el("button", { type: "button", class: "ghost", "data-icon": "eye", text: t("rf.show"), onclick: () => storyPage(j.story) })]]
             : ["failed", t("rf.failed", { why: j.error || "" })] });
-      } })))));
+      } })))), "");
 }
 
 function jobDoneCard(j) {
@@ -449,7 +457,7 @@ async function siteJobInPanel(id, st, resume) {
   const box = el("div", { class: "ns-msg bot site-job", role: "status", "aria-live": "polite" },
     el("p", { class: "job-h" }, el("b", { text: t("job.title") }), " ", el("span", { class: "note", text: (resume && resume.title) || st.title || (S.current && S.current.title) || "" })),
     el("p", { class: "job-row" }, el("i", { class: "job-spin", "aria-hidden": "true" }), phase, clock), think, article, actions);
-  if (msgs) { msgs.append(box); msgs.scrollTop = msgs.scrollHeight; }
+  addJobCard(box, id);
   const t0 = resume ? resume.started : Date.now();
   const saved = { key: "draft:" + id, kind: "draft", id, title: (resume && resume.title) || st.title || "", head: t("job.title"), started: t0, state: "running" };
   let last = null, painted = "";
@@ -466,7 +474,7 @@ async function siteJobInPanel(id, st, resume) {
     think.textContent = d.phase === "thinking" && d.thinking ? "“" + d.thinking.replace(/\s+/g, " ").slice(-320) + "”" : "";
     const text = d.status === "done" ? d.body : d.text || "";
     if (text && text !== painted) { painted = text; article.replaceChildren(...md(text.replace(/^…/, ""))); }
-    if (msgs) msgs.scrollTop = msgs.scrollHeight;
+    if (msgs && box.isConnected) msgs.scrollTop = msgs.scrollHeight;
   };
   const tick = setInterval(() => { clock.textContent = " · " + Math.round((Date.now() - t0) / 1000) + " s"; }, 1000);
   show({ status: "pending", phase: "waiting" });
@@ -486,7 +494,7 @@ async function siteJobInPanel(id, st, resume) {
           actions.replaceChildren(el("button", { type: "button", class: "ghost", "data-icon": "edit", text: t("job.open"), onclick: () => { setAssistant(window.matchMedia("(max-width:720px)").matches ? false : !assistantOpen()); rewriteEditor(id, st, d); } }));
           if ($("story") && $("story").dataset.id === id) rewriteEditor(id, st, d);
         } else {
-          actions.replaceChildren(el("button", { type: "button", class: "ghost", "data-icon": "refresh", text: t("job.retry"), onclick: () => { box.remove(); siteJobInPanel(id, st); } }));
+          actions.replaceChildren(el("button", { type: "button", class: "ghost", "data-icon": "refresh", text: t("job.retry"), onclick: () => { dropJobCard(box); siteJobInPanel(id, st); } }));
         }
       }
     } catch (_) {}
@@ -596,16 +604,16 @@ function pageHere() {
   const name = (document.title || "").replace(/\s*·\s*Agent News$/, "").replace(/^Agent News(:.*)?$/, "").trim();
   return { title: name ? t("chat.page", { name, day }) : t("chat.front", { day }), path };
 }
-/** The page the active chat began on, saving it (and naming the chat) on its first turn. */
-function linkActiveChat() {
+/** The page the open chat began on, saving it (and naming the chat) on its first turn. */
+function linkActiveChat(page) {
   const h = chatStore();
-  const id = h && h.activeId();
+  const id = h && shownChatId(h);
   if (!id || oldChats.has(id)) return null;
   const m = chatPages();
   if (m[id]) return m[id];
   const chat = h.get(id);
   if (chat && chat.messages && chat.messages.length > 2) { oldChats.add(id); return null; }
-  const p = Object.assign(pageHere(), { at: Date.now() });
+  const p = Object.assign({}, page || turnPage || pageHere(), { at: Date.now() });
   m[id] = p;
   saveChatPages(m);
   if (p.title && h.rename(id, p.title)) $("pageAgent")?.panel?.renderHistory?.();
@@ -613,7 +621,7 @@ function linkActiveChat() {
 }
 function activeChatPage() {
   const h = chatStore();
-  const id = h && h.activeId();
+  const id = h && shownChatId(h);
   if (!id) return null;
   return chatPages()[id] || null;
 }
@@ -771,45 +779,6 @@ async function askAssistant(prompt) {
   return true;
 }
 
-function ensureStoryChat(pa) {
-  const storyId = storyIdHere();
-  if (!storyId || !$("story")) return;
-  const h = pa?.panel?.history;
-  if (!h) return;
-  const activeId = h.activeId();
-  const pages = chatPages();
-  if (activeId && pages[activeId]?.story === storyId) return;
-  const match = Object.entries(pages)
-    .filter(([, p]) => p && p.story === storyId)
-    .sort((a, b) => (b[1].at || 0) - (a[1].at || 0))
-    .map(([cid]) => h.get(cid))
-    .find(Boolean);
-  const input = $("ns-input");
-  const savedDraft = input ? input.value : "";
-  if (match) {
-    h.setActive(match.id);
-    if (pa.panel.sheet && !pa.panel.sheet.hidden) pa.panel.settings(false);
-    pa.panel.root.dataset.historyOpen = "false";
-    pa.panel.q("#agent-app")?.dispatchEvent(new CustomEvent("psa-load-chat", { detail: { chat: match } }));
-    pa.panel.renderHistory?.();
-    if (input && savedDraft) { input.value = savedDraft; input.dispatchEvent(new Event("input", { bubbles: true })); }
-    return;
-  }
-  const cur = activeId && h.get(activeId);
-  const curMsgs = (cur && cur.messages) || [];
-  if (cur && !curMsgs.length && !pages[activeId]) {
-    linkActiveChat();
-    return;
-  }
-  const title = (S.current && S.current.title) || pa.panel.labels?.newChat || "New chat";
-  h.create(title);
-  pa.panel.q("#ns-newchat")?.click();
-  pa.panel.root.dataset.historyOpen = "false";
-  linkActiveChat();
-  pa.panel.renderHistory?.();
-  if (input && savedDraft) { input.value = savedDraft; input.dispatchEvent(new Event("input", { bubbles: true })); }
-}
-
 function syncStickyOffsets() {
   const mast = document.querySelector(".mast");
   const dosTabs = document.querySelector(".dos-tabs");
@@ -827,7 +796,6 @@ async function openAssistant(prefill, opts) {
   if (!pa) return null;
   const example = !!(opts && opts.example);
   ownAiExample(example);
-  ensureStoryChat(pa);
   const engine = await pa.open(prefill || "");
   if (engine) { S.engine = engine; withPageNote(engine); }
   if (example && pa.panel) pa.panel.settings(true, $("ownAi")?.querySelector("summary") || null);
