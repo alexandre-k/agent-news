@@ -24,7 +24,7 @@ Three ways:
 
 **Weigh.** A model states what happened, what is confirmed, what is disputed and by whom, what nobody knows, and why it matters. Every point carries the numbers of its sources.
 
-**Debate.** A model builds the strongest case for and the strongest case against, each point with its best reply. It checks the versions of rival camps against each other, and names what each side leaves out. Then the article itself is written.
+**Debate.** A model builds the strongest case for and the strongest case against, each point with its best reply. It checks the versions of rival camps against each other, and names what each side leaves out. An answer without a single argument is asked for again. Then the article itself is written.
 
 **Signals.** Programs measure what can be measured: whether each quote really stands in its source, how old an outlet's web address is, whether the same photo appeared elsewhere, whether several "independent" reports are one text copied.
 
@@ -44,10 +44,11 @@ The program then reads the essay as an editor would. It sends it back once, with
 - it is under 600 words though the articles hold twice as much or more;
 - most of its headings are labels ("Looking ahead") that say nothing;
 - it makes the same point in two places, or closes on a stock phrase such as "time will tell";
+- it copies more than twelve words in a row from an article outside a quotation;
 - it leaves out a first-hand source that was read, such as the company's own statement;
 - a paragraph speaks of people that the sources it lists never mention.
 
-The second version is printed only if it has fewer of these faults and isn't much shorter. Each passage of a source is quoted once. When no model writes an essay, the story gets a brief instead of none.
+The second version is printed only if it has fewer of these faults and isn't much shorter. A sentence that is still an article's own then stands in quotation marks. Each passage of a source is quoted once. When no model writes an essay, the story gets a brief instead of none.
 
 ## What you see
 

@@ -276,6 +276,35 @@ pub fn says_something(a: &Value, b: &Value) -> bool {
     ["happened", "confirmed", "disputed", "perspectives"].iter().any(|k| has(a, k)) || ["caseFor", "caseAgainst"].iter().any(|k| has(b, k))
 }
 
+/// Whether the debate holds an argument, for either side.
+pub(super) fn argued(b: &Value, n: usize) -> bool {
+    let b = weigh_points(b, n);
+    ["caseFor", "caseAgainst"].iter().any(|k| b[k].as_array().is_some_and(|x| x.iter().any(|p| real_text(&s(&p["text"])))))
+}
+
+/// A passage already in the story's language needs no translation: some models give one
+/// anyway, and in a third language.
+pub(super) fn drop_needless_gloss(v: &mut Value, langs: &[String], lang: &str) {
+    match v {
+        Value::Array(xs) => xs.iter_mut().for_each(|x| drop_needless_gloss(x, langs, lang)),
+        Value::Object(o) => {
+            for (k, x) in o.iter_mut() {
+                if k != "quotes" {
+                    drop_needless_gloss(x, langs, lang);
+                    continue;
+                }
+                for q in x.as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) {
+                    let from = q.get("ref").and_then(Value::as_u64).and_then(|r| langs.get((r as usize).checked_sub(1)?));
+                    if from.is_some_and(|l| l == lang) {
+                        q.remove("gloss");
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 pub(super) fn list(v: &Value, max: usize) -> Value {
     json!(v.as_array().cloned().unwrap_or_default().into_iter().take(max).collect::<Vec<_>>())
 }

@@ -56,7 +56,7 @@ pub use weigh::{
     says_something, tone, weighed,
 };
 use weigh::{
-    clean, clean_framing, count_refs, list, quote_context, s, same_story_site, weigh_points,
+    argued, clean, clean_framing, count_refs, list, quote_context, s, same_story_site, weigh_points,
 };
 
 pub const TOPICS: &[&str] = &[
@@ -742,19 +742,21 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
                     "{frame}\nMotion: {motion}\nWhat happened (from the first pass): {}\nReturn JSON with this shape (2 to 4 arguments per side):\n{WEIGH_B_SHAPE}",
                     a["happened"]
         );
-        let weigh_b = app
-            .llm
-            .json(
-                payer,
-                &cfg.model_analysis,
-                &sys_b,
-                &prompt_b,
-                4_800,
-            );
+        // An answer without one argument is asked again, then the fallback models.
+        let usable = move |v: &Value| argued(v, n);
+        let weigh_b = app.llm.json_with(payer, &cfg.model_analysis, &sys_b, &prompt_b, 4_800, Some(&usable as &(dyn Fn(&Value) -> bool + Sync)));
         progress("debate");
         ck.doing(json!({"what": "model", "pass": "debate", "model": app.llm.route(&cfg.model_analysis), "sources": n}));
         let (b, read) = tokio::join!(weigh_b, read);
-        let mut b = clean(&b?, n);
+        let mut b = match b {
+            Ok(b) => clean(&b, n),
+            // Nobody argues either side: the first pass still makes a story.
+            Err(LlmErr::Failed(e)) if e.contains("nothing usable") => {
+                tracing::warn!("the debate of \"{}\" stayed empty: {e}", util::clip(&headline, 80));
+                json!({})
+            }
+            Err(e) => return Err(e.into()),
+        };
         drop_placeholders(&mut b);
         // The essay comes last: it reasons from the weighed points and both cases.
         let enough = read_count(&srcs) >= ENOUGH_READ;
@@ -818,6 +820,11 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
                     Err(e) => tracing::warn!("the essay was not written again: {e}"),
                 }
             }
+            // What is still an article's own sentence is shown as one.
+            let theirs = essay::mark_copied(&mut report, &articles);
+            if theirs > 0 {
+                tracing::info!("{theirs} sentences of the essay are its sources' own: they stand in quotation marks");
+            }
             report["format"] = json!(if long { "essay" } else { "brief" });
             break;
         }
@@ -836,6 +843,10 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
     let (ka, da) = crate::editorial::rhetoric::verify_quotes(&mut a, &read_texts);
     let (kb, db) = crate::editorial::rhetoric::verify_quotes(&mut b, &read_texts);
     let (kr, dr) = crate::editorial::rhetoric::verify_quotes(&mut report, &read_texts);
+    let langs: Vec<String> = srcs.iter().map(|s| lang_code(&s.hit.lang)).collect();
+    for v in [&mut a, &mut b, &mut report] {
+        weigh::drop_needless_gloss(v, &langs, &lang);
+    }
     tracing::info!("story quotes: {} kept, {} dropped (not found in their source)", ka + kb + kr, da + db + dr);
 
     // The figures in the site's own text are ones a source prints (figures.rs): this says
@@ -1034,6 +1045,19 @@ mod tests {
     use super::*;
     use super::gather::{note_country, on_topic};
     use super::weigh::{around, is_placeholder};
+
+    /// The Strategy story of 31 December had no argument for either side, and a German
+    /// translation of an English passage in an English story.
+    #[test]
+    fn an_empty_debate_and_a_needless_translation() {
+        let shape: Value = serde_json::from_str(WEIGH_B_SHAPE).unwrap();
+        assert!(!argued(&shape, 3) && !argued(&json!({"caseFor": [], "caseAgainst": [], "crossVerdict": "Open."}), 3));
+        assert!(argued(&json!({"caseFor": [], "caseAgainst": [{"text": "Selling shares dilutes those who hold them.", "refs": [1]}]}), 3));
+
+        let mut v = json!({"happened": [{"quotes": [{"ref": 1, "text": "bought no Bitcoin", "gloss": "kaufte kein Bitcoin"}, {"ref": 2, "text": "ne céderont pas", "gloss": "will not yield"}, {"ref": 9, "text": "x", "gloss": "y"}]}]});
+        weigh::drop_needless_gloss(&mut v, &["en".into(), "fr".into()], "en");
+        assert_eq!(v["happened"][0]["quotes"], json!([{"ref": 1, "text": "bought no Bitcoin"}, {"ref": 2, "text": "ne céderont pas", "gloss": "will not yield"}, {"ref": 9, "text": "x", "gloss": "y"}]));
+    }
 
     /// The weigh shape given back as it is, or cut off after the headline, is
     /// not an analysis; one real point is.
