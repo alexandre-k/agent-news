@@ -113,6 +113,19 @@ pub fn edit_fits(data: &Value, anchor: &str, body: &str, links: usize) -> Result
     Ok(())
 }
 
+/// The block and the text a merge gives, for a note that isn't an edit, or why they can't
+/// be used. `named` is the block the note is about, `links` how many links it has.
+fn merge_text(data: &Value, named: &str, v: &Value, links: usize) -> Result<(String, String), String> {
+    let a = v["anchor"].as_str().unwrap_or("").trim();
+    let anchor = if !a.is_empty() && !block_text(data, a).is_empty() { a } else { named };
+    let text = util::clip(v["text"].as_str().unwrap_or("").trim(), 1_500);
+    if anchor.is_empty() || text.is_empty() {
+        return Err("The agent found it worth keeping but did not say where it fits, so it stays beside the article.".into());
+    }
+    edit_fits(data, anchor, &text, links).map_err(|why| format!("The agent's text for the article did not pass the checks: {why} The note stays beside the article."))?;
+    Ok((anchor.to_string(), text))
+}
+
 async fn review(app: &App, n: &Note) -> Result<(), String> {
     // The story as readers see it now, with the edits and notes already merged.
     let data = crate::http::notes::current_data(app, &n.story).await?.ok_or("no such story")?;
@@ -154,23 +167,26 @@ async fn review(app: &App, n: &Note) -> Result<(), String> {
                 util::clip(&n.body, 12_000),
                 note_links.join("\n")
             );
-            let v = app.llm.json(&Payer::House, &app.cfg.model_fast, REVIEW_SYS, &user, 700).await.map_err(|e| e.to_string())?;
-            reason = util::clip(&crate::editorial::rhetoric::plain(v["reason"].as_str().unwrap_or("").trim()), 400);
-            merge = n.own || v["merge"].as_bool().unwrap_or(false);
-            if merge && n.kind != "edit" {
-                let a = v["anchor"].as_str().unwrap_or("").trim();
-                if !a.is_empty() && !block_text(&st.data, a).is_empty() {
-                    anchor = a.to_string();
+            let mut v = app.llm.json(&Payer::House, &app.cfg.model_fast, REVIEW_SYS, &user, 700).await.map_err(|e| e.to_string())?;
+            let merges = |v: &Value| n.own || v["merge"].as_bool().unwrap_or(false);
+            // A yes whose text can't be used goes back to the agent once, with the reason.
+            if merges(&v) && n.kind != "edit" && let Err(why) = merge_text(&st.data, &n.anchor, &v, links) {
+                tracing::info!(story = %n.story, "analysis {}: the merge can't be used ({why}); asking again", n.id);
+                let again = format!("{user}\n\nYou decided to merge this note, but your answer could not be used: {why} The note has {links} links: cite [L…] only for \
+                    those, and the story's sources as [n]. Answer again with the block's anchor from the list and its new text.");
+                if let Ok(w) = app.llm.json(&Payer::House, &app.cfg.model_fast, REVIEW_SYS, &again, 700).await {
+                    v = w;
                 }
-                text = util::clip(v["text"].as_str().unwrap_or("").trim(), 1_500);
-                if anchor.is_empty() || text.is_empty() {
-                    merge = n.own;
-                    reason = "The agent found it worth keeping but did not say where it fits, so it stays beside the article.".into();
-                    text.clear();
-                } else if let Err(why) = edit_fits(&st.data, &anchor, &text, links) {
-                    merge = n.own;
-                    reason = format!("The agent's text for the article did not pass the checks: {why} The note stays beside the article.");
-                    text.clear();
+            }
+            reason = util::clip(&crate::editorial::rhetoric::plain(v["reason"].as_str().unwrap_or("").trim()), 400);
+            merge = merges(&v);
+            if merge && n.kind != "edit" {
+                match merge_text(&st.data, &n.anchor, &v, links) {
+                    Ok(x) => (anchor, text) = x,
+                    Err(why) => {
+                        merge = n.own;
+                        reason = why;
+                    }
                 }
             }
         }
@@ -239,6 +255,12 @@ mod tests {
         assert!(edit_fits(&data, "happened.9", "Anything at all, long enough to pass.", 0).is_err());
         assert!(edit_fits(&data, "happened.0", "The minister resigned on Monday after the vote, a filing shows. [L1]", 1).is_ok());
         assert!(edit_fits(&data, "happened.0", "The minister resigned on Monday after the vote, a filing shows. [L2]", 1).is_err());
+        let v = |anchor: &str, text: &str| json!({"merge": true, "anchor": anchor, "text": text});
+        let good = "The minister resigned on Monday after the vote, a filing shows.";
+        assert_eq!(merge_text(&data, "", &v("happened.0", good), 0).unwrap().0, "happened.0");
+        assert_eq!(merge_text(&data, "happened.0", &v("nowhere.7", good), 0).unwrap().0, "happened.0", "the note's own block when the agent names none");
+        assert!(merge_text(&data, "", &v("", good), 0).unwrap_err().contains("did not say where it fits"));
+        assert!(merge_text(&data, "", &v("happened.0", &format!("{good} [L1]")), 0).unwrap_err().contains("cites a link the note does not have"));
         let b = blocks(&json!({"dek": "D", "happened": [{"text": "A"}, {"text": ""}], "caseFor": [{"text": "F"}]}));
         assert_eq!(b.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["dek", "happened.0", "caseFor.0"]);
     }

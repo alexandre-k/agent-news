@@ -1628,6 +1628,8 @@
   "ag.off": "停止",
   "ag.running": "作業中",
   "ag.failing": "エラー",
+  "ag.retry": "再試行します",
+  "ag.failed": "前回の作業は失敗しました。次の試行: {when}",
   "ag.healthy": "稼働中",
   "ag.waiting": "初回待ち",
   "ag.every": "{n}分ごと",

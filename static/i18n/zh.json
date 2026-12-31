@@ -1628,6 +1628,8 @@
   "ag.off": "已关闭",
   "ag.running": "正在工作",
   "ag.failing": "出错",
+  "ag.retry": "即将重试",
+  "ag.failed": "上一轮失败。下次尝试：{when}",
   "ag.healthy": "运行中",
   "ag.waiting": "等待首次运行",
   "ag.every": "每 {n} 分钟",

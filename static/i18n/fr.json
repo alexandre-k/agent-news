@@ -1628,6 +1628,8 @@
   "ag.off": "Arrêté",
   "ag.running": "Au travail",
   "ag.failing": "En échec",
+  "ag.retry": "Nouvel essai",
+  "ag.failed": "Son dernier passage a échoué. Nouvel essai : {when}.",
   "ag.healthy": "En marche",
   "ag.waiting": "Attend son premier tour",
   "ag.every": "toutes les {n} min",
