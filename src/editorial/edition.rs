@@ -4,10 +4,13 @@
 //! editor model pick EDITION_SIZE distinct stories, and builds each one with the
 //! house key: weighed against independent and rival-country reporting, claim by
 //! claim. Older editions stay readable until retention removes them.
+//!
+//! Nobody has to restart it: while no model answers, the build waits and goes on with
+//! the story it was at; after a restart it goes on from its plan (kv "edition_plan").
 
 use crate::http::App;
 use crate::llm::Payer;
-use crate::editorial::pipeline::{Seed, TOPICS};
+use crate::editorial::pipeline::{BuildErr, Seed, TOPICS};
 use crate::crawl::search::Query;
 use crate::util;
 use serde_json::{Value, json};
@@ -65,8 +68,87 @@ fn topic_query_name(t: &str) -> &'static str {
     TOPICS.iter().find(|x| **x == t).copied().unwrap_or("")
 }
 
-/// How long the editor model may take to pick stories before they are picked without it.
+/// How long the editor model may take to pick stories, each time it is asked.
 const EDITOR_WAIT: Duration = Duration::from_secs(90);
+
+/// How often the editor model is asked before stories are picked without it.
+const EDITOR_ASKS: u32 = 2;
+
+/// While no model answers: how long to wait before asking again, and how long a build
+/// waits in all before it ends with the stories it has.
+const OUTAGE_WAIT: i64 = 10 * 60;
+const OUTAGE_MAX: i64 = 3 * 3_600;
+
+/// A story at which the build was cut off this often is passed over: it may be the cause.
+const CUT_OFF_MAX: u32 = 2;
+
+/// What `run_once` answers while another process builds the front page.
+pub const BUSY: &str = "another edition is running";
+
+/// A build's plan, kept in kv "edition_plan" from the moment its stories are picked until
+/// it ends, so that a build cut off by a restart goes on where it was.
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+struct Plan {
+    started: i64,
+    /// The editor's picks, each with the candidate it is based on ("from").
+    picks: Vec<Value>,
+    /// The pick it is at, and how often it was cut off there.
+    at: usize,
+    cut_off: u32,
+    /// The stories ready, and the edition they are shown in.
+    ids: Vec<String>,
+    edition: Option<i64>,
+    /// The front page before this one: its stories fill the places not ready yet.
+    previous: Vec<String>,
+    /// Seconds spent waiting for a model to answer.
+    waited: i64,
+}
+
+impl Plan {
+    /// The plan of a build that was cut off, unless a new front page is due anyway.
+    async fn open(app: &App) -> Option<Plan> {
+        let (v, _) = app.db.kv_get("edition_plan").await.ok()??;
+        let p: Plan = serde_json::from_value(v).ok()?;
+        p.fresh(crate::now(), interval(app)).then_some(p)
+    }
+
+    fn fresh(&self, now: i64, every: i64) -> bool {
+        !self.picks.is_empty() && now - self.started < every
+    }
+
+    async fn save(&self, app: &App) {
+        if let Err(e) = app.db.kv_set("edition_plan", &json!(self), crate::now()).await {
+            tracing::warn!("edition: could not save the plan: {e}");
+        }
+    }
+
+    /// Go on from where it was cut off: past the story, if that happened there too often.
+    fn resume(&mut self) {
+        self.cut_off += 1;
+        if self.cut_off > CUT_OFF_MAX {
+            self.next();
+        }
+    }
+
+    fn next(&mut self) {
+        self.at += 1;
+        self.cut_off = 0;
+    }
+
+    /// No model answers: how long to wait before asking again, None once it waited enough.
+    fn wait(&mut self) -> Option<Duration> {
+        if self.waited >= OUTAGE_MAX {
+            return None;
+        }
+        self.waited += OUTAGE_WAIT;
+        Some(Duration::from_secs(OUTAGE_WAIT as u64))
+    }
+}
+
+/// Seconds between two front pages.
+fn interval(app: &App) -> i64 {
+    app.cfg.edition_interval_min.max(30) as i64 * 60
+}
 
 /// Stories picked for each one wanted: a pick whose articles can't be read is passed over.
 const SPARE: usize = 2;
@@ -111,14 +193,22 @@ favouring stories with something to explain: a cause to trace, a choice to weigh
 
 pub async fn run_once(app: &App) -> Result<Value, String> {
     let Some(lock) = app.db.try_lock(LOCK).await? else {
-        return Err("another edition is running".into());
+        return Err(BUSY.into());
     };
-    let run = Run::new();
-    run.set(app, "start", json!({})).await;
-    let r = run_locked(app, &run).await;
-    if let Err(e) = &r {
-        run.set(app, "failed", json!({"error": util::clip(e, 300)})).await;
+    let r = async {
+        let plan = Plan::open(app).await;
+        let run = match &plan {
+            Some(_) => Run::again(app.db.kv_get("edition_status").await?.map(|(v, _)| v)),
+            None => Run::new(),
+        };
+        run.set(app, "start", json!({})).await;
+        let r = run_locked(app, &run, plan).await;
+        if let Err(e) = &r {
+            run.set(app, "failed", json!({"error": util::clip(e, 300)})).await;
+        }
+        r
     }
+    .await;
     crate::storage::Db::unlock(lock, LOCK).await;
     r
 }
@@ -134,6 +224,21 @@ impl Run {
         Run(std::sync::Arc::new(std::sync::Mutex::new(json!({
             "step": "start", "started": now, "at": now, "detail": {}, "built": 0, "reused": 0, "failed": [], "problems": [],
         }))))
+    }
+
+    /// The progress of a build that goes on after it was cut off: its counts so far.
+    fn again(saved: Option<Value>) -> Self {
+        let run = Run::new();
+        if let Some(old) = saved {
+            run.update(|v| {
+                for k in ["started", "built", "reused", "failed", "problems"] {
+                    if !old[k].is_null() {
+                        v[k] = old[k].clone();
+                    }
+                }
+            });
+        }
+        run
     }
 
     fn update(&self, f: impl FnOnce(&mut Value)) -> Value {
@@ -177,10 +282,28 @@ impl Run {
     }
 }
 
-async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
+async fn run_locked(app: &App, run: &Run, open: Option<Plan>) -> Result<Value, String> {
     if !app.llm.house_configured() {
         return Err("NEWS_HOUSE_KEY is not set: the automatic edition needs a funded house key".into());
     }
+    let plan = match open {
+        Some(mut p) => {
+            p.resume();
+            tracing::info!("edition: going on with the build that was cut off, at pick {} of {}", p.at + 1, p.picks.len());
+            p
+        }
+        None => choose(app, run).await?,
+    };
+    let r = build(app, run, plan).await;
+    // A build that ended, well or not, is not gone on with.
+    if let Err(e) = app.db.kv_del("edition_plan").await {
+        tracing::warn!("edition: could not clear the plan: {e}");
+    }
+    r
+}
+
+/// Collect the day's candidates and have the editor model pick the stories.
+async fn choose(app: &App, run: &Run) -> Result<Plan, String> {
     // Candidates: the chosen feeds first, then (unless FEED_MODE=only) trends
     // and the day's coverage per built-in topic.
     let mut cands: Vec<Value> = vec![];
@@ -291,47 +414,72 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
                               c["about"].as_str().unwrap_or(""), c["trend"].as_str().filter(|t| !t.is_empty()).map(|t| format!("[trend {t}]")).unwrap_or_default()))
         .collect();
     let told = told(app, crate::now()).await;
-    let picked = tokio::time::timeout(EDITOR_WAIT, app
-        .llm
-        .json(
-            &Payer::House,
-            &app.cfg.model_fast,
-            EDITOR_SYS,
-            &format!(
-                "Pick {} stories.{}\n{}{listing}",
-                app.cfg.edition_size * SPARE,
-                if from_feeds == 0 || only {
-                    String::new()
-                } else {
-                    format!(" Items marked [feed] come from the feeds this edition starts from: base about {} picks on them.", (app.cfg.edition_size * SPARE).div_ceil(2))
-                },
-                told_note(&told)
-            ),
-            4_000,
-        ))
-        .await
-        .unwrap_or_else(|_| Err(crate::llm::LlmErr::Failed(format!("no answer in {} s", EDITOR_WAIT.as_secs()))));
-    // If the editor model fails, pick by hand: feed items first, then one
+    let ask = format!(
+        "Pick {} stories.{}\n{}{listing}",
+        app.cfg.edition_size * SPARE,
+        if from_feeds == 0 || only {
+            String::new()
+        } else {
+            format!(" Items marked [feed] come from the feeds this edition starts from: base about {} picks on them.", (app.cfg.edition_size * SPARE).div_ceil(2))
+        },
+        told_note(&told)
+    );
+    let mut plan = Plan { started: crate::now(), previous: app.db.latest_edition().await?.map(|(_, _, ids)| ids).unwrap_or_default(), ..Default::default() };
+    // If the editor model fails each time, pick by hand: feed items first, then one
     // candidate per topic in turns, so the front page still gets built.
-    let picks = match picked {
-        Ok(v) if v["picks"].as_array().is_some_and(|a| !a.is_empty()) => v,
-        other => {
-            let why = match other {
-                Ok(_) => "no picks".to_string(),
-                Err(e) => e.to_string(),
-            };
-            run.problem(format!("editor model failed ({why}); picking stories without it"));
-            json!({"picks": fallback_picks(&cands, app.cfg.edition_size * SPARE)})
+    let mut asked = 0;
+    let picks = loop {
+        let why = match tokio::time::timeout(EDITOR_WAIT, app.llm.json(&Payer::House, &app.cfg.model_fast, EDITOR_SYS, &ask, 4_000)).await {
+            Ok(Ok(v)) if v["picks"].as_array().is_some_and(|a| !a.is_empty()) => break v["picks"].as_array().cloned().unwrap_or_default(),
+            Ok(Ok(_)) => "no picks".to_string(),
+            Ok(Err(e)) => e.to_string(),
+            Err(_) => format!("no answer in {} s", EDITOR_WAIT.as_secs()),
+        };
+        if crate::llm::away(&why)
+            && let Some(pause) = plan.wait()
+        {
+            wait(run, app, &why, pause).await;
+            continue;
         }
+        asked += 1;
+        if asked < EDITOR_ASKS {
+            run.problem(format!("editor model failed ({why}); asking it again"));
+            continue;
+        }
+        run.problem(format!("editor model failed ({why}); picking stories without it"));
+        break fallback_picks(&cands, app.cfg.edition_size * SPARE);
     };
+    plan.picks = with_candidates(picks, &cands, app.cfg.edition_size * SPARE);
+    plan.save(app).await;
+    Ok(plan)
+}
 
-    let now = crate::now();
-    let mut ids: Vec<String> = vec![];
+/// The first `n` picks, each with the candidate it is based on.
+fn with_candidates(picks: Vec<Value>, cands: &[Value], n: usize) -> Vec<Value> {
+    let mut picks: Vec<Value> = picks.into_iter().filter(Value::is_object).take(n).collect();
+    for p in &mut picks {
+        let from = p["item"].as_u64().and_then(|n| cands.get((n as usize).checked_sub(1)?)).cloned();
+        p["from"] = from.unwrap_or(Value::Null);
+    }
+    picks
+}
+
+/// No model answers just now: say so in the build's status, and wait.
+async fn wait(run: &Run, app: &App, why: &str, pause: Duration) {
+    run.problem(format!("no model answers ({}); asking again in {} minutes", util::clip(why, 120), pause.as_secs() / 60));
+    let v = run.update(|v| v["phase"] = json!("wait"));
+    Run::save(app, &v).await;
+    tokio::time::sleep(pause).await;
+}
+
+/// Build the plan's stories one after the other, from the one it is at.
+async fn build(app: &App, run: &Run, mut plan: Plan) -> Result<Value, String> {
+    let now = plan.started;
+    let told = told(app, now).await;
     // Each story goes on the front page as soon as it is ready, ahead of the
     // previous edition's, which fill the rest until this build ends.
     let label = util::day(now);
-    let previous: Vec<String> = app.db.latest_edition().await?.map(|(_, _, ids)| ids).unwrap_or_default();
-    let mut edition_id: Option<i64> = None;
+    let previous = plan.previous.clone();
     let size = app.cfg.edition_size;
     let publish = |ids: Vec<String>, edition_id: Option<i64>| {
         let previous = &previous;
@@ -352,13 +500,18 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
             }
         }
     };
-    let picks: Vec<Value> = picks["picks"].as_array().cloned().unwrap_or_default().into_iter().take(size * SPARE).collect();
-    for p in &picks {
+    let total = size.min(plan.picks.len());
+    for i in plan.at..plan.picks.len() {
         // Spare picks are only for those that could not be written.
-        if ids.len() >= size {
+        if plan.ids.len() >= size {
             break;
         }
-        let item = p["item"].as_u64().and_then(|n| cands.get((n as usize).checked_sub(1)?)).cloned().unwrap_or(Value::Null);
+        if i > plan.at {
+            plan.next();
+        }
+        plan.save(app).await;
+        let p = plan.picks[i].clone();
+        let item = p["from"].clone();
         let title = p["title"].as_str().or(item["title"].as_str()).unwrap_or("").to_string();
         if title.is_empty() {
             continue;
@@ -382,22 +535,22 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
         };
         // Same story built in the last 18 hours: reuse it rather than pay again.
         if let Some(old) = app.db.story_by_skey(&skey, now - 18 * 3_600).await? {
-            if !ids.contains(&old.id) {
-                ids.push(old.id);
-                edition_id = Some(publish(ids.clone(), edition_id).await?);
+            if !plan.ids.contains(&old.id) {
+                plan.ids.push(old.id);
+                plan.edition = Some(publish(plan.ids.clone(), plan.edition).await?);
             }
             run.update(|v| v["reused"] = json!(v["reused"].as_u64().unwrap_or(0) + 1));
             continue;
         }
         if let Some(id) = told_already(&told, &title, now) {
-            if !ids.iter().any(|i| i == id) {
-                ids.push(id.to_string());
-                edition_id = Some(publish(ids.clone(), edition_id).await?);
+            if !plan.ids.iter().any(|i| i == id) {
+                plan.ids.push(id.to_string());
+                plan.edition = Some(publish(plan.ids.clone(), plan.edition).await?);
             }
             run.update(|v| v["reused"] = json!(v["reused"].as_u64().unwrap_or(0) + 1));
             continue;
         }
-        run.set(app, "building", json!({"n": ids.len() + 1, "of": size.min(picks.len()), "title": title})).await;
+        run.set(app, "building", json!({"n": plan.ids.len() + 1, "of": total, "title": title})).await;
         let progress = |phase: &str| {
             tracing::info!("edition:   {phase}");
             let v = run.update(|v| v["phase"] = json!(phase));
@@ -406,10 +559,25 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
         };
         let bid = format!("b-{}", &util::hash(&format!("edition{skey}{now}"))[..16]);
         let row = crate::editorial::builds::new_row(&bid, "edition", None, &seed, json!({"skey": skey, "trend": seed.trend}));
-        match crate::crawl::polite::why(format!("edition: story {} of {} \"{}\"", ids.len() + 1, size.min(picks.len()), util::clip(&title, 60)), crate::editorial::builds::run(app, &row, &Payer::House, &progress)).await {
+        let label = format!("edition: story {} of {total} \"{}\"", plan.ids.len() + 1, util::clip(&title, 60));
+        // While no model answers, the same build is tried again: it goes on from its last
+        // finished stage, so nothing is searched or paid for twice.
+        let ended = loop {
+            match crate::crawl::polite::why(label.clone(), crate::editorial::builds::run(app, &row, &Payer::House, &progress)).await {
+                Err(BuildErr::Llm(e)) if crate::llm::away(&e.to_string()) => match plan.wait() {
+                    Some(pause) => {
+                        plan.save(app).await;
+                        wait(run, app, &e.to_string(), pause).await;
+                    }
+                    None => break Err(BuildErr::Llm(e)),
+                },
+                r => break r,
+            }
+        };
+        match ended {
             Ok(crate::editorial::builds::Ended::Story(id)) | Ok(crate::editorial::builds::Ended::Kept(id, _)) => {
-                ids.push(id);
-                edition_id = Some(publish(ids.clone(), edition_id).await?);
+                plan.ids.push(id);
+                plan.edition = Some(publish(plan.ids.clone(), plan.edition).await?);
                 let v = run.update(|v| v["built"] = json!(v["built"].as_u64().unwrap_or(0) + 1));
                 Run::save(app, &v).await;
             }
@@ -420,21 +588,25 @@ async fn run_locked(app: &App, run: &Run) -> Result<Value, String> {
                         a.push(json!({"title": title, "error": util::clip(&e.to_string(), 240)}));
                     }
                 });
+                // Waited long enough: the other picks would fail the same way.
+                if matches!(&e, BuildErr::Llm(e) if crate::llm::away(&e.to_string())) {
+                    break;
+                }
             }
         }
     }
-    if ids.is_empty() {
+    if plan.ids.is_empty() {
         return Err("no story could be built".into());
     }
     // Done: only this build's stories.
-    match edition_id {
-        Some(id) => app.db.set_edition_ids(id, &ids).await?,
+    match plan.edition {
+        Some(id) => app.db.set_edition_ids(id, &plan.ids).await?,
         None => {
-            app.db.add_edition(&label, &ids, now).await?;
+            app.db.add_edition(&label, &plan.ids, now).await?;
         }
     }
-    run.set(app, "done", json!({"stories": ids.len()})).await;
-    Ok(json!({"label": label, "stories": ids}))
+    run.set(app, "done", json!({"stories": plan.ids.len()})).await;
+    Ok(json!({"label": label, "stories": plan.ids}))
 }
 
 /// Picks without the editor model: feed items first, then the candidates taken
@@ -684,19 +856,22 @@ pub async fn follow(app: &App) -> Result<Value, String> {
     }
 }
 
-/// Background loop: wait until the last edition is EDITION_INTERVAL_MIN old.
+/// Background loop: wait until the last edition is EDITION_INTERVAL_MIN old, unless a
+/// build was cut off: that one goes on at once.
 pub async fn run_loop(app: App) {
-    let every = app.cfg.edition_interval_min.max(30) as i64 * 60;
+    let every = interval(&app);
     tokio::time::sleep(Duration::from_secs(20)).await;
     loop {
         let last = app.db.latest_edition().await.ok().flatten().map(|(t, _, _)| t).unwrap_or(0);
         let due = last + every - crate::now();
-        if due > 0 {
+        if due > 0 && Plan::open(&app).await.is_none() {
             tokio::time::sleep(Duration::from_secs(due.min(600) as u64)).await;
             continue;
         }
         match run_once(&app).await {
             Ok(v) => tracing::info!("edition: {v}"),
+            // Another server is building it, or the one before this has yet to stop.
+            Err(e) if e == BUSY => tokio::time::sleep(Duration::from_secs(120)).await,
             Err(e) => {
                 tracing::error!("edition: {e}");
                 if let Ok(Some((mut v, _))) = app.db.kv_get("edition_status").await
@@ -731,8 +906,38 @@ pub async fn retention_loop(app: App) {
 
 #[cfg(test)]
 mod tests {
-    use super::{describe, fallback_picks, told_already, told_note};
-    use serde_json::json;
+    use super::{CUT_OFF_MAX, OUTAGE_MAX, OUTAGE_WAIT, Plan, describe, fallback_picks, told_already, told_note, with_candidates};
+    use serde_json::{Value, json};
+
+    #[test]
+    fn a_build_cut_off_goes_on_from_its_plan() {
+        let cands = [json!({"title": "A", "url": "https://a.example"}), json!({"title": "B"})];
+        let picks = with_candidates(vec![json!({"title": "b", "item": 2}), json!("noise"), json!({"title": "own", "item": 9}), json!({"title": "a", "item": 1})], &cands, 2);
+        assert_eq!((picks.len(), &picks[0]["from"]["title"], &picks[1]["from"]), (2, &json!("B"), &Value::Null));
+        let mut p = Plan { started: 1_000, picks, ids: vec!["s1".into()], edition: Some(7), ..Default::default() };
+        // It is read back as it was saved, and is good until the next front page is due.
+        p = serde_json::from_value(json!(p)).unwrap();
+        assert_eq!((p.ids.len(), p.edition), (1, Some(7)));
+        assert!(p.fresh(1_000 + 3_599, 3_600) && !p.fresh(1_000 + 3_600, 3_600) && !Plan::default().fresh(0, 3_600));
+        // The same story again, but not for ever: it may be what stops the server.
+        for _ in 0..CUT_OFF_MAX {
+            p.resume();
+            assert_eq!(p.at, 0);
+        }
+        p.resume();
+        assert_eq!((p.at, p.cut_off), (1, 0));
+    }
+
+    #[test]
+    fn a_build_waits_for_a_model_only_so_long() {
+        let mut p = Plan::default();
+        let mut waits = 0;
+        while p.wait().is_some() {
+            waits += 1;
+        }
+        assert_eq!(waits, OUTAGE_MAX / OUTAGE_WAIT);
+        assert!(p.wait().is_none());
+    }
 
     #[test]
     fn topics_combined_with_or() {

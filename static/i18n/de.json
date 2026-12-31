@@ -132,6 +132,7 @@
   "step.plan": "Beteiligte werden ermittelt…",
   "step.weigh": "Fakten werden geprüft…",
   "step.debate": "Argumente dafür und dagegen werden gesammelt…",
+  "step.wait": "Gerade antwortet kein Modell. Es wird gewartet und dann mit dieser Geschichte weitergemacht.",
   "archive.intro": "Meldungen werden {days} Tage aufbewahrt. Danach bleiben sie {grace} Tage hier, und jedes Mitglied kann eine ein weiteres Jahr behalten. Dann werden sie samt Kommentaren gelöscht.",
   "archive.empty": "Nichts wartet auf die Löschung.",
   "archive.deletes": "Wird am {when} gelöscht, falls niemand sie behält",

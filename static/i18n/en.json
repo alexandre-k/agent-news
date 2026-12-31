@@ -132,6 +132,7 @@
   "step.plan": "Finding the parties…",
   "step.weigh": "Weighing the facts…",
   "step.debate": "Building the case for and against…",
+  "step.wait": "No model answers just now. Waiting, then going on with this story.",
   "archive.intro": "Stories are kept for {days} days. After that they stay here for {grace} days, and any member can keep one for another year. Then they are deleted with their comments.",
   "archive.empty": "Nothing is waiting to be deleted.",
   "archive.deletes": "Deleted on {when} unless kept",

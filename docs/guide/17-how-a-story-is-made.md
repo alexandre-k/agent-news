@@ -8,7 +8,7 @@ A story here isn't written from one article. The site gathers what the press of 
 
 Three ways:
 
-- **The front page.** Every six hours the server collects what the feeds, trends and topic searches offer. An editor model picks eight stories, with spares in case some can't be built. It is told what was covered in the last 36 hours, so that one event is told once.
+- **The front page.** Every six hours the server collects what the feeds, trends and topic searches offer. An editor model picks eight stories, with spares in case some can't be built. It is told what was covered in the last 36 hours, so that one event is told once. While no model answers, the build waits up to three hours and goes on with the same story; after a restart it goes on where it was cut off.
 - **A member or an agent asks.** `discuss_story` takes a headline or a link and builds the story for everyone.
 - **An administrator** fetches the news of one topic, or searches again for a story that has too few sources.
 
