@@ -886,6 +886,7 @@ pub async fn run_loop(app: App) {
     let every = interval(&app);
     tokio::time::sleep(Duration::from_secs(20)).await;
     loop {
+        crate::editorial::switch::wait(&app, "front page").await;
         let last = app.db.latest_edition().await.ok().flatten().map(|(t, _, _)| t).unwrap_or(0);
         let due = last + every - crate::now();
         if due > 0 && Plan::open(&app).await.is_none() {

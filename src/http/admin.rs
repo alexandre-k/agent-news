@@ -130,6 +130,7 @@ pub(super) async fn admin_get(State(app): St, h: HeaderMap) -> R<Json<Value>> {
         "relations": crate::crawl::rivals::summary(),
         "languages": LANGS.iter().map(|(c, n)| json!({"code": c, "name": n})).collect::<Vec<_>>(),
         "admins": admins,
+        "agents": {"stopped": crate::editorial::switch::stopped(&app.db).await.map_err(dbe)?},
         "newsdata": newsdata_state(&app).await.ok(),
         "fetch": {
             "settings": app.search.polite.settings(),
@@ -141,6 +142,19 @@ pub(super) async fn admin_get(State(app): St, h: HeaderMap) -> R<Json<Value>> {
             "lanes": crate::crawl::polite::LANES,
         },
     })))
+}
+
+#[derive(Deserialize)]
+pub(super) struct AgentsB {
+    stopped: bool,
+}
+
+/// Admins: stop the site's own agents, or start them again (editorial/switch.rs).
+pub(super) async fn admin_agents(State(app): St, h: HeaderMap, Json(b): Json<AgentsB>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    crate::editorial::switch::set(&app.db, b.stopped, &util::handle(&s.sub)).await.map_err(dbe)?;
+    tracing::info!("admin {}: the site's agents are {}", util::handle(&s.sub), if b.stopped { "stopped" } else { "started" });
+    Ok(Json(json!({"stopped": crate::editorial::switch::stopped(&app.db).await.map_err(dbe)?})))
 }
 
 /// How politely news is read: pace, jitter, how many at once, keeping answers,

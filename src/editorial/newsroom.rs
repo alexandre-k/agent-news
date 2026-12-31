@@ -256,6 +256,7 @@ fn pause(every: Duration, failures: u32) -> Duration {
 async fn run_loop(app: App, a: AgentCfg, delay: Duration) {
     tokio::time::sleep(delay).await;
     loop {
+        crate::editorial::switch::wait(&app, &a.name).await;
         let started = Instant::now();
         with(&a.name, |s| {
             s.running = true;

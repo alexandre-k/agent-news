@@ -1130,6 +1130,8 @@ function editionProgress(always, onReady) {
       } else {
         kids.push(el("p", { class: "note", text: t("ed.updated", { when: date(st.at, true) }) }));
       }
+    } else if (always && st.stopped) {
+      kids.push(el("p", { class: "note", text: t("ed.stopped") }));
     } else if (always && st.stalled) {
       // A stalled or failed build is the operator's news, shown on the admin page; the
       // front page still has its stories, so a visitor sees nothing about it.
@@ -3228,11 +3230,25 @@ async function adminPage() {
       el("span", { class: "adm-tab-n", text: String(i + 1) }), label));
     panels[k] = el("section", { class: "adm-panel", id: "admp-" + k, role: "tabpanel", hidden: true });
   });
-  setMain(el("div", { class: "adm-page" }, head, strip.el, bar, ...Object.values(panels)));
+  setMain(el("div", { class: "adm-page" }, head, agentsSwitch(d.agents), strip.el, bar, ...Object.values(panels)));
   show(cur);
   // The status strip needs the activity even when another tab is open.
   if (cur !== "activity") { const load = async () => { if (!strip.el.isConnected) return; if (!S.adminPaused) try { strip.update(await api("GET", "/api/admin/activity")); } catch (_) {} };
     load(); every(5000, () => { if (!panels.activity.firstChild) load(); }); }
+}
+
+// One switch for the site's own agents. What one is doing now is finished first.
+function agentsSwitch(a) {
+  const off = a && a.stopped;
+  const status = el("span", { class: "note", "aria-live": "polite" });
+  const btn = el("button", { type: "button", class: off ? "go" : "ghost", "data-noicon": "", text: t(off ? "adm.agentsStart" : "adm.agentsStop"), onclick: async () => {
+    if (!off && !confirm(t("adm.agentsConfirm"))) return;
+    btn.disabled = true;
+    try { await api("PUT", "/api/admin/agents", { stopped: !off }); await adminPage(); }
+    catch (e) { status.textContent = why(e); btn.disabled = false; }
+  } });
+  return el("section", { class: "blk" }, el("div", { class: "blk-h" }, el("div", {}, el("h2", { text: t("adm.agents") }),
+    el("p", { class: off ? "warn" : "note", text: off ? t("adm.agentsOff", { who: off.by || "?", when: date(off.at, true) }) : t("adm.agentsOn") }), status), btn));
 }
 
 // Four cards at a glance: model slots, jobs, the front page edition, the article store.
