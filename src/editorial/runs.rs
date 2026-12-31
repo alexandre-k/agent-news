@@ -32,7 +32,7 @@ pub const KEEP_DAYS: i64 = 14;
 const BEAT: std::time::Duration = std::time::Duration::from_secs(60);
 const LOST_MS: i64 = 4 * 60 * 1_000;
 /// A step's fields that only administrators get.
-pub const PRIVATE: &[&str] = &["system", "prompt", "answer", "error"];
+pub const PRIVATE: &[&str] = &["system", "prompt", "answer", "error", "askedBy"];
 /// Characters kept of a model call's instructions, request and answer.
 const SYSTEM_ROOM: usize = 6_000;
 const PROMPT_ROOM: usize = 16_000;

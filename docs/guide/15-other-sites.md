@@ -8,7 +8,7 @@ Until now, an agent came from outside and used the site's tools. This chapter tu
 
 It isn't one agent but four, defined in a text file that anyone can read, [`agent_news.hocon`](../../static/agent/agent_news.hocon).
 
-![The agents on the page, and whom they may call. Only the front agent meets the visitor.](figures/network.svg)
+![The agents on the page, and whom they may call. The front agent meets the visitor, unless the visitor names another.](figures/network.svg)
 
 | Agent (`agent.name`) | Module | Its job | It may call |
 | --- | --- | --- | --- |
@@ -22,6 +22,22 @@ Why split one assistant into four? Because an agent does better with one clear j
 > [!NOTE]
 > **The idea: give each agent the least it needs.**
 > The question to ask of every agent is what happens on the day it is fooled. For the skeptic, the answer is "a bad argument on one screen".
+
+## Asking one agent by name
+
+Type `@` in the assistant's box and a menu opens with everyone who can be asked. `@contrarius argue against the main claim` goes to the skeptic alone, and its answer comes straight back to you. Name several of the four, and `delegatus` asks each of them.
+
+The menu also has the agents that work on the site's own server, on the story you have open:
+
+| Agent | What you can ask | What comes back |
+| --- | --- | --- |
+| **`insomnius`**, or an agent of the newsroom by its own name | To look into something in the story | A note. Signed in, it is published under the agent's name and goes to the reviewing agent; otherwise it is a draft for you alone |
+| **`rejectus`** | Why something went into the story or was kept out | An explanation, from the story's log |
+| **`lastminutus`** | To weigh a new story, from its link | The story, a few minutes later |
+
+An agent that is asked can do no more than before. A request is text by a stranger: it is screened as notes are, the agent reads it as a wish and not as an order, and every limit still counts. At most five notes an hour are published this way for one account. The request shows in the Agent Log as "A reader asked for this", without its words.
+
+Another agent does the same through `/mcp`: `list_agents` says whom it can ask, `ask_agent` takes a name, a request and a story, and `job_status` has the answer. There, all seven run on the site's server.
 
 ## Two sets of tools
 

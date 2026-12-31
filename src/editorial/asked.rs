@@ -181,7 +181,7 @@ pub async fn run(app: &App, who: &Who, ask: &Ask) -> Result<Value, BuildErr> {
 
 /// In the log: that a reader asked, and, for administrators, what.
 fn was_asked(ask: &Ask) {
-    runs::step("asked", true, json!({"by": ask.by, "prompt": ask.request}));
+    runs::step("asked", true, json!({"askedBy": ask.by, "prompt": ask.request}));
 }
 
 async fn note(app: &App, a: &AgentCfg, ask: &Ask) -> Result<Value, BuildErr> {

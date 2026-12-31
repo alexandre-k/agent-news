@@ -6994,7 +6994,7 @@ function placeJobs() {
     const q = m[1].toLowerCase();
     if (fresh) {
       const text = (o, c) => o.querySelector(c)?.textContent || "";
-      sites = b.hidden ? [] : [...b.querySelectorAll(".ns-mention-item:not(.at-item)")].filter((o) => o.dataset.handle !== OWN)
+      sites = b.hidden ? [] : [...b.querySelectorAll(".ns-mention-item")].filter((o) => !o.classList.contains("at-item") && o.dataset.handle !== OWN)
         .map((o) => ({ name: o.dataset.handle, face: "", does: [text(o, ".ns-mention-label"), t("run.partner")].join(" · ") }));
     }
     const starts = all().filter((a) => a.name.toLowerCase().startsWith(q)), holds = all().filter((a) => !a.name.toLowerCase().startsWith(q) && a.name.toLowerCase().includes(q));
