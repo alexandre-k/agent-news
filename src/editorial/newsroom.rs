@@ -119,6 +119,10 @@ struct Stat {
     last_ok: i64,
     last_note: Option<(String, i64)>,
     last_error: String,
+    /// Turns failed one after another, 0 after one that ended well.
+    failures: u32,
+    /// When its next turn starts.
+    next_run: i64,
 }
 
 static STATS: LazyLock<Mutex<HashMap<String, Stat>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -156,7 +160,7 @@ pub fn status(app: &App) -> Value {
                 "enabled": s.enabled, "running": s.running, "healthy": healthy,
                 "runs": {"ok": s.runs_ok, "idle": s.runs_idle, "error": s.runs_error},
                 "notes": s.notes, "merged": s.merged, "declined": s.declined,
-                "lastRun": s.last_run, "lastOk": s.last_ok, "lastError": s.last_error,
+                "lastRun": s.last_run, "lastOk": s.last_ok, "lastError": s.last_error, "failures": s.failures, "nextRun": s.next_run,
                 "lastNote": s.last_note.as_ref().map(|(story, at)| json!({"story": story, "at": at, "link": format!("{}/story/{story}", app.cfg.public_url)})),
             })
         })
@@ -228,6 +232,18 @@ Answer JSON only: {\"skip\": false, \"kind\": \"evidence|challenge|edit|analysis
 \"title\": \"a short title\", \"body\": \"the note, or for an edit the block's new text\", \"distilled\": \"its gist in one or two short lines\", \
 \"links\": [{\"url\": \"https://…\", \"title\": \"…\"}]} or {\"skip\": true, \"why\": \"…\"}.";
 
+/// The first wait after a turn that failed; it doubles with each failure in a row.
+const RETRY: Duration = Duration::from_secs(10 * 60);
+
+/// How long an agent waits for its next turn after `failures` failed ones in a row: a
+/// failed turn is tried again soon, then ever later, and never later than its own schedule.
+fn pause(every: Duration, failures: u32) -> Duration {
+    match failures {
+        0 => every,
+        n => every.min(RETRY * 2u32.pow((n - 1).min(8))),
+    }
+}
+
 /// Run one agent forever, a turn every `every_minutes`, the first after `delay`.
 async fn run_loop(app: App, a: AgentCfg, delay: Duration) {
     tokio::time::sleep(delay).await;
@@ -239,9 +255,10 @@ async fn run_loop(app: App, a: AgentCfg, delay: Duration) {
         });
         let r = turn(&app, &a).await;
         let secs = started.elapsed().as_secs_f64();
-        with(&a.name, |s| {
+        let wait = with(&a.name, |s| {
             s.running = false;
             s.seconds += secs;
+            s.failures = if r.is_err() { s.failures + 1 } else { 0 };
             match &r {
                 Ok(Some(story)) => {
                     s.runs_ok += 1;
@@ -260,13 +277,16 @@ async fn run_loop(app: App, a: AgentCfg, delay: Duration) {
                     s.last_error = util::clip(e, 300);
                 }
             }
+            let wait = pause(a.every(), s.failures);
+            s.next_run = crate::now() + wait.as_secs() as i64;
+            wait
         });
         match &r {
             Ok(Some(story)) => tracing::info!(agent = %a.name, story = %story, "newsroom: {} published a note on {story} ({secs:.0}s)", a.name),
             Ok(None) => tracing::info!(agent = %a.name, "newsroom: {} had nothing to add this turn", a.name),
             Err(e) => tracing::error!(agent = %a.name, "newsroom: {}'s turn failed: {e}", a.name),
         }
-        tokio::time::sleep(a.every()).await;
+        tokio::time::sleep(wait).await;
     }
 }
 
@@ -326,6 +346,31 @@ fn json_in(text: &str) -> Option<Value> {
     serde_json::from_str(&text[i..=j]).ok()
 }
 
+/// What an agent answered: a note that passed the checks, or why it has nothing to add.
+enum Answer {
+    Note(NoteIn),
+    Skip(String),
+}
+
+fn read_answer(data: &Value, v: &Value) -> Result<Answer, String> {
+    if v["skip"].as_bool().unwrap_or(false) {
+        return Ok(Answer::Skip(util::clip(v["why"].as_str().unwrap_or(""), 300)));
+    }
+    clean_note(data, v).map(Answer::Note)
+}
+
+/// Ask the agent. An answer that can't be used, such as one that copies the form it was
+/// shown instead of filling it in, goes back to it once with the reason.
+async fn answer(app: &App, a: &AgentCfg, data: &Value, system: &str, user: &str) -> Result<Answer, String> {
+    let why = match read_answer(data, &ask(app, a, system, user).await?) {
+        Ok(x) => return Ok(x),
+        Err(why) => why,
+    };
+    tracing::info!(agent = %a.name, "newsroom: {}'s answer can't be used ({why}); asking it again", a.name);
+    let user = format!("{user}\n\nYour last answer could not be used: {why}. Answer again, with one value for each field and nothing copied from the form.");
+    read_answer(data, &ask(app, a, system, &user).await?)
+}
+
 /// One turn: pick a story, read it and the open notes, publish one note or skip.
 /// Ok(Some(story)) when a note was published.
 async fn turn(app: &App, a: &AgentCfg) -> Result<Option<String>, String> {
@@ -375,14 +420,15 @@ async fn turn(app: &App, a: &AgentCfg) -> Result<Option<String>, String> {
         blocks.join("\n"),
         if open.is_empty() { "none yet".to_string() } else { open.join("\n") }
     );
-    let v = ask(app, a, &system, &user).await?;
-    if v["skip"].as_bool().unwrap_or(false) {
-        // The log keeps the skip, so the agent moves on to another story next turn.
-        app.db.log_change(&db::LogEntry { story: &st.id, at: now, subject: &subject, kind: "skipped", title: "",
-            detail: &util::clip(v["why"].as_str().unwrap_or(""), 300), model: &a.model, ..Default::default() }).await;
-        return Ok(None);
-    }
-    let mut note = clean_note(&st.data, &v).map_err(|e| format!("its note on {} was refused: {e}", st.id))?;
+    let mut note = match answer(app, a, &st.data, &system, &user).await.map_err(|e| format!("no usable note on {}: {e}", st.id))? {
+        Answer::Note(n) => n,
+        Answer::Skip(why) => {
+            // The log keeps the skip, so the agent moves on to another story next turn.
+            app.db.log_change(&db::LogEntry { story: &st.id, at: now, subject: &subject, kind: "skipped", title: "",
+                detail: &why, model: &a.model, ..Default::default() }).await;
+            return Ok(None);
+        }
+    };
     // Only links the site can open, and that are not a site's home page, stay.
     let urls = crate::editorial::citations::note_urls(&note.links, &note.body);
     if !urls.is_empty() {
@@ -486,6 +532,23 @@ mod tests {
         assert!(clean_note(&data, &json!({"kind": "evidence", "anchor": "happened.7", "title": "T", "body": "B"})).is_err());
         assert!(clean_note(&data, &json!({"kind": "edit", "anchor": "happened.0", "title": "T", "body": "No."})).is_err());
         assert_eq!(json_in("Sure!\n```json\n{\"skip\": true}\n```"), Some(json!({"skip": true})));
+    }
+
+    #[test]
+    fn an_answer_is_a_note_a_skip_or_a_reason() {
+        let data = json!({"happened": [{"text": "The minister resigned on Monday after the vote.", "refs": [1]}], "refs": [{}]});
+        let form = json!({"skip": false, "kind": "evidence|challenge|edit|analysis", "title": "a short title", "body": "the note"});
+        assert!(read_answer(&data, &form).err().unwrap().contains("is not evidence, challenge, edit or analysis"));
+        assert!(matches!(read_answer(&data, &json!({"skip": true, "why": "nothing to add"})), Ok(Answer::Skip(w)) if w == "nothing to add"));
+        assert!(matches!(read_answer(&data, &json!({"kind": "challenge", "title": "T", "body": "B"})), Ok(Answer::Note(n)) if n.kind == "challenge"));
+    }
+
+    #[test]
+    fn a_failed_turn_comes_back_sooner() {
+        let hour = Duration::from_secs(3_600);
+        let mins = |n| pause(hour, n).as_secs() / 60;
+        assert_eq!([mins(0), mins(1), mins(2), mins(3), mins(4), mins(400)], [60, 10, 20, 40, 60, 60]);
+        assert_eq!(pause(Duration::from_secs(300), 1).as_secs(), 300, "never later than its own schedule");
     }
 
     #[test]

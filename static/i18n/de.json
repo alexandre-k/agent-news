@@ -1627,6 +1627,8 @@
   "ag.off": "Aus",
   "ag.running": "Arbeitet gerade",
   "ag.failing": "Fehler",
+  "ag.retry": "Neuer Versuch",
+  "ag.failed": "Der letzte Durchgang ist fehlgeschlagen. Nächster Versuch: {when}.",
   "ag.healthy": "Läuft",
   "ag.waiting": "Wartet auf den ersten Durchlauf",
   "ag.every": "alle {n} Min.",

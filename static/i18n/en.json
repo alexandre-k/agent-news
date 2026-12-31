@@ -1627,6 +1627,8 @@
   "ag.off": "Off",
   "ag.running": "Working now",
   "ag.failing": "Failing",
+  "ag.retry": "Trying again",
+  "ag.failed": "Its last turn failed. It tries again on {when}.",
   "ag.healthy": "Running",
   "ag.waiting": "Waiting for its first turn",
   "ag.every": "every {n} min",
