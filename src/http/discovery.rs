@@ -108,7 +108,9 @@ pub async fn agent_card(State(app): St) -> Response {
         "supportedInterfaces": [
             {
                 "url": format!("{base}/mcp"),
-                "protocolBinding": "MCP",
+                // MCP is none of A2A's own bindings (JSONRPC, GRPC, HTTP+JSON): any other
+                // is named by an address, so an A2A client knows it can't speak this one.
+                "protocolBinding": "https://modelcontextprotocol.io",
                 "protocolVersion": "2025-06-18",
             }
         ],
