@@ -154,7 +154,7 @@ def page_document(edition: dict[str, str], site_title: str, heading: str, menu: 
 <title>{html.escape(heading)}</title>
 <meta name="description" content="{html.escape(description, quote=True)}">
 <meta property="og:title" content="{html.escape(heading, quote=True)}">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="light">
 <meta property="og:image" content="cover.jpg">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="book.css">

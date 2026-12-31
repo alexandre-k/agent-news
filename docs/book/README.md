@@ -31,7 +31,7 @@ pip install matplotlib numpy pillow fonttools   # Python 3.11 or newer
 | `figures.py` | Draws the diagrams, once for the PDF and once as the SVG files in `docs/guide/figures/` |
 | `artwork.py` | Draws the cover and the page that opens each part |
 | `index-terms.txt` | The terms of the index, one a line |
-| `web.py`, `web/` | The website: a page for each chapter, a menu, light and dark colours, and a search that runs in the browser |
+| `web.py`, `web/` | The website: a page for each chapter, a menu, a white page with the colours of the cover, and a search that runs in the browser |
 
 ## When you change something
 
