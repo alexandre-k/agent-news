@@ -46,7 +46,7 @@ pub mod gather;
 pub mod weigh;
 
 use gather::{
-    BRIEF_SYS, Bucket, ESSAY_SYS, NARRATIVE_SHAPE, PARAGRAPHS, Src, WEIGH_A_SHAPE, WEIGH_A_SYS, WEIGH_B_SHAPE, WEIGH_B_SYS, angles_of, by_case, drop_off_topic, drop_step_headings, failed_countries, fetch_all, likely_origin, make_plan, native,
+    BRIEF_SYS, Bucket, ESSAY_SYS, NARRATIVE_SHAPE, PARAGRAPHS, Src, WEIGH_A_SHAPE, WEIGH_A_SYS, WEIGH_B_SHAPE, WEIGH_B_SYS, angles_of, by_case, drop_off_topic, drop_step_headings, failed_countries, fetch_all, leads, likely_origin, make_plan, native,
     own_links, pick, read_count, read_pages, search_angles, search_countries, sources_text,
 };
 pub use weigh::{
@@ -68,7 +68,8 @@ pub struct Seed {
     pub query: String,
     pub topic: String,
     pub trend: String,
-    /// Extra context (trend signals, the snippet that suggested the story).
+    /// What suggested the story (a trend's summary, a feed's snippet): the site's words or a
+    /// search result's, for planning only. It is never shown as a source's text.
     pub context: String,
     /// The language to write the story in (a site language code).
     pub lang: String,
@@ -79,6 +80,25 @@ pub struct Seed {
     /// somebody asked for, which is written from what there is.
     #[serde(default)]
     pub min_read: usize,
+    /// The headline the outlet gave the page at `url`, when it is known. `title` is the site's.
+    #[serde(default)]
+    pub link_title: String,
+    /// The outlet's own site, when `url` goes through an aggregator.
+    #[serde(default)]
+    pub link_site: String,
+    /// The text read at `url`, when it was read already.
+    #[serde(default)]
+    pub link_text: String,
+    /// Other pages on the same subject that suggested the story.
+    #[serde(default)]
+    pub also: Vec<Link>,
+}
+
+/// A page a story starts from: the outlet's own headline, and its address.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Link {
+    pub title: String,
+    pub url: String,
 }
 
 pub type Progress<'a> = &'a (dyn Fn(&str) + Send + Sync);
@@ -330,23 +350,14 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
                 if let Some(u) = &seed.url {
                     // A Google News link hides the outlet: take it from the same story
                     // in the search results, so the source shows its real site.
-                    let site = if needs_gn_site {
-                        let s = same_story_site(&seed.title, &country_hits);
-                        if s.is_empty() { same_story_site(&seed.title, &general) } else { s }
+                    let site = if needs_gn_site && seed.link_site.is_empty() {
+                        let title = if seed.link_title.is_empty() { &seed.title } else { &seed.link_title };
+                        let s = same_story_site(title, &country_hits);
+                        if s.is_empty() { same_story_site(title, &general) } else { s }
                     } else {
-                        String::new()
+                        seed.link_site.clone()
                     };
-                    picked.push(Src {
-                        hit: Hit { title: seed.title.clone(), url: u.clone(), backend: "reader".into(), site, ..Default::default() },
-                        excerpt: seed.context.clone(),
-                        page: None,
-                        site_name: String::new(),
-                        rival: false,
-                        origin: true,
-                        from_reader: true,
-                        tried: false,
-                        angle: String::new(),
-                    });
+                    picked.extend(leads(seed, u, site));
                 }
                 // Room is left for the rival countries' press.
                 pick(&mut picked, &[(country_hits, false, 12), (general, false, 12)], &[], need);
@@ -359,6 +370,12 @@ pub async fn build_staged(app: &App, seed: &Seed, payer: &Payer, progress: Progr
         progress("read");
         own_links(app, &mut picked, 0).await;
         read_pages(app, &mut picked, 0, &mut ck, "articles").await;
+        // Neither read nor known by a headline, a page says nothing: only the one the story
+        // was asked for stays, under the story's title.
+        picked.retain(|s| s.from_reader || !s.hit.title.is_empty());
+        for s in picked.iter_mut().filter(|s| s.hit.title.is_empty()) {
+            s.hit.title = seed.title.clone();
+        }
         ck.state["srcs"] = serde_json::to_value(&picked).unwrap_or_default();
         ck.save("articles").await;
     }
@@ -907,7 +924,7 @@ Story: {headline}\nComes mainly from: {}\n{checked}\nParties: {parties}\n\nSourc
             "backends": app.search.configured(),
         },
         "models": {"analysis": app.llm.route(&cfg.model_analysis), "plan": app.llm.route(&cfg.model_fast)},
-        "seed": {"title": seed.title, "url": seed.url},
+        "seed": {"title": seed.title, "url": seed.url, "linkTitle": seed.link_title},
         "built": now,
         "day": util::day(now),
     }))
@@ -1100,6 +1117,32 @@ mod tests {
         assert_eq!(srcs.iter().map(Src::was_read).collect::<Vec<_>>(), [true, false, false]);
         let text = sources_text(&srcs[..2]);
         assert!(text.contains("[1] site: a.example") && text.contains("| article read | title: t") && text.contains("| headline only, article not read | title: t"));
+    }
+
+    /// A trend's summary is the site's own sentence. It was once shown as the first outlet's
+    /// text, and quoted under that outlet's name.
+    #[test]
+    fn a_story_starts_from_its_outlets_own_words() {
+        let seed = Seed {
+            title: "Russia-Ukraine Conflict Escalation".into(),
+            context: "Russia launched strikes ahead of a proposed truce while reportedly recruiting foreign fighters.".into(),
+            link_title: "Claims of trafficking as Russian military enlists foreign fighters".into(),
+            also: vec![
+                Link { title: "Kyiv hit hours before the truce".into(), url: "https://b.example/kyiv".into() },
+                Link { title: "The lead again".into(), url: "https://a.example/fighters".into() },
+            ],
+            ..Default::default()
+        };
+        let srcs = leads(&seed, "https://a.example/fighters", String::new());
+        let got: Vec<(&str, &str, bool)> = srcs.iter().map(|s| (s.hit.title.as_str(), s.excerpt.as_str(), s.from_reader)).collect();
+        assert_eq!(got, [("Claims of trafficking as Russian military enlists foreign fighters", "", true), ("Kyiv hit hours before the truce", "", false)]);
+        assert!(!sources_text(&srcs).contains("proposed truce"), "the site's own summary is no source");
+        // The text read at a reader's link is the outlet's.
+        let read = Seed { link_text: "The ferry runs all winter.".into(), ..seed };
+        assert_eq!(leads(&read, "https://a.example/ferry", String::new())[0].excerpt, "The ferry runs all winter.");
+        // A build saved before these fields existed still loads.
+        let old: Seed = serde_json::from_value(json!({"title": "T", "url": null, "query": "", "topic": "", "trend": "", "context": "", "lang": "en"})).unwrap();
+        assert!(old.also.is_empty() && old.link_title.is_empty());
     }
 
     #[test]
