@@ -12,10 +12,10 @@
 // the server: GET /api/agents/now says who works on what. Only what really ran is shown.
 (function () {
   const FACES = {
-    agent_desk: "delegatus", skeptic: "contrarius", fact_checker: "nuancius", triangulation: "nuancius", science_desk: "pendatus",
+    agent_desk: "delegatus", skeptic: "contrarius", fact_checker: "nuancius", triangulation: "nuancius", science_desk: "pedantus",
     edition: "lastminutus", builds: "lastminutus", reviewer: "rejectus", review: "rejectus", newsroom: "insomnius",
   };
-  const ALL = ["delegatus", "contrarius", "nuancius", "pendatus", "lastminutus", "rejectus", "insomnius"];
+  const ALL = ["delegatus", "contrarius", "nuancius", "pedantus", "lastminutus", "rejectus", "insomnius"];
   /** The character of an agent, by its module's name; "" for one that has none, such as a partner's. */
   function mapAgent(raw) {
     const k = String(raw || "").toLowerCase();

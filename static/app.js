@@ -5804,10 +5804,10 @@ boot();
 // the server: GET /api/agents/now says who works on what. Only what really ran is shown.
 (function () {
   const FACES = {
-    agent_desk: "delegatus", skeptic: "contrarius", fact_checker: "nuancius", triangulation: "nuancius", science_desk: "pendatus",
+    agent_desk: "delegatus", skeptic: "contrarius", fact_checker: "nuancius", triangulation: "nuancius", science_desk: "pedantus",
     edition: "lastminutus", builds: "lastminutus", reviewer: "rejectus", review: "rejectus", newsroom: "insomnius",
   };
-  const ALL = ["delegatus", "contrarius", "nuancius", "pendatus", "lastminutus", "rejectus", "insomnius"];
+  const ALL = ["delegatus", "contrarius", "nuancius", "pedantus", "lastminutus", "rejectus", "insomnius"];
   /** The character of an agent, by its module's name; "" for one that has none, such as a partner's. */
   function mapAgent(raw) {
     const k = String(raw || "").toLowerCase();
@@ -6916,7 +6916,7 @@ function placeJobs() {
 //
 // "@" in the assistant's box opens a menu of the agents that can be asked, with their faces,
 // and of the partner sites. A message that names one goes to that agent alone:
-// - delegatus, contrarius, nuancius and pendatus run in this browser, as they do when the front
+// - delegatus, contrarius, nuancius and pedantus run in this browser, as they do when the front
 //   desk calls them (static/agent/agent_news.hocon), on the reader's own model;
 // - insomnius (and each agent of the newsroom, by its own name), rejectus and lastminutus work
 //   on the site: POST /api/agents/{name}/ask, followed until it is done (src/http/ask_agent.rs).
@@ -6925,7 +6925,7 @@ function placeJobs() {
 // page-side-agent has an "@" menu of its own, of sites only. This one draws into the same box
 // right after it, with the sites it found, and takes the keys while it is open.
 (function () {
-  const HERE = { delegatus: "agent_desk", contrarius: "skeptic", nuancius: "fact_checker", pendatus: "science_desk" };
+  const HERE = { delegatus: "agent_desk", contrarius: "skeptic", nuancius: "fact_checker", pedantus: "science_desk" };
   const SITE = ["insomnius", "rejectus", "lastminutus"];
   // This site's own entry in page-side-agent's menu (its brand, as a handle): delegatus here.
   const OWN = "agent-news-assistant";
