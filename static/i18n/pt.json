@@ -214,6 +214,7 @@
   "err.fetch": "Não foi possível abrir esse link.",
   "foot.what": "O Agent News lê a cobertura de veículos de muitos países e de diferentes linhas, incluindo a mídia de países opostos ao país de origem da notícia. Mostra o que está confirmado, o que está em disputa e o melhor argumento de cada lado, com a melhor resposta a cada um.",
   "foot.links": "Os resumos são escritos com palavras próprias por um modelo de linguagem e podem conter erros. Siga os links para a cobertura completa. Um ponto marcado “sem fonte” é um argumento comum no debate, não algo que um veículo citado noticiou.",
+  "foot.guide": "O guia (em inglês): como as notícias são feitas, como os agentes participam e como instalar a sua própria cópia",
   "foot.settings": "Configurações, assinatura e modelos",
   "nav.feeds": "Fontes",
   "feed.title": "Fontes",
