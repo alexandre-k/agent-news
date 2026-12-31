@@ -6719,7 +6719,7 @@ function placeJobs() {
     const share = async (what, done) => { try { await copy(await what(), status, done); } catch (e) { status.textContent = why(e); } };
     return el("div", { class: "run-body" },
       r.story || r.title ? el("p", {}, P().storyLink({ id: r.story, title: r.title })) : null,
-      el("p", { class: r.result === "failed" || r.result === "cut" ? "run-err" : null, text: outcome(r) + (r.why ? " " + r.why : "") }),
+      r.why ? el("p", { text: r.why }) : null,
       r.error ? el("pre", { class: "run-error", text: r.error }) : null,
       !r.steps ? el("p", { class: "note", text: t("loading") }) : r.steps.length ? el("ol", { class: "run-steps" }, r.steps.map(stepRow)) : el("p", { class: "note", text: t("run.noSteps") }),
       el("div", { class: "row tight wrap" },
