@@ -624,7 +624,7 @@ pub fn repair_json(text: &str) -> Option<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::{extract_json, repair_json, unusable};
+    use super::{LlmErr, away, extract_json, repair_json, unusable};
 
     /// A site model the gateway refuses as not a chat model: the call is answered by
     /// the configured model, and later calls skip the refused one.
