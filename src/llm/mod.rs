@@ -245,10 +245,10 @@ impl Llm {
         self.site_follow.store(on, std::sync::atomic::Ordering::Relaxed);
     }
 
-    /// The model a call goes to: per-agent override (when in worker mode),
+    /// The model a call goes to: per-agent override (task-local scope or worker mode),
     /// else container AGENT_MODEL, else the site's chosen one, else the one asked for.
     pub fn route(&self, model: &str) -> String {
-        if let Some(id) = self.worker_identity() {
+        if let Some(id) = scoped_agent().or_else(|| self.worker_identity()) {
             return self.route_for(&id, model);
         }
         let m = self.site_model();
@@ -684,6 +684,30 @@ impl Llm {
     }
 }
 
+// Task-local override naming the agent identity for the duration of a scoped job
+// (so in-process spawns inside the web pod still honor kv "agent_models").
+tokio::task_local! {
+    static AGENT_ID: String;
+}
+
+/// Run `fut` routing LLM calls under `agent` (checked before `worker_identity()`).
+pub async fn with_agent<F: std::future::Future>(agent: &str, fut: F) -> F::Output {
+    AGENT_ID.scope(agent.to_string(), fut).await
+}
+
+/// Like `with_agent`, but keeps an outer scoped identity (e.g. `fixitus` calling `builds::run`).
+pub async fn with_default_agent<F: std::future::Future>(agent: &str, fut: F) -> F::Output {
+    if scoped_agent().is_some() {
+        fut.await
+    } else {
+        AGENT_ID.scope(agent.to_string(), fut).await
+    }
+}
+
+fn scoped_agent() -> Option<String> {
+    AGENT_ID.try_with(Clone::clone).ok()
+}
+
 // Task-local override asking OpenRouter / LiteLLM to disable reasoning tokens
 // (`"reasoning": {"enabled": false}`) for the duration of a scoped job.
 tokio::task_local! {
@@ -1082,6 +1106,44 @@ mod tests {
             let mut b = json!({"model": "openrouter/free"});
             apply_reasoning(&mut b);
             assert!(b.get("reasoning").is_none());
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn scoped_agent_override_applies_without_worker_identity() {
+        use super::{Llm, with_agent, with_default_agent};
+        let llm = Llm {
+            http: reqwest::Client::new(),
+            url: "http://127.0.0.1:1".into(),
+            house: Some("sk-test".into()),
+            json_mode: false,
+            gate: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
+            slots: 1,
+            site_model: std::sync::Arc::new(std::sync::RwLock::new("site/default".into())),
+            site_follow: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            site_refused: std::sync::Arc::new(std::sync::RwLock::new(None)),
+            last: String::new(),
+            agent_models: std::sync::Arc::new(std::sync::RwLock::new(std::collections::BTreeMap::from([
+                ("fixitus".to_string(), "local/fixitus-model".to_string()),
+                ("lastminutus".to_string(), "local/build-model".to_string()),
+            ]))),
+            worker_identity: std::sync::Arc::new(std::sync::RwLock::new(None)),
+            worker_model: None,
+        };
+        assert_eq!(llm.route("smart"), "site/default");
+
+        with_agent("fixitus", async {
+            assert_eq!(llm.route("smart"), "local/fixitus-model");
+            with_default_agent("lastminutus", async {
+                assert_eq!(llm.route("smart"), "local/fixitus-model");
+            })
+            .await;
+        })
+        .await;
+
+        with_default_agent("lastminutus", async {
+            assert_eq!(llm.route("smart"), "local/build-model");
         })
         .await;
     }

@@ -44,7 +44,7 @@ pub(super) async fn fetch_topic(State(app): St, h: HeaderMap, Path(topic): Path<
                 let _ = db.job_step(&j, &st, crate::now()).await;
             });
         };
-        let r = crate::editorial::edition::fetch_topic(&a, &topic, 3, &step).await;
+        let r = crate::llm::with_default_agent("lastminutus", crate::editorial::edition::fetch_topic(&a, &topic, 3, &step)).await;
         let _ = match r {
             Ok(ids) => a.db.job_end(&jid, ids.last().map(String::as_str), None, crate::now()).await,
             Err(e) => a.db.job_end(&jid, None, Some(&e), crate::now()).await,
@@ -89,7 +89,7 @@ pub(super) async fn refresh_sources(State(app): St, h: HeaderMap, Path(id): Path
         };
         tracing::info!(story = %id, "refreshing the sources of {id} for admin {} ({n0} sources, {rv0} from rival countries)", util::handle(&sub));
         let row = crate::editorial::builds::new_row(&jid, "refresh", Some(&sub), &seed, json!({"story": id, "by": util::handle(&sub)}));
-        let r = crate::crawl::polite::why(format!("job {jid} · refresh \"{}\"", util::clip(&title, 60)), crate::editorial::builds::run(&a, &row, &Payer::House, &progress)).await;
+        let r = crate::crawl::polite::why(format!("job {jid} · refresh \"{}\"", util::clip(&title, 60)), crate::llm::with_default_agent("lastminutus", crate::editorial::builds::run(&a, &row, &Payer::House, &progress))).await;
         let _ = match r {
             Ok(crate::editorial::builds::Ended::Story(id)) => a.db.job_end(&jid, Some(&id), None, crate::now()).await,
             Ok(crate::editorial::builds::Ended::Kept(id, msg)) => a.db.job_end(&jid, Some(&id), Some(&msg), crate::now()).await,
@@ -146,7 +146,7 @@ pub(super) async fn retry_countries(State(app): St, h: HeaderMap, Path(id): Path
             });
         };
         let label = format!("job {jid} · retry {} for \"{}\"", names.join(", "), util::clip(&row.title, 60));
-        let r = crate::crawl::polite::why(label, crate::editorial::builds::run(&a, &row, &Payer::House, &progress)).await;
+        let r = crate::crawl::polite::why(label, crate::llm::with_default_agent("lastminutus", crate::editorial::builds::run(&a, &row, &Payer::House, &progress))).await;
         let _ = match r {
             Ok(crate::editorial::builds::Ended::Story(id)) => a.db.job_end(&jid, Some(&id), None, crate::now()).await,
             Ok(crate::editorial::builds::Ended::Kept(id, msg)) => a.db.job_end(&jid, Some(&id), Some(&msg), crate::now()).await,

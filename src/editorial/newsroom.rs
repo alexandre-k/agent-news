@@ -382,9 +382,10 @@ const ROOM: u32 = 3_600;
 
 /// The model's answer, as JSON: through the site's gateway, or the agent's own endpoint.
 async fn ask(app: &App, a: &AgentCfg, payer: &Payer, system: &str, user: &str, room: u32) -> Result<Value, String> {
-    let model = app.llm.route_for(&format!("newsroom:{}", a.name), &a.model);
+    let id = format!("newsroom:{}", a.name);
+    let model = app.llm.route_for(&id, &a.model);
     if a.url.is_empty() {
-        return app.llm.json(payer, &model, system, user, room).await.map_err(|e| e.to_string());
+        return crate::llm::with_agent(&id, app.llm.json(payer, &model, system, user, room)).await.map_err(|e| e.to_string());
     }
     let key = if a.key_env.is_empty() { String::new() } else { std::env::var(&a.key_env).map_err(|_| format!("{} is not set", a.key_env))? };
     let body = json!({"model": model, "max_tokens": room, "temperature": 0.3,

@@ -202,7 +202,7 @@ async fn review(app: &App, n: &Note) -> Result<(), String> {
         note.author = %n.by,
         note.kind = %n.kind,
     );
-    runs::scope(app, "reviewer", review_inner(app, n)).instrument(span).await
+    runs::scope(app, "reviewer", crate::llm::with_agent("rejectus", review_inner(app, n))).instrument(span).await
 }
 
 async fn review_inner(app: &App, n: &Note) -> Result<(), String> {

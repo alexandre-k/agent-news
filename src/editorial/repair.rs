@@ -268,7 +268,10 @@ pub async fn start_manual(app: &App, kind: &str, target: &str, reasoning: Option
     tracing::info!("{NAME}: manual repair queued for {what} (job {jid}, reasoning={use_reasoning})");
     tokio::spawn(async move {
         let fut = execute(&app, &work, &jid);
-        let res = if use_reasoning { fut.await } else { crate::llm::with_reasoning(false, fut).await };
+        let res = crate::llm::with_agent("fixitus", async {
+            if use_reasoning { fut.await } else { crate::llm::with_reasoning(false, fut).await }
+        })
+        .await;
         match res {
             Ok(Some(id)) => tracing::info!(story = %id, "{NAME}: manual repair of {what} done (job {jid})"),
             Ok(None) => tracing::info!("{NAME}: manual repair found nothing better for {what} (job {jid})"),
