@@ -107,7 +107,8 @@ function withPageNote(engine) {
       const q = opts.interaction ? null : globalThis.ANAskAgent?.named(text);
       const result = q ? await globalThis.ANAskAgent.ask(engine, run, q, opts)
         : await run(text, Array.isArray(opts.agents) && !opts.agents.length ? { ...opts, agents: undefined } : opts);
-      const problem = unfinished(result, engine.trace?.events?.slice(from) || []);
+      const maxSteps = engine.topFrontSpec?.()?.max_steps || 12;
+      const problem = unfinished(result, engine.trace?.events?.slice(from) || [], maxSteps);
       if (!problem) return result;
       forgetLastTurn(engine, before);
       throw new Error(t(problem));

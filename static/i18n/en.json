@@ -768,6 +768,7 @@
   "ask.modelErr": "The AI model did not answer: check the settings",
   "ask.emptyReply": "The AI model sent back an empty answer.",
   "ask.cutReply": "The answer stopped before its end.",
+  "ask.stepLimit": "The assistant stopped after reaching its step limit while still searching. Try a narrower question or pick a different model.",
   "ask.readyStory": "Ready · Reading this story with you",
   "ask.ready": "Ready · Ask about any story",
   "ask.welcomeStory": "I'm reading this story with you. Ask me anything, or tap a question below to start:",

@@ -768,6 +768,7 @@
   "ask.modelErr": "AI 模型没有回应：请检查设置",
   "ask.emptyReply": "AI 模型返回了空的回答。",
   "ask.cutReply": "回答还没结束就中断了。",
+  "ask.stepLimit": "助手在搜索途中达到了步骤上限并已停止。请缩小问题范围或换一个模型试试。",
   "ask.readyStory": "就绪 · 正在和你一起读这篇报道",
   "ask.ready": "就绪 · 可以问任何报道",
   "ask.welcomeStory": "我正在和你一起读这篇报道。随便问，或点下面的问题开始：",

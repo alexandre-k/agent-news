@@ -85,12 +85,18 @@ function repairSavedErrors(store) {
  * - a stream that closed before the model said why it stopped (finish_reason), or that
  *   says it stopped on an error. Read from the front agent's last model call.
  */
-function unfinished(result, events) {
+function unfinished(result, events, maxSteps = 12) {
   const r = result || {};
-  if (!String(r.text || "").trim() && !r.presentation && !(r.privateData || []).length) return "ask.emptyReply";
   const ends = events.filter((e) => e.phase === "end");
   const front = new Set(ends.filter((e) => e.kind === "agent" && e.isTopFrontMan).map((e) => e.id));
-  const last = ends.filter((e) => e.kind === "model_call" && front.has(e.parent)).pop();
+  const calls = ends.filter((e) => e.kind === "model_call" && front.has(e.parent));
+  const last = calls[calls.length - 1];
+  if (!String(r.text || "").trim() && !r.presentation && !(r.privateData || []).length) {
+    if (last && !last.mock && (calls.length >= maxSteps || last.finishReason === "tool_calls" || (last.toolCalls || []).length > 0)) {
+      return "ask.stepLimit";
+    }
+    return "ask.emptyReply";
+  }
   return last && !last.mock && (!last.finishReason || last.finishReason === "error") ? "ask.cutReply" : "";
 }
 

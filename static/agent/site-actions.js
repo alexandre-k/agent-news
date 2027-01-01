@@ -196,7 +196,7 @@ class SiteActions {
       },
       {
         name: "find_coverage",
-        description: "Members, and visitors whose assistant runs on their own AI provider. Find other outlets' coverage of a link or a few words, and whether Agent News already has the story. Changes nothing and costs nothing. Use it before website_discuss_story.",
+        description: "Members, and visitors whose assistant runs on their own AI provider. Find candidate coverage of a link or a few words, and whether Agent News already has the story. Changes nothing and costs nothing. Use it before website_discuss_story; use one broad query rather than looping per outlet.",
         effect: "read",
         inputSchema: {
           type: "object", required: ["input"], additionalProperties: false,
