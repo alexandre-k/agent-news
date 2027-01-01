@@ -84,7 +84,7 @@ pub fn of(data: &Value) -> Option<Value> {
         return None;
     }
     let refs = data["refs"].as_array().map_or(&[][..], Vec::as_slice);
-    let every: Vec<usize> = (1..=refs.len()).filter(|n| refs[n - 1]["type"] != "reference").collect();
+    let every: Vec<usize> = (1..=refs.len()).filter(|n| !voices::retells(&refs[n - 1])).collect();
     let all = voices::voices(&every, refs);
     let (yes, no) = (side(data, "caseFor", &all), side(data, "caseAgainst", &all));
     if yes.is_empty() || no.is_empty() {
