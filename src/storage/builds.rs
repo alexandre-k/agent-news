@@ -83,6 +83,13 @@ impl Db {
         Ok(())
     }
 
+    /// Remove a build from the queue (used when too few articles could be read).
+    pub async fn build_delete(&self, id: &str) -> Result<()> {
+        let c = self.pool.get().await.map_err(e)?;
+        c.execute("DELETE FROM builds WHERE id = $1", &[&id]).await.map_err(e)?;
+        Ok(())
+    }
+
     /// The last finished build of a story (its own, or a later refresh of it).
     pub async fn story_build(&self, story: &str) -> Result<Option<BuildRow>> {
         let c = self.pool.get().await.map_err(e)?;
@@ -100,11 +107,12 @@ impl Db {
     }
 
     /// Builds not done: the caller's own, or everyone's for an admin (subject None).
+    /// Excludes builds rejected because too few articles could be read.
     pub async fn open_builds(&self, subject: Option<&str>, limit: i64) -> Result<Vec<BuildRow>> {
         let c = self.pool.get().await.map_err(e)?;
         let rows = match subject {
-            Some(s) => c.query(&format!("SELECT {BUILD_COLS} FROM builds WHERE status <> 'done' AND subject = $1 ORDER BY updated DESC LIMIT $2"), &[&s, &limit]).await,
-            None => c.query(&format!("SELECT {BUILD_COLS} FROM builds WHERE status <> 'done' ORDER BY updated DESC LIMIT $1"), &[&limit]).await,
+            Some(s) => c.query(&format!("SELECT {BUILD_COLS} FROM builds WHERE status <> 'done' AND (error IS NULL OR error NOT LIKE '%articles could be read, and a story needs%') AND subject = $1 ORDER BY updated DESC LIMIT $2"), &[&s, &limit]).await,
+            None => c.query(&format!("SELECT {BUILD_COLS} FROM builds WHERE status <> 'done' AND (error IS NULL OR error NOT LIKE '%articles could be read, and a story needs%') ORDER BY updated DESC LIMIT $1"), &[&limit]).await,
         }
         .map_err(e)?;
         Ok(rows.iter().map(build_row).collect())

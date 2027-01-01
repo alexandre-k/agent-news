@@ -140,6 +140,10 @@ async fn build(app: &App, row: &BuildRow, payer: &Payer, progress: pipeline::Pro
     let now = crate::now();
     let _ = match &r {
         Ok(Ended::Story(id)) | Ok(Ended::Kept(id, _)) => app.db.build_end(&row.id, Some(id), None, now).await,
+        Err(e @ BuildErr::TooFewRead(..)) => {
+            crate::llm::activity::error(&format!("build {} \"{}\"", row.id, util::clip(&row.title, 60)), &e.to_string());
+            app.db.build_delete(&row.id).await
+        }
         Err(e) => {
             crate::llm::activity::error(&format!("build {} \"{}\"", row.id, util::clip(&row.title, 60)), &e.to_string());
             app.db.build_end(&row.id, None, Some(&e.to_string()), now).await
