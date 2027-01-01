@@ -14,8 +14,10 @@
   const FACES = {
     agent_desk: "delegatus", skeptic: "contrarius", fact_checker: "nuancius", triangulation: "nuancius", science_desk: "pedantus",
     edition: "lastminutus", builds: "lastminutus", reviewer: "rejectus", review: "rejectus", newsroom: "insomnius",
+    repair: "insomnius", "repair-desk": "insomnius", fixitus: "insomnius",
   };
   const ALL = ["delegatus", "contrarius", "nuancius", "pedantus", "lastminutus", "rejectus", "insomnius"];
+  const isRepair = (raw) => ["repair", "repair-desk", "newsroom:repair-desk", "fixitus"].includes(String(raw || "").toLowerCase());
   /** The character of an agent, by its module's name; "" for one that has none, such as a partner's. */
   function mapAgent(raw) {
     const k = String(raw || "").toLowerCase();
@@ -98,7 +100,7 @@
   const running = () => runs.filter((r) => r.state === "working");
   const nameOf = (a) => a.kind === "partner" ? a.name || a.host : mapAgent(a.a) || String(a.a).replace(/_/g, " ");
   const faceOf = (a) => a.kind === "partner" ? "" : mapAgent(a.a);
-  const siteName = (raw) => mapAgent(raw) + (raw.startsWith("newsroom:") ? " · " + raw.slice(9) : "");
+  const siteName = (raw) => isRepair(raw) ? "fixitus" : mapAgent(raw) + (raw.startsWith("newsroom:") ? " · " + raw.slice(9) : "");
   /** Every agent at work: {key, face, name, since, doing, by, story}. */
   function working() {
     const mine = running().flatMap((r) => r.agents.map((a, i) => ({ a, i, r })).filter(({ a }) => a.ms === null).map(({ a, i, r }) => ({
