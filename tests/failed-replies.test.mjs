@@ -96,6 +96,14 @@ test("an empty reply and one that stopped early count as failed", () => {
   assert.equal(site.unfinished({ text: ANSWER }, run(null)), "ask.cutReply");
   assert.equal(site.unfinished({ text: ANSWER }, run("error")), "ask.cutReply");
   assert.equal(site.unfinished({ text: " \n" }, run("stop")), "ask.emptyReply");
+  assert.equal(site.unfinished({ text: " \n" }, run("tool_calls", { toolCalls: ["website_find_coverage"] })), "ask.stepLimit");
+  const capped = [
+    { phase: "end", kind: "model_call", parent: "a", finishReason: "tool_calls" },
+    { phase: "end", kind: "model_call", parent: "a", finishReason: "stop" },
+    { phase: "end", kind: "agent", id: "a", isTopFrontMan: true },
+  ];
+  assert.equal(site.unfinished({ text: "" }, capped, 2), "ask.stepLimit");
+  assert.equal(site.unfinished({ text: "" }, capped, 18), "ask.emptyReply");
   assert.equal(site.unfinished({ text: "", presentation: { components: [] } }, run("stop")), "");
   const engine = { history: [{ role: "user", content: "old" }, { role: "assistant", content: "old" }] };
   const before = [...engine.history];

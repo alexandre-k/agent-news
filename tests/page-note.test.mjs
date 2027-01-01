@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 
 const src = readFileSync(new URL("../static/app.js", import.meta.url), "utf8");
 const fn = src.match(/function withPageNote\(engine\) \{[\s\S]*?\n\}/)[0];
-const failed = src.match(/function unfinished\(result, events\) \{[\s\S]*?\n\}/)[0] + src.match(/function forgetLastTurn\(engine, before\) \{[\s\S]*?\n\}/)[0];
+const failed = src.match(/function unfinished\(result, events[^)]*\) \{[\s\S]*?\n\}/)[0] + src.match(/function forgetLastTurn\(engine, before\) \{[\s\S]*?\n\}/)[0];
 const withPageNote = new Function("pageNote", "t", "let turnPage; const pageHere = () => ({});\n" + failed + fn + "\nreturn withPageNote;")(() => "- Story id: s1", (k) => k);
 
 test("a message without an @mention reaches the site's front agent, with the page note", async () => {
