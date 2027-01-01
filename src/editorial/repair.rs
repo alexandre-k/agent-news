@@ -238,7 +238,7 @@ async fn round(app: &App, per_day: u32) -> Result<(), String> {
 
 /// Start a targeted `fixitus` repair in the background (for admin / MCP calls).
 /// Bypasses the hourly / daily cap and cooldowns, and returns the job id.
-pub async fn start_manual(app: &App, kind: &str, target: &str) -> Result<String, String> {
+pub async fn start_manual(app: &App, kind: &str, target: &str, reasoning: Option<bool>) -> Result<String, String> {
     let target = target.trim();
     let work = match kind {
         "section" => {
@@ -264,9 +264,12 @@ pub async fn start_manual(app: &App, kind: &str, target: &str) -> Result<String,
     let job = format!("j-{}", &util::hash(&format!("repair-manual{what}{now}"))[..16]);
     app.db.job_start(&job, "repair", None, now).await?;
     let (app, jid) = (app.clone(), job.clone());
-    tracing::info!("{NAME}: manual repair queued for {what} (job {jid})");
+    let use_reasoning = reasoning.unwrap_or(true);
+    tracing::info!("{NAME}: manual repair queued for {what} (job {jid}, reasoning={use_reasoning})");
     tokio::spawn(async move {
-        match execute(&app, &work, &jid).await {
+        let fut = execute(&app, &work, &jid);
+        let res = if use_reasoning { fut.await } else { crate::llm::with_reasoning(false, fut).await };
+        match res {
             Ok(Some(id)) => tracing::info!(story = %id, "{NAME}: manual repair of {what} done (job {jid})"),
             Ok(None) => tracing::info!("{NAME}: manual repair found nothing better for {what} (job {jid})"),
             Err(e) => tracing::warn!("{NAME}: manual repair of {what} failed (job {jid}): {e}"),

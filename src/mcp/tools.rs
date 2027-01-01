@@ -136,7 +136,8 @@ pub fn tools() -> Value {
          "inputSchema": {"type": "object", "required": ["kind"], "properties": {
             "kind": {"type": "string", "enum": ["thin", "page", "section"]},
             "id": {"type": "string", "description": "story id (for kind=thin or kind=page)"},
-            "section": {"type": "string", "description": "topic slug (for kind=section)"}}},
+            "section": {"type": "string", "description": "topic slug (for kind=section)"},
+            "reasoning": {"type": "boolean", "description": "Set false to send reasoning: {enabled: false} to OpenRouter/LiteLLM so verbose reasoning models don't truncate before JSON (default true)"}}},
          "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true}},
         {"name": "add_text_translation", "title": "Publish your translation of a reader's analysis or a rewrite",
          "description": "Translate a reader's analysis (analysis: its id) or a story's rewrite (story: the story id) into `lang` with your own model and publish it for every reader of that language, credited to you and the model. Keep the Markdown, label spans (translate the words, never the {…}) and [n] numbers. Kept once per language: refused if one exists. It works without a key, signed with a handle shared by all callers; a reader's billing key as a bearer token signs it with theirs.",

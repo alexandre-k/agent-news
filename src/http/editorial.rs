@@ -231,6 +231,8 @@ pub(crate) struct RepairB {
     id: String,
     #[serde(default)]
     section: String,
+    #[serde(default)]
+    reasoning: Option<bool>,
 }
 
 /// Queue a targeted `fixitus` repair (thin story rebuild, page rewrite or empty section fill).
@@ -258,9 +260,10 @@ pub(crate) async fn repair_story(State(app): St, h: HeaderMap, Json(b): Json<Rep
         }
         _ => return Err(err(StatusCode::BAD_REQUEST, "badrequest", "kind must be thin, page or section")),
     };
-    let job = crate::editorial::repair::start_manual(&app, kind, target).await.map_err(|e| err(StatusCode::BAD_REQUEST, "badrequest", &e))?;
-    tracing::info!(target = %target, "fixitus {kind} repair queued by admin {} (job {job})", util::handle(&s.sub));
-    Ok(Json(json!({"job": job, "agent": "fixitus", "kind": kind, "target": target, "status": "pending"})))
+    let job = crate::editorial::repair::start_manual(&app, kind, target, b.reasoning).await.map_err(|e| err(StatusCode::BAD_REQUEST, "badrequest", &e))?;
+    let reasoning = b.reasoning.unwrap_or(true);
+    tracing::info!(target = %target, reasoning, "fixitus {kind} repair queued by admin {} (job {job})", util::handle(&s.sub));
+    Ok(Json(json!({"job": job, "agent": "fixitus", "kind": kind, "target": target, "reasoning": reasoning, "status": "pending"})))
 }
 
 #[derive(Deserialize)]

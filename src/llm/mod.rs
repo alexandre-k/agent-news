@@ -567,6 +567,7 @@ impl Llm {
         if json_mode {
             body["response_format"] = json!({"type": "json_object"});
         }
+        apply_reasoning(&mut body);
         let detail = format!("model {model}, paid by {who}, max {max_tokens} tokens, streamed, instructions {} + request {} characters", system.chars().count(), user.chars().count());
         let r = crate::qlog::send_streamed("llm", &detail, self.http.post(format!("{}/v1/chat/completions", self.url)).bearer_auth(key).json(&body))
             .await
@@ -641,6 +642,7 @@ impl Llm {
         if json_mode {
             body["response_format"] = json!({"type": "json_object"});
         }
+        apply_reasoning(&mut body);
         let detail = format!(
             "model {model}, paid by {who}, max {max_tokens} tokens, instructions {} + request {} characters",
             system.chars().count(),
@@ -679,6 +681,27 @@ impl Llm {
             text.chars().count(), if finish.is_empty() { "unknown" } else { &finish },
             tokens("prompt_tokens"), tokens("completion_tokens"));
         Ok((text, finish, (tokens("prompt_tokens"), tokens("completion_tokens"))))
+    }
+}
+
+// Task-local override asking OpenRouter / LiteLLM to disable reasoning tokens
+// (`"reasoning": {"enabled": false}`) for the duration of a scoped job.
+tokio::task_local! {
+    static NO_REASONING: bool;
+}
+
+/// Run `fut` with reasoning explicitly enabled or disabled on every LLM request it makes.
+pub async fn with_reasoning<F: std::future::Future>(enabled: bool, fut: F) -> F::Output {
+    NO_REASONING.scope(!enabled, fut).await
+}
+
+fn no_reasoning() -> bool {
+    NO_REASONING.try_with(|v| *v).unwrap_or(false)
+}
+
+fn apply_reasoning(body: &mut Value) {
+    if no_reasoning() {
+        body["reasoning"] = json!({"enabled": false});
     }
 }
 
@@ -1037,5 +1060,29 @@ mod tests {
         llm.set_agent_models(map);
         assert_eq!(llm.route("cfg/fast"), "db/reviewer-model");
         assert_eq!(llm.route_for("fixitus", "cfg/analysis"), "site/default");
+    }
+
+    #[tokio::test]
+    async fn reasoning_override_sets_payload_flag() {
+        use super::{apply_reasoning, with_reasoning};
+        use serde_json::json;
+
+        let mut body = json!({"model": "openrouter/free"});
+        apply_reasoning(&mut body);
+        assert!(body.get("reasoning").is_none());
+
+        with_reasoning(false, async {
+            let mut b = json!({"model": "openrouter/free"});
+            apply_reasoning(&mut b);
+            assert_eq!(b["reasoning"], json!({"enabled": false}));
+        })
+        .await;
+
+        with_reasoning(true, async {
+            let mut b = json!({"model": "openrouter/free"});
+            apply_reasoning(&mut b);
+            assert!(b.get("reasoning").is_none());
+        })
+        .await;
     }
 }
