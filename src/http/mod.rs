@@ -27,6 +27,7 @@
 //!   GET  /api/discuss/find?input=…    link or words → candidate stories (no model; POST {input} too)
 //!   POST /api/discuss {title,url,query}  build it for everyone → job
 //!   POST /api/stories/{id}/ask {question, lang}
+//!   POST /api/agents/{name}/ask {request, story, lang, publish}  ask one agent by name → job
 //!   POST /api/stories/{id}/comments {body, lang} · DELETE /api/comments/{id}
 //!   POST /api/comments/{id}/vote {v}  1 like, -1 dislike, 0 withdraw
 //!   POST /api/stories/{id}/analyses {kind,section,title,body,links,model,lang} · DELETE /api/analyses/{id}
@@ -41,6 +42,7 @@
 
 pub mod admin;
 pub mod agent;
+pub mod ask_agent;
 pub mod bots;
 pub mod discovery;
 pub mod discuss;
@@ -709,6 +711,7 @@ pub fn router(app: App) -> Router {
         .route("/api/agent-log", get(notes::agent_log))
         .route("/api/agents", get(notes::agents_status))
         .route("/api/agents/now", get(notes::agents_now))
+        .route("/api/agents/{name}/ask", post(ask_agent::ask_agent))
         .route("/api/agent-runs", get(notes::agent_runs))
         .route("/api/agent-runs/{id}", get(notes::agent_run))
         .route("/api/stories/{id}/translation-source", get(stories::translation_source))

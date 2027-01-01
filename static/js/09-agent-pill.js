@@ -12,10 +12,10 @@
 // the server: GET /api/agents/now says who works on what. Only what really ran is shown.
 (function () {
   const FACES = {
-    agent_desk: "delegatus", skeptic: "contrarius", fact_checker: "nuancius", triangulation: "nuancius", science_desk: "pendatus",
+    agent_desk: "delegatus", skeptic: "contrarius", fact_checker: "nuancius", triangulation: "nuancius", science_desk: "pedantus",
     edition: "lastminutus", builds: "lastminutus", reviewer: "rejectus", review: "rejectus", newsroom: "insomnius",
   };
-  const ALL = ["delegatus", "contrarius", "nuancius", "pendatus", "lastminutus", "rejectus", "insomnius"];
+  const ALL = ["delegatus", "contrarius", "nuancius", "pedantus", "lastminutus", "rejectus", "insomnius"];
   /** The character of an agent, by its module's name; "" for one that has none, such as a partner's. */
   function mapAgent(raw) {
     const k = String(raw || "").toLowerCase();
@@ -32,6 +32,7 @@
     sources: ["mcp_get_sources"], method: ["mcp_analysis_method"], reviews: ["mcp_fact_checks"], papers: ["mcp_find_papers", "mcp_scholar_papers"],
     web: ["mcp_read_page"], links: ["mcp_archived_copy", "mcp_check_links"], log: ["mcp_get_story_log", "mcp_get_agent_log", "mcp_list_agents"],
     translation: ["mcp_translation_source", "mcp_add_translation", "mcp_add_text_translation", "mcp_translate_with_site"], rewrite: ["mcp_rewrite_story"],
+    site: ["website_ask_agent"],
   };
   const TOOL_KEY = Object.fromEntries(Object.entries(TOOLS).flatMap(([k, xs]) => xs.map((x) => [x, k])));
   const HIDDEN = ["render_cruse"]; // it draws the answer's own forms
@@ -102,7 +103,9 @@
   function working() {
     const mine = running().flatMap((r) => r.agents.map((a, i) => ({ a, i, r })).filter(({ a }) => a.ms === null).map(({ a, i, r }) => ({
       key: r.id + ":" + i, face: faceOf(a), name: nameOf(a), since: a.at, doing: doing(a), by: a.by >= 0 ? t("run.by", { name: nameOf(r.agents[a.by]) }) : t("run.byYou"), story: r.story })));
-    return [...mine, ...site.working.map((w) => ({ key: w.agent + ":" + w.story + ":" + w.since, face: mapAgent(w.agent), name: siteName(w.agent), since: w.since * 1000 + site.skew,
+    // An agent of the site that this reader asked (13-ask-an-agent.js) is one agent, not two.
+    const asked = new Set(running().flatMap((r) => r.agents.filter((a) => a.ms === null && a.now === "website_ask_agent").map((a) => faceOf(a) + ":" + (r.story ? r.story.id : ""))));
+    return [...mine, ...site.working.filter((w) => !asked.has(mapAgent(w.agent) + ":" + w.story)).map((w) => ({ key: w.agent + ":" + w.story + ":" + w.since, face: mapAgent(w.agent), name: siteName(w.agent), since: w.since * 1000 + site.skew,
       doing: w.agent === "builds" ? t("run.building") : "", by: "", story: w.story || w.title ? { id: w.story, title: w.title } : null }))];
   }
   const doing = (a) => a.state === "asking" ? t("run.s.asking") : a.now === "model" ? t("run.thinking") : a.now && !HIDDEN.includes(a.now) ? toolText(a.now) : "";

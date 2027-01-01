@@ -1685,3 +1685,12 @@ span.blk{display:inline;border:0;padding:0;margin:0}
   .agent-pill:not(.in-panel) .agent-pill-btn:not(.is-active){padding:6px}
   .agent-pill:not(.in-panel) .agent-pill-btn:not(.is-active) :is(.agent-pill-name,.agent-pill-chev){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 }
+
+/* "@": the menu of agents to ask by name (13-ask-an-agent.js), in page-side-agent's own box. */
+.psa-panel #agent-app .ns-mention-menu[data-at]{max-height:min(46vh,380px)}
+.psa-panel #agent-app .ns-mention-item{background-color:transparent;border:0} /* the site's own buttons are filled */
+.psa-panel #agent-app .at-item{justify-content:flex-start;align-items:center;gap:10px;padding:7px 10px;flex:none}
+.at-item .ag-face{width:28px;height:28px}
+.at-what{display:flex;flex-direction:column;min-width:0;flex:1;font:400 12.5px/17px var(--sans);color:var(--mute);text-align:left}
+.at-what b{font:600 13.5px/19px var(--sans);color:var(--ink)}
+.at-note{margin:2px 4px 6px;font-size:12px;line-height:17px}

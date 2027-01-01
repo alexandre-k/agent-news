@@ -43,6 +43,10 @@
       case "decision": return [t(s.merged ? "run.r.merged" : "run.r.declined"), s.why];
       case "note": return [t("run.k.published", { title: s.noteTitle || "" })];
       case "stage": return [stage(s.stage) + (s.detail && s.detail.title ? ": " + s.detail.title : "")];
+      case "asked": return [t("run.k.byReader")];
+      case "papers": return [t("run.k.papers", { n: s.found || 0 }) + (s.query ? " “" + s.query + "”" : "")];
+      case "factchecks": return [t("run.k.factchecks", { n: s.found || 0 })];
+      case "log": return [t("run.k.log", { n: s.entries || 0 })];
       case "problem": return [t("run.k.problem")];
       case "repair": return [t("run.k.repair")];
       case "agent": return [t("run.k.agent", { name: nameOf(s.childAgent) }), nav("/agent-log#" + s.child, t("run.steps"))];

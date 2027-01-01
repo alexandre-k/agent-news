@@ -192,7 +192,7 @@ def first_conversation():
         .say(1, 0, "the version it will use, its capabilities, its instructions") \
         .part("2. What can you do?") \
         .say(0, 1, "tools/list") \
-        .say(1, 0, "36 tools, each with a name, a description and a schema", "and a digest of the list, to pin it") \
+        .say(1, 0, "37 tools, each with a name, a description and a schema", "and a digest of the list, to pin it") \
         .part("3. Do this") \
         .say(0, 1, "tools/call", 'front_page {"lang": "en"}', mono=True) \
         .say(1, 0, "the stories on the front page, with their ids") \

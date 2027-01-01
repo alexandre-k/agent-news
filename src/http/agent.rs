@@ -288,7 +288,7 @@ fn from_this_page(app: &App, h: &HeaderMap) -> bool {
 
 /// One Research turn as the reader's page saw it (question, steps, reply, raw
 /// answer), exported as OTel spans and structured Loki logs with nickname
-/// identities (`delegatus`, `contrarius`, `nuancius`, `pendatus`).
+/// identities (`delegatus`, `contrarius`, `nuancius`, `pedantus`).
 /// Secrets are scrubbed and the caller identity never uses an IP address.
 pub async fn turn_log(State(app): St, h: HeaderMap, body: axum::body::Bytes) -> Response {
     if !from_this_page(&app, &h) {
@@ -464,6 +464,28 @@ pub fn sanitize(body: &Value, model: &str, cap: u32) -> Option<Value> {
     Some(Value::Object(out))
 }
 
+/// Whether a visitor without an account may use the site's model once more today.
+pub(super) enum Free {
+    Yes,
+    /// All visitors together have had the day's calls.
+    UsedUp,
+    /// The site gives none, or this visitor has had theirs.
+    No,
+}
+pub(super) const FREE_USED_UP: &str = "The free assistant has used today's calls. Add your own model key in the assistant's settings, or try again tomorrow.";
+
+pub(super) fn free_call(app: &App, ip: &str) -> Free {
+    if app.cfg.agent_free_calls == 0 || !app.llm.house_configured() || !app.allow(&format!("agentfree:{ip}"), app.cfg.agent_free_calls, 86_400) {
+        return Free::No;
+    }
+    // An overall daily limit on top of each visitor's, so the house key's
+    // spending stays bounded however many visitors come.
+    if app.cfg.agent_free_daily_cap > 0 && !app.allow("agentfree:all", app.cfg.agent_free_daily_cap, 86_400) {
+        return Free::UsedUp;
+    }
+    Free::Yes
+}
+
 pub async fn chat(State(app): St, h: HeaderMap, body: axum::body::Bytes) -> Response {
     if !same_origin(&app, &h) {
         return plain(StatusCode::FORBIDDEN, "This model route serves the Agent News page only. Add your own key in the assistant's settings to use it elsewhere.".into());
@@ -515,20 +537,11 @@ pub async fn chat(State(app): St, h: HeaderMap, body: axum::body::Bytes) -> Resp
             Ok(_) => return plain(StatusCode::PAYMENT_REQUIRED, "The assistant on this page is for members. Become a member, or add your own model key in the assistant's settings.".into()),
             Err(_) => return plain(StatusCode::SERVICE_UNAVAILABLE, "The assistant is unavailable for a moment. Try again shortly.".into()),
         },
-        None if app.cfg.agent_free_calls > 0
-            && app.llm.house_configured()
-            && app.allow(&format!("agentfree:{ip}"), app.cfg.agent_free_calls, 86_400) =>
-        {
-            // An overall daily limit on top of each visitor's, so the house key's
-            // spending stays bounded however many visitors come.
-            if app.cfg.agent_free_daily_cap > 0 && !app.allow("agentfree:all", app.cfg.agent_free_daily_cap, 86_400) {
-                return plain(StatusCode::TOO_MANY_REQUESTS, "The free assistant has used today's calls. Add your own model key in the assistant's settings, or try again tomorrow.".into());
-            }
-            Payer::House
-        }
-        None => {
-            return plain(StatusCode::PAYMENT_REQUIRED, "Sign in as an Agent News member to use the assistant here, or add your own model key in the assistant's settings.".into());
-        }
+        None => match free_call(&app, &ip) {
+            Free::Yes => Payer::House,
+            Free::UsedUp => return plain(StatusCode::TOO_MANY_REQUESTS, FREE_USED_UP.into()),
+            Free::No => return plain(StatusCode::PAYMENT_REQUIRED, "Sign in as an Agent News member to use the assistant here, or add your own model key in the assistant's settings.".into()),
+        },
     };
 
     tracing::debug!("agent: assistant model call ({}, {} messages), paid by {}", req["model"].as_str().unwrap_or("?"), req["messages"].as_array().map_or(0, Vec::len), payer.who());
