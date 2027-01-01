@@ -691,16 +691,17 @@ tokio::task_local! {
 }
 
 /// Run `fut` routing LLM calls under `agent` (checked before `worker_identity()`).
+/// The inner future is heap-pinned to keep caller async state machines small on the stack.
 pub async fn with_agent<F: std::future::Future>(agent: &str, fut: F) -> F::Output {
-    AGENT_ID.scope(agent.to_string(), fut).await
+    AGENT_ID.scope(agent.to_string(), Box::pin(fut)).await
 }
 
 /// Like `with_agent`, but keeps an outer scoped identity (e.g. `fixitus` calling `builds::run`).
 pub async fn with_default_agent<F: std::future::Future>(agent: &str, fut: F) -> F::Output {
     if scoped_agent().is_some() {
-        fut.await
+        Box::pin(fut).await
     } else {
-        AGENT_ID.scope(agent.to_string(), fut).await
+        AGENT_ID.scope(agent.to_string(), Box::pin(fut)).await
     }
 }
 
@@ -716,7 +717,7 @@ tokio::task_local! {
 
 /// Run `fut` with reasoning explicitly enabled or disabled on every LLM request it makes.
 pub async fn with_reasoning<F: std::future::Future>(enabled: bool, fut: F) -> F::Output {
-    NO_REASONING.scope(!enabled, fut).await
+    NO_REASONING.scope(!enabled, Box::pin(fut)).await
 }
 
 fn no_reasoning() -> bool {
