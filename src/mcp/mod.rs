@@ -535,7 +535,8 @@ mod tests {
     fn tool_schemas_are_objects() {
         let t = tools::tools();
         let list = t.as_array().unwrap();
-        assert_eq!(list.len(), 37);
+        assert_eq!(list.len(), 38);
+        assert!(list.iter().any(|x| x["name"] == "repair_story" && x["annotations"]["readOnlyHint"] == false));
         assert!(list.iter().any(|x| x["name"] == "tip_me" && x["annotations"]["readOnlyHint"] == true));
         assert!(list.iter().any(|x| x["name"] == "my_account" && x["annotations"]["readOnlyHint"] == true));
         assert!(ACCOUNT_TOOLS.iter().all(|n| list.iter().any(|x| x["name"] == *n)));

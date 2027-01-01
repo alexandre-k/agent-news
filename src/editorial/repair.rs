@@ -224,16 +224,69 @@ async fn round(app: &App, per_day: u32) -> Result<(), String> {
     let what = work.key();
     let job = format!("j-{}", &util::hash(&format!("repair{what}{now}"))[..16]);
     app.db.job_start(&job, "repair", None, now).await?;
-    let (db, jid) = (app.db.clone(), job.clone());
+    tracing::info!("{NAME}: repairing {what} ({} of {per_day} today)", state.used);
+    let r = execute(app, &work, &job).await;
+    match &r {
+        Ok(Some(id)) => tracing::info!(story = %id, "{NAME}: {what} is repaired"),
+        Ok(None) => tracing::info!("{NAME}: nothing better was found for {what}"),
+        // job_end reported it.
+        Err(_) => {}
+    }
+    state.end(&work, &r, crate::now());
+    state.save(app).await
+}
+
+/// Start a targeted `fixitus` repair in the background (for admin / MCP calls).
+/// Bypasses the hourly / daily cap and cooldowns, and returns the job id.
+pub async fn start_manual(app: &App, kind: &str, target: &str) -> Result<String, String> {
+    let target = target.trim();
+    let work = match kind {
+        "section" => {
+            let topic = TOPICS.iter().copied().find(|t| t.eq_ignore_ascii_case(target)).ok_or_else(|| format!("unknown section: {target}"))?;
+            Work::Section(topic)
+        }
+        "thin" => {
+            if target.is_empty() {
+                return Err("story id is required".into());
+            }
+            Work::Story(target.to_string())
+        }
+        "page" => {
+            if target.is_empty() {
+                return Err("story id is required".into());
+            }
+            Work::Page(target.to_string())
+        }
+        other => return Err(format!("unknown repair kind: {other} (expected thin, page or section)")),
+    };
+    let now = crate::now();
+    let what = work.key();
+    let job = format!("j-{}", &util::hash(&format!("repair-manual{what}{now}"))[..16]);
+    app.db.job_start(&job, "repair", None, now).await?;
+    let (app, jid) = (app.clone(), job.clone());
+    tracing::info!("{NAME}: manual repair queued for {what} (job {jid})");
+    tokio::spawn(async move {
+        match execute(&app, &work, &jid).await {
+            Ok(Some(id)) => tracing::info!(story = %id, "{NAME}: manual repair of {what} done (job {jid})"),
+            Ok(None) => tracing::info!("{NAME}: manual repair found nothing better for {what} (job {jid})"),
+            Err(e) => tracing::warn!("{NAME}: manual repair of {what} failed (job {jid}): {e}"),
+        }
+    });
+    Ok(job)
+}
+
+/// Execute one repair work item with job tracking, presence and agent run scope.
+async fn execute(app: &App, work: &Work, job: &str) -> Result<Option<String>, String> {
+    let what = work.key();
+    let (db, jid) = (app.db.clone(), job.to_string());
     let step = move |s: &str| {
         let (db, j, s) = (db.clone(), jid.clone(), s.to_string());
         tokio::spawn(async move {
             let _ = db.job_step(&j, &s, crate::now()).await;
         });
     };
-    tracing::info!("{NAME}: repairing {what} ({} of {per_day} today)", state.used);
     // Readers see it at work from here (GET /api/agents/now).
-    let story = match &work {
+    let story = match work {
         Work::Section(_) => "",
         Work::Story(id) | Work::Page(id) => id.as_str(),
     };
@@ -243,7 +296,7 @@ async fn round(app: &App, per_day: u32) -> Result<(), String> {
         let mut working = crate::editorial::presence::begin(&agent, story, &title);
         runs::open();
         runs::step("repair", true, json!({"what": what}));
-        let r = crate::crawl::polite::why(format!("{NAME}: {what}"), repair(app, &work, &job, &step)).await;
+        let r = crate::crawl::polite::why(format!("{NAME}: {what}"), repair(app, work, job, &step)).await;
         match &r {
             Ok(Some(id)) => working.publishes(id),
             Ok(None) => {
@@ -256,21 +309,14 @@ async fn round(app: &App, per_day: u32) -> Result<(), String> {
     })
     .await;
     let ended = match &r {
-        Ok(Some(id)) => app.db.job_end(&job, Some(id), None, crate::now()).await,
-        Ok(None) => app.db.job_end(&job, None, None, crate::now()).await,
-        Err(e) => app.db.job_end(&job, None, Some(e), crate::now()).await,
+        Ok(Some(id)) => app.db.job_end(job, Some(id), None, crate::now()).await,
+        Ok(None) => app.db.job_end(job, None, None, crate::now()).await,
+        Err(e) => app.db.job_end(job, None, Some(e), crate::now()).await,
     };
     if let Err(e) = ended {
         tracing::warn!("{NAME}: job {job}: {e}");
     }
-    match &r {
-        Ok(Some(id)) => tracing::info!(story = %id, "{NAME}: {what} is repaired"),
-        Ok(None) => tracing::info!("{NAME}: nothing better was found for {what}"),
-        // job_end reported it.
-        Err(_) => {}
-    }
-    state.end(&work, &r, crate::now());
-    state.save(app).await
+    r
 }
 
 /// Do it: the story it changed, or None when what is there stays.

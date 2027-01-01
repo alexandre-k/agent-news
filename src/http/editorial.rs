@@ -225,6 +225,45 @@ pub(crate) async fn rewrite_publish(State(app): St, h: HeaderMap, Path(id): Path
 }
 
 #[derive(Deserialize)]
+pub(crate) struct RepairB {
+    kind: String,
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    section: String,
+}
+
+/// Queue a targeted `fixitus` repair (thin story rebuild, page rewrite or empty section fill).
+pub(crate) async fn repair_story(State(app): St, h: HeaderMap, Json(b): Json<RepairB>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    if !app.llm.house_configured() {
+        return Err(err(StatusCode::SERVICE_UNAVAILABLE, "nohouse", "the site has no model configured for fixitus"));
+    }
+    let kind = b.kind.trim();
+    let target = match kind {
+        "thin" | "page" => {
+            let id = b.id.trim();
+            if id.is_empty() {
+                return Err(err(StatusCode::BAD_REQUEST, "badrequest", "id is required for thin or page repairs"));
+            }
+            app.db.story(id).await.map_err(dbe)?.ok_or(err(StatusCode::NOT_FOUND, "notfound", "no such story"))?;
+            id
+        }
+        "section" => {
+            let section = b.section.trim();
+            if section.is_empty() {
+                return Err(err(StatusCode::BAD_REQUEST, "badrequest", "section is required for section repairs"));
+            }
+            section
+        }
+        _ => return Err(err(StatusCode::BAD_REQUEST, "badrequest", "kind must be thin, page or section")),
+    };
+    let job = crate::editorial::repair::start_manual(&app, kind, target).await.map_err(|e| err(StatusCode::BAD_REQUEST, "badrequest", &e))?;
+    tracing::info!(target = %target, "fixitus {kind} repair queued by admin {} (job {job})", util::handle(&s.sub));
+    Ok(Json(json!({"job": job, "agent": "fixitus", "kind": kind, "target": target, "status": "pending"})))
+}
+
+#[derive(Deserialize)]
 pub(crate) struct LikelyB {
     items: Value,
     #[serde(default)]

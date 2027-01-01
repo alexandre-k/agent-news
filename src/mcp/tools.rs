@@ -131,6 +131,13 @@ pub fn tools() -> Value {
             "id": {"type": "string"}, "title": {"type": "string", "maxLength": 200}, "dek": {"type": "string", "maxLength": 400},
             "body": {"type": "string", "minLength": 40, "maxLength": 16000}, "model": {"type": "string", "maxLength": 80}}},
          "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}},
+        {"name": "repair_story", "title": "Run fixitus on a story or section (admins)",
+         "description": "For admins: queue the repair desk (fixitus) in the background using the site's house model. Set kind to `thin` (search again for a thin story), `page` (draft, check and publish a synthesized rewrite of a complex page), or `section` (find a story for an empty section). Returns a `job` id you can poll with job_status.",
+         "inputSchema": {"type": "object", "required": ["kind"], "properties": {
+            "kind": {"type": "string", "enum": ["thin", "page", "section"]},
+            "id": {"type": "string", "description": "story id (for kind=thin or kind=page)"},
+            "section": {"type": "string", "description": "topic slug (for kind=section)"}}},
+         "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true}},
         {"name": "add_text_translation", "title": "Publish your translation of a reader's analysis or a rewrite",
          "description": "Translate a reader's analysis (analysis: its id) or a story's rewrite (story: the story id) into `lang` with your own model and publish it for every reader of that language, credited to you and the model. Keep the Markdown, label spans (translate the words, never the {…}) and [n] numbers. Kept once per language: refused if one exists. It works without a key, signed with a handle shared by all callers; a reader's billing key as a bearer token signs it with theirs.",
          "inputSchema": {"type": "object", "required": ["lang", "body"], "properties": {

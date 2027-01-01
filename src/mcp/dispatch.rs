@@ -321,6 +321,10 @@ async fn call_inner(app: &App, h: &HeaderMap, name: &str, a: Value) -> Option<Va
             Ok(b) => done(http::editorial::rewrite_publish(st(), hh(), Path(text(&a, "id")), Json(b)).await),
             Err(e) => e,
         },
+        "repair_story" => match args::<http::editorial::RepairB>(a.clone()) {
+            Ok(b) => done(http::editorial::repair_story(st(), hh(), Json(b)).await),
+            Err(e) => e,
+        },
         "add_text_translation" => match args::<http::notes::TextTrB>(a.clone()) {
             Ok(b) => match (a["analysis"].as_i64(), a["story"].as_str()) {
                 (Some(aid), _) => done(http::notes::translate_analysis(st(), hh(), Path(aid), Json(b)).await),

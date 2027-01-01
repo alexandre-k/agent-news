@@ -22,7 +22,7 @@ use std::sync::OnceLock;
 /// The MCP tools that store what the caller sends, for other readers and agents.
 pub const WRITES: &[&str] = &[
     "add_analysis", "improve_story", "reopen_debate", "add_translation", "add_text_translation",
-    "post_comment", "discuss_story", "ask_story", "ask_agent", "find_story", "rewrite_story",
+    "post_comment", "discuss_story", "ask_story", "ask_agent", "find_story", "rewrite_story", "repair_story",
 ];
 
 /// Credentials of this site and its partners: billing keys, guest passes and the open
