@@ -19,7 +19,7 @@ metadata:
   name: agent-models
   namespace: news
 data:
-  LASTMINUTUS_MODEL: "llama-swap/qwen3.5-4b-q4_k_m"
-  REJECTUS_MODEL: "llama-swap/qwen3.5-4b-q4_k_m"
-  FIXITUS_MODEL: "llama-swap/qwen3.5-4b-q4_k_m"
-  INSOMNIUS_MODEL: "llama-swap/qwen3.5-4b-q4_k_m"
+  LASTMINUTUS_MODEL: "llama-swap/qwen3.5-2b-q4_k_m"
+  REJECTUS_MODEL: "llama-swap/qwen3.5-2b-q4_k_m"
+  FIXITUS_MODEL: "llama-swap/qwen3.5-2b-q4_k_m"
+  INSOMNIUS_MODEL: "llama-swap/qwen3.5-2b-q4_k_m"
