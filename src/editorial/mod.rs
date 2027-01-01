@@ -15,6 +15,7 @@ pub mod repair;
 pub mod review;
 pub mod rhetoric;
 pub mod runs;
+pub mod scale;
 pub mod signals;
 pub mod switch;
 pub mod synth;

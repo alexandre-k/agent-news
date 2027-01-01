@@ -50,7 +50,9 @@ cross-check against media from rival or non-aligned countries, blind spots and f
 labels from the site's one analysis method (tool analysis_method), the same for every analysis here, the site's and \
 readers': `weight`, the evidence weighed the Bayesian way (\"high\" likelihood ratio, \"prior\"-dependent, \"null\"; enforced against \
 what the point cites); sentiment (`tone` -2 hostile to 2 approving, `appeal` reason/emotion/both with the `emotion`, `kind` fact/claim/opinion: \
-how it reads); and `device`, the rhetorical device it uses, after Schopenhauer's stratagems and Aristotle, Bacon, Hume and Popper. \
+how it reads); how many `independent` sources it rests on; and `device`, the rhetorical device it uses, after Schopenhauer's stratagems and Aristotle, Bacon, Hume and Popper. \
+`scale` adds up both cases: how many steps each argument moves the odds of a yes to the question (a step doubles them), \
+for a reader who trusts both sides' sources, only the case for, or only the case against. \
 Labels weigh evidence; they never rule on truth: the method does no fact-checking, which readers do claim by claim. Signs that a \
 picture, quote or account is fake or AI-made are in scope (signals.media.authenticity). Use the method in everything you publish \
 here; readers may refine it with any model (add_analysis kind \"method\"), and refinements editors adopt apply to every analysis. \

@@ -30,7 +30,7 @@ An example. A minister says that a border crossing was closed. Before hearing an
 
 ![One doubt, three kinds of support. The hollow dot is where a reader began, the filled dot where the evidence moves them. The ratios are examples.](figures/odds.svg)
 
-The site doesn't put numbers on its points, since any number would pretend to a precision that nobody has. It uses three words for the three cases:
+The site doesn't ask a model for such numbers, since any it gave would pretend to a precision that nobody has. It uses three words for the three cases:
 
 | Weight | Its full name | When |
 | --- | --- | --- |
@@ -41,6 +41,22 @@ The site doesn't put numbers on its points, since any number would pretend to a 
 Four rules follow from the same thinking. Ten copies of one report are one source. Someone's word is not evidence for itself. The further a claim departs from what usually happens, the more it needs. And silence is no evidence for either side: a company that hasn't said whether data was taken has not said that it wasn't.
 
 This axis isn't left to a model. After the model has given its weights, the program counts the independent sources of each point and corrects what doesn't fit (Chapter 17). The count stands beside the weight on the page. A plain fact that two independent sources report is `high`. A claim that ten outlets repeat is still one party's word, so it stays `prior`.
+
+### The evidence scale
+
+Under the two cases, the page adds the arguments up. You say how likely a yes was to you before you read, and the scale shows where the arguments leave you. The arithmetic is the one above, with the same coarse ratio for every story: a *step* doubles the odds or halves them.
+
+| The argument | Steps |
+| --- | --- |
+| is `high` | two |
+| is `prior` | one, if you trust its source |
+| is `null`, or no article behind it could be read | none |
+| has a reply at least as strong | half of that |
+| rests only on sources that a stronger argument of its side already used | none |
+
+There are three results and not one, because a `prior` argument is worth what its source is worth to you: one for a reader who trusts both sides' sources, one for a reader who trusts only the case for, and one for a reader who trusts only the case against. Say two arguments for and three against are all `prior`, from different sources and unanswered. From even odds, the first reader ends at about one in three, the second at about four in five, and the third at about one in nine. When the three lie that far apart, the story has little evidence and much trust in it. When they lie close together, the evidence does the work.
+
+The scale never says who is right. A program computes it from the weights and the sources, both sides by the same rule, and no model has a say in it ([`src/editorial/scale.rs`](../../src/editorial/scale.rs)).
 
 ## Second axis: how does it want you to feel?
 

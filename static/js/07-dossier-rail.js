@@ -406,7 +406,60 @@ function questionBlock(st) {
   return el("section", { class: "art-q" },
     el("p", { class: "art-eyebrow", text: t("art.question") }),
     el("h2", { "data-anchor": "question", text: st.question }),
-    el("div", { class: "aq-cols" }, side("a", t("story.for"), st.caseFor, "caseFor"), side("b", t("story.against"), st.caseAgainst, "caseAgainst")));
+    el("div", { class: "aq-cols" }, side("a", t("story.for"), st.caseFor, "caseFor"), side("b", t("story.against"), st.caseAgainst, "caseAgainst")),
+    scaleBlock(st));
+}
+
+// The evidence scale (scale.rs): readers say how likely a yes was to them before
+// they read, and see where the arguments leave them, for each choice of whom they
+// trust. A step doubles the odds, or halves them.
+function scaleMove(before, steps) {
+  const odds = before / (100 - before) * 2 ** steps;
+  return Math.min(95, Math.max(5, Math.round(100 * odds / (1 + odds) / 5) * 5));
+}
+function scaleSize(steps) { return t(steps >= 2 ? "sc.big" : steps >= 1 ? "sc.step" : steps > 0 ? "sc.half" : "sc.none"); }
+
+function scaleBlock(st) {
+  const sc = st.scale;
+  if (!sc || !(sc.steps || []).length) return null;
+  const readers = ["both", "caseFor", "caseAgainst"].map((key) => {
+    const dot = el("i", { class: "sc-dot" }), was = el("i", { class: "sc-was" }), path = el("i", { class: "sc-path" });
+    const out = el("b", { class: "sc-n" });
+    return { key, dot, was, path, out, row: el("div", { class: "sc-row" },
+      el("span", { class: "sc-who", text: t("sc." + key) }), el("span", { class: "sc-track", "aria-hidden": "true" }, path, was, dot), out) };
+  });
+  const said = el("output", { class: "sc-said", for: "scBefore" });
+  const input = el("input", { type: "range", id: "scBefore", min: "5", max: "95", step: "5", value: String(S.scBefore || 50) });
+  const draw = () => {
+    const before = Number(input.value);
+    S.scBefore = before;
+    said.textContent = t("sc.pct", { n: before });
+    input.setAttribute("aria-valuetext", said.textContent);
+    for (const r of readers) {
+      const after = scaleMove(before, Number(sc[r.key]) || 0);
+      r.out.textContent = t("sc.about", { n: after });
+      r.was.style.left = before + "%";
+      r.dot.style.left = after + "%";
+      r.path.style.left = Math.min(before, after) + "%";
+      r.path.style.width = Math.abs(after - before) + "%";
+    }
+  };
+  input.addEventListener("input", draw);
+  draw();
+  const arg = (s) => {
+    const [key, i] = s.anchor.split("."), a = (st[key] || [])[i] || {};
+    return el("li", {}, el("b", { class: s.toward === "yes" ? "sc-yes" : "sc-no", text: scaleSize(s.both) + (s.both > 0 ? " " + t("sc.to." + s.toward) : "") }),
+      el("span", { text: a.text || "" }), el("span", { class: "note", text: (s.why || []).map((w) => t("sc.why." + w)).join(" ") }));
+  };
+  return el("section", { class: "sc", "aria-labelledby": "scTitle" },
+    el("h3", { id: "scTitle", text: t("sc.title") }),
+    el("label", { class: "sc-ask", for: "scBefore" }, el("span", { text: t("sc.ask") }), said),
+    input,
+    el("div", { class: "sc-ends", "aria-hidden": "true" }, el("span", { text: t("sc.no") }), el("span", { text: t("sc.yes") })),
+    el("p", { class: "sc-now", text: t("sc.now") }),
+    el("div", { class: "sc-rows" }, readers.map((r) => r.row)),
+    el("p", { class: "note", text: t("sc.note") }),
+    el("details", {}, el("summary", { text: t("sc.how") }), el("p", { class: "note", text: t("sc.rule") }), el("ul", { class: "sc-args" }, sc.steps.map(arg))));
 }
 
 // What the record establishes: one row for each confirmed fact and disputed claim.
