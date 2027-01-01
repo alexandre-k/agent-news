@@ -66,13 +66,16 @@ async fn run(args: Vec<String>) -> Result<(), String> {
     let cfg = config::Config::from_env()?;
     telemetry::set_capture_mode(telemetry::CaptureMode::parse(&cfg.otel_capture_prompts));
     let db = storage::Db::connect(&cfg.database_url, cfg.db_pool_size).await?;
-    db.migrate().await?;
+    if !cfg.skip_migrate {
+        db.migrate().await?;
+    }
     let app = http::App::new(cfg, db)?;
     app.search.load_settings(&app.db).await;
     app.llm.load_site_model(&app.db).await;
     http::admin::load_cashu_wallet(&app).await;
     match cmd {
         "migrate" => Ok(()),
+        "agent" => run_worker(app, &args[1..]).await,
         "edition" => {
             let v = match editorial::edition::run_once(&app).await {
                 Err(e) if e == editorial::edition::BUSY => editorial::edition::follow(&app).await?,
@@ -100,6 +103,113 @@ async fn run(args: Vec<String>) -> Result<(), String> {
     }
 }
 
+fn spawn_metrics(app: &http::App) {
+    if app.cfg.metrics_addr.is_empty() {
+        return;
+    }
+    let addr = app.cfg.metrics_addr.clone();
+    let db = app.db.clone();
+    tokio::spawn(async move {
+        // Prometheus metrics + liveness/readiness probes on a port of their own, never the public one.
+        let r = axum::Router::new()
+            .route("/metrics", axum::routing::get(|| async {
+                let mut body = editorial::newsroom::metrics()
+                    + &editorial::runs::metrics()
+                    + &telemetry::agent_metrics()
+                    + &mcp::identity::metrics()
+                    + &mcp::open_tip::metrics();
+                if !body.ends_with('\n') {
+                    body.push('\n');
+                }
+                ([(axum::http::header::CONTENT_TYPE, "text/plain; version=0.0.4")], body)
+            }))
+            .route("/healthz", axum::routing::get(|| async { "ok\n" }))
+            .route("/readyz", axum::routing::get(move || {
+                let db = db.clone();
+                async move {
+                    if db.kv_get("agents").await.is_ok() {
+                        (axum::http::StatusCode::OK, "ok\n")
+                    } else {
+                        (axum::http::StatusCode::SERVICE_UNAVAILABLE, "db unavailable\n")
+                    }
+                }
+            }));
+        match tokio::net::TcpListener::bind(&addr).await {
+            Ok(l) => {
+                tracing::info!("metrics on {addr}/metrics");
+                if let Err(e) = axum::serve(l, r).await {
+                    tracing::error!("metrics server stopped: {e}");
+                }
+            }
+            Err(e) => tracing::error!("metrics: cannot listen on {addr}: {e}"),
+        }
+    });
+}
+
+fn spawn_settings_watch(app: &http::App) {
+    let watch = app.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            watch.search.load_settings(&watch.db).await;
+            watch.llm.load_site_model(&watch.db).await;
+            http::admin::load_cashu_wallet(&watch).await;
+            watch.search.polite.summary_tick();
+        }
+    });
+}
+
+async fn wait_shutdown() {
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM handler");
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {},
+        _ = term.recv() => {},
+    }
+}
+
+/// Run one dedicated server-side agent worker (`agent-news agent <name>`).
+async fn run_worker(app: http::App, args: &[String]) -> Result<(), String> {
+    let kind = args.first().map(String::as_str).unwrap_or("");
+    let mut only = app.cfg.newsroom_only.clone();
+    let mut i = 1;
+    while i < args.len() {
+        if args[i] == "--only" && i + 1 < args.len() {
+            only = Some(args[i + 1].clone());
+            i += 2;
+        } else {
+            return Err(format!("unknown agent option: {}", args[i]));
+        }
+    }
+    spawn_metrics(&app);
+    spawn_settings_watch(&app);
+    match kind {
+        "edition" | "lastminutus" => {
+            app.llm.set_worker_identity(Some("lastminutus".into()));
+            tracing::info!("worker: starting lastminutus (edition)");
+            tokio::spawn(editorial::edition::run_loop(app.clone()));
+        }
+        "reviewer" | "rejectus" => {
+            app.llm.set_worker_identity(Some("rejectus".into()));
+            tracing::info!("worker: starting rejectus (reviewer)");
+            tokio::spawn(editorial::review::run_loop(app.clone()));
+        }
+        "repair" | "fixitus" | "repair-desk" => {
+            app.llm.set_worker_identity(Some("fixitus".into()));
+            tracing::info!("worker: starting fixitus (repair-desk)");
+            tokio::spawn(editorial::repair::run_loop(app.clone()));
+        }
+        "newsroom" | "insomnius" => {
+            let label = only.as_deref().map(|n| format!("newsroom:{n}")).unwrap_or_else(|| "insomnius".into());
+            app.llm.set_worker_identity(Some(label.clone()));
+            tracing::info!("worker: starting {label}");
+            editorial::newsroom::start_only(&app, only.as_deref());
+        }
+        other => return Err(format!("unknown agent {other:?}: expected edition, reviewer, newsroom, or repair")),
+    }
+    wait_shutdown().await;
+    Ok(())
+}
+
 async fn serve(app: http::App) -> Result<(), String> {
     if app.cfg.edition_enabled {
         tokio::spawn(editorial::edition::run_loop(app.clone()));
@@ -114,46 +224,17 @@ async fn serve(app: http::App) -> Result<(), String> {
     if app.cfg.newsdata_key.is_some() {
         tokio::spawn(crawl::newsdata::run_loop(app.clone()));
     }
-    editorial::newsroom::start(&app);
-    tokio::spawn(editorial::review::run_loop(app.clone()));
-    tokio::spawn(editorial::repair::run_loop(app.clone()));
-    if !app.cfg.metrics_addr.is_empty() {
-        let addr = app.cfg.metrics_addr.clone();
-        tokio::spawn(async move {
-            // Prometheus metrics on a port of their own, never the public one.
-            let r = axum::Router::new().route("/metrics", axum::routing::get(|| async {
-                let mut body = editorial::newsroom::metrics()
-                    + &editorial::runs::metrics()
-                    + &telemetry::agent_metrics()
-                    + &mcp::identity::metrics()
-                    + &mcp::open_tip::metrics();
-                if !body.ends_with('\n') {
-                    body.push('\n');
-                }
-                ([(axum::http::header::CONTENT_TYPE, "text/plain; version=0.0.4")], body)
-            }));
-            match tokio::net::TcpListener::bind(&addr).await {
-                Ok(l) => {
-                    tracing::info!("metrics on {addr}/metrics");
-                    if let Err(e) = axum::serve(l, r).await {
-                        tracing::error!("metrics server stopped: {e}");
-                    }
-                }
-                Err(e) => tracing::error!("metrics: cannot listen on {addr}: {e}"),
-            }
-        });
+    if app.cfg.newsroom_enabled {
+        editorial::newsroom::start_only(&app, app.cfg.newsroom_only.as_deref());
     }
-    // Follow what an admin saves, on every pod, within a minute.
-    let watch = app.clone();
-    tokio::spawn(async move {
-        loop {
-            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-            watch.search.load_settings(&watch.db).await;
-            watch.llm.load_site_model(&watch.db).await;
-            http::admin::load_cashu_wallet(&watch).await;
-            watch.search.polite.summary_tick();
-        }
-    });
+    if app.cfg.reviewer_enabled {
+        tokio::spawn(editorial::review::run_loop(app.clone()));
+    }
+    if app.cfg.repair_enabled {
+        tokio::spawn(editorial::repair::run_loop(app.clone()));
+    }
+    spawn_metrics(&app);
+    spawn_settings_watch(&app);
     if !app.llm.house_configured() {
         tracing::warn!("warning: NEWS_HOUSE_KEY is not set: no automatic edition, no translations, members pay all inference from their own credit");
     }
@@ -174,13 +255,7 @@ async fn serve(app: http::App) -> Result<(), String> {
     tracing::info!("agent-news {} listening on {}", util::version(), app.cfg.listen);
     // The peer address, for the log and for clients that come without a proxy.
     axum::serve(listener, http::router(app).into_make_service_with_connect_info::<std::net::SocketAddr>())
-        .with_graceful_shutdown(async {
-            let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM handler");
-            tokio::select! {
-                _ = tokio::signal::ctrl_c() => {},
-                _ = term.recv() => {},
-            }
-        })
+        .with_graceful_shutdown(wait_shutdown())
         .await
         .map_err(|e| e.to_string())
 }

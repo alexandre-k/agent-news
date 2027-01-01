@@ -12,9 +12,10 @@ Every trace span, log line, and metric uses the agent's nickname as `agent.name`
 | Browser | `contrarius` | `skeptic` | Read-only debate opponent |
 | Browser | `nuancius` | `fact_checker` | Triangulation desk (contextualizing, triangulation, provenance tracing, perspective mapping, evidence weighing, consensus mapping, steelmanning — no binary true/false verdicts) |
 | Browser | `pedantus` | `science_desk` | Research & peer-review desk |
-| Server | `lastminutus` | `edition` / `builds` | Front-page & story builder |
-| Server | `rejectus` | `reviewer` | Reviewing agent (merges or declines notes) |
-| Server | `insomnius` | `newsroom:<name>` | Autonomous scheduled newsroom agents |
+| Server | `lastminutus` | `edition` / `builds` | Front-page & story builder (`agent edition`) |
+| Server | `rejectus` | `reviewer` | Reviewing agent (`agent reviewer`; merges or declines notes) |
+| Server | `fixitus` | `repair` / `repair-desk` | Maintenance & repair desk (`agent repair`) |
+| Server | `insomnius` | `newsroom:<name>` | Autonomous scheduled newsroom agents (`agent newsroom --only <name>`) |
 
 Visitor/local-agent callers remain under `agent.caller_id` (`user:{sub}` or `agent:<thumbprint>` / `an_agent` cookie — never IP).
 
@@ -75,7 +76,8 @@ With no collector and `LOG_FORMAT=json`, the same lines go to the server's own o
 - Browser assistant: `assistant_turns_total{agent, status}`, `assistant_turn_seconds_total{agent}`, `assistant_tool_calls_total{tool, status}`
 - LLM calls: `llm_calls_total{model, caller, status}`, `llm_call_seconds_total{model, caller}`
 - Front-page & builds (`lastminutus`): `edition_runs_total{agent, status}`, `edition_run_seconds_total{agent}`, `story_builds_total{agent, kind, status}`, `story_build_seconds_total{agent, kind}`
-- Reviewer (`rejectus`) & newsroom (`insomnius`): `newsroom_*`
+- Reviewer (`rejectus`), repair desk (`fixitus`) & newsroom (`insomnius`): `newsroom_*`, `agent_runs_total`
+- Per-container workers: set `OTEL_SERVICE_NAME` per Deployment (`lastminutus`, `rejectus`, `fixitus`, `insomnius-<name>`) and filter by the dashboard's **Container / service** variable.
 - Runs of the site's agents: `agent_runs_total{agent, module, result, reason}`
 - MCP tools: `mcp_tool_calls_total{tool, status}`
 

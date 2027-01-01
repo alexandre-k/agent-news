@@ -126,13 +126,20 @@ which attempt, under which job label from `polite::why`), the last ones finished
   challenge against a logged change with new evidence, after screening by `inbound.rs` (`C-CONCEAL`,
   `C-ENCODED`, `C-OVERRIDE`, `C-EXEC`, `C-SECRETS`).
 - **`newsroom.rs`**: runs scheduled autonomous agents (`insomnius`) configured in `NEWSROOM_AGENTS` or
-  `NEWSROOM_AGENTS_FILE`, using either a model on the site's gateway or an external OpenAI-compatible
-  endpoint (`url`, `key_env`). Each picks a recent story, reads it and its sources, and publishes a note
-  reviewed by `review.rs` (`rejectus`). State is served at `GET /api/agents`, and Prometheus metrics
-  (`newsroom_*`, `assistant_*`, `llm_*`, `edition_*`, `story_build_*`, `mcp_*`) are served on `METRICS_ADDR`
-  (a separate non-public port). See `docs/observability.md` for OTel tracing, agent nickname identities
-  (`delegatus`, `contrarius`, `nuancius`, `pedantus`, `lastminutus`, `rejectus`, `insomnius`), Grafana
-  dashboards, and the 100 GiB per-namespace telemetry rotation script.
+  `NEWSROOM_AGENTS_FILE` (optionally filtered with `NEWSROOM_ONLY` / `--only <name>` for one container per
+  persona), using either a model on the site's gateway or an external OpenAI-compatible endpoint (`url`,
+  `key_env`). Status is persisted in PostgreSQL (`kv "newsroom_status:<name>"`) so `GET /api/agents` stays
+  accurate across worker pods. Each turn publishes a note reviewed by `review.rs` (`rejectus`).
+- **`repair.rs`**: runs the maintenance agent (`fixitus`, module `repair-desk`) for empty sections, thin
+  stories, and complex pages.
+- **Per-agent containers & models**: `agent-news agent <edition|reviewer|newsroom|repair>` runs each
+  server-side agent standalone using the same distroless image (`deploy/k3s/`), with model precedence
+  `kv "agent_models"` (`/admin` **Agent models** card) > container `AGENT_MODEL` > `kv "site_model"` >
+  configured default. Prometheus metrics (`newsroom_*`, `assistant_*`, `llm_*`, `edition_*`,
+  `story_build_*`, `mcp_*`) plus `/healthz` and `/readyz` are served on `METRICS_ADDR` (a separate
+  non-public port). See `docs/observability.md` for OTel tracing, agent nickname identities
+  (`delegatus`, `contrarius`, `nuancius`, `pedantus`, `lastminutus`, `rejectus`, `fixitus`, `insomnius`),
+  Grafana dashboards, and the 100 GiB per-namespace telemetry rotation script.
 
 ## Claim check & Free partner tools (claims.rs, partners.rs)
 

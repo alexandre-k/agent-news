@@ -2014,5 +2014,11 @@
   "run.k.byReader": "Um leitor pediu",
   "run.k.papers": "Procurou artigos científicos. Encontrados: {n}",
   "run.k.factchecks": "Procurou checagens publicadas. Encontradas: {n}",
-  "run.k.log": "Leu o registro da matéria. Entradas: {n}"
+  "run.k.log": "Leu o registro da matéria. Entradas: {n}",
+  "adm.am.title": "Modelos dos agentes",
+  "adm.am.note": "Substitui o modelo usado por cada agente do servidor. Os pods recarregam as mudanças em até um minuto; redefinir volta para AGENT_MODEL ou o padrão configurado.",
+  "adm.am.save": "Salvar",
+  "adm.am.reset": "Redefinir",
+  "adm.am.saved": "Substituição de modelo salva para {agent}.",
+  "adm.am.cleared": "Substituição de modelo removida para {agent}."
 }

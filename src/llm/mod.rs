@@ -128,12 +128,21 @@ pub struct Llm {
     /// configured group (MODEL_LAST, e.g. a small model on the workstation): slower
     /// to fail than to answer, so the site keeps going. Empty: none.
     last: String,
+    /// Per-agent model overrides saved by admins in kv "agent_models", reloaded each minute.
+    agent_models: Arc<std::sync::RwLock<std::collections::BTreeMap<String, String>>>,
+    /// Active worker identity when running as a dedicated `agent <name>` container.
+    worker_identity: Arc<std::sync::RwLock<Option<String>>>,
+    /// Container-level AGENT_MODEL override (used in `agent <name>` worker mode).
+    worker_model: Option<String>,
 }
 
 impl Llm {
     pub fn new(cfg: &Config) -> Self {
         Llm {
-            last: cfg.model_last.clone(),
+            last: cfg.agent_model_fallback.clone().unwrap_or_else(|| cfg.model_last.clone()),
+            agent_models: Arc::new(std::sync::RwLock::new(std::collections::BTreeMap::new())),
+            worker_identity: Arc::new(std::sync::RwLock::new(None)),
+            worker_model: cfg.agent_model_override.clone(),
             url: cfg.llm_url.clone(),
             house: cfg.house_key.clone(),
             json_mode: cfg.llm_json_mode,
@@ -168,11 +177,64 @@ impl Llm {
         }
     }
 
-    /// Follow what an admin saved (kv "site_model"); run at start and each minute.
+    /// Follow what an admin saved (kv "site_model" and kv "agent_models"); run at start and each minute.
     pub async fn load_site_model(&self, db: &crate::storage::Db) {
         let v = db.kv_get("site_model").await.ok().flatten().map(|(v, _)| v).unwrap_or_default();
         self.set_site_model(v["model"].as_str().unwrap_or(""));
         self.set_follow(v["follow"].as_bool().unwrap_or(false));
+        self.load_agent_models(db).await;
+    }
+
+    /// Load per-agent model overrides from kv "agent_models".
+    pub async fn load_agent_models(&self, db: &crate::storage::Db) {
+        let v = db.kv_get("agent_models").await.ok().flatten().map(|(v, _)| v).unwrap_or_default();
+        let mut map = std::collections::BTreeMap::new();
+        if let Some(obj) = v["models"].as_object().or_else(|| v.as_object()) {
+            for (k, val) in obj {
+                if let Some(m) = val.as_str().map(str::trim).filter(|m| !m.is_empty()) {
+                    map.insert(k.trim().to_string(), m.to_string());
+                }
+            }
+        }
+        self.set_agent_models(map);
+    }
+
+    pub fn agent_models(&self) -> std::collections::BTreeMap<String, String> {
+        self.agent_models.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn set_agent_models(&self, map: std::collections::BTreeMap<String, String>) {
+        *self.agent_models.write().unwrap_or_else(|e| e.into_inner()) = map;
+    }
+
+    /// Set the identity of this process when running in `agent <name>` worker mode.
+    pub fn set_worker_identity(&self, id: Option<String>) {
+        *self.worker_identity.write().unwrap_or_else(|e| e.into_inner()) = id;
+    }
+
+    pub fn worker_identity(&self) -> Option<String> {
+        self.worker_identity.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Resolve a model for a specific agent identity with precedence:
+    /// `kv "agent_models"` > container `AGENT_MODEL` > `kv "site_model"` > fallback.
+    pub fn route_for(&self, agent: &str, model: &str) -> String {
+        let map = self.agent_models.read().unwrap_or_else(|e| e.into_inner());
+        if let Some(m) = map.get(agent).filter(|m| !m.is_empty() && !self.refused(m)) {
+            return m.clone();
+        }
+        let canon = crate::telemetry::agent_identity(agent);
+        if let Some(m) = map.get(canon).filter(|m| !m.is_empty() && !self.refused(m)) {
+            return m.clone();
+        }
+        drop(map);
+        if self.worker_identity().as_deref() == Some(agent)
+            && let Some(wm) = self.worker_model.as_deref().filter(|m| !m.is_empty() && !self.refused(m))
+        {
+            return wm.to_string();
+        }
+        let m = self.site_model();
+        if m.is_empty() || self.refused(&m) { model.to_string() } else { m }
     }
 
     pub fn follows(&self) -> bool {
@@ -183,8 +245,12 @@ impl Llm {
         self.site_follow.store(on, std::sync::atomic::Ordering::Relaxed);
     }
 
-    /// The model a call goes to: the site's chosen one, else the one asked for.
+    /// The model a call goes to: per-agent override (when in worker mode),
+    /// else container AGENT_MODEL, else the site's chosen one, else the one asked for.
     pub fn route(&self, model: &str) -> String {
+        if let Some(id) = self.worker_identity() {
+            return self.route_for(&id, model);
+        }
         let m = self.site_model();
         if m.is_empty() || self.refused(&m) { model.to_string() } else { m }
     }
@@ -738,6 +804,9 @@ mod tests {
             site_follow: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
             site_refused: std::sync::Arc::new(std::sync::RwLock::new(None)),
             last: String::new(),
+            agent_models: std::sync::Arc::new(std::sync::RwLock::new(std::collections::BTreeMap::new())),
+            worker_identity: std::sync::Arc::new(std::sync::RwLock::new(None)),
+            worker_model: None,
         };
         llm.set_site_model("perplexity/pplx-decider-flash-v1.3:free");
         let v = llm.json(&super::Payer::House, "smart", "s", "u", 100).await.expect("answered by the configured model");
@@ -791,6 +860,9 @@ mod tests {
             site_follow: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
             site_refused: std::sync::Arc::new(std::sync::RwLock::new(None)),
             last: String::new(),
+            agent_models: std::sync::Arc::new(std::sync::RwLock::new(std::collections::BTreeMap::new())),
+            worker_identity: std::sync::Arc::new(std::sync::RwLock::new(None)),
+            worker_model: None,
         };
         llm.set_site_model(BAD);
         let v = llm.json(&super::Payer::House, "fast", "s", "u", 100).await.expect("answered by the configured group");
@@ -837,6 +909,9 @@ mod tests {
             site_follow: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
             site_refused: std::sync::Arc::new(std::sync::RwLock::new(None)),
             last: "local-small".into(),
+            agent_models: std::sync::Arc::new(std::sync::RwLock::new(std::collections::BTreeMap::new())),
+            worker_identity: std::sync::Arc::new(std::sync::RwLock::new(None)),
+            worker_model: None,
         };
         llm.set_site_model("x/y:free");
         let v = llm.json(&super::Payer::House, "fast", "s", "u", 100).await.expect("answered by the last model");
@@ -885,6 +960,9 @@ mod tests {
             site_follow: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
             site_refused: std::sync::Arc::new(std::sync::RwLock::new(None)),
             last: "local-small".into(),
+            agent_models: std::sync::Arc::new(std::sync::RwLock::new(std::collections::BTreeMap::new())),
+            worker_identity: std::sync::Arc::new(std::sync::RwLock::new(None)),
+            worker_model: None,
         };
         // Without a check, the repaired headline is the answer, as before.
         let v = llm.json(&super::Payer::House, "fast", "s", "u", 100).await.unwrap();
@@ -934,5 +1012,30 @@ mod tests {
         assert_eq!(extract_json("```json\n{\"a\":1}\n```").unwrap()["a"], 1);
         assert_eq!(extract_json("<think>{x}</think> sure: [1,2]").unwrap()[1], 2);
         assert!(extract_json("no json here").is_none());
+    }
+
+    #[test]
+    fn per_agent_model_precedence() {
+        let llm = super::Llm {
+            url: "http://localhost:9".into(),
+            house: Some("k".into()),
+            json_mode: true,
+            http: reqwest::Client::new(),
+            gate: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
+            slots: 1,
+            site_model: std::sync::Arc::new(std::sync::RwLock::new("site/default".into())),
+            site_follow: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            site_refused: std::sync::Arc::new(std::sync::RwLock::new(None)),
+            last: String::new(),
+            agent_models: std::sync::Arc::new(std::sync::RwLock::new(std::collections::BTreeMap::new())),
+            worker_identity: std::sync::Arc::new(std::sync::RwLock::new(Some("rejectus".into()))),
+            worker_model: Some("env/worker-model".into()),
+        };
+        assert_eq!(llm.route("cfg/fast"), "env/worker-model");
+        let mut map = std::collections::BTreeMap::new();
+        map.insert("rejectus".to_string(), "db/reviewer-model".to_string());
+        llm.set_agent_models(map);
+        assert_eq!(llm.route("cfg/fast"), "db/reviewer-model");
+        assert_eq!(llm.route_for("fixitus", "cfg/analysis"), "site/default");
     }
 }

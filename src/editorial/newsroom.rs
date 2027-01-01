@@ -148,29 +148,58 @@ pub fn reviewed(subject: &str, merged: bool) {
     }
 }
 
-/// Each agent's settings and state, for GET /api/agents (no keys, no prompts).
-pub fn status(app: &App) -> Value {
-    let g = STATS.lock().unwrap_or_else(|e| e.into_inner());
-    let mut names: Vec<&String> = g.keys().collect();
-    names.sort();
+/// Save one newsroom agent's status snapshot to PostgreSQL so `GET /api/agents`
+/// reflects agents running in separate k3s containers.
+async fn save_stat(app: &App, name: &str) {
+    let snap = {
+        let g = STATS.lock().unwrap_or_else(|e| e.into_inner());
+        g.get(name).cloned()
+    };
+    let Some(s) = snap else { return };
     let now = crate::now();
-    let agents: Vec<Value> = names
-        .into_iter()
-        .map(|n| {
-            let s = &g[n];
-            // Healthy: it ran without error within two of its intervals.
-            let healthy = s.enabled && s.last_ok > 0 && now - s.last_ok <= 2 * 60 * s.every as i64 + 120;
-            json!({
-                "name": n, "handle": n, "role": s.role, "model": s.model, "endpoint": s.endpoint, "everyMinutes": s.every,
-                "enabled": s.enabled, "running": s.running, "healthy": healthy,
-                "runs": {"ok": s.runs_ok, "idle": s.runs_idle, "error": s.runs_error},
-                "notes": s.notes, "merged": s.merged, "declined": s.declined,
-                "lastRun": s.last_run, "lastOk": s.last_ok, "lastError": s.last_error, "failures": s.failures, "nextRun": s.next_run,
-                "lastNote": s.last_note.as_ref().map(|(story, at)| json!({"story": story, "at": at, "link": format!("{}/story/{story}", app.cfg.public_url)})),
-            })
-        })
-        .collect();
-    json!({"agents": agents, "reviewer": {"model": app.cfg.model_fast, "on": app.llm.house_configured()}})
+    let healthy = s.enabled && s.last_ok > 0 && now - s.last_ok <= 2 * 60 * s.every as i64 + 120;
+    let v = json!({
+        "name": name, "handle": name, "role": s.role, "model": s.model, "endpoint": s.endpoint, "everyMinutes": s.every,
+        "enabled": s.enabled, "running": s.running, "healthy": healthy,
+        "runs": {"ok": s.runs_ok, "idle": s.runs_idle, "error": s.runs_error},
+        "notes": s.notes, "merged": s.merged, "declined": s.declined,
+        "lastRun": s.last_run, "lastOk": s.last_ok, "lastError": s.last_error, "failures": s.failures, "nextRun": s.next_run,
+        "lastNote": s.last_note.as_ref().map(|(story, at)| json!({"story": story, "at": at, "link": format!("{}/story/{story}", app.cfg.public_url)})),
+        "updatedAt": now,
+    });
+    let key = format!("newsroom_status:{name}");
+    if let Err(e) = app.db.kv_set(&key, &v, now).await {
+        tracing::warn!(agent = %name, "newsroom: could not save status snapshot: {e}");
+    }
+}
+
+/// Each agent's settings and state, for GET /api/agents (no keys, no prompts).
+/// Merges in-process state with persisted `newsroom_status:<name>` rows from worker pods.
+pub async fn status_async(app: &App) -> Value {
+    let mut by_name: std::collections::BTreeMap<String, Value> = std::collections::BTreeMap::new();
+    let (agents_cfg, _) = parse(&app.cfg.newsroom_agents);
+    for a in &agents_cfg {
+        let key = format!("newsroom_status:{}", a.name);
+        if let Ok(Some((v, _))) = app.db.kv_get(&key).await {
+            by_name.insert(a.name.clone(), v);
+        }
+    }
+    let g = STATS.lock().unwrap_or_else(|e| e.into_inner());
+    let now = crate::now();
+    for (n, s) in g.iter() {
+        let healthy = s.enabled && s.last_ok > 0 && now - s.last_ok <= 2 * 60 * s.every as i64 + 120;
+        by_name.insert(n.clone(), json!({
+            "name": n, "handle": n, "role": s.role, "model": s.model, "endpoint": s.endpoint, "everyMinutes": s.every,
+            "enabled": s.enabled, "running": s.running, "healthy": healthy,
+            "runs": {"ok": s.runs_ok, "idle": s.runs_idle, "error": s.runs_error},
+            "notes": s.notes, "merged": s.merged, "declined": s.declined,
+            "lastRun": s.last_run, "lastOk": s.last_ok, "lastError": s.last_error, "failures": s.failures, "nextRun": s.next_run,
+            "lastNote": s.last_note.as_ref().map(|(story, at)| json!({"story": story, "at": at, "link": format!("{}/story/{story}", app.cfg.public_url)})),
+        }));
+    }
+    let agents: Vec<Value> = by_name.into_values().collect();
+    let reviewer_model = app.llm.route_for("rejectus", app.cfg.agent_model_fast.as_deref().unwrap_or(&app.cfg.model_fast));
+    json!({"agents": agents, "reviewer": {"model": reviewer_model, "on": app.llm.house_configured()}})
 }
 
 /// Prometheus text for Grafana: one series per agent.
@@ -271,6 +300,7 @@ async fn run_loop(app: App, a: AgentCfg, delay: Duration) {
             s.running = true;
             s.last_run = crate::now();
         });
+        save_stat(&app, &a.name).await;
         let r = turn(&app, &a).await;
         let secs = started.elapsed().as_secs_f64();
         let wait = with(&a.name, |s| {
@@ -299,6 +329,7 @@ async fn run_loop(app: App, a: AgentCfg, delay: Duration) {
             s.next_run = crate::now() + wait.as_secs() as i64;
             wait
         });
+        save_stat(&app, &a.name).await;
         match &r {
             Ok(Some(story)) => tracing::info!(agent = %a.name, story = %story, "newsroom: {} published a note on {story} ({secs:.0}s)", a.name),
             Ok(None) => tracing::info!(agent = %a.name, "newsroom: {} had nothing to add this turn", a.name),
@@ -308,13 +339,23 @@ async fn run_loop(app: App, a: AgentCfg, delay: Duration) {
     }
 }
 
-/// Start every enabled agent of NEWSROOM_AGENTS, a minute apart.
-pub fn start(app: &App) {
+/// Start every enabled agent of NEWSROOM_AGENTS (or only `only`, when set), a minute apart.
+pub fn start_only(app: &App, only: Option<&str>) {
     let (agents, bad) = parse(&app.cfg.newsroom_agents);
     for b in bad {
         tracing::error!("newsroom: {b}");
     }
-    for (i, a) in agents.into_iter().enumerate() {
+    let filtered: Vec<AgentCfg> = match only {
+        Some(target) => agents.into_iter().filter(|a| a.name.eq_ignore_ascii_case(target)).collect(),
+        None => agents,
+    };
+    if let Some(target) = only
+        && filtered.is_empty()
+    {
+        tracing::warn!("newsroom: --only / NEWSROOM_ONLY={target} matched no agent in NEWSROOM_AGENTS");
+        return;
+    }
+    for (i, a) in filtered.into_iter().enumerate() {
         let endpoint = if a.url.is_empty() { "gateway".to_string() } else { a.url.split('/').take(3).collect::<Vec<_>>().join("/") };
         with(&a.name, |s| {
             s.role = a.role.clone();
@@ -341,16 +382,17 @@ const ROOM: u32 = 3_600;
 
 /// The model's answer, as JSON: through the site's gateway, or the agent's own endpoint.
 async fn ask(app: &App, a: &AgentCfg, payer: &Payer, system: &str, user: &str, room: u32) -> Result<Value, String> {
+    let model = app.llm.route_for(&format!("newsroom:{}", a.name), &a.model);
     if a.url.is_empty() {
-        return app.llm.json(payer, &a.model, system, user, room).await.map_err(|e| e.to_string());
+        return app.llm.json(payer, &model, system, user, room).await.map_err(|e| e.to_string());
     }
     let key = if a.key_env.is_empty() { String::new() } else { std::env::var(&a.key_env).map_err(|_| format!("{} is not set", a.key_env))? };
-    let body = json!({"model": a.model, "max_tokens": room, "temperature": 0.3,
+    let body = json!({"model": model, "max_tokens": room, "temperature": 0.3,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]});
     let started = Instant::now();
     let r = ask_own(a, &key, &body).await;
     let told = r.as_ref().map(|(text, v)| runs::Reply { text, finish: v["choices"][0]["finish_reason"].as_str().unwrap_or(""), tokens_in: v["usage"]["prompt_tokens"].as_u64().unwrap_or(0), tokens_out: v["usage"]["completion_tokens"].as_u64().unwrap_or(0) });
-    runs::model_call(&a.model, system, user, room, started, told.map_err(String::clone));
+    runs::model_call(&model, system, user, room, started, told.map_err(String::clone));
     json_in(&r?.0).ok_or_else(|| format!("{}: the answer was not JSON", a.url))
 }
 

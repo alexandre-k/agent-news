@@ -2014,5 +2014,11 @@
   "run.k.byReader": "Ein Leser hat darum gebeten",
   "run.k.papers": "Hat Forschungsarbeiten gesucht. Gefunden: {n}",
   "run.k.factchecks": "Hat veröffentlichte Faktenchecks gesucht. Gefunden: {n}",
-  "run.k.log": "Hat das Protokoll der Geschichte gelesen. Einträge: {n}"
+  "run.k.log": "Hat das Protokoll der Geschichte gelesen. Einträge: {n}",
+  "adm.am.title": "Agenten-Modelle",
+  "adm.am.note": "Überschreibt das Modell jedes serverseitigen Agenten. Worker-Pods laden Änderungen innerhalb einer Minute neu; Zurücksetzen nutzt wieder AGENT_MODEL oder den Standard.",
+  "adm.am.save": "Speichern",
+  "adm.am.reset": "Zurücksetzen",
+  "adm.am.saved": "Modell-Überschreibung für {agent} gespeichert.",
+  "adm.am.cleared": "Modell-Überschreibung für {agent} entfernt."
 }

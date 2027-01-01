@@ -78,9 +78,11 @@ pub struct Note {
     pub anchor: String,
 }
 
-/// Review the note in the background, if the site has its own model.
+/// Review the note in the background, if the site has its own model and reviewing
+/// runs in this process (REVIEWER_ENABLED=true). When disabled, the dedicated
+/// `rejectus` worker pod picks it up from PostgreSQL.
 pub fn review_later(app: &App, note: Note) {
-    if !app.llm.house_configured() {
+    if !app.cfg.reviewer_enabled || !app.llm.house_configured() {
         return;
     }
     let app = app.clone();
@@ -130,16 +132,21 @@ const MISSED_AT_ONCE: usize = 3;
 const MISSED_TRIES: u32 = 8;
 
 /// Background loop: read the notes whose review failed or was cut off, a few at a time.
+/// In dedicated `rejectus` worker mode, polls frequently so newly submitted notes are
+/// picked up promptly without running inside the web pod.
 pub async fn run_loop(app: App) {
     if !app.llm.house_configured() {
         return;
     }
+    let dedicated = app.llm.worker_identity().as_deref() == Some("rejectus");
+    let every = if dedicated { Duration::from_secs(15) } else { MISSED_EVERY };
+    let after = if dedicated { 5 } else { MISSED_AFTER };
     let mut tries: HashMap<i64, u32> = HashMap::new();
     loop {
-        tokio::time::sleep(MISSED_EVERY).await;
+        tokio::time::sleep(every).await;
         let Ok(Some(lock)) = app.db.try_lock(LOCK).await else { continue };
         let now = crate::now();
-        match app.db.unreviewed_notes(now - MISSED_FOR, now - MISSED_AFTER).await {
+        match app.db.unreviewed_notes(now - MISSED_FOR, now - after).await {
             Ok(notes) => {
                 tries.retain(|id, _| notes.iter().any(|n| n.id == *id));
                 for n in to_review(notes, &tries) {

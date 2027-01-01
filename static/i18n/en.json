@@ -2014,5 +2014,11 @@
   "run.k.byReader": "A reader asked for this",
   "run.k.papers": "Searched research papers. Found: {n}",
   "run.k.factchecks": "Looked for published fact-checks. Found: {n}",
-  "run.k.log": "Read the story's log. Entries: {n}"
+  "run.k.log": "Read the story's log. Entries: {n}",
+  "adm.am.title": "Agent models",
+  "adm.am.note": "Override the model used by each server-side agent. Worker pods reload changes within a minute; clearing returns to the container AGENT_MODEL or configured default.",
+  "adm.am.save": "Save",
+  "adm.am.reset": "Reset",
+  "adm.am.saved": "Saved model override for {agent}.",
+  "adm.am.cleared": "Cleared model override for {agent}."
 }

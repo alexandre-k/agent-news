@@ -65,6 +65,78 @@ pub(super) async fn admin_model_reset(State(app): St, h: HeaderMap) -> R<Json<Va
     Ok(Json(json!({"models": models_shown(&app)})))
 }
 
+fn valid_model_name(m: &str) -> bool {
+    !m.is_empty() && m.len() <= 120 && m.chars().all(|c| c.is_ascii_alphanumeric() || "/._:-@".contains(c))
+}
+
+fn agent_models_payload(app: &App) -> Value {
+    let overrides = app.llm.agent_models();
+    let (newsroom, _) = crate::editorial::newsroom::parse(&app.cfg.newsroom_agents);
+    let mut agents = vec![
+        json!({"id": "lastminutus", "role": "edition / builds", "configured": app.cfg.model_analysis, "override": overrides.get("lastminutus")}),
+        json!({"id": "rejectus", "role": "reviewer", "configured": app.cfg.agent_model_fast.as_deref().unwrap_or(&app.cfg.model_fast), "override": overrides.get("rejectus")}),
+        json!({"id": "fixitus", "role": "repair-desk", "configured": app.cfg.model_analysis, "override": overrides.get("fixitus")}),
+    ];
+    for a in newsroom {
+        let id = format!("newsroom:{}", a.name);
+        agents.push(json!({"id": id, "role": a.role, "configured": a.model, "override": overrides.get(&id)}));
+    }
+    json!({"agents": agents, "overrides": overrides, "site": app.llm.site_model()})
+}
+
+/// Admins: list per-agent model overrides (kv "agent_models").
+pub(super) async fn admin_agent_models_get(State(app): St, h: HeaderMap) -> R<Json<Value>> {
+    admin_of(&app, &h).await?;
+    app.llm.load_agent_models(&app.db).await;
+    Ok(Json(agent_models_payload(&app)))
+}
+
+#[derive(Deserialize)]
+pub(super) struct AgentModelB {
+    agent: String,
+    model: String,
+}
+
+/// Admins: set one agent's model override (kv "agent_models").
+pub(super) async fn admin_agent_models_put(State(app): St, h: HeaderMap, Json(b): Json<AgentModelB>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    let agent = b.agent.trim();
+    if agent.is_empty() || agent.len() > 64 || !agent.chars().all(|c| c.is_ascii_alphanumeric() || ":_-".contains(c)) {
+        return Err(err(StatusCode::BAD_REQUEST, "length", "invalid agent id"));
+    }
+    let model = b.model.trim();
+    if !valid_model_name(model) {
+        return Err(err(StatusCode::BAD_REQUEST, "length", "a model name such as openrouter/free or provider/model-name"));
+    }
+    let mut map = app.llm.agent_models();
+    map.insert(agent.to_string(), model.to_string());
+    app.db
+        .kv_set("agent_models", &json!({"models": map, "by": util::handle(&s.sub)}), crate::now())
+        .await
+        .map_err(dbe)?;
+    app.llm.set_agent_models(map);
+    tracing::info!("admin {}: agent {agent} model override -> {model}", util::handle(&s.sub));
+    Ok(Json(agent_models_payload(&app)))
+}
+
+/// Admins: clear one agent's model override so it returns to AGENT_MODEL / configured default.
+pub(super) async fn admin_agent_models_delete(State(app): St, h: HeaderMap, Path(agent): Path<String>) -> R<Json<Value>> {
+    let s = admin_of(&app, &h).await?;
+    let mut map = app.llm.agent_models();
+    map.remove(agent.trim());
+    if map.is_empty() {
+        app.db.kv_del("agent_models").await.map_err(dbe)?;
+    } else {
+        app.db
+            .kv_set("agent_models", &json!({"models": map, "by": util::handle(&s.sub)}), crate::now())
+            .await
+            .map_err(dbe)?;
+    }
+    app.llm.set_agent_models(map);
+    tracing::info!("admin {}: cleared model override for agent {agent}", util::handle(&s.sub));
+    Ok(Json(agent_models_payload(&app)))
+}
+
 /// For admins: what this server is doing right now and what went wrong lately.
 /// Model calls in flight (waiting for a slot or running, which attempt, for
 /// which job), jobs and builds running or stuck, the last calls and errors.

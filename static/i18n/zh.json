@@ -2014,5 +2014,11 @@
   "run.k.byReader": "这是一位读者提出的",
   "run.k.papers": "检索了研究论文。找到：{n}",
   "run.k.factchecks": "查找了已发布的事实核查。找到：{n}",
-  "run.k.log": "读取了报道的日志。条目：{n}"
+  "run.k.log": "读取了报道的日志。条目：{n}",
+  "adm.am.title": "智能体模型",
+  "adm.am.note": "覆盖每个服务端智能体使用的模型。工作 Pod 会在一分钟内重新加载更改；重置将恢复为 AGENT_MODEL 或默认配置。",
+  "adm.am.save": "保存",
+  "adm.am.reset": "重置",
+  "adm.am.saved": "已保存 {agent} 的模型覆盖。",
+  "adm.am.cleared": "已清除 {agent} 的模型覆盖。"
 }

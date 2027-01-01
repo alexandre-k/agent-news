@@ -468,11 +468,51 @@ async function adminPage() {
       el("span", { class: "adm-tab-n", text: String(i + 1) }), label));
     panels[k] = el("section", { class: "adm-panel", id: "admp-" + k, role: "tabpanel", hidden: true });
   });
-  setMain(el("div", { class: "adm-page" }, head, agentsSwitch(d.agents), strip.el, bar, ...Object.values(panels)));
+  setMain(el("div", { class: "adm-page" }, head, agentsSwitch(d.agents), agentModelsCard(), strip.el, bar, ...Object.values(panels)));
   show(cur);
   // The status strip needs the activity even when another tab is open.
   if (cur !== "activity") { const load = async () => { if (!strip.el.isConnected) return; if (!S.adminPaused) try { strip.update(await api("GET", "/api/admin/activity")); } catch (_) {} };
     load(); every(5000, () => { if (!panels.activity.firstChild) load(); }); }
+}
+
+// Per-agent model overrides (kv "agent_models"), reloaded by every k3s worker pod within a minute.
+function agentModelsCard() {
+  const wrap = el("section", { class: "blk" });
+  const body = el("div", { class: "adm-am-list" });
+  const status = el("p", { class: "note", "aria-live": "polite" });
+  const draw = (data) => {
+    const list = (data && data.agents) || [];
+    body.replaceChildren(...list.map((a) => {
+      const inp = el("input", { type: "text", class: "inp", value: a.override || "", placeholder: a.configured || "", "aria-label": a.id });
+      const save = el("button", { type: "button", class: "mini", "data-icon": "check", text: t("adm.am.save"), onclick: async () => {
+        const model = inp.value.trim();
+        if (!model) return;
+        save.disabled = true; status.textContent = "";
+        try {
+          const r = await api("PUT", "/api/admin/agent-models", { agent: a.id, model });
+          status.textContent = t("adm.am.saved", { agent: a.id });
+          draw(r);
+        } catch (e) { status.textContent = why(e); save.disabled = false; }
+      } });
+      const clr = a.override ? el("button", { type: "button", class: "mini ghost", "data-icon": "undo", text: t("adm.am.reset"), onclick: async () => {
+        clr.disabled = true; status.textContent = "";
+        try {
+          const r = await api("DELETE", "/api/admin/agent-models/" + encodeURIComponent(a.id));
+          status.textContent = t("adm.am.cleared", { agent: a.id });
+          draw(r);
+        } catch (e) { status.textContent = why(e); clr.disabled = false; }
+      } }) : null;
+      return el("div", { class: "row tight wrap adm-am-row" },
+        ...[el("div", { class: "adm-am-name" }, el("b", { text: a.id }), " ", el("span", { class: "note", text: a.role || "" })),
+        inp, save, clr].filter(Boolean));
+    }));
+  };
+  wrap.replaceChildren(
+    el("h2", { text: t("adm.am.title") }),
+    el("p", { class: "note", text: t("adm.am.note") }),
+    body, status);
+  api("GET", "/api/admin/agent-models").then(draw).catch((e) => { status.textContent = why(e); });
+  return wrap;
 }
 
 // One switch for the site's own agents. What one is doing now is finished first.

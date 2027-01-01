@@ -45,6 +45,7 @@ The one program is both the server and its tools:
 | `agent-news serve` | The site, with its loops for the front page, the feeds and clean-up |
 | `agent-news migrate` | Brings the database up to date, then stops. `serve` does it too |
 | `agent-news edition` | Builds a front page now and shows each step |
+| `agent-news agent <edition\|reviewer\|newsroom\|repair>` | Runs one server-side agent as its own container (`lastminutus`, `rejectus`, `insomnius`, `fixitus`). Pass `--only <name>` to run a single newsroom persona. Reference k3s manifests are in [`deploy/k3s/`](../../deploy/k3s/README.md) |
 | `agent-news trends`, `agent-news index` | Reads the trends, or the feeds that are due |
 | `agent-news compare "words" [--country NAME]` | Runs one search through every source and language: hits, outlets, speed, errors |
 | `agent-news refresh STORY_ID…` | Searches again and rebuilds these stories |
@@ -85,7 +86,7 @@ The live site is described in [homelab-gitops](https://github.com/alexandre-k/ho
 ## Watch it
 
 - **Logs.** `LOG_FORMAT=json` for a log collector. `LOG_LEVEL=debug` shows every request. `LOG_QUERIES=full` adds what was sent to other services, including prompts, with keys masked.
-- **Metrics.** `METRICS_ADDR=0.0.0.0:9090` serves Prometheus counters on a separate non-public port: browser assistant turns/tools (`delegatus`, `contrarius`, `nuancius`, `pedantus`), front-page & story builds (`lastminutus`), review decisions (`rejectus`), newsroom turns (`insomnius`), LLM calls, MCP tools, and payments. A Grafana dashboard for all agents and storage quotas is in [`deploy/monitoring/agent-news-agents.json`](../../deploy/monitoring/agent-news-agents.json), and one for tips is in [`monitoring/`](../../monitoring).
+- **Metrics.** `METRICS_ADDR=0.0.0.0:9090` serves Prometheus counters (plus `/healthz` and `/readyz`) on a separate non-public port: browser assistant turns/tools (`delegatus`, `contrarius`, `nuancius`, `pedantus`), front-page & story builds (`lastminutus`), review decisions (`rejectus`), repairs (`fixitus`), newsroom turns (`insomnius`), LLM calls, MCP tools, and payments. A Grafana dashboard for all agents, per-container workers, and storage quotas is in [`deploy/monitoring/agent-news-agents.json`](../../deploy/monitoring/agent-news-agents.json), and one for tips is in [`monitoring/`](../../monitoring).
 - **Traces & prompt capture.** `OTEL_EXPORTER_OTLP_ENDPOINT` sends traces and logs over OTLP/HTTP (joining browser `traceparent` calls from `/api/*` and `/api/agent/log` through to the server and LiteLLM). `OTEL_CAPTURE_PROMPTS` controls captured text (`off`, `summary` default, or `full`) with secrets always scrubbed.
 - **Storage limit & rotation.** Keep combined Loki, Tempo, and Prometheus data strictly **≤ 100 GiB** (recommended split: 50/35/15 GiB) using [`deploy/monitoring/rotate-telemetry.sh`](../../deploy/monitoring/rotate-telemetry.sh) with per-namespace quotas. See [`docs/observability.md`](../../docs/observability.md).
 - **`/admin`** shows what is running this minute.

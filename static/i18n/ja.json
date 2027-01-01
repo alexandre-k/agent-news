@@ -2014,5 +2014,11 @@
   "run.k.byReader": "読者の依頼です",
   "run.k.papers": "研究論文を検索しました。件数：{n}",
   "run.k.factchecks": "公開済みのファクトチェックを探しました。件数：{n}",
-  "run.k.log": "記事のログを読みました。件数：{n}"
+  "run.k.log": "記事のログを読みました。件数：{n}",
+  "adm.am.title": "エージェントのモデル",
+  "adm.am.note": "各サーバーサイドエージェントのモデルを上書きします。ワーカーPodは1分以内に変更を再読み込みし、リセットするとAGENT_MODELまたは設定値に戻ります。",
+  "adm.am.save": "保存",
+  "adm.am.reset": "リセット",
+  "adm.am.saved": "{agent} のモデル上書きを保存しました。",
+  "adm.am.cleared": "{agent} のモデル上書きを解除しました。"
 }

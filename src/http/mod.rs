@@ -739,6 +739,8 @@ pub fn router(app: App) -> Router {
         .route("/api/admin/activity", get(admin::admin_activity))
         .route("/api/admin/agents", axum::routing::put(admin::admin_agents))
         .route("/api/admin/model", axum::routing::put(admin::admin_model).delete(admin::admin_model_reset))
+        .route("/api/admin/agent-models", get(admin::admin_agent_models_get).put(admin::admin_agent_models_put))
+        .route("/api/admin/agent-models/{agent}", delete(admin::admin_agent_models_delete))
         .route("/api/lookup", get(lookup::lookup_handler))
         .route("/api/lookup/img", get(lookup::lookup_img))
         .route("/api/login", post(membership::login))

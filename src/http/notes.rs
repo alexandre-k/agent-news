@@ -914,7 +914,7 @@ pub(crate) struct LogQ {
 
 /// The newsroom's agents and what each is doing (newsroom.rs).
 pub(crate) async fn agents_status(State(app): St) -> Json<Value> {
-    let mut v = crate::editorial::newsroom::status(&app);
+    let mut v = crate::editorial::newsroom::status_async(&app).await;
     if let (Some(desk), Some(agents)) = (crate::editorial::repair::status(&app).await, v["agents"].as_array_mut()) {
         agents.push(desk);
     }

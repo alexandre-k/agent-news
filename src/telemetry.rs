@@ -103,6 +103,7 @@ pub fn agent_identity(module: &str) -> &'static str {
         "science_desk" | "science" | "pedantus" | "pendatus" => "pedantus",
         "edition" | "builds" | "story_builder" | "lastminutus" => "lastminutus",
         "reviewer" | "review" | "rejectus" => "rejectus",
+        "repair" | "repair-desk" | "newsroom:repair-desk" | "fixitus" => "fixitus",
         "newsroom" | "insomnius" => "insomnius",
         _ if module.starts_with("newsroom:") => "insomnius",
         _ => "delegatus",
@@ -465,6 +466,8 @@ mod tests {
         assert_eq!(agent_identity("science_desk"), "pedantus");
         assert_eq!(agent_identity("edition"), "lastminutus");
         assert_eq!(agent_identity("reviewer"), "rejectus");
+        assert_eq!(agent_identity("repair"), "fixitus");
+        assert_eq!(agent_identity("repair-desk"), "fixitus");
         assert_eq!(agent_identity("newsroom:hermes"), "insomnius");
     }
 

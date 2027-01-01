@@ -2014,5 +2014,11 @@
   "run.k.byReader": "Lo pidió un lector",
   "run.k.papers": "Buscó artículos científicos. Encontrados: {n}",
   "run.k.factchecks": "Buscó verificaciones publicadas. Encontradas: {n}",
-  "run.k.log": "Leyó el registro de la noticia. Entradas: {n}"
+  "run.k.log": "Leyó el registro de la noticia. Entradas: {n}",
+  "adm.am.title": "Modelos de agentes",
+  "adm.am.note": "Anula el modelo usado por cada agente del servidor. Los pods recargan los cambios en un minuto; restablecer vuelve a AGENT_MODEL o al valor configurado.",
+  "adm.am.save": "Guardar",
+  "adm.am.reset": "Restablecer",
+  "adm.am.saved": "Anulación de modelo guardada para {agent}.",
+  "adm.am.cleared": "Anulación de modelo eliminada para {agent}."
 }

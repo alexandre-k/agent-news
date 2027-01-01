@@ -76,6 +76,18 @@ pub struct Config {
     /// The newsroom's agents (newsroom.rs): a JSON list, from NEWSROOM_AGENTS, or the
     /// file NEWSROOM_AGENTS_FILE names (a mounted ConfigMap).
     pub newsroom_agents: String,
+    /// Run only this single named newsroom agent (NEWSROOM_ONLY / `--only <name>`).
+    pub newsroom_only: Option<String>,
+    /// Skip automatic database migrations on startup (useful for worker pods).
+    pub skip_migrate: bool,
+    /// Toggle server-side agent loops inside `agent-news serve`.
+    pub reviewer_enabled: bool,
+    pub newsroom_enabled: bool,
+    pub repair_enabled: bool,
+    /// Per-container worker model overrides (AGENT_MODEL / AGENT_MODEL_FAST / AGENT_MODEL_FALLBACK).
+    pub agent_model_override: Option<String>,
+    pub agent_model_fast: Option<String>,
+    pub agent_model_fallback: Option<String>,
     /// Where to serve Prometheus metrics, such as 0.0.0.0:9090 (empty: none).
     pub metrics_addr: String,
     /// GRAFANA_URL: where an administrator opens a run's log lines (docs/observability.md).
@@ -250,8 +262,8 @@ impl Config {
             safe_browsing_api_key: opt("GOOGLE_SAFE_BROWSING_API_KEY"),
             semantic_scholar_api_key: opt("SEMANTIC_SCHOLAR_API_KEY"),
             // model_analysis: s("MODEL_ANALYSIS", "openrouter/free"),
-            model_analysis: s("MODEL_ANALYSIS", "llama-swap/gemma3-4b-q4_k_m"),
-            model_fast: s("MODEL_FAST", "llama-swap/gemma3-4b-q4_k_m"),
+            model_analysis: s("MODEL_ANALYSIS", "llama-swap/qwen3.5-4b-q4_k_m"),
+            model_fast: s("MODEL_FAST", "llama-swap/qwen3.5-4b-q4_k_m"),
             model_last: s("MODEL_LAST", ""),
             newsroom_agents: match opt("NEWSROOM_AGENTS_FILE") {
                 Some(f) => std::fs::read_to_string(&f).unwrap_or_else(|e| {
@@ -260,11 +272,19 @@ impl Config {
                 }),
                 None => s("NEWSROOM_AGENTS", ""),
             },
+            newsroom_only: opt("NEWSROOM_ONLY"),
+            skip_migrate: b("SKIP_MIGRATE", false),
+            reviewer_enabled: b("REVIEWER_ENABLED", true),
+            newsroom_enabled: b("NEWSROOM_ENABLED", true),
+            repair_enabled: b("REPAIR_ENABLED", true),
+            agent_model_override: opt("AGENT_MODEL"),
+            agent_model_fast: opt("AGENT_MODEL_FAST"),
+            agent_model_fallback: opt("AGENT_MODEL_FALLBACK"),
             metrics_addr: s("METRICS_ADDR", ""),
             grafana_url: s("GRAFANA_URL", "").trim_end_matches('/').to_string(),
             otel_capture_prompts: s("OTEL_CAPTURE_PROMPTS", "summary"),
             // model_translate: s("MODEL_TRANSLATE", "openrouter/free"),
-            model_translate: s("MODEL_TRANSLATE", "llama-swap/gemma3-4b-q4_k_m"),
+            model_translate: s("MODEL_TRANSLATE", "llama-swap/qwen3.5-4b-q4_k_m"),
             llm_json_mode: b("LLM_JSON_MODE", true),
             llm_concurrency: n("LLM_CONCURRENCY", 3),
             llm_timeout_secs: n("LLM_TIMEOUT_SECS", 300),
@@ -379,7 +399,7 @@ impl Config {
             price_year_micros: n("PRICE_YEAR_MICROS", 40_000_000),
             allowance_discuss: n("ALLOWANCE_DISCUSS", 30),
             allowance_ask: n("ALLOWANCE_ASK", 200),
-            agent_model: opt("AGENT_MODEL").unwrap_or_else(|| s("MODEL_FAST", "llama-swap/gemma3-4b-q4_k_m")),
+            agent_model: opt("AGENT_MODEL").unwrap_or_else(|| s("MODEL_FAST", "llama-swap/qwen3.5-4b-q4_k_m")),
             agent_max_tokens: n("AGENT_MAX_TOKENS", 1_500),
             allowance_agent: n("ALLOWANCE_AGENT", 300),
             agent_free_calls: n("AGENT_FREE_CALLS", 0),

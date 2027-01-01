@@ -112,3 +112,16 @@ Settings are environment variables, read once at the start by [`src/config.rs`](
 | `OTEL_SCOPE` | `agents` sends only what the site's own agents do, never readers' requests | `all` |
 | `GRAFANA_URL` | Grafana's address: administrators can open a run there from the Agent Log | None |
 | `OTEL_CAPTURE_PROMPTS` | Captured prompt/reply/arg size in OTel spans and logs: `off`, `summary` (2 KB / 1 KB), or `full` (20 KB / 8 KB). Secrets are always scrubbed | `summary` |
+
+## Separate agent containers (k3s)
+
+| Variable | What it does | Default |
+| --- | --- | --- |
+| `SKIP_MIGRATE` | Skip running database migrations on startup (set `true` on worker pods) | `false` |
+| `REVIEWER_ENABLED` | Run `rejectus` (note reviewer) inside `agent-news serve` | `true` |
+| `NEWSROOM_ENABLED` | Run `insomnius` (newsroom agents) inside `agent-news serve` | `true` |
+| `REPAIR_ENABLED` | Run `fixitus` (repair desk) inside `agent-news serve` | `true` |
+| `NEWSROOM_ONLY` | Run only this single named entry from `NEWSROOM_AGENTS` (same as `--only <name>`) | All |
+| `AGENT_MODEL` | Override the model used by a dedicated `agent <name>` worker container (lower precedence than `/admin` overrides in `kv "agent_models"`) | Configured default |
+| `AGENT_MODEL_FAST` | Optional fast model override for a worker container | `MODEL_FAST` |
+| `AGENT_MODEL_FALLBACK` | Optional fallback model override for a worker container | `MODEL_LAST` |

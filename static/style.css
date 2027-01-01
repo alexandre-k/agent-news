@@ -1717,3 +1717,8 @@ span.blk{display:inline;border:0;padding:0;margin:0}
 .at-what{display:flex;flex-direction:column;min-width:0;flex:1;font:400 12.5px/17px var(--sans);color:var(--mute);text-align:left}
 .at-what b{font:600 13.5px/19px var(--sans);color:var(--ink)}
 .at-note{margin:2px 4px 6px;font-size:12px;line-height:17px}
+
+/* Admin per-agent model overrides */
+.adm-am-list { display: grid; gap: 8px; margin-top: 8px; }
+.adm-am-row { align-items: center; }
+.adm-am-name { min-width: 170px; }

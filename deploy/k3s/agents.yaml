@@ -1,0 +1,296 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lastminutus
+  namespace: news
+  labels:
+    app.kubernetes.io/name: agent-news
+    app.kubernetes.io/component: lastminutus
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: lastminutus
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent-news
+        app.kubernetes.io/component: lastminutus
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: "/metrics"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+      containers:
+        - name: lastminutus
+          image: ghcr.io/alexandre-k/agent-news:PINNED_TAG
+          args: ["agent", "edition"]
+          envFrom:
+            - configMapRef:
+                name: agent-news-shared
+            - secretRef:
+                name: news-secrets
+          env:
+            - name: OTEL_SERVICE_NAME
+              value: lastminutus
+            - name: AGENT_MODEL
+              valueFrom:
+                configMapKeyRef:
+                  name: agent-models
+                  key: LASTMINUTUS_MODEL
+          ports:
+            - name: metrics
+              containerPort: 9090
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rejectus
+  namespace: news
+  labels:
+    app.kubernetes.io/name: agent-news
+    app.kubernetes.io/component: rejectus
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: rejectus
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent-news
+        app.kubernetes.io/component: rejectus
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: "/metrics"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+      containers:
+        - name: rejectus
+          image: ghcr.io/alexandre-k/agent-news:PINNED_TAG
+          args: ["agent", "reviewer"]
+          envFrom:
+            - configMapRef:
+                name: agent-news-shared
+            - secretRef:
+                name: news-secrets
+          env:
+            - name: OTEL_SERVICE_NAME
+              value: rejectus
+            - name: AGENT_MODEL
+              valueFrom:
+                configMapKeyRef:
+                  name: agent-models
+                  key: REJECTUS_MODEL
+          ports:
+            - name: metrics
+              containerPort: 9090
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              memory: 256Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fixitus
+  namespace: news
+  labels:
+    app.kubernetes.io/name: agent-news
+    app.kubernetes.io/component: fixitus
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: fixitus
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent-news
+        app.kubernetes.io/component: fixitus
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: "/metrics"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+      containers:
+        - name: fixitus
+          image: ghcr.io/alexandre-k/agent-news:PINNED_TAG
+          args: ["agent", "repair"]
+          envFrom:
+            - configMapRef:
+                name: agent-news-shared
+            - secretRef:
+                name: news-secrets
+          env:
+            - name: OTEL_SERVICE_NAME
+              value: fixitus
+            - name: AGENT_MODEL
+              valueFrom:
+                configMapKeyRef:
+                  name: agent-models
+                  key: FIXITUS_MODEL
+          ports:
+            - name: metrics
+              containerPort: 9090
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              memory: 256Mi
+---
+# Duplicate once per named persona in NEWSROOM_AGENTS (replace PERSONA with the entry's name).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: insomnius-PERSONA
+  namespace: news
+  labels:
+    app.kubernetes.io/name: agent-news
+    app.kubernetes.io/component: insomnius-PERSONA
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: insomnius-PERSONA
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent-news
+        app.kubernetes.io/component: insomnius-PERSONA
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: "/metrics"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+      containers:
+        - name: insomnius-PERSONA
+          image: ghcr.io/alexandre-k/agent-news:PINNED_TAG
+          args: ["agent", "newsroom", "--only", "PERSONA"]
+          envFrom:
+            - configMapRef:
+                name: agent-news-shared
+            - secretRef:
+                name: news-secrets
+          env:
+            - name: OTEL_SERVICE_NAME
+              value: insomnius-PERSONA
+            - name: NEWSROOM_ONLY
+              value: PERSONA
+            - name: AGENT_MODEL
+              valueFrom:
+                configMapKeyRef:
+                  name: agent-models
+                  key: INSOMNIUS_MODEL
+            - name: NEWSROOM_AGENTS_FILE
+              value: /etc/agent-news/newsroom-agents.json
+          volumeMounts:
+            - name: newsroom-agents
+              mountPath: /etc/agent-news
+              readOnly: true
+          ports:
+            - name: metrics
+              containerPort: 9090
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              memory: 256Mi
+      volumes:
+        - name: newsroom-agents
+          configMap:
+            name: newsroom-agents
