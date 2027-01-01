@@ -615,8 +615,8 @@ mod tests {
     fn weights_follow_what_is_cited() {
         let refs = vec![
             json!({"site": "a.com", "country": "US", "type": "news", "state": false}),
-            json!({"site": "b.cn", "country": "CN", "type": "news", "state": true}),
-            json!({"site": "c.cn", "country": "CN", "type": "news", "state": true}),
+            json!({"site": "xinhuanet.com", "country": "CN", "type": "news", "state": true}),
+            json!({"site": "cctv.com", "country": "CN", "type": "news", "state": true}),
             json!({"site": "gov.example", "country": "US", "type": "official", "state": false}),
         ];
         let mut v = json!({"happened": [

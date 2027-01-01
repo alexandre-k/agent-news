@@ -102,20 +102,28 @@ fn speaker(r: &Value) -> String {
     if site.is_empty() || under(&site, HOSTS) { site } else { news_forensics::registrable(&site) }
 }
 
+/// Whether a source only retells what others reported. Stories from before the program set the
+/// types can call an encyclopedia research, so its address decides too.
+pub fn retells(r: &Value) -> bool {
+    r["type"] == "reference" || under(r["site"].as_str().unwrap_or("").trim_start_matches("www."), REFERENCE)
+}
+
 /// Whether two sources are one voice: the same outlet, one agency's report, one text or
-/// headline, or outlets of one government.
+/// headline, or outlets of one government. Which government is taken from the list and not
+/// from the source's own mark, which a model set in older stories.
 fn same_voice(a: (usize, &Value), b: (usize, &Value)) -> bool {
     let ((i, a), (j, b)) = (a, b);
     let copy = |r: &Value| r["copyOf"].as_u64().map(|k| k as usize);
     let text = |r: &Value, k: &str| r[k].as_str().unwrap_or("").to_string();
     let (sa, sb) = (speaker(a), speaker(b));
     let (ga, gb) = (text(a, "agency"), text(b, "agency"));
+    let state = |r: &Value| state_of(r["site"].as_str().unwrap_or(""));
     (!sa.is_empty() && sa == sb)
         || copy(a) == Some(j)
         || copy(b) == Some(i)
         || (copy(a).is_some() && copy(a) == copy(b))
         || (!ga.is_empty() && ga == gb)
-        || (a["state"] == true && b["state"] == true && text(a, "country") == text(b, "country"))
+        || (state(a).is_some() && state(a) == state(b))
         || crate::crawl::direct::same_headline(&text(a, "title"), &text(b, "title"))
 }
 
@@ -127,8 +135,8 @@ pub fn voices(nums: &[usize], refs: &[Value]) -> HashMap<usize, usize> {
     let mut read: Vec<(usize, &Value)> = nums.iter().filter_map(|n| Some((*n, refs.get(n.wrapping_sub(1))?))).filter(|(_, r)| r["read"] != false).collect();
     read.sort_by_key(|x| x.0);
     read.dedup_by_key(|x| x.0);
-    if read.iter().any(|(_, r)| r["type"] != "reference") {
-        read.retain(|(_, r)| r["type"] != "reference");
+    if read.iter().any(|(_, r)| !retells(r)) {
+        read.retain(|(_, r)| !retells(r));
     }
     let mut groups = news_forensics::Groups::new(read.len());
     for i in 0..read.len() {
@@ -205,5 +213,19 @@ mod tests {
         assert_eq!(count(&[3, 11, 5], &refs), 1, "each joined to the next");
         assert_eq!(count(&[3, 3, 99, 0], &refs), 1);
         assert_eq!(count(&[], &refs), 0);
+    }
+
+    #[test]
+    fn what_a_model_once_marked_does_not_join_private_outlets() {
+        let refs = [
+            json!({"site": "motherjones.com", "title": "Most Americans oppose the strikes", "state": true, "country": "united states"}),
+            json!({"site": "washingtonexaminer.com", "title": "Insiders leaked weapons intelligence", "state": true, "country": "united states"}),
+            json!({"site": "en.wikipedia.org", "title": "2026 attack", "type": "research", "primary": true}),
+            json!({"site": "rt.com", "title": "Moscow condemns the strikes"}),
+            json!({"site": "tass.com", "title": "Ministry calls for calm"}),
+        ];
+        assert_eq!(count(&[1, 2], &refs), 2);
+        assert_eq!(count(&[1, 3], &refs), 1, "an encyclopedia, whatever it was called");
+        assert_eq!(count(&[4, 5], &refs), 1, "one government, marked or not");
     }
 }
