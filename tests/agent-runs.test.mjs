@@ -100,7 +100,7 @@ test("an address names a run: it is opened, also when it is older than the list"
 test("only what failed, only one story, and the reader's own calls between the site's runs", async () => {
   const call = { v: 1, id: "rabc-1", q: "Summarise it", story: null, at: T0 - 30000, ms: 17000, state: "done", error: "", agents: [{ a: "agent_desk", kind: "site", by: -1, state: "done", at: T0, ms: 1, now: "", did: [] }], models: [], notes: [], steps: [] };
   const p = await log({ calls: [call] });
-  assert.match(p.rows()[1].textContent, /delegatus worked on this.*Summarise it/);
+  assert.match(p.rows()[1].textContent, /knowitallus worked on this.*Summarise it/);
   assert.equal(p.rows().length, 3);
   await p.press("Failed");
   assert.deepEqual(p.rows().map((r) => r.id), ["run-0a"]);

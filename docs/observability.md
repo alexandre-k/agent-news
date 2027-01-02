@@ -8,7 +8,7 @@ Every trace span, log line, and metric uses the agent's nickname as `agent.name`
 
 | Side | `agent.name` | `agent.module` | Role |
 |---|---|---|---|
-| Browser | `delegatus` | `agent_desk` | Main assistant orchestrator |
+| Browser | `knowitallus` | `agent_desk` | Main assistant orchestrator |
 | Browser | `contrarius` | `skeptic` | Read-only debate opponent |
 | Browser | `nuancius` | `fact_checker` | Triangulation desk (contextualizing, triangulation, provenance tracing, perspective mapping, evidence weighing, consensus mapping, steelmanning — no binary true/false verdicts) |
 | Browser | `pedantus` | `science_desk` | Research & peer-review desk |
@@ -36,7 +36,7 @@ Everyone can read who did what, when, how it ended and why. **Only a signed-in a
 
 When a reader or another agent asked one of the site's agents by name (`ask_agent`, or `@insomnius` in the chat), its run has a first step `asked` and ends as `answered` (or `note` when it published one). Everyone sees that it was asked; the request's words are for administrators.
 
-What the agents of the assistant did for a reader (`delegatus`, `contrarius`…) is kept in that reader's browser alone, with the same steps and the same button to copy it.
+What the agents of the assistant did for a reader (`knowitallus`, `contrarius`…) is kept in that reader's browser alone, with the same steps and the same button to copy it.
 
 ### In Loki
 

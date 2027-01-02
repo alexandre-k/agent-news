@@ -77,10 +77,10 @@ test("every agent of a call shows while it works, each with its own face", async
   const { skeptic, desk, run } = both(p);
   p.api.draw();
   assert.match(p.bar(), /^2 agents at work/);
-  assert.deepEqual(p.faces(), ["delegatus", "contrarius"]);
+  assert.deepEqual(p.faces(), ["knowitallus", "contrarius"]);
   p.end(skeptic, "agent");
   p.api.draw();
-  assert.deepEqual(p.faces(), ["delegatus"]);
+  assert.deepEqual(p.faces(), ["knowitallus"]);
   p.end(desk, "agent"); p.end(run, "run");
   p.api.draw();
   assert.equal(p.bar(), "No agent at work");
@@ -114,7 +114,7 @@ test("the card under a question tells who took part, what each did, and what fai
   p.end(src, "tool", { tool: "mcp_get_sources", status: "error", error: "timed out" });
   p.end(skeptic, "agent"); p.end(desk, "agent"); p.end(run, "run");
   p.api.draw();
-  assert.match(p.text(".run-card"), /2 agents worked on this.*Failed: 1.*asked by delegatus.*read the sources' own text · failed: 1 \(timed out\)/);
+  assert.match(p.text(".run-card"), /2 agents worked on this.*Failed: 1.*asked by knowitallus.*read the sources' own text · failed: 1 \(timed out\)/);
 });
 
 test("a call with one agent says that no other ran", async () => {
@@ -123,7 +123,7 @@ test("a call with one agent says that no other ran", async () => {
   const run = p.start("run", null, {}), desk = p.start("agent", run, { agent: "agent_desk" });
   p.end(desk, "agent"); p.end(run, "run");
   p.api.draw();
-  assert.match(p.text(".run-card"), /^delegatus worked on this.*Only delegatus worked on this\. It asked no other agent\./);
+  assert.match(p.text(".run-card"), /^knowitallus worked on this.*Only knowitallus worked on this\. It asked no other agent\./);
   assert.doesNotMatch(p.text(".run-card"), /contrarius|nuancius/);
 });
 
@@ -198,7 +198,7 @@ test("a call's card has every step in time order, and copies as JSON", async () 
   p.end(src, "tool", { tool: "mcp_get_sources", resultPreview: "Outlet 1: 41 million" });
   p.end(skeptic, "agent"); p.end(desk, "agent"); p.end(run, "run");
   p.api.draw();
-  assert.match(p.text(".run-steps"), /delegatus started.*contrarius started.*contrarius: read the sources' own text.*Given: {"id":"s1"}.*Got back: Outlet 1: 41 million.*contrarius: Done.*delegatus: Done/);
+  assert.match(p.text(".run-steps"), /knowitallus started.*contrarius started.*contrarius: read the sources' own text.*Given: {"id":"s1"}.*Got back: Outlet 1: 41 million.*contrarius: Done.*knowitallus: Done/);
   const b = p.q(".run-card").querySelectorAll("button").find((x) => x.textContent === "Copy as JSON");
   await b.on.click();
   assert.equal(JSON.parse(p.copied[0]).steps.length, 5);

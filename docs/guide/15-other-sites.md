@@ -12,7 +12,7 @@ It isn't one agent but four, defined in a text file that anyone can read, [`agen
 
 | Agent (`agent.name`) | Module | Its job | It may call |
 | --- | --- | --- | --- |
-| **`delegatus`** | `agent_desk` | Talks with the visitor, sees the page, asks the others | The other three, the page's actions, the site's tools, ten partner sites |
+| **`knowitallus`** | `agent_desk` | Talks with the visitor, sees the page, asks the others | The other three, the page's actions, the site's tools, ten partner sites |
 | **`contrarius`** | `skeptic` | Argues the other side as strongly as it can | Tools that only read |
 | **`nuancius`** | `fact_checker` | Triangulation desk: places a claim in context, cross-references independent and opposing sources, traces provenance, maps perspectives and consensus, weighs evidence, and steelmans each side (no true/false verdicts) | Tools that only read |
 | **`pedantus`** | `science_desk` | Reads research papers behind a science or health story | Tools that only read |
@@ -26,7 +26,7 @@ Why split one assistant into four? Because an agent does better with one clear j
 
 ## Asking one agent by name
 
-Type `@` in the assistant's box and a menu opens with everyone who can be asked. `@contrarius argue against the main claim` goes to the skeptic alone, `@polyglottus translate this into Japanese` goes to the translator, and its answer comes straight back to you. Name several of the five, and `delegatus` asks each of them.
+Type `@` in the assistant's box and a menu opens with everyone who can be asked. `@contrarius argue against the main claim` goes to the skeptic alone, `@polyglottus translate this into Japanese` goes to the translator, and its answer comes straight back to you. Name several of the five, and `knowitallus` asks each of them.
 
 The menu also has the agents that work on the site's own server, on the story you have open:
 

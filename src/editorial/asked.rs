@@ -5,7 +5,7 @@
 //! page's assistant the first four run in the reader's browser, on the reader's model
 //! (static/js/13-ask-an-agent.js). Here, for MCP, they answer on the site's: one reads the
 //! story, its articles and what its job calls for (published fact-checks, research papers,
-//! the story's log), and answers. `delegatus` may hand the request to one of the others.
+//! the story's log), and answers. `knowitallus` may hand the request to one of the others.
 //! `insomnius` stands for the newsroom's agents (newsroom.rs): it looks into the request and
 //! writes a note. `lastminutus` weighs a new story, which src/http/ask_agent.rs starts.
 //!
@@ -50,7 +50,7 @@ pub struct Agent {
 }
 
 pub const AGENTS: [Agent; 8] = [
-    Agent { name: "delegatus", module: "agent_desk", needs: Needs::Nothing,
+    Agent { name: "knowitallus", module: "agent_desk", needs: Needs::Nothing,
         does: "The front desk. Answers about today's stories or one story, or hands the request to the agent whose job it is and gives you its answer. Ask it when you don't know whom to ask.",
         job: "You are the front desk: you answer from what you are given, or hand the request over." },
     Agent { name: "contrarius", module: "skeptic", needs: Needs::Story,
@@ -160,8 +160,8 @@ Keep facts apart from opinion, stay neutral between the sides, use your own word
 const FORM: &str = "Answer JSON only: {\"answer\": \"your answer\", \"unsure\": false}.";
 const DESK_FORM: &str = "You may hand the request to a colleague when it is their job: contrarius argues against a claim or a position; nuancius weighs one claim across the sources; \
 pedantus reads research papers; polyglottus translates stories or text; rejectus explains what the reviewing agent decided and why. Answer yourself what needs only a summary or a look at the list. \
-When you are given a list of stories and the request is about one of them, name it, with delegatus to answer it yourself from the whole story. \
-Answer JSON only, one of the two: {\"answer\": \"your answer\", \"unsure\": false} or {\"hand_to\": \"contrarius|nuancius|pedantus|polyglottus|rejectus|delegatus\", \"story\": \"the story's id\", \
+When you are given a list of stories and the request is about one of them, name it, with knowitallus to answer it yourself from the whole story. \
+Answer JSON only, one of the two: {\"answer\": \"your answer\", \"unsure\": false} or {\"hand_to\": \"contrarius|nuancius|pedantus|polyglottus|rejectus|knowitallus\", \"story\": \"the story's id\", \
 \"request\": \"the request, in one or two sentences that stand alone\"}.";
 
 fn failed(why: impl Into<String>) -> BuildErr {
@@ -179,7 +179,7 @@ pub async fn run(app: &App, who: &Who, ask: &Ask) -> Result<Value, BuildErr> {
         return runs::scope(app, &format!("newsroom:{}", a.name), note(app, &a, ask)).await;
     }
     let Who::Of(a) = who else { return Err(failed("nobody to ask")) };
-    if a.name != "delegatus" {
+    if a.name != "knowitallus" {
         return runs::scope(app, a.module, answer(app, a, ask)).await;
     }
     runs::scope(app, a.module, desk_answer(app, a, ask)).await
@@ -415,7 +415,7 @@ fn handed(v: &Value, ids: &[String], has_story: bool) -> Option<(&'static Agent,
     let to = AGENTS.iter().find(|a| a.name == name).filter(|a| !matches!(a.name, "insomnius" | "lastminutus"))?;
     let story = v["story"].as_str().map(str::trim).filter(|s| !s.is_empty() && ids.iter().any(|i| i == s)).map(String::from);
     // It has the story already: handing it to itself would go round in a circle.
-    let ok = if has_story { to.name != "delegatus" } else { story.is_some() || to.name == "pedantus" };
+    let ok = if has_story { to.name != "knowitallus" } else { story.is_some() || to.name == "pedantus" };
     ok.then_some((to, story))
 }
 
@@ -458,7 +458,7 @@ mod tests {
     fn the_directory_lists_who_can_be_asked() {
         let d = directory(&newsroom());
         let names: Vec<&str> = d.as_array().unwrap().iter().filter_map(|a| a["name"].as_str()).collect();
-        assert_eq!(names, ["delegatus", "contrarius", "nuancius", "pedantus", "polyglottus", "insomnius", "rejectus", "lastminutus", "skeptic", "fact-checker"]);
+        assert_eq!(names, ["knowitallus", "contrarius", "nuancius", "pedantus", "polyglottus", "insomnius", "rejectus", "lastminutus", "skeptic", "fact-checker"]);
         assert!(!directory(&[]).to_string().contains("insomnius"), "no newsroom, nobody to ask there");
         for a in &AGENTS {
             assert_eq!(crate::telemetry::agent_identity(a.module), a.name, "the log shows it under its own face");
@@ -480,8 +480,8 @@ mod tests {
         assert_eq!(to(json!({"hand_to": "contrarius", "story": "made-up"}), false), None, "a story it was not shown");
         assert_eq!(to(json!({"hand_to": "pedantus"}), false), Some(("pedantus", None)));
         assert_eq!(to(json!({"hand_to": "insomnius", "story": "s1"}), false), None, "nobody is made to write a note this way");
-        assert_eq!(to(json!({"hand_to": "delegatus", "story": "s1"}), false), Some(("delegatus", Some("s1".into()))));
-        assert_eq!(to(json!({"hand_to": "delegatus", "story": "s1"}), true), None, "no circle");
+        assert_eq!(to(json!({"hand_to": "knowitallus", "story": "s1"}), false), Some(("knowitallus", Some("s1".into()))));
+        assert_eq!(to(json!({"hand_to": "knowitallus", "story": "s1"}), true), None, "no circle");
         assert_eq!(to(json!({"answer": "x"}), true), None);
     }
 

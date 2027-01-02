@@ -288,7 +288,7 @@ fn from_this_page(app: &App, h: &HeaderMap) -> bool {
 
 /// One Research turn as the reader's page saw it (question, steps, reply, raw
 /// answer), exported as OTel spans and structured Loki logs with nickname
-/// identities (`delegatus`, `contrarius`, `nuancius`, `pedantus`).
+/// identities (`knowitallus`, `contrarius`, `nuancius`, `pedantus`).
 /// Secrets are scrubbed and the caller identity never uses an IP address.
 pub async fn turn_log(State(app): St, h: HeaderMap, body: axum::body::Bytes) -> Response {
     if !from_this_page(&app, &h) {

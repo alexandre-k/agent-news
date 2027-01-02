@@ -97,7 +97,7 @@ pub fn set_capture_mode(mode: CaptureMode) {
 /// Map a code/config module identifier to its nickname identity (used as `agent.name`).
 pub fn agent_identity(module: &str) -> &'static str {
     match module.trim().to_ascii_lowercase().as_str() {
-        "agent_desk" | "desk" | "delegatus" => "delegatus",
+        "agent_desk" | "desk" | "delegatus" | "knowitallus" => "knowitallus",
         "skeptic" | "contrarius" => "contrarius",
         "fact_checker" | "triangulation" | "nuancius" => "nuancius",
         "science_desk" | "science" | "pedantus" | "pendatus" => "pedantus",
@@ -107,7 +107,7 @@ pub fn agent_identity(module: &str) -> &'static str {
         "repair" | "repair-desk" | "newsroom:repair-desk" | "fixitus" => "fixitus",
         "newsroom" | "insomnius" => "insomnius",
         _ if module.starts_with("newsroom:") => "insomnius",
-        _ => "delegatus",
+        _ => "knowitallus",
     }
 }
 
@@ -513,7 +513,7 @@ mod tests {
 
     #[test]
     fn nicknames_map_cleanly() {
-        assert_eq!(agent_identity("agent_desk"), "delegatus");
+        assert_eq!(agent_identity("agent_desk"), "knowitallus");
         assert_eq!(agent_identity("skeptic"), "contrarius");
         assert_eq!(agent_identity("fact_checker"), "nuancius");
         assert_eq!(agent_identity("science_desk"), "pedantus");

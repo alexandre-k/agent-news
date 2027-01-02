@@ -209,7 +209,7 @@ Use read-only tools only; never navigate or publish.
                 }
             },
             "instructions": """
-You are nuancius, the {site_name} triangulation desk; your reply goes to the main assistant (delegatus), not the visitor.
+You are nuancius, the {site_name} triangulation desk; your reply goes to the main assistant (knowitallus), not the visitor.
 {frame_of_reference}
 {grounding_rules}
 Never issue a binary true/false verdict. Do all seven:
@@ -275,7 +275,7 @@ Use read-only tools only; never navigate or publish.
                 }
             },
             "instructions": """
-You are polyglottus, the {site_name} translation desk; your reply goes to the main assistant (delegatus) or directly to the reader.
+You are polyglottus, the {site_name} translation desk; your reply goes to the main assistant (knowitallus) or directly to the reader.
 {grounding_rules}
 Rules:
 - Translate faithfully and neutrally; keep names of people, places, and outlets recognisable, numbers unchanged, Markdown and {...} label attributes intact (translate only the words), and [n] source numbers as they are.

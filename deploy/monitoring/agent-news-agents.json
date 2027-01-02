@@ -359,7 +359,7 @@
     },
     {
       "type": "row",
-      "title": "3. Browser Assistant (delegatus, contrarius, nuancius, pedantus)",
+      "title": "3. Browser Assistant (knowitallus, contrarius, nuancius, pedantus)",
       "gridPos": {
         "h": 1,
         "w": 24,
@@ -790,7 +790,7 @@
         "name": "agent",
         "type": "custom",
         "label": "Agent",
-        "query": "delegatus,contrarius,nuancius,pedantus,lastminutus,rejectus,fixitus,insomnius",
+        "query": "knowitallus,contrarius,nuancius,pedantus,lastminutus,rejectus,fixitus,insomnius",
         "current": {
           "selected": true,
           "text": "All",
@@ -804,8 +804,8 @@
           },
           {
             "selected": false,
-            "text": "delegatus",
-            "value": "delegatus"
+            "text": "knowitallus",
+            "value": "knowitallus"
           },
           {
             "selected": false,

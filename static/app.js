@@ -5969,12 +5969,12 @@ boot();
 // the server: GET /api/agents/now says who works on what. Only what really ran is shown.
 (function () {
   const FACES = {
-    agent_desk: "delegatus", skeptic: "contrarius", fact_checker: "nuancius", triangulation: "nuancius", science_desk: "pedantus",
+    agent_desk: "knowitallus", skeptic: "contrarius", fact_checker: "nuancius", triangulation: "nuancius", science_desk: "pedantus",
     translator: "polyglottus", translate: "polyglottus", polyglottus: "polyglottus",
     edition: "lastminutus", builds: "lastminutus", reviewer: "rejectus", review: "rejectus", newsroom: "insomnius",
     repair: "insomnius", "repair-desk": "insomnius", fixitus: "insomnius",
   };
-  const ALL = ["delegatus", "contrarius", "nuancius", "pedantus", "polyglottus", "lastminutus", "rejectus", "insomnius"];
+  const ALL = ["knowitallus", "contrarius", "nuancius", "pedantus", "polyglottus", "lastminutus", "rejectus", "insomnius"];
   const isRepair = (raw) => ["repair", "repair-desk", "newsroom:repair-desk", "fixitus"].includes(String(raw || "").toLowerCase());
   /** The character of an agent, by its module's name; "" for one that has none, such as a partner's. */
   function mapAgent(raw) {
@@ -7102,18 +7102,18 @@ function placeJobs() {
 //
 // "@" in the assistant's box opens a menu of the agents that can be asked, with their faces,
 // and of the partner sites. A message that names one goes to that agent alone:
-// - delegatus, contrarius, nuancius, pedantus and polyglottus run in this browser, as they do when the front
+// - knowitallus, contrarius, nuancius, pedantus and polyglottus run in this browser, as they do when the front
 //   desk calls them (static/agent/agent_news.hocon), on the reader's own model;
 // - insomnius (and each agent of the newsroom, by its own name), rejectus and lastminutus work
 //   on the site: POST /api/agents/{name}/ask, followed until it is done (src/http/ask_agent.rs).
-// Several of the first at once go to delegatus, who asks each of them.
+// Several of the first at once go to knowitallus, who asks each of them.
 //
 // page-side-agent has an "@" menu of its own, of sites only. This one draws into the same box
 // right after it, with the sites it found, and takes the keys while it is open.
 (function () {
-  const HERE = { delegatus: "agent_desk", contrarius: "skeptic", nuancius: "fact_checker", pedantus: "science_desk", polyglottus: "translator" };
+  const HERE = { knowitallus: "agent_desk", contrarius: "skeptic", nuancius: "fact_checker", pedantus: "science_desk", polyglottus: "translator" };
   const SITE = ["insomnius", "rejectus", "lastminutus"];
-  // This site's own entry in page-side-agent's menu (its brand, as a handle): delegatus here.
+  // This site's own entry in page-side-agent's menu (its brand, as a handle): knowitallus here.
   const OWN = "agent-news-assistant";
   const HANDLE = /(^|[^\w@])@([a-z0-9][a-z0-9_-]*)/gi;
 
@@ -7268,11 +7268,11 @@ function placeJobs() {
     after = null;
     if (!q.text) return reply(engine, opts, q, () => t("at.what", { name: q.who[0].name }));
     if (onSite.length) return one ? reply(engine, opts, q, (step) => onTheSite(one, q.text, step)) : reply(engine, opts, q, () => t("at.alone", { name: onSite[0].name }));
-    const others = q.who.filter((a) => a.name !== "delegatus");
+    const others = q.who.filter((a) => a.name !== "knowitallus");
     try {
       if (one && others.length) {
         said = `The visitor named you, @${one.name}, and talks to you directly in this chat. Your reply goes to them and not to the main assistant: write it for them, in their language, in short Markdown with links. ` +
-          "\"This story\" is the story of the page. Read what you need with your tools first. When they ask for something that isn't your job, say so, and that @delegatus, the front desk, can take it.";
+          "\"This story\" is the story of the page. Read what you need with your tools first. When they ask for something that isn't your job, say so, and that @knowitallus, the front desk, can take it.";
         return await inFront(engine, one.module, () => run(q.text, { ...opts, agents: undefined }));
       }
       if (others.length) {

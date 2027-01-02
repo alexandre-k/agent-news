@@ -138,7 +138,7 @@ which attempt, under which job label from `polite::why`), the last ones finished
   configured default. Prometheus metrics (`newsroom_*`, `assistant_*`, `llm_*`, `edition_*`,
   `story_build_*`, `mcp_*`) plus `/healthz` and `/readyz` are served on `METRICS_ADDR` (a separate
   non-public port). See `docs/observability.md` for OTel tracing, agent nickname identities
-  (`delegatus`, `contrarius`, `nuancius`, `pedantus`, `lastminutus`, `rejectus`, `fixitus`, `insomnius`),
+  (`knowitallus`, `contrarius`, `nuancius`, `pedantus`, `lastminutus`, `rejectus`, `fixitus`, `insomnius`),
   Grafana dashboards, and the 100 GiB per-namespace telemetry rotation script.
 
 ## Claim check & Free partner tools (claims.rs, partners.rs)
@@ -219,7 +219,7 @@ last 30 are kept in this browser (localStorage `nsweb-chat:agent_news:runs`), fo
 site's own agents come from `GET /api/agents/now` (`src/editorial/presence.rs`), asked every 10 seconds.
 
 `static/js/13-ask-an-agent.js` sends a message that names an agent with "@" to that agent. The four of the network run
-in the browser: one of them stands in front for that turn (`network.findFrontMan`), several go through `delegatus`.
+in the browser: one of them stands in front for that turn (`network.findFrontMan`), several go through `knowitallus`.
 `insomnius` (and each newsroom agent), `rejectus` and `lastminutus` run on the server: `POST /api/agents/{name}/ask`
 (`src/http/ask_agent.rs`) starts a job, and `GET /api/jobs/{id}` has the answer under `ask`. The MCP tool `ask_agent` uses
 the same job for all seven (`src/editorial/asked.rs`, `AGENTS`). A request is screened like a note and quoted to the model

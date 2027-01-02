@@ -15,7 +15,7 @@ These are **reference templates** for copying into `homelab-gitops` (this repo d
    - `NEWSROOM_ENABLED=false` (once each `insomnius-<name>` is healthy)
    - `EDITION_ENABLED=false` (once `lastminutus` is healthy)
 
-Browser-side desks (`delegatus`, `contrarius`, `nuancius`, `pedantus`) stay in the reader's browser and do not need a container.
+Browser-side desks (`knowitallus`, `contrarius`, `nuancius`, `pedantus`) stay in the reader's browser and do not need a container.
 
 ## Model overrides
 

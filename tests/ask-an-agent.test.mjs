@@ -54,7 +54,7 @@ test("a message names agents anywhere in it, and an address names nobody", () =>
 test("the newsroom's agents answer to their own names, once the site has said who works there", async () => {
   const p = page();
   await p.type("@");
-  assert.deepEqual(p.shown(), ["delegatus", "contrarius", "nuancius", "pedantus", "polyglottus", "insomnius", "rejectus", "lastminutus", "skeptic", "fact-checker"]);
+  assert.deepEqual(p.shown(), ["knowitallus", "contrarius", "nuancius", "pedantus", "polyglottus", "insomnius", "rejectus", "lastminutus", "skeptic", "fact-checker"]);
   assert.equal(p.at.named("@fact-checker who said so?").who[0].module, "newsroom:fact-checker");
   const none = page({ ask: [] });
   await none.type("@");
