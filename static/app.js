@@ -1305,29 +1305,28 @@ function trBar(id, r) {
   const shown = r.shown || written;
   if (written === S.lang && shown === written) return null;
   const status = el("span", { class: "note", "aria-live": "polite" });
-  const faceEl = globalThis.ANAgentPill && ANAgentPill.face ? ANAgentPill.face("polyglottus") : ico("globe");
-  const line = (...kids) => el("p", { class: "tr-line ag", role: "note" }, faceEl, " ", ...kids, " ", status);
+  const line = (...kids) => el("p", { class: "tr-line", role: "note" }, ...kids, status);
   const part = r.translationPart && r.translationPart.of ? r.translationPart : null;
   // The rest is translated here, with the reader's model, part by part (only what is missing).
   const rest = () => el("button", { type: "button", class: "mini go", "data-icon": "research", text: t("tr.rest", { n: part.of - part.done }),
-    onclick: (ev) => assistantTranslate(id, ev.currentTarget, status, faceEl) });
+    onclick: (ev) => assistantTranslate(id, ev.currentTarget, status) });
   if (shown !== written) {
     return line(
       el("button", { type: "button", class: "mini", text: t("tr.original", { lang: nativeName(written) }), onclick: () => { S.trShown.delete(id); S.trOrig.add(id + ":" + S.lang); storyPage(id); } }),
-      part ? [" ", rest()] : null);
+      part ? rest() : null);
   }
   const show = el("button", { type: "button", class: "mini go", text: t("tr.show"), onclick: () => { S.trOrig.delete(id + ":" + S.lang); S.trShown.add(id); storyPage(id); } });
-  if (r.translation === "done") return line(el("span", { text: t("tr.ready", { lang: nativeName(S.lang) }) + " " }), show);
-  if (r.translation === "partial") return line(el("span", { text: t("tr.partial", { lang: nativeName(S.lang), done: part ? part.done : 0, of: part ? part.of : 0 }) + " " }), show, " ", part ? rest() : null);
+  if (r.translation === "done") return line(el("span", { text: t("tr.ready", { lang: nativeName(S.lang) }) }), show);
+  if (r.translation === "partial") return line(show, part ? rest() : null);
   if (r.translation === "pending") return line(el("span", { text: t("tr.wait") }));
   // The language it is written in, as its flag (the words stay for screen readers and on hover).
   const said = t("tr.written", { lang: nativeName(written) });
   const pic = flagPic(written);
   if (pic) pic.classList.add("tr-flag");
-  return line(pic ? el("span", { class: "tr-written", role: "img", "aria-label": said, title: said }, pic) : el("span", { text: said }), " ",
+  return line(pic ? el("span", { class: "tr-written", role: "img", "aria-label": said, title: said }, pic) : el("span", { text: said }),
     el("button", { type: "button", class: "mini go", "data-icon": "research", text: t("tr.siteGo", { lang: nativeName(S.lang) }), title: t("tl.asstNote"),
-      onclick: (ev) => assistantTranslate(id, ev.currentTarget, status, faceEl) }),
-    "Translator" in self ? [" ", el("button", { type: "button", class: "mini", "data-icon": "globe", text: t("tr.browserGo"), onclick: () => browserTranslate(written, S.lang, status) })] : null);
+      onclick: (ev) => assistantTranslate(id, ev.currentTarget, status) }),
+    "Translator" in self ? el("button", { type: "button", class: "mini", "data-icon": "globe", text: t("tr.browserGo"), onclick: () => browserTranslate(written, S.lang, status) }) : null);
 }
 
 // The site's model, only on request; then the translation is shown.
@@ -1423,13 +1422,27 @@ async function translateStrings(m, texts, lang, onStep, partial, onText) {
   return out;
 }
 
-// A story, translated with the assistant's model, then published for every reader
-// of that language (kept once per language). Each part is kept as soon as it is
-// translated, so nothing done is lost; a part that fails is tried again in halves
-// (shorter answers fit a small model's limit), and what still fails is offered again.
-async function assistantTranslate(id, btn, status, faceEl) {
+// Apply translated JSON-pointer pairs directly to a story object in memory.
+function applyTrPaths(story, pairs) {
+  for (const { path, text } of pairs) {
+    if (!path || !path.startsWith("/") || typeof text !== "string") continue;
+    const keys = path.slice(1).split("/").map((k) => k.replace(/~1/g, "/").replace(/~0/g, "~"));
+    let cur = story;
+    for (let i = 0; i < keys.length - 1; i++) {
+      if (!cur || typeof cur !== "object") { cur = null; break; }
+      cur = cur[keys[i]];
+    }
+    if (cur && typeof cur === "object") cur[keys[keys.length - 1]] = text;
+  }
+}
+
+// A story, translated with the assistant's model. Each part replaces the article
+// text in place right away as it arrives, and is saved in the background for every
+// reader of that language (kept once per language). A part that fails is tried
+// again in halves (shorter answers fit a small model's limit).
+async function assistantTranslate(id, btn, status) {
   if (btn) btn.disabled = true;
-  if (faceEl && faceEl.classList) faceEl.classList.add("on");
+  let liveStatus = status;
   const lang = S.lang;
   const task = globalThis.ANAgentPill && ANAgentPill.startTask
     ? ANAgentPill.startTask({ agent: "translator", q: t("tr.siteGo", { lang: nativeName(lang) }), story: S.current && S.current.id === id ? { id, title: S.current.title } : { id, title: "" } })
@@ -1442,7 +1455,7 @@ async function assistantTranslate(id, btn, status, faceEl) {
   try {
     const m = await assistantLlm();
     if (task) task.model(m.model);
-    status.textContent = t("tl.withModel", { m: m.model });
+    liveStatus.textContent = t("tl.withModel", { m: m.model });
     const src = await api("GET", "/api/stories/" + encodeURIComponent(id) + "/translation-source?lang=" + encodeURIComponent(lang));
     if (task) task.step("mcp_translation_source", true);
     const items = src.items || src.texts || [];
@@ -1465,8 +1478,9 @@ async function assistantTranslate(id, btn, status, faceEl) {
       const tr = await translateStrings(m, p.map((x) => x.text), lang, null, true, (n) => tick && tick.wrote(n));
       return p.map((x, i) => ({ path: x.path, text: tr[i] }));
     };
+    const saves = [];
     for (const [n, p] of parts.entries()) {
-      tick = ticking(status, t("tl.part", { m: m.model, n: n + 1, of: parts.length }));
+      tick = ticking(liveStatus, t("tl.part", { m: m.model, n: n + 1, of: parts.length }));
       let got;
       try { got = await one(p); } finally { tick.stop(); }
       const miss = p.filter((_, i) => got[i].text == null);
@@ -1485,29 +1499,40 @@ async function assistantTranslate(id, btn, status, faceEl) {
         break;
       }
       if (!done.length) continue;
-      try {
-        await api("POST", "/api/stories/" + encodeURIComponent(id) + "/translations", { lang, sig: src.sig, model: m.model, items: done });
-        if (task) task.step("mcp_add_translation", true);
-        kept += done.length;
-      } catch (e) {
-        if (e && e.code === "exists") { exists = true; break; }
-        throw e;
+      kept += done.length;
+      // Replace the article text in place right away instead of waiting for all parts or notes.
+      if (S.story && S.current && S.current.id === id && S.storyRes) {
+        applyTrPaths(S.story, done);
+        S.story.lang = lang;
+        S.storyRes = { ...S.storyRes, story: S.story, shown: lang };
+        S.trOrig.delete(id + ":" + lang);
+        S.trShown.add(id);
+        renderStory(id, S.storyRes);
+        liveStatus = document.querySelector(".tr-line .note[aria-live]") || liveStatus;
       }
+      // Save each part in the background without blocking the live replacement.
+      saves.push(
+        api("POST", "/api/stories/" + encodeURIComponent(id) + "/translations", { lang, sig: src.sig, model: m.model, items: done })
+          .then(() => { if (task) task.step("mcp_add_translation", true); })
+          .catch((e) => { if (e && e.code === "exists") exists = true; })
+      );
     }
+    if (saves.length) await Promise.allSettled(saves);
     if (!kept && !exists) throw translateStrings.lastError || new Error(t("tl.badReply"));
     if (task) task.done(true);
-    await show();
-    if (failed && !exists) {
+    if (exists || !(S.current && S.current.id === id && S.trActive)) {
+      await show();
+    } else if (failed) {
       const bar = document.querySelector(".tr-line .note[aria-live]");
       const e = translateStrings.lastError;
       if (bar) bar.textContent = t("tl.someFailed", { n: failed }) + (e ? " " + (e.code ? why(e) : String(e.message || e)) : "");
+    } else {
+      liveStatus.textContent = "";
     }
   } catch (e) {
     if (task) task.done(false, e);
     if (btn) btn.disabled = false;
-    status.textContent = e.code ? why(e) : String(e.message || e);
-  } finally {
-    if (faceEl && faceEl.classList) faceEl.classList.remove("on");
+    liveStatus.textContent = e.code ? why(e) : String(e.message || e);
   }
 }
 
@@ -1777,6 +1802,7 @@ function renderStory(id, r) {
   renderTopics("topic:" + (st.topic || "world"));
   pageMeta(st.title, st.dek);
   S.story = st;
+  S.storyRes = r;
   S.written = r.written || st.lang || "en";
   const same = $("story") && $("story").dataset.id === id;
   if (!same) { S.notes = []; S.storyLog = []; S.picked = null; }

@@ -162,6 +162,7 @@ const ADJECTIVES: [&str; 256] = [
     "upper", "urban", "valid", "vast", "velvet", "vernal", "vivid", "warm",
     "west", "white", "whole", "wide", "wild", "willow", "wise", "witty",
     "wooden", "worthy", "woven", "yellow", "young", "zealous", "zen", "zesty",
+    "astral", "birch", "coastal", "dapper", "earnest", "fabled", "glossy", "hushed",
 ];
 
 const NOUNS: [&str; 256] = [
