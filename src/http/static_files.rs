@@ -33,6 +33,8 @@ const BRAND: &[(&str, &str, &[u8])] = &[
     ("agent-nuancius-dark.svg", "image/svg+xml", include_bytes!("../../static/brand/agent-nuancius-dark.svg")),
     ("agent-pedantus-light.svg", "image/svg+xml", include_bytes!("../../static/brand/agent-pedantus-light.svg")),
     ("agent-pedantus-dark.svg", "image/svg+xml", include_bytes!("../../static/brand/agent-pedantus-dark.svg")),
+    ("agent-polyglottus-light.svg", "image/svg+xml", include_bytes!("../../static/brand/agent-polyglottus-light.svg")),
+    ("agent-polyglottus-dark.svg", "image/svg+xml", include_bytes!("../../static/brand/agent-polyglottus-dark.svg")),
     ("agent-lastminutus-light.svg", "image/svg+xml", include_bytes!("../../static/brand/agent-lastminutus-light.svg")),
     ("agent-lastminutus-dark.svg", "image/svg+xml", include_bytes!("../../static/brand/agent-lastminutus-dark.svg")),
     ("agent-rejectus-light.svg", "image/svg+xml", include_bytes!("../../static/brand/agent-rejectus-light.svg")),

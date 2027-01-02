@@ -12,6 +12,7 @@ Every trace span, log line, and metric uses the agent's nickname as `agent.name`
 | Browser | `contrarius` | `skeptic` | Read-only debate opponent |
 | Browser | `nuancius` | `fact_checker` | Triangulation desk (contextualizing, triangulation, provenance tracing, perspective mapping, evidence weighing, consensus mapping, steelmanning — no binary true/false verdicts) |
 | Browser | `pedantus` | `science_desk` | Research & peer-review desk |
+| Browser | `polyglottus` | `translator` | Translation desk (browser-side; Lingo Bridge & story translations) |
 | Server | `lastminutus` | `edition` / `builds` | Front-page & story builder (`agent edition`) |
 | Server | `rejectus` | `reviewer` | Reviewing agent (`agent reviewer`; merges or declines notes) |
 | Server | `fixitus` | `repair` / `repair-desk` | Maintenance & repair desk (`agent repair`) |

@@ -9,7 +9,7 @@ test("the published network uses only the portable data profile and every action
 
   assert.deepEqual(
     net.tools.map((t) => t.name),
-    ["agent_desk", "skeptic", "fact_checker", "science_desk"],
+    ["agent_desk", "skeptic", "fact_checker", "science_desk", "translator"],
   );
   for (const t of net.tools) {
     assert.equal(t.toolbox, undefined, `${t.name} must not be a toolbox entry`);

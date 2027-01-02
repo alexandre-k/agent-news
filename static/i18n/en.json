@@ -2022,7 +2022,7 @@
   "adm.am.reset": "Reset",
   "adm.am.saved": "Saved model override for {agent}.",
   "adm.am.cleared": "Cleared model override for {agent}.",
-  "trm.title": "Translation model",
+  "trm.title": "Translation model (polyglottus)",
   "trm.now": "Translations use {m}.",
   "trm.same": "Using the assistant's main model ({m}).",
   "trm.default": "default",
@@ -2030,5 +2030,7 @@
   "trm.save": "Save",
   "trm.reset": "Use main model",
   "trm.bad": "Enter a model name such as provider/model-name.",
-  "trm.note": "Used only when translating stories and text in this browser. Leave empty to use the assistant's main model."
+  "trm.note": "Used only by polyglottus when translating stories and text in this browser. Leave empty to use the assistant's main model.",
+  "pill.role.polyglottus": "Translation desk",
+  "at.do.polyglottus": "Translates stories and text"
 }

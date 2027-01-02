@@ -2022,7 +2022,7 @@
   "adm.am.reset": "Redefinir",
   "adm.am.saved": "Substituição de modelo salva para {agent}.",
   "adm.am.cleared": "Substituição de modelo removida para {agent}.",
-  "trm.title": "Modelo de tradução",
+  "trm.title": "Modelo de tradução (polyglottus)",
   "trm.now": "As traduções usam {m}.",
   "trm.same": "Usando o modelo principal do assistente ({m}).",
   "trm.default": "padrão",
@@ -2030,5 +2030,7 @@
   "trm.save": "Salvar",
   "trm.reset": "Usar modelo principal",
   "trm.bad": "Digite um nome de modelo como provedor/nome-modelo.",
-  "trm.note": "Usado apenas ao traduzir histórias e textos neste navegador. Deixe vazio para usar o modelo principal."
+  "trm.note": "Usado apenas por polyglottus ao traduzir histórias e textos neste navegador. Deixe vazio para usar o modelo principal.",
+  "pill.role.polyglottus": "Mesa de tradução",
+  "at.do.polyglottus": "Traduz histórias e texto"
 }

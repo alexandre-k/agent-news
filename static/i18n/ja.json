@@ -2022,7 +2022,7 @@
   "adm.am.reset": "リセット",
   "adm.am.saved": "{agent} のモデル上書きを保存しました。",
   "adm.am.cleared": "{agent} のモデル上書きを解除しました。",
-  "trm.title": "翻訳用モデル",
+  "trm.title": "翻訳用モデル (polyglottus)",
   "trm.now": "翻訳には {m} を使用します。",
   "trm.same": "アシスタントのメインモデル ({m}) を使用中です。",
   "trm.default": "デフォルト",
@@ -2030,5 +2030,7 @@
   "trm.save": "保存",
   "trm.reset": "メインモデルを使う",
   "trm.bad": "provider/model-name のようなモデル名を入力してください。",
-  "trm.note": "このブラウザでの記事やテキストの翻訳にのみ使用します。空欄にするとメインモデルを使用します。"
+  "trm.note": "このブラウザで polyglottus が記事やテキストを翻訳するときにのみ使用します。空欄にするとメインモデルを使用します。",
+  "pill.role.polyglottus": "翻訳デスク",
+  "at.do.polyglottus": "記事やテキストを翻訳します"
 }

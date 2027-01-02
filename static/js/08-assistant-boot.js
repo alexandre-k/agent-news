@@ -291,7 +291,6 @@ function ensurePageAgent() {
         ANAgentPill.follow(S.engine, AgentRun);
         ANAgentPill.place();
         syncPageAgent();
-        siteModelCard();
         translateModelCard();
         resumeJobs();
         publishButtons();
@@ -300,6 +299,7 @@ function ensurePageAgent() {
       pa.addEventListener("psa-open", () => {
         document.body.classList.add("an-assistant-open");
         followPage();
+        translateModelCard();
         ANAgentPill.place();
         const b = $("askBtn");
         if (b) b.setAttribute("aria-expanded", "true");
@@ -323,9 +323,8 @@ function ensurePageAgent() {
   return pageAgentReady;
 }
 
-// Admins: the model chosen in the Research assistant for every model call of the
-// site (analysis, plan, translation, rewrites), through the site's own gateway
-// and key; or back to the configured models. Every server follows in a minute.
+// Reader-side override: choose a specific model used only when translating
+// stories and text in this browser (stored in localStorage).
 function assistantModel() {
   return ((S.engine && S.engine.modelOverride) || "").trim();
 }
@@ -380,44 +379,6 @@ function translateModelCard() {
     form,
     el("p", { class: "note", text: t("trm.note") }),
   ].filter(Boolean));
-}
-
-function siteModelCard() {
-  const box = $("askSiteModel");
-  if (!box) return;
-  if (!S.me.admin) { box.hidden = true; return; }
-  box.hidden = false;
-  const m = S.cfg.models || {};
-  const chosen = assistantModel();
-  const status = el("span", { class: "note", "aria-live": "polite" });
-  const save = async (method, body) => {
-    status.textContent = "";
-    try {
-      const r = await api(method, "/api/admin/model", body);
-      S.cfg.models = r.models;
-      status.textContent = t("sm.saved");
-      siteModelCard();
-    } catch (e) { status.textContent = why(e); }
-  };
-  // Following: the site moves to the assistant's model as soon as it changes.
-  if (m.follow && chosen && chosen !== m.site && !siteModelCard.busy) {
-    siteModelCard.busy = true;
-    save("PUT", { model: chosen, follow: true }).finally(() => { siteModelCard.busy = false; });
-  }
-  const follow = el("input", { type: "checkbox", checked: m.follow ? "" : null, disabled: !chosen && !m.follow ? "" : null,
-    onchange: (e) => e.target.checked ? save("PUT", { model: chosen || m.site, follow: true }) : save("PUT", { model: m.site || chosen, follow: false }) });
-  // replaceChildren writes a null argument as the text "null", so leave those out.
-  box.replaceChildren(...[
-    el("p", {}, el("b", { text: t("sm.title") })),
-    el("p", { class: "note", text: m.site ? t("sm.now", { m: m.site }) : t("sm.configured", { a: m.analysis || "?", p: m.plan || "?", t: m.translate || "?" }) }),
-    m.refused ? el("p", { class: "warn", text: t("sm.refused", { m: m.refused }) }) : null,
-    el("label", { class: "ask-check" }, follow, " ", el("span", { text: t("sm.follow") })),
-    el("div", { class: "row tight wrap" },
-      chosen && chosen !== m.site && !m.follow ? el("button", { type: "button", class: "go", "data-icon": "check", text: t("sm.use", { m: chosen }), onclick: () => save("PUT", { model: chosen, follow: false }) }) : null,
-      !chosen && !m.site ? el("span", { class: "note", text: t("sm.pick") }) : null,
-      m.site ? el("button", { type: "button", class: "ghost", "data-icon": "undo", text: t("sm.reset"), onclick: () => save("DELETE") }) : null,
-      status),
-    el("p", { class: "note", text: t("sm.note") })].filter(Boolean));
 }
 
 // The site's long jobs (a draft, a source refresh, a section fetch) are kept in

@@ -101,6 +101,7 @@ pub fn agent_identity(module: &str) -> &'static str {
         "skeptic" | "contrarius" => "contrarius",
         "fact_checker" | "triangulation" | "nuancius" => "nuancius",
         "science_desk" | "science" | "pedantus" | "pendatus" => "pedantus",
+        "translator" | "translate" | "polyglottus" => "polyglottus",
         "edition" | "builds" | "story_builder" | "lastminutus" => "lastminutus",
         "reviewer" | "review" | "rejectus" => "rejectus",
         "repair" | "repair-desk" | "newsroom:repair-desk" | "fixitus" => "fixitus",
@@ -516,6 +517,8 @@ mod tests {
         assert_eq!(agent_identity("skeptic"), "contrarius");
         assert_eq!(agent_identity("fact_checker"), "nuancius");
         assert_eq!(agent_identity("science_desk"), "pedantus");
+        assert_eq!(agent_identity("translator"), "polyglottus");
+        assert_eq!(agent_identity("polyglottus"), "polyglottus");
         assert_eq!(agent_identity("edition"), "lastminutus");
         assert_eq!(agent_identity("reviewer"), "rejectus");
         assert_eq!(agent_identity("repair"), "fixitus");

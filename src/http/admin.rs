@@ -76,6 +76,7 @@ fn agent_models_payload(app: &App) -> Value {
         json!({"id": "lastminutus", "role": "edition / builds", "configured": app.cfg.model_analysis, "override": overrides.get("lastminutus")}),
         json!({"id": "rejectus", "role": "reviewer", "configured": app.cfg.agent_model_fast.as_deref().unwrap_or(&app.cfg.model_fast), "override": overrides.get("rejectus")}),
         json!({"id": "fixitus", "role": "repair-desk", "configured": app.cfg.model_analysis, "override": overrides.get("fixitus")}),
+        json!({"id": "polyglottus", "role": "translator (browser-side)", "configured": app.cfg.model_translate, "override": overrides.get("polyglottus"), "browserSide": true}),
     ];
     for a in newsroom {
         let id = format!("newsroom:{}", a.name);

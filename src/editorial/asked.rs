@@ -49,7 +49,7 @@ pub struct Agent {
     job: &'static str,
 }
 
-pub const AGENTS: [Agent; 7] = [
+pub const AGENTS: [Agent; 8] = [
     Agent { name: "delegatus", module: "agent_desk", needs: Needs::Nothing,
         does: "The front desk. Answers about today's stories or one story, or hands the request to the agent whose job it is and gives you its answer. Ask it when you don't know whom to ask.",
         job: "You are the front desk: you answer from what you are given, or hand the request over." },
@@ -65,6 +65,9 @@ how strong the support is, whether it is widely corroborated, contested or unver
         does: "The science desk. Finds research papers on a science, health or technology claim and says how strong the evidence is.",
         job: "You are the science desk: say what the research papers you are given support and what they don't, and how strong that evidence is. You know each paper only by its title, year, \
 venue and how often it is cited, so say no more about one than that shows. Papers that are not about the request count for nothing." },
+    Agent { name: "polyglottus", module: "translator", needs: Needs::Nothing,
+        does: "The translation desk (browser-side). Translates stories, notes, rewrites, and text faithfully and neutrally, keeping names, numbers, Markdown, labels and [n] citations intact.",
+        job: "You are polyglottus, the translation desk: translate faithfully and neutrally, keeping names, numbers, Markdown, label attributes and [n] citations intact." },
     Agent { name: "insomnius", module: "newsroom", needs: Needs::Story,
         does: "The newsroom. One of its agents looks into your request in the story and writes a note. Signed in, the note is published under the agent's name and the reviewing agent decides on it; \
 without a sign-in you get the note back and nothing is published.",
@@ -156,9 +159,9 @@ Cite as you go, with the marks you are given: [1] for a source of the story, [P1
 Keep facts apart from opinion, stay neutral between the sides, use your own words, and quote at most 12 words. Two to ten sentences, in short paragraphs or a short list.";
 const FORM: &str = "Answer JSON only: {\"answer\": \"your answer\", \"unsure\": false}.";
 const DESK_FORM: &str = "You may hand the request to a colleague when it is their job: contrarius argues against a claim or a position; nuancius weighs one claim across the sources; \
-pedantus reads research papers; rejectus explains what the reviewing agent decided and why. Answer yourself what needs only a summary or a look at the list. \
+pedantus reads research papers; polyglottus translates stories or text; rejectus explains what the reviewing agent decided and why. Answer yourself what needs only a summary or a look at the list. \
 When you are given a list of stories and the request is about one of them, name it, with delegatus to answer it yourself from the whole story. \
-Answer JSON only, one of the two: {\"answer\": \"your answer\", \"unsure\": false} or {\"hand_to\": \"contrarius|nuancius|pedantus|rejectus|delegatus\", \"story\": \"the story's id\", \
+Answer JSON only, one of the two: {\"answer\": \"your answer\", \"unsure\": false} or {\"hand_to\": \"contrarius|nuancius|pedantus|polyglottus|rejectus|delegatus\", \"story\": \"the story's id\", \
 \"request\": \"the request, in one or two sentences that stand alone\"}.";
 
 fn failed(why: impl Into<String>) -> BuildErr {
@@ -455,7 +458,7 @@ mod tests {
     fn the_directory_lists_who_can_be_asked() {
         let d = directory(&newsroom());
         let names: Vec<&str> = d.as_array().unwrap().iter().filter_map(|a| a["name"].as_str()).collect();
-        assert_eq!(names, ["delegatus", "contrarius", "nuancius", "pedantus", "insomnius", "rejectus", "lastminutus", "skeptic", "fact-checker"]);
+        assert_eq!(names, ["delegatus", "contrarius", "nuancius", "pedantus", "polyglottus", "insomnius", "rejectus", "lastminutus", "skeptic", "fact-checker"]);
         assert!(!directory(&[]).to_string().contains("insomnius"), "no newsroom, nobody to ask there");
         for a in &AGENTS {
             assert_eq!(crate::telemetry::agent_identity(a.module), a.name, "the log shows it under its own face");
