@@ -292,6 +292,7 @@ function ensurePageAgent() {
         ANAgentPill.place();
         syncPageAgent();
         siteModelCard();
+        translateModelCard();
         resumeJobs();
         publishButtons();
         askBtnBusy();
@@ -336,6 +337,49 @@ function builtinCard() {
     for (const k of Object.keys(S.en)) if (k.startsWith("byok.")) words[k.slice(5)] = t(k);
     panel.strings = words;
   }
+}
+
+// Reader-side override: choose a specific model used only when translating
+// stories and text in this browser (stored in localStorage).
+const TR_MODEL_KEY = "anTranslateModel";
+function translateModelOverride() {
+  try { return (localStorage.getItem(TR_MODEL_KEY) || "").trim(); } catch (_) { return ""; }
+}
+function translateModelCard() {
+  const box = $("askTranslateModel");
+  if (!box) return;
+  const saved = translateModelOverride();
+  const main = assistantModel();
+  const input = el("input", { type: "text", value: saved, maxlength: 120, autocomplete: "off", placeholder: t("trm.placeholder"), "aria-label": t("trm.title") });
+  const status = el("span", { class: "note", "aria-live": "polite" });
+  const save = (val) => {
+    const clean = String(val || "").trim();
+    try {
+      if (clean) localStorage.setItem(TR_MODEL_KEY, clean);
+      else localStorage.removeItem(TR_MODEL_KEY);
+    } catch (_) {}
+    translateModelCard();
+  };
+  const onSubmit = (e) => {
+    e.preventDefault();
+    const clean = input.value.trim();
+    if (clean && !/^[A-Za-z0-9/._:@-]+$/.test(clean)) {
+      status.textContent = t("trm.bad");
+      return;
+    }
+    save(clean);
+  };
+  const form = el("form", { class: "row tight wrap", onsubmit: onSubmit },
+    input,
+    el("button", { type: "submit", class: "go", "data-icon": "check", text: t("trm.save") }),
+    saved ? el("button", { type: "button", class: "ghost", "data-icon": "undo", text: t("trm.reset"), onclick: () => save("") }) : null,
+    status);
+  box.replaceChildren(...[
+    el("p", {}, el("b", { text: t("trm.title") })),
+    el("p", { class: "note", text: saved ? t("trm.now", { m: saved }) : t("trm.same", { m: main || t("trm.default") }) }),
+    form,
+    el("p", { class: "note", text: t("trm.note") }),
+  ].filter(Boolean));
 }
 
 function siteModelCard() {

@@ -2021,5 +2021,14 @@
   "adm.am.save": "保存",
   "adm.am.reset": "リセット",
   "adm.am.saved": "{agent} のモデル上書きを保存しました。",
-  "adm.am.cleared": "{agent} のモデル上書きを解除しました。"
+  "adm.am.cleared": "{agent} のモデル上書きを解除しました。",
+  "trm.title": "翻訳用モデル",
+  "trm.now": "翻訳には {m} を使用します。",
+  "trm.same": "アシスタントのメインモデル ({m}) を使用中です。",
+  "trm.default": "デフォルト",
+  "trm.placeholder": "provider/model-name",
+  "trm.save": "保存",
+  "trm.reset": "メインモデルを使う",
+  "trm.bad": "provider/model-name のようなモデル名を入力してください。",
+  "trm.note": "このブラウザでの記事やテキストの翻訳にのみ使用します。空欄にするとメインモデルを使用します。"
 }

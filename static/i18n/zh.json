@@ -2021,5 +2021,14 @@
   "adm.am.save": "保存",
   "adm.am.reset": "重置",
   "adm.am.saved": "已保存 {agent} 的模型覆盖。",
-  "adm.am.cleared": "已清除 {agent} 的模型覆盖。"
+  "adm.am.cleared": "已清除 {agent} 的模型覆盖。",
+  "trm.title": "翻译模型",
+  "trm.now": "翻译使用 {m}。",
+  "trm.same": "正在使用助手的主模型（{m}）。",
+  "trm.default": "默认",
+  "trm.placeholder": "provider/model-name",
+  "trm.save": "保存",
+  "trm.reset": "使用主模型",
+  "trm.bad": "请输入类似 provider/model-name 的模型名称。",
+  "trm.note": "仅用于在此浏览器中翻译报道和文本。留空则使用助手的主模型。"
 }

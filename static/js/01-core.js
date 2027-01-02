@@ -23,6 +23,8 @@ const S = {
   cfg: null,
   // Stories whose translation the reader chose to see (this visit only).
   trShown: new Set(),
+  // Stories:lang where the reader explicitly clicked "Show original".
+  trOrig: new Set(),
   // The story on screen shows a translation: source titles may show theirs too.
   trActive: false,
   lang: "en",

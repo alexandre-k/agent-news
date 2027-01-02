@@ -23,6 +23,8 @@ const S = {
   cfg: null,
   // Stories whose translation the reader chose to see (this visit only).
   trShown: new Set(),
+  // Stories:lang where the reader explicitly clicked "Show original".
+  trOrig: new Set(),
   // The story on screen shows a translation: source titles may show theirs too.
   trActive: false,
   lang: "en",
@@ -1281,7 +1283,7 @@ async function storyPage(id) {
   const ssr = $("ssr");
   if (!(ssr && ssr.dataset.id === id)) setMain(el("p", { class: "empty", text: t("loading") }));
   let r;
-  const tr = S.trShown.has(id) ? "&tr=1" : "";
+  const tr = S.trOrig.has(id + ":" + S.lang) ? "" : "&tr=1";
   try { r = await api("GET", "/api/stories/" + encodeURIComponent(id) + "?lang=" + S.lang + tr); }
   catch (e) { return setMain(el("p", { class: "empty", text: e.status === 404 ? t("story.missing") : why(e) })); }
   renderStory(id, r);
@@ -1310,10 +1312,10 @@ function trBar(id, r) {
     onclick: (ev) => assistantTranslate(id, ev.currentTarget, status) });
   if (shown !== written) {
     return line(el("span", { text: t(part ? "tr.showingPart" : "tr.showing", { lang: nativeName(shown), by: trBy(r.translatedBy), done: part ? part.done : 0, of: part ? part.of : 0 }) }), " ",
-      el("button", { type: "button", class: "mini", text: t("tr.original", { lang: nativeName(written) }), onclick: () => { S.trShown.delete(id); storyPage(id); } }),
+      el("button", { type: "button", class: "mini", text: t("tr.original", { lang: nativeName(written) }), onclick: () => { S.trShown.delete(id); S.trOrig.add(id + ":" + S.lang); storyPage(id); } }),
       part ? [" ", rest()] : null);
   }
-  const show = el("button", { type: "button", class: "mini go", text: t("tr.show"), onclick: () => { S.trShown.add(id); storyPage(id); } });
+  const show = el("button", { type: "button", class: "mini go", text: t("tr.show"), onclick: () => { S.trOrig.delete(id + ":" + S.lang); S.trShown.add(id); storyPage(id); } });
   if (r.translation === "done") return line(el("span", { text: t("tr.ready", { lang: nativeName(S.lang) }) + " " }), show);
   if (r.translation === "partial") return line(el("span", { text: t("tr.partial", { lang: nativeName(S.lang), done: part ? part.done : 0, of: part ? part.of : 0 }) + " " }), show, " ", part ? rest() : null);
   if (r.translation === "pending") return line(el("span", { text: t("tr.wait") }));
@@ -1335,7 +1337,8 @@ async function assistantLlm() {
   const engine = S.engine || await openAssistant("");
   S.engine = engine;
   const llm = engine && engine.top && engine.top.llm;
-  const model = ((engine && engine.modelOverride) || (engine && engine.callerModel && engine.callerModel()) || "").trim();
+  const trModel = typeof translateModelOverride === "function" ? translateModelOverride() : "";
+  const model = (trModel || (engine && engine.modelOverride) || (engine && engine.callerModel && engine.callerModel()) || "").trim();
   if (!llm || llm.mock || !model) throw new Error(t("tl.noModel"));
   // A call that runs past these limits is stopped, so a busy or slow free model gives
   // an answer to act on instead of "translating" that never ends. A reasoning model
@@ -1470,6 +1473,7 @@ async function assistantTranslate(id, btn, status) {
       kept += done.length;
     }
     if (!kept) throw translateStrings.lastError || new Error(t("tl.badReply"));
+    S.trOrig.delete(id + ":" + lang);
     S.trShown.add(id);
     await storyPage(id);
     if (failed) {
@@ -1486,7 +1490,7 @@ async function siteTranslate(id, btn, status) {
   let st;
   try { st = (await api("POST", "/api/stories/" + encodeURIComponent(id) + "/translate", { lang })).status; }
   catch (e) { btn.disabled = false; status.textContent = e.code === "nohouse" ? t("tr.off") : why(e); return; }
-  const show = () => { S.trShown.add(id); storyPage(id); };
+  const show = () => { S.trOrig.delete(id + ":" + S.lang); S.trShown.add(id); storyPage(id); };
   if (st === "done") return show();
   if (st === "failed") { btn.disabled = false; status.textContent = t("tr.failed"); return; }
   status.textContent = t("tr.pending");
@@ -5289,6 +5293,7 @@ function ensurePageAgent() {
         ANAgentPill.place();
         syncPageAgent();
         siteModelCard();
+        translateModelCard();
         resumeJobs();
         publishButtons();
         askBtnBusy();
@@ -5333,6 +5338,49 @@ function builtinCard() {
     for (const k of Object.keys(S.en)) if (k.startsWith("byok.")) words[k.slice(5)] = t(k);
     panel.strings = words;
   }
+}
+
+// Reader-side override: choose a specific model used only when translating
+// stories and text in this browser (stored in localStorage).
+const TR_MODEL_KEY = "anTranslateModel";
+function translateModelOverride() {
+  try { return (localStorage.getItem(TR_MODEL_KEY) || "").trim(); } catch (_) { return ""; }
+}
+function translateModelCard() {
+  const box = $("askTranslateModel");
+  if (!box) return;
+  const saved = translateModelOverride();
+  const main = assistantModel();
+  const input = el("input", { type: "text", value: saved, maxlength: 120, autocomplete: "off", placeholder: t("trm.placeholder"), "aria-label": t("trm.title") });
+  const status = el("span", { class: "note", "aria-live": "polite" });
+  const save = (val) => {
+    const clean = String(val || "").trim();
+    try {
+      if (clean) localStorage.setItem(TR_MODEL_KEY, clean);
+      else localStorage.removeItem(TR_MODEL_KEY);
+    } catch (_) {}
+    translateModelCard();
+  };
+  const onSubmit = (e) => {
+    e.preventDefault();
+    const clean = input.value.trim();
+    if (clean && !/^[A-Za-z0-9/._:@-]+$/.test(clean)) {
+      status.textContent = t("trm.bad");
+      return;
+    }
+    save(clean);
+  };
+  const form = el("form", { class: "row tight wrap", onsubmit: onSubmit },
+    input,
+    el("button", { type: "submit", class: "go", "data-icon": "check", text: t("trm.save") }),
+    saved ? el("button", { type: "button", class: "ghost", "data-icon": "undo", text: t("trm.reset"), onclick: () => save("") }) : null,
+    status);
+  box.replaceChildren(...[
+    el("p", {}, el("b", { text: t("trm.title") })),
+    el("p", { class: "note", text: saved ? t("trm.now", { m: saved }) : t("trm.same", { m: main || t("trm.default") }) }),
+    form,
+    el("p", { class: "note", text: t("trm.note") }),
+  ].filter(Boolean));
 }
 
 function siteModelCard() {
@@ -6033,7 +6081,7 @@ boot();
   /** One step: {at, ok, ms}, what it was, and what is under it. */
   const stepRow = (s, head, ...more) => el("li", { class: s.ok === false ? "bad" : null }, el("time", { class: "ag-time", datetime: new Date(s.at).toISOString(), text: stamp(s.at, false) }),
     el("div", {}, el("p", {}, head, s.ms ? el("span", { class: "ag-time", text: " " + span(s.ms) }) : null), ...more));
-  /** Every step of a call. */
+  /** Every step of a call, including server-side rejectus note reviews. */
   function steps(r) {
     const text = (s) => {
       const name = r.agents[s.a] ? nameOf(r.agents[s.a]) : "";
@@ -6042,8 +6090,19 @@ boot();
       return name + ": " + (s.k === "model" ? t("run.k.asked", { model: s.m }) : toolText(s.t));
     };
     const raw = (k, x) => x ? el("p", { class: "note run-io" }, t(k) + " ", el("code", { text: x })) : null;
-    return (r.steps || []).filter((s) => !HIDDEN.includes(s.t)).map((s) => stepRow({ at: s.at, ok: s.no ? true : s.k === "end" ? s.state === "done" : s.ok, ms: s.ms }, text(s),
-      s.why ? el("p", { class: "run-err", text: s.why }) : s.no ? el("p", { class: "note", text: t("run.toolDeclined") }) : null, raw("run.k.in", s.in), raw("run.k.out", s.out)));
+    const rows = (r.steps || []).filter((s) => !HIDDEN.includes(s.t)).map((s) => ({
+      at: s.at || 0,
+      node: stepRow({ at: s.at, ok: s.no ? true : s.k === "end" ? s.state === "done" : s.ok, ms: s.ms }, text(s),
+        s.why ? el("p", { class: "run-err", text: s.why }) : s.no ? el("p", { class: "note", text: t("run.toolDeclined") }) : null, raw("run.k.in", s.in), raw("run.k.out", s.out)),
+    }));
+    for (const n of r.notes || []) {
+      rows.push({
+        at: n.at || 0,
+        node: stepRow({ at: n.at, ok: n.state !== "declined" }, "rejectus: " + t("run.note." + n.state),
+          n.why ? el("p", { class: n.state === "declined" ? "run-err" : "note", text: n.why }) : null),
+      });
+    }
+    return rows.sort((a, b) => a.at - b.at).map((x) => x.node);
   }
   /** A call's steps, closed until the reader wants them, and the call as JSON. */
   function record(r, isOpen) {

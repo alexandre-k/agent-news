@@ -2021,5 +2021,14 @@
   "adm.am.save": "Guardar",
   "adm.am.reset": "Restablecer",
   "adm.am.saved": "Anulación de modelo guardada para {agent}.",
-  "adm.am.cleared": "Anulación de modelo eliminada para {agent}."
+  "adm.am.cleared": "Anulación de modelo eliminada para {agent}.",
+  "trm.title": "Modelo de traducción",
+  "trm.now": "Las traducciones usan {m}.",
+  "trm.same": "Usando el modelo principal del asistente ({m}).",
+  "trm.default": "predeterminado",
+  "trm.placeholder": "proveedor/nombre-modelo",
+  "trm.save": "Guardar",
+  "trm.reset": "Usar modelo principal",
+  "trm.bad": "Introduce un nombre de modelo como proveedor/nombre-modelo.",
+  "trm.note": "Se usa solo para traducir historias y texto en este navegador. Déjalo vacío para usar el modelo principal."
 }

@@ -2021,5 +2021,14 @@
   "adm.am.save": "Speichern",
   "adm.am.reset": "Zurücksetzen",
   "adm.am.saved": "Modell-Überschreibung für {agent} gespeichert.",
-  "adm.am.cleared": "Modell-Überschreibung für {agent} entfernt."
+  "adm.am.cleared": "Modell-Überschreibung für {agent} entfernt.",
+  "trm.title": "Übersetzungsmodell",
+  "trm.now": "Übersetzungen verwenden {m}.",
+  "trm.same": "Verwendet das Hauptmodell des Assistenten ({m}).",
+  "trm.default": "Standard",
+  "trm.placeholder": "anbieter/modellname",
+  "trm.save": "Speichern",
+  "trm.reset": "Hauptmodell nutzen",
+  "trm.bad": "Gib einen Modellnamen wie anbieter/modellname ein.",
+  "trm.note": "Wird nur zum Übersetzen von Artikeln und Texten in diesem Browser verwendet. Leer lassen, um das Hauptmodell zu nutzen."
 }

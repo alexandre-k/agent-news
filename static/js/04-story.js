@@ -7,7 +7,7 @@ async function storyPage(id) {
   const ssr = $("ssr");
   if (!(ssr && ssr.dataset.id === id)) setMain(el("p", { class: "empty", text: t("loading") }));
   let r;
-  const tr = S.trShown.has(id) ? "&tr=1" : "";
+  const tr = S.trOrig.has(id + ":" + S.lang) ? "" : "&tr=1";
   try { r = await api("GET", "/api/stories/" + encodeURIComponent(id) + "?lang=" + S.lang + tr); }
   catch (e) { return setMain(el("p", { class: "empty", text: e.status === 404 ? t("story.missing") : why(e) })); }
   renderStory(id, r);
@@ -36,10 +36,10 @@ function trBar(id, r) {
     onclick: (ev) => assistantTranslate(id, ev.currentTarget, status) });
   if (shown !== written) {
     return line(el("span", { text: t(part ? "tr.showingPart" : "tr.showing", { lang: nativeName(shown), by: trBy(r.translatedBy), done: part ? part.done : 0, of: part ? part.of : 0 }) }), " ",
-      el("button", { type: "button", class: "mini", text: t("tr.original", { lang: nativeName(written) }), onclick: () => { S.trShown.delete(id); storyPage(id); } }),
+      el("button", { type: "button", class: "mini", text: t("tr.original", { lang: nativeName(written) }), onclick: () => { S.trShown.delete(id); S.trOrig.add(id + ":" + S.lang); storyPage(id); } }),
       part ? [" ", rest()] : null);
   }
-  const show = el("button", { type: "button", class: "mini go", text: t("tr.show"), onclick: () => { S.trShown.add(id); storyPage(id); } });
+  const show = el("button", { type: "button", class: "mini go", text: t("tr.show"), onclick: () => { S.trOrig.delete(id + ":" + S.lang); S.trShown.add(id); storyPage(id); } });
   if (r.translation === "done") return line(el("span", { text: t("tr.ready", { lang: nativeName(S.lang) }) + " " }), show);
   if (r.translation === "partial") return line(el("span", { text: t("tr.partial", { lang: nativeName(S.lang), done: part ? part.done : 0, of: part ? part.of : 0 }) + " " }), show, " ", part ? rest() : null);
   if (r.translation === "pending") return line(el("span", { text: t("tr.wait") }));
@@ -61,7 +61,8 @@ async function assistantLlm() {
   const engine = S.engine || await openAssistant("");
   S.engine = engine;
   const llm = engine && engine.top && engine.top.llm;
-  const model = ((engine && engine.modelOverride) || (engine && engine.callerModel && engine.callerModel()) || "").trim();
+  const trModel = typeof translateModelOverride === "function" ? translateModelOverride() : "";
+  const model = (trModel || (engine && engine.modelOverride) || (engine && engine.callerModel && engine.callerModel()) || "").trim();
   if (!llm || llm.mock || !model) throw new Error(t("tl.noModel"));
   // A call that runs past these limits is stopped, so a busy or slow free model gives
   // an answer to act on instead of "translating" that never ends. A reasoning model
@@ -196,6 +197,7 @@ async function assistantTranslate(id, btn, status) {
       kept += done.length;
     }
     if (!kept) throw translateStrings.lastError || new Error(t("tl.badReply"));
+    S.trOrig.delete(id + ":" + lang);
     S.trShown.add(id);
     await storyPage(id);
     if (failed) {
@@ -212,7 +214,7 @@ async function siteTranslate(id, btn, status) {
   let st;
   try { st = (await api("POST", "/api/stories/" + encodeURIComponent(id) + "/translate", { lang })).status; }
   catch (e) { btn.disabled = false; status.textContent = e.code === "nohouse" ? t("tr.off") : why(e); return; }
-  const show = () => { S.trShown.add(id); storyPage(id); };
+  const show = () => { S.trOrig.delete(id + ":" + S.lang); S.trShown.add(id); storyPage(id); };
   if (st === "done") return show();
   if (st === "failed") { btn.disabled = false; status.textContent = t("tr.failed"); return; }
   status.textContent = t("tr.pending");

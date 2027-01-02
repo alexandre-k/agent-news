@@ -141,7 +141,7 @@
   /** One step: {at, ok, ms}, what it was, and what is under it. */
   const stepRow = (s, head, ...more) => el("li", { class: s.ok === false ? "bad" : null }, el("time", { class: "ag-time", datetime: new Date(s.at).toISOString(), text: stamp(s.at, false) }),
     el("div", {}, el("p", {}, head, s.ms ? el("span", { class: "ag-time", text: " " + span(s.ms) }) : null), ...more));
-  /** Every step of a call. */
+  /** Every step of a call, including server-side rejectus note reviews. */
   function steps(r) {
     const text = (s) => {
       const name = r.agents[s.a] ? nameOf(r.agents[s.a]) : "";
@@ -150,8 +150,19 @@
       return name + ": " + (s.k === "model" ? t("run.k.asked", { model: s.m }) : toolText(s.t));
     };
     const raw = (k, x) => x ? el("p", { class: "note run-io" }, t(k) + " ", el("code", { text: x })) : null;
-    return (r.steps || []).filter((s) => !HIDDEN.includes(s.t)).map((s) => stepRow({ at: s.at, ok: s.no ? true : s.k === "end" ? s.state === "done" : s.ok, ms: s.ms }, text(s),
-      s.why ? el("p", { class: "run-err", text: s.why }) : s.no ? el("p", { class: "note", text: t("run.toolDeclined") }) : null, raw("run.k.in", s.in), raw("run.k.out", s.out)));
+    const rows = (r.steps || []).filter((s) => !HIDDEN.includes(s.t)).map((s) => ({
+      at: s.at || 0,
+      node: stepRow({ at: s.at, ok: s.no ? true : s.k === "end" ? s.state === "done" : s.ok, ms: s.ms }, text(s),
+        s.why ? el("p", { class: "run-err", text: s.why }) : s.no ? el("p", { class: "note", text: t("run.toolDeclined") }) : null, raw("run.k.in", s.in), raw("run.k.out", s.out)),
+    }));
+    for (const n of r.notes || []) {
+      rows.push({
+        at: n.at || 0,
+        node: stepRow({ at: n.at, ok: n.state !== "declined" }, "rejectus: " + t("run.note." + n.state),
+          n.why ? el("p", { class: n.state === "declined" ? "run-err" : "note", text: n.why }) : null),
+      });
+    }
+    return rows.sort((a, b) => a.at - b.at).map((x) => x.node);
   }
   /** A call's steps, closed until the reader wants them, and the call as JSON. */
   function record(r, isOpen) {

@@ -2021,5 +2021,14 @@
   "adm.am.save": "Enregistrer",
   "adm.am.reset": "Réinitialiser",
   "adm.am.saved": "Modèle enregistré pour {agent}.",
-  "adm.am.cleared": "Surcharge supprimée pour {agent}."
+  "adm.am.cleared": "Surcharge supprimée pour {agent}.",
+  "trm.title": "Modèle de traduction",
+  "trm.now": "Les traductions utilisent {m}.",
+  "trm.same": "Utilise le modèle principal de l'assistant ({m}).",
+  "trm.default": "défaut",
+  "trm.placeholder": "fournisseur/nom-modele",
+  "trm.save": "Enregistrer",
+  "trm.reset": "Modèle principal",
+  "trm.bad": "Saisissez un nom de modèle tel que fournisseur/nom-modele.",
+  "trm.note": "Utilisé uniquement pour traduire les articles et textes dans ce navigateur. Laissez vide pour utiliser le modèle principal."
 }
