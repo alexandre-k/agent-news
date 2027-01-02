@@ -238,3 +238,22 @@ test("every tool the agents can call has words, in every language", async () => 
     }
   }
 });
+
+test("startTask shows polyglottus while translating and records completion", async () => {
+  const p = await page();
+  const task = p.api.startTask({ agent: "translator", q: "Translate into French", story: { id: "s1", title: "A story" } });
+  task.model("gpt-test");
+  task.step("mcp_translation_source", true);
+  p.api.draw();
+  assert.match(p.text(".agent-pill-btn"), /polyglottus/);
+  assert.ok(p.q(".agent-pill-btn").querySelectorAll("img").some((img) => /agent-polyglottus-/.test(img.attrs.src)));
+  task.step("mcp_add_translation", true);
+  task.done(true);
+  p.api.draw();
+  const saved = JSON.parse(p.local.getItem("nsweb-chat:agent_news:runs"));
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].state, "done");
+  assert.equal(saved[0].agents[0].a, "translator");
+  assert.equal(saved[0].models[0].m, "gpt-test");
+  assert.deepEqual(saved[0].agents[0].did.map((d) => d.t), ["mcp_translation_source", "mcp_add_translation"]);
+});

@@ -29,11 +29,12 @@ function trBar(id, r) {
   const shown = r.shown || written;
   if (written === S.lang && shown === written) return null;
   const status = el("span", { class: "note", "aria-live": "polite" });
-  const line = (...kids) => el("p", { class: "tr-line", role: "note" }, ico("globe"), " ", ...kids, " ", status);
+  const faceEl = globalThis.ANAgentPill && ANAgentPill.face ? ANAgentPill.face("polyglottus") : ico("globe");
+  const line = (...kids) => el("p", { class: "tr-line ag", role: "note" }, faceEl, " ", ...kids, " ", status);
   const part = r.translationPart && r.translationPart.of ? r.translationPart : null;
   // The rest is translated here, with the reader's model, part by part (only what is missing).
   const rest = () => el("button", { type: "button", class: "mini go", "data-icon": "research", text: t("tr.rest", { n: part.of - part.done }),
-    onclick: (ev) => assistantTranslate(id, ev.currentTarget, status) });
+    onclick: (ev) => assistantTranslate(id, ev.currentTarget, status, faceEl) });
   if (shown !== written) {
     return line(
       el("button", { type: "button", class: "mini", text: t("tr.original", { lang: nativeName(written) }), onclick: () => { S.trShown.delete(id); S.trOrig.add(id + ":" + S.lang); storyPage(id); } }),
@@ -49,7 +50,7 @@ function trBar(id, r) {
   if (pic) pic.classList.add("tr-flag");
   return line(pic ? el("span", { class: "tr-written", role: "img", "aria-label": said, title: said }, pic) : el("span", { text: said }), " ",
     el("button", { type: "button", class: "mini go", "data-icon": "research", text: t("tr.siteGo", { lang: nativeName(S.lang) }), title: t("tl.asstNote"),
-      onclick: (ev) => assistantTranslate(id, ev.target, status) }),
+      onclick: (ev) => assistantTranslate(id, ev.currentTarget, status, faceEl) }),
     "Translator" in self ? [" ", el("button", { type: "button", class: "mini", "data-icon": "globe", text: t("tr.browserGo"), onclick: () => browserTranslate(written, S.lang, status) })] : null);
 }
 
@@ -150,14 +151,30 @@ async function translateStrings(m, texts, lang, onStep, partial, onText) {
 // of that language (kept once per language). Each part is kept as soon as it is
 // translated, so nothing done is lost; a part that fails is tried again in halves
 // (shorter answers fit a small model's limit), and what still fails is offered again.
-async function assistantTranslate(id, btn, status) {
-  btn.disabled = true;
+async function assistantTranslate(id, btn, status, faceEl) {
+  if (btn) btn.disabled = true;
+  if (faceEl && faceEl.classList) faceEl.classList.add("on");
   const lang = S.lang;
+  const task = globalThis.ANAgentPill && ANAgentPill.startTask
+    ? ANAgentPill.startTask({ agent: "translator", q: t("tr.siteGo", { lang: nativeName(lang) }), story: S.current && S.current.id === id ? { id, title: S.current.title } : { id, title: "" } })
+    : null;
+  const show = async () => {
+    S.trOrig.delete(id + ":" + lang);
+    S.trShown.add(id);
+    await storyPage(id);
+  };
   try {
     const m = await assistantLlm();
+    if (task) task.model(m.model);
     status.textContent = t("tl.withModel", { m: m.model });
     const src = await api("GET", "/api/stories/" + encodeURIComponent(id) + "/translation-source?lang=" + encodeURIComponent(lang));
+    if (task) task.step("mcp_translation_source", true);
     const items = src.items || src.texts || [];
+    if (!items.length || src.existing === "done") {
+      if (task) task.done(true);
+      await show();
+      return;
+    }
     const parts = [];
     let part = [], chars = 0;
     for (const x of items) {
@@ -165,7 +182,7 @@ async function assistantTranslate(id, btn, status) {
       part.push(x); chars += x.text.length;
     }
     if (part.length) parts.push(part);
-    let kept = 0, failed = 0;
+    let kept = 0, failed = 0, exists = false;
     translateStrings.lastError = null;
     let tick = null;
     const one = async (p) => {
@@ -192,19 +209,30 @@ async function assistantTranslate(id, btn, status) {
         break;
       }
       if (!done.length) continue;
-      await api("POST", "/api/stories/" + encodeURIComponent(id) + "/translations", { lang, sig: src.sig, model: m.model, items: done });
-      kept += done.length;
+      try {
+        await api("POST", "/api/stories/" + encodeURIComponent(id) + "/translations", { lang, sig: src.sig, model: m.model, items: done });
+        if (task) task.step("mcp_add_translation", true);
+        kept += done.length;
+      } catch (e) {
+        if (e && e.code === "exists") { exists = true; break; }
+        throw e;
+      }
     }
-    if (!kept) throw translateStrings.lastError || new Error(t("tl.badReply"));
-    S.trOrig.delete(id + ":" + lang);
-    S.trShown.add(id);
-    await storyPage(id);
-    if (failed) {
+    if (!kept && !exists) throw translateStrings.lastError || new Error(t("tl.badReply"));
+    if (task) task.done(true);
+    await show();
+    if (failed && !exists) {
       const bar = document.querySelector(".tr-line .note[aria-live]");
       const e = translateStrings.lastError;
       if (bar) bar.textContent = t("tl.someFailed", { n: failed }) + (e ? " " + (e.code ? why(e) : String(e.message || e)) : "");
     }
-  } catch (e) { btn.disabled = false; status.textContent = e.code ? why(e) : String(e.message || e); }
+  } catch (e) {
+    if (task) task.done(false, e);
+    if (btn) btn.disabled = false;
+    status.textContent = e.code ? why(e) : String(e.message || e);
+  } finally {
+    if (faceEl && faceEl.classList) faceEl.classList.remove("on");
+  }
 }
 
 async function siteTranslate(id, btn, status) {

@@ -449,7 +449,56 @@
     setInterval(tick, 1000);
   }
 
+  /** Record a direct browser-side agent task (e.g. story translation by polyglottus) outside the chat trace. */
+  function startTask({ agent, q, story, path, model }) {
+    const at = Date.now();
+    const id = "t" + at.toString(36) + "-" + Math.random().toString(36).slice(2, 7);
+    const row = { a: agent, kind: "site", name: "", host: "", by: -1, state: "working", at, ms: null, now: "", did: [], said: "", error: "" };
+    const rec = {
+      v: 1, id, q: String(q || "").slice(0, 300), story: story || null, path: path || location.pathname,
+      at, ms: null, state: "working", error: "", agents: [row], models: [], notes: [],
+      steps: [{ at, k: "start", a: 0 }], tab: TAB, beat: at, chat: "",
+    };
+    const addModel = (m) => {
+      if (!m) return;
+      const cur = rec.models.find((x) => x.m === m);
+      if (cur) cur.n++; else rec.models.push({ m, n: 1 });
+    };
+    if (model) addModel(model);
+    runs.push(rec);
+    changed(true);
+    return {
+      model: (m) => { addModel(m); changed(false); },
+      step: (tool, ok = true, why = "") => {
+        const tAt = Date.now();
+        row.now = tool;
+        const d = row.did.find((x) => x.t === tool);
+        if (d) { d.n++; if (!ok) { d.failed++; if (why) d.why = why; } }
+        else row.did.push({ t: tool, n: 1, failed: ok ? 0 : 1, declined: 0, why });
+        rec.steps.push({ at: tAt, k: "tool", a: 0, t: tool, ok, ...(why ? { why } : {}) });
+        rec.beat = tAt;
+        changed(false);
+      },
+      done: (ok, error = "") => {
+        if (rec.state !== "working") return;
+        const end = Date.now();
+        const state = ok ? "done" : "failed";
+        const msg = ok ? "" : String((error && error.message) || error || "").split("\n")[0].slice(0, 220);
+        row.state = state;
+        row.ms = Math.max(0, end - row.at);
+        row.now = "";
+        row.error = msg;
+        rec.state = state;
+        rec.ms = Math.max(0, end - rec.at);
+        rec.error = msg;
+        rec.beat = end;
+        rec.steps.push({ at: end, k: "end", a: 0, state, ms: row.ms, ...(msg ? { why: msg } : {}) });
+        changed(true);
+      },
+    };
+  }
+
   /** The site's agent `raw` at work now, or undefined. */
   const at = (raw) => site.working.find((w) => w.agent === raw);
-  globalThis.ANAgentPill = { mount, follow, turned, place, draw, forget, calls: () => runs, card, at, look, mapAgent, siteName, storyLink, face, badge, clock, span, stamp, stepRow, TOOL_KEY, HIDDEN };
+  globalThis.ANAgentPill = { mount, follow, turned, place, draw, forget, startTask, calls: () => runs, card, at, look, mapAgent, siteName, storyLink, face, badge, clock, span, stamp, stepRow, TOOL_KEY, HIDDEN };
 })();
