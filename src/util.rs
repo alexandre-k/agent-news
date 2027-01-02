@@ -107,6 +107,98 @@ pub fn handle(subject: &str) -> String {
     hash(&format!("handle:{subject}"))[..6].to_string()
 }
 
+/// Deterministic two-word handle from a seed (256 adjectives × 256 nouns = 65,536 names).
+pub fn word_handle(seed: &str) -> String {
+    let digest = Sha256::digest(seed.as_bytes());
+    let adj = ADJECTIVES[digest[0] as usize];
+    let noun = NOUNS[digest[1] as usize];
+    format!("{adj}-{noun}")
+}
+
+/// Public display name for a member/admin when no verified domain handle is set.
+/// Internal agents and system identities keep their fixed names.
+pub fn member_name(subject: &str) -> String {
+    if let Some(name) = subject.strip_prefix("agent:") {
+        return name.to_string();
+    }
+    if subject == crate::auth::access::OPEN {
+        return "open-demo".to_string();
+    }
+    if subject == crate::auth::access::VISITORS {
+        return "visitor-agent".to_string();
+    }
+    word_handle(&format!("handle:{subject}"))
+}
+
+const ADJECTIVES: [&str; 256] = [
+    "agile", "alert", "amber", "ample", "arch", "arid", "ash", "azure",
+    "bold", "brass", "brave", "brief", "bright", "brisk", "broad", "bronze",
+    "calm", "candid", "cedar", "chalk", "civic", "clean", "clear", "clever",
+    "close", "cobalt", "cool", "copper", "coral", "crisp", "cured", "cyan",
+    "daring", "dawn", "deep", "deft", "dense", "dew", "dusk", "eager",
+    "early", "earth", "east", "ebon", "elder", "elm", "even", "exact",
+    "faint", "fair", "fast", "fern", "firm", "fleet", "flint", "flora",
+    "focal", "fond", "frank", "fresh", "frost", "full", "gentle", "gilt",
+    "glad", "glass", "gold", "good", "grand", "gray", "green", "hale",
+    "happy", "hardy", "hazel", "hearty", "high", "honest", "humble", "idle",
+    "indigo", "inner", "iron", "ivory", "jade", "jaunty", "jolly", "just",
+    "keen", "kind", "larch", "late", "laurel", "leaf", "lean", "level",
+    "light", "lilac", "lime", "linen", "lithe", "lively", "loam", "local",
+    "long", "loyal", "lucid", "lunar", "lush", "maple", "marine", "mellow",
+    "merry", "mild", "mint", "misty", "modest", "moss", "muted", "navy",
+    "neat", "new", "nimble", "noble", "north", "noted", "novel", "oaken",
+    "ochre", "olive", "opal", "open", "outer", "pale", "paper", "pearl",
+    "pewter", "pine", "placid", "plain", "plumb", "plum", "polar", "poised",
+    "polite", "prime", "proud", "pure", "quick", "quiet", "rapid", "rare",
+    "ready", "real", "red", "reed", "regal", "rich", "right", "ripe",
+    "roan", "robust", "rosy", "round", "royal", "ruby", "ruddy", "rural",
+    "russet", "rust", "sable", "sage", "salt", "sandy", "satin", "scarlet",
+    "seine", "serene", "sharp", "sheer", "short", "silver", "simple", "sleek",
+    "slim", "slow", "smart", "smooth", "snow", "sober", "soft", "solar",
+    "solid", "sound", "south", "spare", "sparse", "spice", "spruce", "stable",
+    "stark", "steady", "steel", "steep", "still", "stone", "stout", "strong",
+    "subtle", "sunny", "sure", "swank", "sweet", "swift", "tallow", "tawny",
+    "teal", "tender", "terse", "tidy", "timber", "trim", "true", "umber",
+    "upper", "urban", "valid", "vast", "velvet", "vernal", "vivid", "warm",
+    "west", "white", "whole", "wide", "wild", "willow", "wise", "witty",
+    "wooden", "worthy", "woven", "yellow", "young", "zealous", "zen", "zesty",
+];
+
+const NOUNS: [&str; 256] = [
+    "acorn", "alder", "anchor", "anise", "anvil", "arch", "arrow", "aspen",
+    "atlas", "badge", "barge", "basin", "beacon", "beech", "bell", "bench",
+    "birch", "blade", "bloom", "boat", "book", "bough", "brook", "brush",
+    "cairn", "canal", "candle", "canyon", "cape", "cedar", "chalk", "chart",
+    "chime", "cliff", "clock", "cloud", "clover", "coast", "comet", "compass",
+    "coral", "cord", "cove", "crane", "creek", "crest", "crown", "cypress",
+    "dale", "dart", "delta", "desk", "dial", "dock", "dome", "dove",
+    "draft", "drift", "dune", "eagle", "echo", "eddy", "elm", "ember",
+    "fable", "falcon", "ferry", "field", "finch", "fjord", "flame", "flask",
+    "flint", "flute", "folio", "ford", "forge", "fountain", "fox", "frame",
+    "frost", "gable", "garden", "gate", "gecko", "glade", "glen", "globe",
+    "gorge", "grain", "grove", "gull", "harbor", "harp", "haven", "hawk",
+    "hearth", "heath", "hedge", "helm", "heron", "hill", "hollow", "horn",
+    "hound", "inlet", "iris", "island", "ivy", "jay", "jetty", "juniper",
+    "keel", "kestrel", "key", "kiln", "kite", "knoll", "lake", "lamp",
+    "lance", "lantern", "larch", "lark", "latch", "laurel", "leaf", "ledge",
+    "lens", "lichen", "lily", "linden", "linen", "lock", "lodge", "loom",
+    "lotus", "lute", "lynx", "maple", "marsh", "mast", "meadow", "mesa",
+    "mill", "mint", "mirror", "moat", "moon", "moss", "moth", "mount",
+    "myrtle", "niche", "north", "note", "oak", "oar", "olive", "orchid",
+    "osprey", "otter", "owl", "page", "palm", "panel", "path", "peak",
+    "pebble", "pen", "perch", "petal", "pier", "pine", "piper", "plume",
+    "pond", "poplar", "port", "prism", "quail", "quartz", "quill", "raft",
+    "rain", "raven", "reach", "reed", "reef", "ridge", "ring", "river",
+    "robin", "rock", "root", "rose", "rowan", "rune", "rush", "sage",
+    "sail", "sand", "scale", "scope", "scroll", "seal", "seed", "shade",
+    "shell", "shore", "sill", "slate", "slope", "snipe", "sparrow", "spire",
+    "spool", "spring", "spruce", "star", "stem", "stone", "stork", "stream",
+    "summit", "sun", "swan", "swift", "tarn", "tern", "thistle", "thorn",
+    "thrush", "tide", "timber", "tower", "trail", "tree", "trove", "tulip",
+    "vale", "valley", "vase", "vault", "verge", "vine", "vole", "wave",
+    "well", "wharf", "willow", "wind", "wing", "wood", "wren", "yarrow",
+];
+
 /// Key that identifies "the same story" for a reader request: its link without
 /// tracking parameters, or the headline's words.
 pub fn story_key(url: Option<&str>, title: &str) -> String {
@@ -232,5 +324,9 @@ mod tests {
         );
         assert_eq!(story_key(None, "Fed holds rates"), story_key(None, "rates: Fed holds"));
         assert_eq!(handle("abc").len(), 6);
+        assert_eq!(word_handle("handle:abc"), word_handle("handle:abc"));
+        assert!(member_name("abc").contains('-'));
+        assert_ne!(member_name("abc"), member_name("def"));
+        assert_eq!(member_name("agent:polyglottus"), "polyglottus");
     }
 }

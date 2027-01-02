@@ -1035,8 +1035,9 @@ pub(super) async fn keep_translation(app: &App, h: &HeaderMap, key: &str, src: (
             if n < a * 0.3 || n > a * 3.0 + 200.0 {
                 return Err(err(StatusCode::BAD_REQUEST, "length", "a translation is about as long as its text"));
             }
+            let by_handle = app.db.display_handle(&s.sub).await;
             json!({"lang": lang, "title": util::clip(b.title.as_deref().unwrap_or("").trim(), 200), "dek": util::clip(b.dek.as_deref().unwrap_or("").trim(), 400),
-                "body": crate::editorial::rhetoric::normalize_spans(body.trim()), "by": {"kind": "reader", "handle": util::handle(&s.sub), "model": util::clip(b.model.trim(), 80)}, "at": now})
+                "body": crate::editorial::rhetoric::normalize_spans(body.trim()), "by": {"kind": "reader", "handle": by_handle, "model": util::clip(b.model.trim(), 80)}, "at": now})
         }
         None => {
             if !app.llm.house_configured() {

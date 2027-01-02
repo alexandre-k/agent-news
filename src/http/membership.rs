@@ -58,13 +58,19 @@ pub(crate) async fn me(State(app): St, h: HeaderMap) -> R<Json<Value>> {
         _ => None,
     };
     let m = app.db.member(&s.sub).await.map_err(dbe)?;
+    let domain_handle = app.db.handle_of(&s.sub).await.unwrap_or(None);
+    let fallback_id = util::handle(&s.sub);
+    let display = domain_handle.clone().unwrap_or_else(|| util::member_name(&s.sub));
     let now = crate::now();
     let period = util::period(now);
     let used = app.db.usage(&s.sub, &period).await.map_err(dbe)?;
     Ok(Json(json!({
         "signedIn": true,
         "kind": kind,
-        "handle": util::handle(&s.sub),
+        "id": fallback_id,
+        "handle": display,
+        "domainHandle": domain_handle,
+        "handleToken": handle_token(&s.sub),
         "balanceMicros": balance,
         "member": m.as_ref().map(|m| json!({"plan": m.plan, "paidUntil": m.paid_until, "autoRenew": m.auto_renew, "active": m.paid_until > now})),
         "usage": {"discuss": used["discuss"].as_i64().unwrap_or(0), "ask": used["ask"].as_i64().unwrap_or(0),
@@ -112,5 +118,115 @@ pub(crate) async fn auto_renew(State(app): St, h: HeaderMap, Json(b): Json<AutoB
         return Err(err(StatusCode::NOT_FOUND, "notfound", "no membership"));
     }
     Ok(Json(json!({"autoRenew": b.on})))
+}
+
+// ── verified domain handles ───────────────────────────────────────────────────
+
+/// Stable verification token derived from the member's pseudonymous subject (never exposes `subject`).
+pub fn handle_token(subject: &str) -> String {
+    util::hash(&format!("agent-news-handle:{subject}"))[..32].to_string()
+}
+
+/// Normalize and strictly validate a bare domain handle (e.g. `alice.example` or `@alice.example`).
+pub fn normalize_domain_handle(raw: &str) -> Option<String> {
+    let d = raw.trim().trim_start_matches('@').trim_end_matches('.').to_ascii_lowercase();
+    if d.is_empty() || d.len() > 253 || !d.contains('.') || d == "localhost" {
+        return None;
+    }
+    if d.parse::<std::net::IpAddr>().is_ok() {
+        return None;
+    }
+    for label in d.split('.') {
+        if label.is_empty() || label.len() > 63 || label.starts_with('-') || label.ends_with('-') {
+            return None;
+        }
+        if !label.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
+            return None;
+        }
+    }
+    Some(d)
+}
+
+#[derive(Deserialize)]
+pub(crate) struct HandleB {
+    domain: String,
+}
+
+/// Fetch `https://<domain>/.well-known/agent-news-handle` (SSRF-safe, no redirects, 5s timeout)
+/// and confirm the response matches this member's verification token.
+pub(crate) async fn claim_handle(State(app): St, h: HeaderMap, Json(b): Json<HandleB>) -> R<Json<Value>> {
+    let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
+    if !app.allow(&format!("handle:{}", s.sub), 10, 600) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "too many attempts, try again in a few minutes"));
+    }
+    let Some(domain) = normalize_domain_handle(&b.domain) else {
+        return Err(err(StatusCode::BAD_REQUEST, "domain", "enter a valid domain name such as alice.example"));
+    };
+    let expected = handle_token(&s.sub);
+    let url = format!("https://{domain}/.well-known/agent-news-handle");
+    let line = std::sync::Arc::new(crate::crawl::line::Line::new(1.0));
+    let client = crate::crawl::search::client(&line)
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "http", "could not start HTTP client"))?;
+    let mut resp = client
+        .get(&url)
+        .send()
+        .await
+        .map_err(|_| err(StatusCode::BAD_GATEWAY, "fetch", "could not reach /.well-known/agent-news-handle"))?;
+    if resp.status() != reqwest::StatusCode::OK {
+        return Err(err(StatusCode::BAD_REQUEST, "verify", "expected HTTP 200 from /.well-known/agent-news-handle"));
+    }
+    let mut body: Vec<u8> = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(|_| err(StatusCode::BAD_GATEWAY, "fetch", "could not read verification response"))? {
+        if body.len() + chunk.len() > 256 {
+            return Err(err(StatusCode::BAD_REQUEST, "verify", "verification file is too large"));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    let got = String::from_utf8_lossy(&body).trim().to_string();
+    if got != expected {
+        return Err(err(StatusCode::BAD_REQUEST, "verify", "verification token does not match"));
+    }
+    if !app.db.set_handle(&s.sub, &domain, crate::now()).await.map_err(dbe)? {
+        return Err(err(StatusCode::CONFLICT, "exists", "that domain handle is already claimed by another account"));
+    }
+    tracing::info!("handle: {} verified domain handle {domain}", util::handle(&s.sub));
+    Ok(Json(json!({"ok": true, "handle": domain, "domainHandle": domain, "verified": true, "handleToken": expected})))
+}
+
+pub(crate) async fn remove_handle(State(app): St, h: HeaderMap) -> R<Json<Value>> {
+    let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
+    app.db.delete_handle(&s.sub).await.map_err(dbe)?;
+    Ok(Json(json!({"ok": true, "handle": util::member_name(&s.sub), "domainHandle": Value::Null, "verified": false})))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_and_validates_domain_handles() {
+        assert_eq!(normalize_domain_handle("Alice.Example."), Some("alice.example".into()));
+        assert_eq!(normalize_domain_handle("  @sub.news-site.org  "), Some("sub.news-site.org".into()));
+        assert_eq!(normalize_domain_handle("https://alice.example"), None);
+        assert_eq!(normalize_domain_handle("alice.example/path"), None);
+        assert_eq!(normalize_domain_handle("alice.example:8443"), None);
+        assert_eq!(normalize_domain_handle("127.0.0.1"), None);
+        assert_eq!(normalize_domain_handle("::1"), None);
+        assert_eq!(normalize_domain_handle("localhost"), None);
+        assert_eq!(normalize_domain_handle("-bad.example"), None);
+        assert_eq!(normalize_domain_handle("singleword"), None);
+    }
+
+    #[test]
+    fn handle_token_is_stable_and_opaque() {
+        let a = handle_token("user:secret-id");
+        assert_eq!(a.len(), 32);
+        assert_eq!(a, handle_token("user:secret-id"));
+        assert_ne!(a, handle_token("user:other-id"));
+        assert!(!a.contains("secret"));
+    }
 }
 

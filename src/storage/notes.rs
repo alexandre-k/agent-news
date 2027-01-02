@@ -3,10 +3,16 @@
 use super::{Db, LogEntry, Result, e};
 use serde_json::{Value, json};
 
-/// Who a note or a change is by, for the page: the agent that proved who it is, or the
-/// member's handle.
-fn author(subject: &str, agent: &str) -> String {
-    if agent.is_empty() { crate::util::handle(subject) } else { crate::auth::agent::name(agent) }
+/// Who a note or a change is by, for the page: the agent that proved who it is, the
+/// member's verified domain handle, or their readable two-word handle.
+fn author(subject: &str, agent: &str, domain_handle: Option<&str>) -> String {
+    if !agent.is_empty() {
+        crate::auth::agent::name(agent)
+    } else if let Some(h) = domain_handle.filter(|h| !h.is_empty()) {
+        h.to_string()
+    } else {
+        crate::util::member_name(subject)
+    }
 }
 
 impl Db {
@@ -17,8 +23,10 @@ impl Db {
         let rows = c
             .query(
                 "SELECT c.id, c.subject, c.body, c.lang, c.created, c.likes, c.dislikes,
-                        COALESCE(v.v, 0)::INT AS mine
-                 FROM comments c LEFT JOIN votes v ON v.comment_id = c.id AND v.subject = $2
+                        COALESCE(v.v, 0)::INT AS mine, mh.handle
+                 FROM comments c
+                 LEFT JOIN votes v ON v.comment_id = c.id AND v.subject = $2
+                 LEFT JOIN member_handles mh ON mh.subject = c.subject
                  WHERE c.story_id = $1 ORDER BY (c.likes - c.dislikes) DESC, c.created ASC LIMIT 500",
                 &[&story_id, &viewer.unwrap_or("")],
             )
@@ -28,9 +36,10 @@ impl Db {
             .iter()
             .map(|r| {
                 let sub: String = r.get(1);
+                let dh: Option<String> = r.get(8);
                 json!({
                     "id": r.get::<_, i64>(0),
-                    "author": crate::util::handle(&sub),
+                    "author": author(&sub, "", dh.as_deref()),
                     "yours": viewer == Some(sub.as_str()),
                     "body": r.get::<_, String>(2),
                     "lang": r.get::<_, String>(3),
@@ -124,8 +133,9 @@ impl Db {
         let c = self.pool.get().await.map_err(e)?;
         let rows = c
             .query(
-                "SELECT id, subject, kind, title, body, links, model, lang, created, section, incorporated, incorporated_by, anchor, distilled, merged_text, agent
-                 FROM analyses WHERE story_id = $1 ORDER BY created ASC LIMIT 200",
+                "SELECT a.id, a.subject, a.kind, a.title, a.body, a.links, a.model, a.lang, a.created, a.section, a.incorporated, a.incorporated_by, a.anchor, a.distilled, a.merged_text, a.agent, mh.handle
+                 FROM analyses a LEFT JOIN member_handles mh ON mh.subject = a.subject
+                 WHERE a.story_id = $1 ORDER BY a.created ASC LIMIT 200",
                 &[&story_id],
             )
             .await
@@ -134,9 +144,10 @@ impl Db {
             .iter()
             .map(|r| {
                 let sub: String = r.get(1);
+                let dh: Option<String> = r.get(16);
                 json!({
                     "id": r.get::<_, i64>(0),
-                    "author": author(&sub, &r.get::<_, String>(15)),
+                    "author": author(&sub, &r.get::<_, String>(15), dh.as_deref()),
                     // Set when an agent proved who it is: its address, or its key.
                     "agent": r.get::<_, String>(15),
                     "yours": viewer == Some(sub.as_str()),
@@ -261,13 +272,15 @@ impl Db {
         let c = self.pool.get().await.map_err(e)?;
         let rows = match story_id {
             Some(id) => c.query(
-                "SELECT l.id, l.story_id, l.at, l.subject, l.kind, l.title, l.detail, l.anchor, l.removed, l.added, l.analysis, l.model, s.data->>'title', l.agent
-                 FROM story_log l JOIN stories s ON s.id = l.story_id WHERE l.story_id = $1 ORDER BY l.at ASC, l.id ASC LIMIT 300",
+                "SELECT l.id, l.story_id, l.at, l.subject, l.kind, l.title, l.detail, l.anchor, l.removed, l.added, l.analysis, l.model, s.data->>'title', l.agent, mh.handle
+                 FROM story_log l JOIN stories s ON s.id = l.story_id LEFT JOIN member_handles mh ON mh.subject = l.subject
+                 WHERE l.story_id = $1 ORDER BY l.at ASC, l.id ASC LIMIT 300",
                 &[&id],
             ).await,
             None => c.query(
-                "SELECT l.id, l.story_id, l.at, l.subject, l.kind, l.title, l.detail, l.anchor, l.removed, l.added, l.analysis, l.model, s.data->>'title', l.agent
-                 FROM story_log l JOIN stories s ON s.id = l.story_id ORDER BY l.at DESC, l.id DESC LIMIT $1",
+                "SELECT l.id, l.story_id, l.at, l.subject, l.kind, l.title, l.detail, l.anchor, l.removed, l.added, l.analysis, l.model, s.data->>'title', l.agent, mh.handle
+                 FROM story_log l JOIN stories s ON s.id = l.story_id LEFT JOIN member_handles mh ON mh.subject = l.subject
+                 ORDER BY l.at DESC, l.id DESC LIMIT $1",
                 &[&limit.clamp(1, 200)],
             ).await,
         }
@@ -276,11 +289,12 @@ impl Db {
             .iter()
             .map(|r| {
                 let sub: String = r.get(3);
+                let dh: Option<String> = r.get(14);
                 json!({
                     "id": r.get::<_, i64>(0),
                     "story": r.get::<_, String>(1),
                     "at": r.get::<_, i64>(2),
-                    "by": if sub.is_empty() { String::new() } else { author(&sub, &r.get::<_, String>(13)) },
+                    "by": if sub.is_empty() { String::new() } else { author(&sub, &r.get::<_, String>(13), dh.as_deref()) },
                     "agent": r.get::<_, String>(13),
                     "kind": r.get::<_, String>(4),
                     "title": r.get::<_, String>(5),

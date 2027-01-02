@@ -442,7 +442,7 @@ function renderAccount() {
   // opens /admin by its address.
   if (!S.me.signedIn) return;
   a.append(el("span", { class: "acct-id" }, el("span", { class: "dot" + (isMember() ? " on" : ""), "aria-hidden": "true" }),
-    el("span", { class: "acct-long", text: t("acct.you", { handle: S.me.handle }) }),
+    el("span", { class: "acct-long", text: S.me.domainHandle ? S.me.domainHandle : t("acct.you", { handle: S.me.handle }) }),
     el("span", { class: "acct-short", text: S.me.handle })));
 }
 

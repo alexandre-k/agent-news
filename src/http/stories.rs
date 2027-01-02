@@ -598,7 +598,8 @@ pub(crate) async fn add_translation(State(app): St, h: HeaderMap, Path(id): Path
     }
     let mut v = translate::apply(base.as_ref().unwrap_or(&r.data), &pairs);
     v["lang"] = json!(lang);
-    v["translatedBy"] = json!({"kind": "reader", "handle": util::handle(&s.sub), "model": util::clip(b.model.trim(), 80)});
+    let by_handle = app.db.display_handle(&s.sub).await;
+    v["translatedBy"] = json!({"kind": "reader", "handle": by_handle, "model": util::clip(b.model.trim(), 80)});
     let complete = wanted.keys().all(|p| done.contains(p));
     let status = if complete { "done" } else { "partial" };
     if complete {
@@ -612,7 +613,7 @@ pub(crate) async fn add_translation(State(app): St, h: HeaderMap, Path(id): Path
         return Err(err(StatusCode::CONFLICT, "exists", "a translation into that language is already there"));
     }
     let missing = wanted.len() - wanted.keys().filter(|p| done.contains(*p)).count();
-    tracing::info!(story = %id, lang = %lang, "translation of {id} into {lang}: {} texts added by {}, {missing} still missing", pairs.len(), util::handle(&s.sub));
+    tracing::info!(story = %id, lang = %lang, "translation of {id} into {lang}: {} texts added by {}, {missing} still missing", pairs.len(), by_handle);
     Ok(Json(json!({"id": id, "lang": lang, "texts": pairs.len(), "status": status, "missing": missing, "of": wanted.len(),
         "next": if complete { Value::Null } else { json!("call translation_source again: it lists only the texts still missing") },
         "link": format!("{}/story/{}", app.cfg.public_url, id)})))

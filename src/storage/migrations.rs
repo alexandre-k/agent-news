@@ -415,4 +415,13 @@ CREATE TABLE IF NOT EXISTS agent_steps (
     data JSONB NOT NULL,
     PRIMARY KEY (run, n)
 );
+"#, r#"
+-- Optional verified domain handle claimed by a member or admin (e.g. alice.example),
+-- proven by serving their handle token at https://<domain>/.well-known/agent-news-handle.
+CREATE TABLE IF NOT EXISTS member_handles (
+    subject      TEXT PRIMARY KEY,
+    handle       TEXT NOT NULL UNIQUE,
+    verified_at  BIGINT NOT NULL,
+    last_checked BIGINT NOT NULL
+);
 "#];

@@ -18,6 +18,45 @@ impl Db {
         Ok(c.query_opt("SELECT 1 FROM admins WHERE subject = $1", &[&subject]).await.map_err(e)?.is_some())
     }
 
+    // ── verified domain handles ───────────────────────────────────────────────
+
+    pub async fn handle_of(&self, subject: &str) -> Result<Option<String>> {
+        let c = self.pool.get().await.map_err(e)?;
+        Ok(c.query_opt("SELECT handle FROM member_handles WHERE subject = $1", &[&subject])
+            .await
+            .map_err(e)?
+            .map(|r| r.get(0)))
+    }
+
+    /// Store a verified domain handle for `subject`. Returns false if another account owns it.
+    pub async fn set_handle(&self, subject: &str, handle: &str, now: i64) -> Result<bool> {
+        let c = self.pool.get().await.map_err(e)?;
+        let n = c
+            .execute(
+                "INSERT INTO member_handles (subject, handle, verified_at, last_checked)
+                 VALUES ($1, $2, $3, $3)
+                 ON CONFLICT (subject) DO UPDATE SET handle = EXCLUDED.handle, verified_at = EXCLUDED.verified_at, last_checked = EXCLUDED.last_checked
+                 WHERE NOT EXISTS (SELECT 1 FROM member_handles m WHERE m.handle = EXCLUDED.handle AND m.subject <> EXCLUDED.subject)",
+                &[&subject, &handle, &now],
+            )
+            .await
+            .map_err(e)?;
+        Ok(n == 1)
+    }
+
+    pub async fn delete_handle(&self, subject: &str) -> Result<bool> {
+        let c = self.pool.get().await.map_err(e)?;
+        Ok(c.execute("DELETE FROM member_handles WHERE subject = $1", &[&subject]).await.map_err(e)? == 1)
+    }
+
+    /// Public display handle: verified domain handle if set, else the readable two-word handle.
+    pub async fn display_handle(&self, subject: &str) -> String {
+        if let Ok(Some(h)) = self.handle_of(subject).await {
+            return h;
+        }
+        crate::util::member_name(subject)
+    }
+
     /// (subject, added, added_by), oldest first.
     pub async fn admins(&self) -> Result<Vec<(String, i64, String)>> {
         let c = self.pool.get().await.map_err(e)?;

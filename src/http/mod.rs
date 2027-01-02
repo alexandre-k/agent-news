@@ -772,6 +772,7 @@ pub fn router(app: App) -> Router {
         .route("/api/login", post(membership::login))
         .route("/api/logout", post(membership::logout))
         .route("/api/me", get(membership::me))
+        .route("/api/me/handle", post(membership::claim_handle).delete(membership::remove_handle))
         .route("/api/subscribe", post(membership::subscribe))
         .route("/api/subscribe/auto", post(membership::auto_renew))
         .route("/api/discuss/find", get(discuss::discuss_find_get).post(discuss::discuss_find))
