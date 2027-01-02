@@ -132,7 +132,7 @@
     const by = new Map();
     for (const d of a.did) {
       if (HIDDEN.includes(d.t)) continue;
-      const k = toolText(d.t), x = by.get(k) || { n: 0, failed: 0, declined: 0, why: "" };
+      const k = d.label || toolText(d.t), x = by.get(k) || { n: 0, failed: 0, declined: 0, why: "" };
       by.set(k, { n: x.n + d.n, failed: x.failed + d.failed, declined: x.declined + d.declined, why: d.why || x.why });
     }
     return [...by].map(([what, x]) => el("li", { class: x.failed ? "bad" : null }, what + (x.n > 1 ? " ×" + x.n : ""),
@@ -148,7 +148,7 @@
       const name = r.agents[s.a] ? nameOf(r.agents[s.a]) : "";
       if (s.k === "start") return t("run.k.start", { name });
       if (s.k === "end") return name + ": " + t("run.s." + s.state);
-      return name + ": " + (s.k === "model" ? t("run.k.asked", { model: s.m }) : toolText(s.t));
+      return name + ": " + (s.k === "model" ? t("run.k.asked", { model: s.m }) : s.label || toolText(s.t));
     };
     const raw = (k, x) => x ? el("p", { class: "note run-io" }, t(k) + " ", el("code", { text: x })) : null;
     const rows = (r.steps || []).filter((s) => !HIDDEN.includes(s.t)).map((s) => ({
@@ -469,13 +469,13 @@
     changed(true);
     return {
       model: (m) => { addModel(m); changed(false); },
-      step: (tool, ok = true, why = "") => {
+      step: (tool, ok = true, why = "", label = "") => {
         const tAt = Date.now();
         row.now = tool;
-        const d = row.did.find((x) => x.t === tool);
+        const d = row.did.find((x) => x.t === tool && (x.label || "") === label);
         if (d) { d.n++; if (!ok) { d.failed++; if (why) d.why = why; } }
-        else row.did.push({ t: tool, n: 1, failed: ok ? 0 : 1, declined: 0, why });
-        rec.steps.push({ at: tAt, k: "tool", a: 0, t: tool, ok, ...(why ? { why } : {}) });
+        else row.did.push({ t: tool, n: 1, failed: ok ? 0 : 1, declined: 0, why, ...(label ? { label } : {}) });
+        rec.steps.push({ at: tAt, k: "tool", a: 0, t: tool, ok, ...(why ? { why } : {}), ...(label ? { label } : {}) });
         rec.beat = tAt;
         changed(false);
       },

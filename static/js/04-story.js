@@ -160,6 +160,20 @@ function applyTrPaths(story, pairs) {
   }
 }
 
+// First few words and last few words of a translated batch (for the Agent Log).
+function trEdges(done) {
+  const clean = (x) => String((x && x.text) || "").replace(/\s+/g, " ").trim();
+  const clipHead = (s) => { const w = s.split(" "); return w.length > 4 ? w.slice(0, 4).join(" ") : s.length > 24 ? s.slice(0, 24) : s; };
+  const clipTail = (s) => { const w = s.split(" "); return w.length > 4 ? w.slice(-4).join(" ") : s.length > 24 ? s.slice(-24) : s; };
+  const first = clean(done[0]);
+  const last = clean(done[done.length - 1]);
+  if (!first) return "";
+  const head = clipHead(first);
+  const tail = clipTail(last);
+  if (done.length === 1 && head === tail) return "“" + head + "”";
+  return "“" + head + " … " + tail + "”";
+}
+
 // A story, translated with the assistant's model. Each part replaces the article
 // text in place right away as it arrives, and is saved in the background for every
 // reader of that language (kept once per language). A part that fails is tried
@@ -235,9 +249,10 @@ async function assistantTranslate(id, btn, status) {
         liveStatus = document.querySelector(".tr-line .note[aria-live]") || liveStatus;
       }
       // Save each part in the background without blocking the live replacement.
+      const edges = trEdges(done);
       saves.push(
         api("POST", "/api/stories/" + encodeURIComponent(id) + "/translations", { lang, sig: src.sig, model: m.model, items: done })
-          .then(() => { if (task) task.step("mcp_add_translation", true); })
+          .then(() => { if (task) task.step("mcp_add_translation", true, "", edges); })
           .catch((e) => { if (e && e.code === "exists") exists = true; })
       );
     }

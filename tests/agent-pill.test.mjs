@@ -247,7 +247,7 @@ test("startTask shows polyglottus while translating and records completion", asy
   p.api.draw();
   assert.match(p.text(".agent-pill-btn"), /polyglottus/);
   assert.ok(p.q(".agent-pill-btn").querySelectorAll("img").some((img) => /agent-polyglottus-/.test(img.attrs.src)));
-  task.step("mcp_add_translation", true);
+  task.step("mcp_add_translation", true, "", "“Le sommet s’ouvre … les sources [3].”");
   task.done(true);
   p.api.draw();
   const saved = JSON.parse(p.local.getItem("nsweb-chat:agent_news:runs"));
@@ -256,4 +256,5 @@ test("startTask shows polyglottus while translating and records completion", asy
   assert.equal(saved[0].agents[0].a, "translator");
   assert.equal(saved[0].models[0].m, "gpt-test");
   assert.deepEqual(saved[0].agents[0].did.map((d) => d.t), ["mcp_translation_source", "mcp_add_translation"]);
+  assert.equal(saved[0].steps[2].label, "“Le sommet s’ouvre … les sources [3].”");
 });
