@@ -493,8 +493,14 @@ function recordBlock(st) {
 // the central question, the record, and the deep check with the signals, sources
 // and method folded under it. A tab with nothing in it is left out.
 function artTabs(id, st, r, same) {
+  const lead = compact(() => leadBlock(st));
+  const orig = st.rewrite && lead
+    ? el("details", { class: "art-more rw-orig" },
+        el("summary", {}, el("span", { text: t("rw.full") }), el("span", { class: "note", text: t("rw.fullNote") })),
+        lead)
+    : lead;
   const panes = [
-    ["research", "art.tabResearch", "research", [st.rewrite ? compact(() => rewriteBlock(id, st)) : null, compact(() => leadBlock(st)), compact(() => likelyBlock(id, st)), researchArticle(st)]],
+    ["research", "art.tabResearch", "research", [st.rewrite ? compact(() => rewriteBlock(id, st)) : null, orig, compact(() => likelyBlock(id, st)), researchArticle(st)]],
     ["question", "art.tabQuestion", "chat", [compact(() => questionBlock(st))]],
     ["record", "art.tabRecord", "check", [compact(() => recordBlock(st))]],
     ["check", "art.tabCheck", "search", [deepCheckBlock(id, st),

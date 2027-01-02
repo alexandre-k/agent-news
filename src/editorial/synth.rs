@@ -138,7 +138,7 @@ fn rewrite_sys(lang: &str, method: &str) -> String {
         "You are the editor of a balanced news site. Rewrite a story page that grew complex into one clear, well-formatted article in Markdown: \
 a short lead, then sections with ## headings, short sentences, lists only where they help. \
 Length: as long as the story needs, usually 1,500 to 3,000 words, and never more than 4,000 (a 20-minute read); a small story is shorter. Synthesize: merge what repeats, keep every distinct point, \
-the case for and against with the replies, what is disputed and what is unknown. Merge readers' additions into the text and credit each where you use it \
+the case for and against with the replies, what is disputed and what is unknown. Weave readers' additions directly into the sections where they belong — do not put them in a separate \"Reader Corrections\" section at the end — and credit each where you use it \
 (\"as reader be11a5 noted\"). Add nothing that is not in the page, and cite sources as [n] with the page's numbers. \
 Write in {name}, the story's language. Do not translate: any quote or passage in another language stays in its own language, word for word. \
 Label passages that matter with spans as the method says: [exact words]{{.claim .emotion weight=prior tone=-1 device=authority}}. \
@@ -262,7 +262,7 @@ pub async fn draft(app: &App, id: &str, by: &str, again: Option<&str>) -> Result
                 d["status"] = json!("pending");
                 d["by"] = json!(by);
                 d["started"] = json!(started);
-                d["model"] = json!(app.cfg.model_analysis);
+                d["model"] = json!(app.llm.route(&app.cfg.model_analysis));
                 let _ = app.db.kv_set(&key, &d, crate::now()).await;
             }
         })

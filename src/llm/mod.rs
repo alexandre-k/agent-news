@@ -267,9 +267,22 @@ impl Llm {
         (!m.is_empty() && self.refused(&m)).then_some(m)
     }
 
+    /// Whether `model` came from an explicit per-agent override in `kv "agent_models"`.
+    fn is_agent_override(&self, model: &str) -> bool {
+        let map = self.agent_models.read().unwrap_or_else(|e| e.into_inner());
+        scoped_agent().or_else(|| self.worker_identity()).is_some_and(|id| {
+            let canon = crate::telemetry::agent_identity(&id);
+            map.get(&id).is_some_and(|m| m == model) || map.get(canon).is_some_and(|m| m == model)
+        })
+    }
+
     /// After the site's model failed: send calls to the configured models (which
     /// have fallbacks) for a while, so one model an admin chose can't stop the site.
     fn refuse_site(&self, m: &str, why: &str) {
+        if self.is_agent_override(m) {
+            tracing::warn!("llm: agent override {m} failed ({why}); falling back for this call only");
+            return;
+        }
         let d = if unusable(why) || no_deployment(why) { SITE_REFUSED_FOR } else { SITE_BUSY_FOR };
         tracing::error!("llm: the site's model {m} failed ({why}); using the configured models for {} minutes", d.as_secs() / 60);
         *self.site_refused.write().unwrap_or_else(|e| e.into_inner()) = Some((m.to_string(), std::time::Instant::now(), d));
@@ -421,19 +434,30 @@ impl Llm {
         let mut last = String::new();
         // Free reasoning models often think aloud in the answer itself and run out
         // of room before the JSON: ask for the JSON alone, and after such a cut,
-        // say so and allow much more room.
+        // say so, turn off thinking, and allow much more room.
         let system = format!("{system}\n\n{JSON_ONLY}");
         let mut user = user.to_string();
         let mut nudged = false;
+        let mut skip_thinking = no_reasoning();
         for attempt in 1..=3u32 {
             act.attempt(attempt);
             act.state(format!("asking for JSON, attempt {attempt} of 3, up to {max_tokens} tokens"));
             if attempt > 1 {
                 act.retry_error(&last);
             }
-            let reply = match progress {
-                Some(p) => self.streamed(&key, payer.who(), model, &system, &user, max_tokens, json_mode, p).await,
-                None => self.asked(&key, payer.who(), model, &system, &user, max_tokens, json_mode).await,
+            let reply = if skip_thinking && !no_reasoning() {
+                with_reasoning(false, async {
+                    match progress {
+                        Some(p) => self.streamed(&key, payer.who(), model, &system, &user, max_tokens, json_mode, p).await,
+                        None => self.asked(&key, payer.who(), model, &system, &user, max_tokens, json_mode).await,
+                    }
+                })
+                .await
+            } else {
+                match progress {
+                    Some(p) => self.streamed(&key, payer.who(), model, &system, &user, max_tokens, json_mode, p).await,
+                    None => self.asked(&key, payer.who(), model, &system, &user, max_tokens, json_mode).await,
+                }
             };
             match reply {
                 Ok((text, finish)) => match extract_json(&text).or_else(|| repair_json(&text)) {
@@ -450,6 +474,7 @@ impl Llm {
                         crate::editorial::runs::step("check", false, json!({"reason": crate::editorial::runs::reason(&last), "error": last, "again": attempt < 3}));
                         if finish == "length" {
                             max_tokens = (max_tokens * 3).min(16_000);
+                            skip_thinking = true;
                             if !nudged {
                                 user.push_str(&format!("\n\n{CUT_OFF}"));
                                 nudged = true;
@@ -469,6 +494,7 @@ impl Llm {
                         crate::editorial::runs::step("check", false, json!({"reason": crate::editorial::runs::reason(&last), "error": last, "again": attempt < 3}));
                         if finish == "length" {
                             max_tokens = (max_tokens * 3).min(16_000);
+                            skip_thinking = true;
                             if !nudged {
                                 user.push_str(&format!("\n\n{CUT_OFF}"));
                                 nudged = true;
@@ -727,6 +753,7 @@ fn no_reasoning() -> bool {
 fn apply_reasoning(body: &mut Value) {
     if no_reasoning() {
         body["reasoning"] = json!({"enabled": false});
+        body["chat_template_kwargs"] = json!({"enable_thinking": false});
     }
 }
 
@@ -1100,6 +1127,7 @@ mod tests {
             let mut b = json!({"model": "openrouter/free"});
             apply_reasoning(&mut b);
             assert_eq!(b["reasoning"], json!({"enabled": false}));
+            assert_eq!(b["chat_template_kwargs"], json!({"enable_thinking": false}));
         })
         .await;
 
@@ -1107,6 +1135,7 @@ mod tests {
             let mut b = json!({"model": "openrouter/free"});
             apply_reasoning(&mut b);
             assert!(b.get("reasoning").is_none());
+            assert!(b.get("chat_template_kwargs").is_none());
         })
         .await;
     }

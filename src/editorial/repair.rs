@@ -225,7 +225,7 @@ async fn round(app: &App, per_day: u32) -> Result<(), String> {
     let job = format!("j-{}", &util::hash(&format!("repair{what}{now}"))[..16]);
     app.db.job_start(&job, "repair", None, now).await?;
     tracing::info!("{NAME}: repairing {what} ({} of {per_day} today)", state.used);
-    let r = execute(app, &work, &job).await;
+    let r = crate::llm::with_agent("fixitus", execute(app, &work, &job)).await;
     match &r {
         Ok(Some(id)) => tracing::info!(story = %id, "{NAME}: {what} is repaired"),
         Ok(None) => tracing::info!("{NAME}: nothing better was found for {what}"),
