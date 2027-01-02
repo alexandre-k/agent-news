@@ -144,7 +144,7 @@ function askLabels() {
     clearAllConfirm: t("ask.clearAllConfirm"),
     cleared: t("ask.cleared"),
     devWhy: t("ask.devWhy"),
-    privacy: t("assist.privacy"),
+    privacy: "",
     connecting: t("assist.connecting"),
     failed: t("assist.failed"),
     working: t("ask.working"),
@@ -344,38 +344,97 @@ const TR_MODEL_KEY = "anTranslateModel";
 function translateModelOverride() {
   try { return (localStorage.getItem(TR_MODEL_KEY) || "").trim(); } catch (_) { return ""; }
 }
+function translateModelChoices(saved, main) {
+  const seen = new Set();
+  const add = (m) => {
+    const v = String(m || "").trim();
+    if (v && /^[A-Za-z0-9/._:@-]+$/.test(v)) seen.add(v);
+  };
+  add(saved);
+  add(main);
+  const byok = document.getElementById("ns-byok");
+  if (byok) {
+    if (byok._models && typeof byok._models === "object") {
+      for (const list of Object.values(byok._models)) {
+        if (Array.isArray(list)) list.forEach(add);
+      }
+    }
+    const sel = byok.querySelectorAll ? byok.querySelectorAll("select option") : [];
+    for (const opt of sel) add(opt.value);
+    const root = byok.shadowRoot;
+    if (root) {
+      for (const opt of root.querySelectorAll("select option")) add(opt.value);
+    }
+  }
+  return [...seen].sort((a, b) => a.localeCompare(b));
+}
 function translateModelCard() {
   const box = $("askTranslateModel");
   if (!box) return;
   const saved = translateModelOverride();
   const main = assistantModel();
-  const input = el("input", { type: "text", value: saved, maxlength: 120, autocomplete: "off", placeholder: t("trm.placeholder"), "aria-label": t("trm.title") });
-  const status = el("span", { class: "note", "aria-live": "polite" });
-  const save = (val) => {
-    const clean = String(val || "").trim();
-    try {
-      if (clean) localStorage.setItem(TR_MODEL_KEY, clean);
-      else localStorage.removeItem(TR_MODEL_KEY);
-    } catch (_) {}
-    translateModelCard();
+  const listId = "trm-models";
+  const datalist = el("datalist", { id: listId });
+  const fillList = () => {
+    const models = translateModelChoices(translateModelOverride(), assistantModel());
+    datalist.replaceChildren(...models.map((m) => el("option", { value: m })));
   };
-  const onSubmit = (e) => {
-    e.preventDefault();
-    const clean = input.value.trim();
+  fillList();
+  const summary = el("p", { class: "note", text: saved ? t("trm.now", { m: saved }) : t("trm.same", { m: main || t("trm.default") }) });
+  const status = el("span", { class: "note", "aria-live": "polite" });
+  const input = el("input", {
+    type: "text",
+    value: saved,
+    maxlength: 120,
+    autocomplete: "off",
+    list: listId,
+    placeholder: t("trm.placeholder"),
+    "aria-label": t("trm.title"),
+  });
+  let resetBtn = null;
+  let timer = 0;
+  const applySave = (val) => {
+    const clean = String(val || "").trim();
     if (clean && !/^[A-Za-z0-9/._:@-]+$/.test(clean)) {
       status.textContent = t("trm.bad");
       return;
     }
-    save(clean);
+    try {
+      if (clean) localStorage.setItem(TR_MODEL_KEY, clean);
+      else localStorage.removeItem(TR_MODEL_KEY);
+    } catch (_) {}
+    status.textContent = "";
+    summary.textContent = clean ? t("trm.now", { m: clean }) : t("trm.same", { m: assistantModel() || t("trm.default") });
+    if (resetBtn) resetBtn.hidden = !clean;
+    fillList();
   };
-  const form = el("form", { class: "row tight wrap", onsubmit: onSubmit },
+  resetBtn = el("button", {
+    type: "button",
+    class: "ghost",
+    "data-icon": "undo",
+    text: t("trm.reset"),
+    hidden: !saved,
+    onclick: () => {
+      clearTimeout(timer);
+      input.value = "";
+      applySave("");
+    },
+  });
+  input.addEventListener("focus", fillList);
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => applySave(input.value), 250);
+  });
+  input.addEventListener("change", () => { clearTimeout(timer); applySave(input.value); });
+  input.addEventListener("blur", () => { clearTimeout(timer); applySave(input.value); });
+  const form = el("form", { class: "row tight wrap", onsubmit: (e) => { e.preventDefault(); clearTimeout(timer); applySave(input.value); } },
     input,
-    el("button", { type: "submit", class: "go", "data-icon": "check", text: t("trm.save") }),
-    saved ? el("button", { type: "button", class: "ghost", "data-icon": "undo", text: t("trm.reset"), onclick: () => save("") }) : null,
+    datalist,
+    resetBtn,
     status);
   box.replaceChildren(...[
     el("p", {}, el("b", { text: t("trm.title") })),
-    el("p", { class: "note", text: saved ? t("trm.now", { m: saved }) : t("trm.same", { m: main || t("trm.default") }) }),
+    summary,
     form,
     el("p", { class: "note", text: t("trm.note") }),
   ].filter(Boolean));

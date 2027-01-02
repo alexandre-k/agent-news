@@ -1265,6 +1265,7 @@ button.chip-x .ico{width:12px;height:12px}
 #assistant .ns-own-form label,#assistant .ns-field-row label{display:block}
 .ask-dev .ns-title,.ask-dev .ns-breadcrumb{display:none}
 #assistant .ns-anode{background:var(--s1);color:var(--ink)}
+#pageAgent .psa-partners,#pageAgent .psa-model-bar,#pageAgent .psa-sheet-body>.psa-privacy{display:none}
 .tr-written{display:inline-flex;vertical-align:middle}
 .tr-written .tr-flag{display:block;width:24px;height:16px;border-radius:3px;box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 18%,transparent)}
 .strip-grid li .tdots{margin:2px 0}
