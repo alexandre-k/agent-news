@@ -543,6 +543,20 @@ pub(super) async fn admin_tips_claim(State(app): St, h: HeaderMap, Json(b): Json
     Ok(Json(tips_payload(&app).await?))
 }
 
+/// Admins: bounded rolling 24h IP traffic overview with offline datacenter likelihood.
+pub(super) async fn admin_traffic(
+    State(app): St,
+    h: HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> R<Json<Value>> {
+    admin_of(&app, &h).await?;
+    let limit = q
+        .get("limit")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(100);
+    Ok(Json(crate::traffic::snapshot(limit)))
+}
+
 /// Manually batch-melt all unclaimed swapped ecash tokens to the attached Lightning Address.
 pub(super) async fn admin_tips_melt(State(app): St, h: HeaderMap) -> R<Json<Value>> {
     let s = admin_of(&app, &h).await?;

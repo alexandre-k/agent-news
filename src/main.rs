@@ -31,6 +31,7 @@ mod qlog;
 mod storage;
 mod telemetry;
 mod tools;
+mod traffic;
 mod util;
 
 pub fn now() -> i64 {

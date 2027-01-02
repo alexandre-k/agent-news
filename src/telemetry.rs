@@ -41,7 +41,7 @@ use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 use opentelemetry_sdk::trace::SdkTracerProvider;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::{LazyLock, Mutex};
 use tracing_subscriber::layer::SubscriberExt;
@@ -203,6 +203,9 @@ struct AgentMetrics {
     story_builds: BTreeMap<(String, String), u64>,
     story_build_secs: BTreeMap<String, f64>,
     mcp_tools: BTreeMap<(String, String), u64>,
+    reader_requests: BTreeMap<(String, String), u64>,
+    active_day: i64,
+    active_callers: BTreeMap<&'static str, HashSet<String>>,
 }
 
 static AGENT_METRICS: LazyLock<Mutex<AgentMetrics>> = LazyLock::new(|| Mutex::new(AgentMetrics::default()));
@@ -248,6 +251,41 @@ pub fn record_mcp_tool(tool: &str, status: &str) {
     *m.mcp_tools.entry((tool.to_string(), status.to_string())).or_default() += 1;
 }
 
+/// Fixed kinds emitted by `readers_active_today` even when zero.
+pub const ACTIVE_CALLER_KINDS: &[&str] = &["human_signed_in", "local_agent", "mcp_caller"];
+
+/// Count one human, bot-blocked, MCP, or browser-assistant request (no IP labels).
+pub fn record_reader_request(kind: &str, page: &str) {
+    let mut m = AGENT_METRICS.lock().unwrap_or_else(|e| e.into_inner());
+    *m.reader_requests
+        .entry((kind.to_string(), page.to_string()))
+        .or_default() += 1;
+}
+
+/// Record a privacy-safe daily active caller (SHA-256 hashed, rotated at UTC midnight).
+pub fn record_active_caller(kind: &'static str, raw_id: &str) {
+    let id = raw_id.trim();
+    if id.is_empty() {
+        return;
+    }
+    let today = crate::now().div_euclid(86_400);
+    record_active_caller_on(kind, id, today);
+}
+
+fn record_active_caller_on(kind: &'static str, id: &str, day: i64) {
+    let mut m = AGENT_METRICS.lock().unwrap_or_else(|e| e.into_inner());
+    if m.active_day != day {
+        m.active_day = day;
+        m.active_callers.clear();
+    }
+    let digest = Sha256::digest(format!("{day}:{kind}:{id}").as_bytes());
+    let key = hex::encode(&digest[..8]);
+    let set = m.active_callers.entry(kind).or_default();
+    if set.len() < 50_000 {
+        set.insert(key);
+    }
+}
+
 /// Format agent, LLM, MCP, edition, and build metrics in Prometheus text exposition format.
 pub fn agent_metrics() -> String {
     let m = AGENT_METRICS.lock().unwrap_or_else(|e| e.into_inner());
@@ -289,6 +327,20 @@ pub fn agent_metrics() -> String {
     let _ = writeln!(o, "# HELP mcp_tool_calls_total MCP tool calls by tool and status.\n# TYPE mcp_tool_calls_total counter");
     for ((tool, status), v) in &m.mcp_tools {
         let _ = writeln!(o, "mcp_tool_calls_total{{tool=\"{}\",status=\"{}\"}} {v}", prom_esc(tool), prom_esc(status));
+    }
+    let _ = writeln!(o, "# HELP reader_requests_total Requests by reader kind and page class (no IPs).\n# TYPE reader_requests_total counter");
+    for ((kind, page), v) in &m.reader_requests {
+        let _ = writeln!(o, "reader_requests_total{{kind=\"{}\",page=\"{}\"}} {v}", prom_esc(kind), prom_esc(page));
+    }
+    let today = crate::now().div_euclid(86_400);
+    let _ = writeln!(o, "# HELP readers_active_today Unique daily active callers by kind (hashed, rotated at UTC midnight).\n# TYPE readers_active_today gauge");
+    for kind in ACTIVE_CALLER_KINDS {
+        let count = if m.active_day == today {
+            m.active_callers.get(kind).map_or(0, HashSet::len)
+        } else {
+            0
+        };
+        let _ = writeln!(o, "readers_active_today{{kind=\"{kind}\"}} {count}");
     }
     o
 }
@@ -508,10 +560,40 @@ mod tests {
         record_edition_run("ok", 12.0);
         record_story_build("discuss", "ok", 3.2);
         record_mcp_tool("get_sources", "ok");
+        record_reader_request("human", "story");
+        record_active_caller("human_signed_in", "user:alice");
         let text = agent_metrics();
         assert!(text.contains("assistant_turns_total{agent=\"contrarius\",status=\"ok\"}"));
         assert!(text.contains("edition_runs_total{agent=\"lastminutus\",status=\"ok\"}"));
         assert!(text.contains("story_builds_total{agent=\"lastminutus\",kind=\"discuss\",status=\"ok\"}"));
         assert!(text.contains("mcp_tool_calls_total{tool=\"get_sources\",status=\"ok\"}"));
+        assert!(text.contains("reader_requests_total{kind=\"human\",page=\"story\"}"));
+        assert!(text.contains("readers_active_today{kind=\"human_signed_in\"}"));
+        assert!(text.contains("readers_active_today{kind=\"local_agent\"}"));
+        assert!(text.contains("readers_active_today{kind=\"mcp_caller\"}"));
+    }
+
+    #[test]
+    fn combined_metrics_have_no_duplicate_type_headers() {
+        let combined = crate::editorial::newsroom::metrics()
+            + &crate::editorial::runs::metrics()
+            + &agent_metrics()
+            + &crate::mcp::identity::metrics();
+        let mut seen = HashSet::new();
+        for line in combined.lines() {
+            if let Some(rest) = line.strip_prefix("# TYPE ") {
+                let name = rest.split_whitespace().next().unwrap_or("");
+                assert!(seen.insert(name.to_string()), "duplicate # TYPE {name}");
+            }
+        }
+    }
+
+    #[test]
+    fn active_callers_rotate_on_new_utc_day() {
+        record_active_caller_on("local_agent", "agent:test-rot", 20_000);
+        record_active_caller_on("local_agent", "agent:test-rot", 20_001);
+        let m = AGENT_METRICS.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(m.active_day, 20_001);
+        assert_eq!(m.active_callers.get("local_agent").map_or(0, HashSet::len), 1);
     }
 }

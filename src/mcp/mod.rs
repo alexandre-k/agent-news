@@ -241,6 +241,7 @@ async fn serve(app: App, uri: Uri, h: HeaderMap, body: axum::body::Bytes) -> Res
     // The page's own assistant is its reader, not an agent with a name of its own.
     let agent = if page { None } else { Agent::of(&identity, &h, "POST", uri.path(), crate::now()) };
     if let Some(a) = &agent {
+        crate::telemetry::record_active_caller("mcp_caller", &a.id);
         a.seal(&app.cfg.session_key, &mut hh);
     }
     let caller = Caller {

@@ -633,6 +633,16 @@ async fn trace_request(State(app): St, mut req: axum::extract::Request, next: mi
     span.record("ms", ms);
     let _e = span.enter();
     let reads = method == axum::http::Method::GET || method == axum::http::Method::HEAD;
+    if status < 400 && !polled(&path) && !matches!(path.as_str(), "/healthz" | "/readyz" | "/metrics" | "/robots.txt") {
+        let page = page_class(&path);
+        if path == "/mcp" || path == "/mcp/member" {
+            crate::telemetry::record_reader_request("mcp", "mcp");
+            crate::traffic::record(&from, "mcp", &ua);
+        } else if path != "/api/agent/log" && reads && crate::http::bots::bot_word(&ua, &[]).is_none() {
+            crate::telemetry::record_reader_request("human", page);
+            crate::traffic::record(&from, "human", &ua);
+        }
+    }
     macro_rules! answered {
         ($lvl:ident) => {
             tracing::$lvl!(%method, %path, status, ms, "answered {method} {path} with {status} in {ms} ms")
@@ -663,6 +673,21 @@ async fn trace_request(State(app): St, mut req: axum::extract::Request, next: mi
         answered!(debug);
     }
     r
+}
+
+/// Low-cardinality page bucket for `reader_requests_total`.
+pub(crate) fn page_class(path: &str) -> &'static str {
+    if path == "/" {
+        "home"
+    } else if path.starts_with("/story/") {
+        "story"
+    } else if path == "/mcp" || path == "/mcp/member" {
+        "mcp"
+    } else if path.starts_with("/api/") {
+        "api"
+    } else {
+        "other"
+    }
 }
 
 /// Requests an open page repeats every few seconds, and the page's own files.
@@ -737,6 +762,7 @@ pub fn router(app: App) -> Router {
         .route("/api/builds", get(editorial::open_builds))
         .route("/api/builds/{id}/resume", post(editorial::resume_build))
         .route("/api/admin/activity", get(admin::admin_activity))
+        .route("/api/admin/traffic", get(admin::admin_traffic))
         .route("/api/admin/agents", axum::routing::put(admin::admin_agents))
         .route("/api/admin/model", axum::routing::put(admin::admin_model).delete(admin::admin_model_reset))
         .route("/api/admin/agent-models", get(admin::admin_agent_models_get).put(admin::admin_agent_models_put))

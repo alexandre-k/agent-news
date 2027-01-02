@@ -80,6 +80,9 @@ With no collector and `LOG_FORMAT=json`, the same lines go to the server's own o
 - Per-container workers: set `OTEL_SERVICE_NAME` per Deployment (`lastminutus`, `rejectus`, `fixitus`, `insomnius-<name>`) and filter by the dashboard's **Container / service** variable.
 - Runs of the site's agents: `agent_runs_total{agent, module, result, reason}`
 - MCP tools: `mcp_tool_calls_total{tool, status}`
+- MCP caller auth/payment: `mcp_caller_calls_total{signature, account, payment}`
+- Readers & agents (no IPs): `reader_requests_total{kind, page}`, `readers_active_today{kind}` (SHA-256-hashed, rotated at UTC midnight)
+- Admin-only IP overview (never in Prometheus): `GET /api/admin/traffic?limit=100` (bounded rolling 24h in-memory table with offline cloud-CIDR and User-Agent datacenter likelihood)
 
 ## Storage Cap (100 GiB Hard Limit) & Rotation
 

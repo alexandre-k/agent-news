@@ -115,9 +115,9 @@ pub fn count(signature: &'static str, account: &'static str, payment: &'static s
 
 /// Prometheus text: how many tool calls came signed, signed in or paid.
 pub fn metrics() -> String {
-    let mut o = String::from("# HELP mcp_tool_calls_total Tool calls over MCP, by the caller's signature, sign-in and payment.\n# TYPE mcp_tool_calls_total counter\n");
+    let mut o = String::from("# HELP mcp_caller_calls_total Tool calls over MCP, by the caller's signature, sign-in and payment.\n# TYPE mcp_caller_calls_total counter\n");
     for ([s, a, p], n) in CALLS.lock().unwrap_or_else(|e| e.into_inner()).iter() {
-        let _ = writeln!(o, "mcp_tool_calls_total{{signature=\"{s}\",account=\"{a}\",payment=\"{p}\"}} {n}");
+        let _ = writeln!(o, "mcp_caller_calls_total{{signature=\"{s}\",account=\"{a}\",payment=\"{p}\"}} {n}");
     }
     o
 }
@@ -224,6 +224,6 @@ mod tests {
         }
         let v = send(HeaderMap::new()).await;
         assert!(answered(&v) && v["result"]["_meta"].is_null(), "{v}");
-        assert!(metrics().contains("signature=\"verified\",account=\"none\",payment=\"off\""));
+        assert!(metrics().contains("mcp_caller_calls_total{signature=\"verified\",account=\"none\",payment=\"off\"}"));
     }
 }

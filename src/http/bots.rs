@@ -74,6 +74,10 @@ pub async fn gate(State(app): State<App>, req: Request<Body>, next: Next) -> Res
     }
     let ua = req.headers().get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or("");
     if let Some(w) = bot_word(ua, &app.cfg.bot_allow) {
+        let ip = crate::http::client_ip(&app, req.headers());
+        let page = crate::http::page_class(path);
+        crate::telemetry::record_reader_request("bot_blocked", page);
+        crate::traffic::record(&ip, "bot_blocked", ua);
         let why = "Automated clients are not served here, so that people reading are not slowed down.";
         return gated(refuse(&app.cfg.public_url, path, why, 3600),
             format!("bot gate (BOT_GATE): the User-Agent looks automated ({w}); let it through with BOT_ALLOW, or use /mcp"));
@@ -81,6 +85,9 @@ pub async fn gate(State(app): State<App>, req: Request<Body>, next: Next) -> Res
     if app.cfg.bot_rate > 0 && !asset(path) {
         let ip = crate::http::client_ip(&app, req.headers());
         if !app.allow(&format!("gate:{ip}"), app.cfg.bot_rate, 300) {
+            let page = crate::http::page_class(path);
+            crate::telemetry::record_reader_request("bot_blocked", page);
+            crate::traffic::record(&ip, "bot_blocked", ua);
             let why = "This address sent more requests than a person reading could, so it looks automated.";
             return gated(refuse(&app.cfg.public_url, path, why, 300),
                 format!("bot gate (BOT_RATE): {ip} sent over {} requests in five minutes", app.cfg.bot_rate));

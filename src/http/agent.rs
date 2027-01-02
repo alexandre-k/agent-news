@@ -326,8 +326,13 @@ pub async fn turn_log(State(app): St, h: HeaderMap, body: axum::body::Bytes) -> 
         .unwrap_or_else(crate::telemetry::current_trace_id);
     let status = if error.is_empty() { "ok" } else { "error" };
 
-    // Record per-turn Prometheus metrics.
+    // Record per-turn Prometheus metrics and privacy-safe daily active caller.
     crate::telemetry::record_assistant_turn(raw_agent, status, secs);
+    crate::telemetry::record_reader_request("browser_assistant", "api");
+    let active_kind = if caller_id.starts_with("user:") { "human_signed_in" } else { "local_agent" };
+    crate::telemetry::record_active_caller(active_kind, &caller_id);
+    let ua = h.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or("");
+    crate::traffic::record(&client_ip(&app, &h), "browser_assistant", ua);
 
     // Emit one root span joined to the browser's traceparent, plus child spans per step.
     let turn_span = tracing::info_span!(
