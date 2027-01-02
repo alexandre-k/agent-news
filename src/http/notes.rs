@@ -1024,7 +1024,13 @@ pub(super) async fn keep_translation(app: &App, h: &HeaderMap, key: &str, src: (
     let now = crate::now();
     let t = match &b.body {
         Some(body) => {
-            let s = session_of(app, h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
+            let s = match session_of(app, h).await {
+                Some(s) => s,
+                None => crate::auth::access::visitor_note_session(app, h).ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?,
+            };
+            if crate::auth::access::shared(&s) && !app.allow(&format!("trtext:{}", client_ip(app, h)), 30, 3_600) {
+                return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "too many translation requests, try later"));
+            }
             let (a, n) = (src.2.chars().count() as f64, body.chars().count() as f64);
             if n < a * 0.3 || n > a * 3.0 + 200.0 {
                 return Err(err(StatusCode::BAD_REQUEST, "length", "a translation is about as long as its text"));

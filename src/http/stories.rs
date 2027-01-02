@@ -550,8 +550,16 @@ fn from_json<T: serde::de::DeserializeOwned + Default>(v: &Value) -> T {
 }
 
 pub(crate) async fn add_translation(State(app): St, h: HeaderMap, Path(id): Path<String>, Json(b): Json<AddTrB>) -> R<Json<Value>> {
-    let s = session_of(&app, &h).await.ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?;
-    if !app.allow(&format!("addtr:{}", s.sub), 40, 3_600) {
+    let s = match session_of(&app, &h).await {
+        Some(s) => s,
+        None => crate::auth::access::visitor_note_session(&app, &h).ok_or(err(StatusCode::UNAUTHORIZED, "signin", "sign in first"))?,
+    };
+    let rate_key = if crate::auth::access::shared(&s) {
+        format!("addtr:{}", client_ip(&app, &h))
+    } else {
+        format!("addtr:{}", s.sub)
+    };
+    if !app.allow(&rate_key, 40, 3_600) {
         return Err(err(StatusCode::TOO_MANY_REQUESTS, "busy", "forty translation parts an hour at most"));
     }
     let lang = lang_of(Some(&b.lang));

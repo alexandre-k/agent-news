@@ -416,7 +416,6 @@ function textLang(src, textEl, headEl) {
     }
     bar.append(
       el("button", { type: "button", class: "ghost", "data-icon": "research", text: t("tl.site"), onclick: async (ev) => {
-        if (!S.me.signedIn) { status.textContent = t("tl.signin"); return; }
         ev.target.disabled = true; status.textContent = t("tl.working");
         try {
           const m = await assistantLlm();
@@ -456,7 +455,6 @@ function textLang(src, textEl, headEl) {
           status.textContent = "";
           // Made on this device: shared with everyone only if the reader says so.
           bar.append(" ", el("button", { type: "button", class: "ghost", "data-icon": "send", text: t("tl.share"), onclick: async (e2) => {
-            if (!S.me.signedIn) { status.textContent = t("tl.signin"); return; }
             e2.target.disabled = true;
             try { const got = await api("POST", src.url, { lang: S.lang, title: mine.title, dek: mine.dek, body: mine.body, model: "browser translator" }); src.translation = got; draw(got, true); }
             catch (e) { status.textContent = why(e); e2.target.disabled = false; }

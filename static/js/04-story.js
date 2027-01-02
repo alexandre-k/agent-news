@@ -151,7 +151,6 @@ async function translateStrings(m, texts, lang, onStep, partial, onText) {
 // translated, so nothing done is lost; a part that fails is tried again in halves
 // (shorter answers fit a small model's limit), and what still fails is offered again.
 async function assistantTranslate(id, btn, status) {
-  if (!S.me.signedIn) { status.textContent = t("tl.signin"); return; }
   btn.disabled = true;
   const lang = S.lang;
   try {
