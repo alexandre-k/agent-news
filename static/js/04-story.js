@@ -35,7 +35,7 @@ function trBar(id, r) {
   const rest = () => el("button", { type: "button", class: "mini go", "data-icon": "research", text: t("tr.rest", { n: part.of - part.done }),
     onclick: (ev) => assistantTranslate(id, ev.currentTarget, status) });
   if (shown !== written) {
-    return line(el("span", { text: t(part ? "tr.showingPart" : "tr.showing", { lang: nativeName(shown), by: trBy(r.translatedBy), done: part ? part.done : 0, of: part ? part.of : 0 }) }), " ",
+    return line(
       el("button", { type: "button", class: "mini", text: t("tr.original", { lang: nativeName(written) }), onclick: () => { S.trShown.delete(id); S.trOrig.add(id + ":" + S.lang); storyPage(id); } }),
       part ? [" ", rest()] : null);
   }
